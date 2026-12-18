@@ -1,6 +1,5 @@
 //! The last of what the VMM wrote to standard error, kept to explain how it
-//! ended. Its reports come over the control socket; nothing on standard
-//! error is a record by itself.
+//! ended. Reports arrive separately on the control channel.
 use std::{
     collections::VecDeque,
     io::Read,

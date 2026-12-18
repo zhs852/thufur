@@ -1,4 +1,4 @@
-//! Messages between the manager and its `thufur vm` worker over a stream socket, each a
+//! Messages between the manager and its `thufur vm` worker over pipes, each a
 //! little-endian `u32` length and its postcard encoding. The manager sends
 //! the [`VERSION`] it speaks, then a [`Start`] describing the hardware of a VM and the files behind it, then
 //! numbered [`Request`]s; the VMM builds exactly that machine, answers every

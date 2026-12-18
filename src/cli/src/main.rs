@@ -97,11 +97,9 @@ enum Command {
     Licenses,
     /// Prints completions for a shell.
     Completion { shell: clap_complete::Shell },
-    /// Serves the app as its VMM worker over the socket at FD.
+    /// Serves the app as its VMM worker over standard input and output.
     #[command(hide = true)]
     Vm {
-        #[arg(long)]
-        control: i32,
         /// Starts the machine on the translator.
         #[arg(long)]
         translate: bool,
@@ -142,7 +140,7 @@ fn main() -> ExitCode {
             clap_complete::generate(shell, &mut command(), "thufur", &mut std::io::stdout());
             Ok(())
         }
-        Command::Vm { control, translate } => run::worker(control, translate),
+        Command::Vm { translate } => run::worker(translate),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

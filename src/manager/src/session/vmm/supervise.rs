@@ -84,7 +84,7 @@ impl Held {
 
 pub(in crate::session) struct Session {
     pub child: Child,
-    pub socket: UnixStream,
+    pub control: Control,
     pub hardware: profile::Hardware,
     pub removable: peripherals::Removable,
     pub disks: Vec<PathBuf>,
@@ -114,7 +114,7 @@ pub(in crate::session) fn supervise(
     let (display, display_worker) = display_worker;
     let Session {
         child,
-        socket,
+        control,
         hardware,
         removable,
         disks,
@@ -128,7 +128,7 @@ pub(in crate::session) fn supervise(
     } = session;
     let mut child = Process(child);
     let mut result = Running::start(
-        socket,
+        control,
         Machine {
             hardware,
             removable,
@@ -250,9 +250,9 @@ struct Running<'a> {
 }
 
 impl<'a> Running<'a> {
-    fn start(socket: UnixStream, machine: Machine, context: Context<'a>) -> Result<Self, String> {
+    fn start(control: Control, machine: Machine, context: Context<'a>) -> Result<Self, String> {
         let mut connection =
-            Connection::new(socket, context.log.clone(), Arc::clone(context.receiver))?;
+            Connection::new(control, context.log.clone(), Arc::clone(context.receiver));
         // A fresh machine's head is connected before any console shows it;
         // a console that opens gives its own size after this. A restored
         // machine keeps the viewport it was saved with.

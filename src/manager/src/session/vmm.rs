@@ -17,7 +17,6 @@ use crate::{
 use std::{
     collections::BTreeSet,
     fs, io,
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, mpsc},
@@ -96,34 +95,42 @@ pub(super) fn machine(
     )
 }
 
-/// Starts the VMM on `start`, its control socket on standard input, on the
-/// translator if `translate`.
+pub(super) struct Control {
+    commands: io::PipeWriter,
+    events: io::PipeReader,
+}
+
 pub(super) fn spawn(
     resources: &Resources,
     runtime: &Path,
     start: &protocol::Start,
     translate: bool,
-) -> Result<(Child, UnixStream), String> {
-    let (socket, peer) = UnixStream::pair().map_err(|e| e.to_string())?;
-    protocol::send(&socket, &protocol::VERSION).map_err(|e| e.to_string())?;
-    protocol::send(&socket, start).map_err(|e| e.to_string())?;
-    let child = Command::new(&resources.vmm)
-        .args(["vm", "--control", "0"])
+) -> Result<(Child, Control), String> {
+    let (input, commands) = io::pipe().map_err(|e| e.to_string())?;
+    let (events, output) = io::pipe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(&resources.vmm)
+        .arg("vm")
         .args(translate.then_some("--translate"))
         .current_dir(runtime)
         .env("TMPDIR", runtime.join("tmp"))
-        .stdin(Stdio::from(std::os::fd::OwnedFd::from(peer)))
-        .stdout(Stdio::null())
+        .stdin(input)
+        .stdout(output)
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Cannot start the bundled VMM: {e}"))?;
-    Ok((child, socket))
+    if let Err(error) = protocol::send(&commands, &protocol::VERSION)
+        .and_then(|()| protocol::send(&commands, start))
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Cannot start the bundled VMM: {error}"));
+    }
+    Ok((child, Control { commands, events }))
 }
 
 struct Connection {
-    socket: UnixStream,
+    writer: io::PipeWriter,
     events: mpsc::Receiver<protocol::Event>,
-    reader: Option<JoinHandle<()>>,
     next: u64,
     /// Events that arrived while a request waited for its answer.
     pending: Vec<protocol::Event>,
@@ -134,13 +141,12 @@ struct Connection {
 }
 
 impl Connection {
-    fn new(socket: UnixStream, log: Archive, commands: Arc<Commands>) -> Result<Self, String> {
-        let reader = socket.try_clone().map_err(|e| e.to_string())?;
+    fn new(control: Control, log: Archive, commands: Arc<Commands>) -> Self {
         let (sender, events) = mpsc::channel();
         // Each event, and the VMM's end, wakes the session's loop.
         let waker = Arc::clone(&commands);
-        let reader = thread::spawn(move || {
-            while let Ok(Some(event)) = protocol::receive(&reader) {
+        thread::spawn(move || {
+            while let Ok(Some(event)) = protocol::receive(&control.events) {
                 if sender.send(event).is_err() {
                     break;
                 }
@@ -148,15 +154,14 @@ impl Connection {
             }
             waker.wake();
         });
-        Ok(Self {
-            socket,
+        Self {
+            writer: control.commands,
             events,
-            reader: Some(reader),
             next: 0,
             pending: Vec::new(),
             log,
             commands,
-        })
+        }
     }
 
     /// Sends `request` without waiting; a rejection is logged. A VMM that
@@ -166,7 +171,7 @@ impl Connection {
     fn send(&mut self, request: Request) -> Result<u64, String> {
         let id = self.next;
         self.next += 1;
-        match protocol::send(&self.socket, &Envelope { id, request }) {
+        match protocol::send(&self.writer, &Envelope { id, request }) {
             Err(error)
                 if !matches!(
                     error.kind(),
@@ -224,15 +229,6 @@ impl Connection {
     }
 }
 
-impl Drop for Connection {
-    fn drop(&mut self) {
-        let _ = self.socket.shutdown(std::net::Shutdown::Both);
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
-    }
-}
-
 mod supervise;
 pub(super) use supervise::{Session, supervise};
 
@@ -246,9 +242,14 @@ mod tests {
         let log = crate::logs::Store::new(root.clone(), 1 << 20)
             .unwrap()
             .archive("test");
-        let (ours, _vmm) = UnixStream::pair().unwrap();
+        let (_input, writer) = io::pipe().unwrap();
+        let (events, _output) = io::pipe().unwrap();
+        let control = Control {
+            commands: writer,
+            events,
+        };
         let commands = Arc::new(Commands::default());
-        let mut connection = Connection::new(ours, log, Arc::clone(&commands)).unwrap();
+        let mut connection = Connection::new(control, log, Arc::clone(&commands));
         let stopper = {
             let commands = Arc::clone(&commands);
             thread::spawn(move || {

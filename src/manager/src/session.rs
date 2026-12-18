@@ -291,7 +291,7 @@ impl Session {
             };
             drop(reservations);
             let translate = !machine.config.hardware.accelerated;
-            let (child, socket) = vmm::spawn(resources, &runtime, &start, translate)?;
+            let (child, control) = vmm::spawn(resources, &runtime, &start, translate)?;
             let removable = crate::peripherals::Removable {
                 images,
                 optical,
@@ -306,9 +306,9 @@ impl Session {
                         && machine.config.supports_guest_tools()
                 }),
             };
-            Ok((child, archive, hardware, removable, socket, tools, bridge))
+            Ok((child, archive, hardware, removable, control, tools, bridge))
         })();
-        let (mut child, archive, hardware, removable, socket, tools, bridge) = match setup {
+        let (mut child, archive, hardware, removable, control, tools, bridge) = match setup {
             Ok(values) => values,
             Err(error) => {
                 display.close();
@@ -360,7 +360,7 @@ impl Session {
             vmm::supervise(
                 vmm::Session {
                     child,
-                    socket,
+                    control,
                     hardware,
                     removable,
                     disks,

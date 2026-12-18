@@ -10,10 +10,6 @@ use crate::{
 };
 use std::{
     io,
-    os::{
-        fd::{FromRawFd, OwnedFd},
-        unix::net::UnixStream,
-    },
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Once, OnceLock, PoisonError,
@@ -482,12 +478,11 @@ pub fn flat(
     ))
 }
 
-pub fn worker(fd: i32, translate: bool) -> Result<(), String> {
+pub fn worker(translate: bool) -> Result<(), String> {
+    use std::io::Write;
     thufur_vmm::report::report_panics();
-    // SAFETY: the app passes this process one end of a socket at `fd`, which
-    // nothing else here owns.
-    let stream = UnixStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    match protocol::receive::<u32>(&stream) {
+    let reader = io::stdin();
+    match protocol::receive::<u32>(&reader) {
         Ok(Some(protocol::VERSION)) => {}
         Ok(Some(version)) => {
             return Err(format!(
@@ -498,13 +493,11 @@ pub fn worker(fd: i32, translate: bool) -> Result<(), String> {
         Ok(None) => return Ok(()),
         Err(error) => return Err(format!("reading the control version: {error}")),
     }
-    let start = match protocol::receive::<Start>(&stream) {
+    let start = match protocol::receive::<Start>(&reader) {
         Ok(Some(start)) => start,
         Ok(None) => return Ok(()),
         Err(error) => return Err(format!("reading the machine: {error}")),
     };
-    let reader = stream.try_clone().map_err(|e| e.to_string())?;
-    let writer = Mutex::new(stream);
     let requests = std::iter::from_fn(move || {
         protocol::receive::<Envelope>(&reader)
             .inspect_err(|error| {
@@ -516,7 +509,8 @@ pub fn worker(fd: i32, translate: bool) -> Result<(), String> {
     });
     // The app may have gone; the machine then stops when its requests end.
     let events = Arc::new(move |event: Event| {
-        let _ = protocol::send(&*writer.lock().unwrap(), &event);
+        let mut writer = io::stdout().lock();
+        let _ = protocol::send(&mut writer, &event).and_then(|()| writer.flush());
     });
     result(control::serve(
         start,
