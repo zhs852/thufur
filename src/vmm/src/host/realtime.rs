@@ -1,7 +1,7 @@
 //! Real-time scheduling for a thread that keeps devices in step with the
 //! virtual clock, so the vCPUs and the GPU's threads cannot delay its
 //! wakeups: Mach's time-constraint policy on macOS, as audio threads use,
-//! and the round-robin real-time class elsewhere, which needs the right to
+//! and the round-robin real-time class on Linux, which needs the right to
 //! raise priority (`RLIMIT_RTPRIO` or `CAP_SYS_NICE`).
 #[cfg(target_os = "macos")]
 use super::clock;
@@ -39,7 +39,7 @@ pub fn promote(period: Duration, computation: Duration) -> Result<()> {
 
 /// Gives the calling thread the lowest round-robin real-time priority, which
 /// still runs before every ordinary thread.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub fn promote(_period: Duration, _computation: Duration) -> Result<()> {
     // SAFETY: The numeric fields, including musl's extra budgets, accept zero.
     let mut parameters: libc::sched_param = unsafe { std::mem::zeroed() };
@@ -52,4 +52,16 @@ pub fn promote(_period: Duration, _computation: Duration) -> Result<()> {
             "pthread_setschedparam failed with {code}"
         ))),
     }
+}
+
+#[cfg(windows)]
+pub fn promote(_period: Duration, _computation: Duration) -> Result<()> {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    };
+    // SAFETY: The handle refers to the calling thread.
+    if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } == 0 {
+        return Err(Error::Config(std::io::Error::last_os_error().to_string()));
+    }
+    Ok(())
 }

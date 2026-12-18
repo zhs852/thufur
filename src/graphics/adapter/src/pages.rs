@@ -1,12 +1,11 @@
 use std::sync::{Arc, Mutex};
 use thufur_vmm::{
-    Error, Result,
+    Result,
     device::{display::Guest, pci::Placed},
     exec::{Log, Protect},
-    memory::{GuestAddress, Memory},
+    memory::Memory,
     report::{self, Source},
 };
-use vm_memory::{GuestRegionMmap, MmapRegion};
 
 /// The segment's pages, which the library lends once the guest negotiates
 /// it and the guest maps at the BAR's address while the BAR decodes, with
@@ -105,7 +104,10 @@ impl Pages {
 
 /// Memory over `bytes` of host pages at `host`, placed at `address`; the
 /// caller keeps the pages valid while it is used.
+#[cfg(unix)]
 pub(crate) fn raw(host: usize, bytes: u64, address: u64) -> Result<Memory> {
+    use thufur_vmm::{Error, memory::GuestAddress};
+    use vm_memory::{GuestRegionMmap, MmapRegion};
     let failed = |e: &dyn std::fmt::Display| Error::Config(format!("placing host pages: {e}"));
     // SAFETY: The caller keeps the pages valid; the region never unmaps them.
     let region = unsafe {
@@ -120,6 +122,12 @@ pub(crate) fn raw(host: usize, bytes: u64, address: u64) -> Result<Memory> {
     let region = GuestRegionMmap::new(region, GuestAddress(address))
         .ok_or_else(|| failed(&"the address overflows"))?;
     Memory::from_regions(vec![region]).map_err(|e| failed(&e))
+}
+
+#[cfg(windows)]
+pub(crate) fn raw(host: usize, bytes: u64, address: u64) -> Result<Memory> {
+    // SAFETY: The adapter holds the segment or VRAM until it removes the mapping.
+    unsafe { thufur_vmm::memory::borrowed(host as *mut u8, bytes, address) }
 }
 
 impl Placed for Pages {

@@ -1,3 +1,4 @@
+pub mod memory;
 use std::{
     io,
     net::UdpSocket,

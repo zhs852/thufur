@@ -151,19 +151,11 @@ fn set_slot(vm: &VmFd, slot: u32, base: u64, size: u64, host: u64, flags: u32) -
 
 /// Has `log` harvest slot `slot`'s dirty bitmap, `bytes` long, from KVM.
 fn track(log: &Log, vm: Arc<VmFd>, slot: u32, bytes: u64) {
-    let page = log.page();
     log.harvest_with(Some(Box::new(move |log: &Log| {
         let words = vm
             .get_dirty_log(slot, bytes as usize)
             .map_err(failed("KVM_GET_DIRTY_LOG"))?;
-        for (index, &word) in words.iter().enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let page_index = index as u64 * 64 + u64::from(bits.trailing_zeros());
-                log.mark(page_index * page, page);
-                bits &= bits - 1;
-            }
-        }
+        log.merge(&words);
         Ok(())
     })));
 }

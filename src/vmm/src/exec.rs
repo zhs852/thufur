@@ -2,10 +2,8 @@
 //! and port I/O synchronously through the machine's [`Io`]; no hypervisor type
 //! crosses this interface. Machines are generic over [`Vm`], so dispatch to the
 //! backend is static. A board takes its VM from the backend of its
-//! architecture's interface, [`arm`] or [`x86`]. ARM64 machines use the
-//! translator on x86-64 and on Linux without a KVM device. `X86Backend`
-//! uses translation on both hosts. On x86-64 Linux, `X86Accelerator` runs
-//! eligible PCs on KVM.
+//! architecture's interface, [`arm`] or [`x86`]. Both use translation when
+//! the host has no suitable hardware backend.
 pub mod arm;
 mod gdb;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -13,6 +11,8 @@ pub mod hvf;
 #[cfg(target_os = "linux")]
 pub mod kvm;
 pub mod translated;
+#[cfg(all(windows, target_arch = "aarch64"))]
+pub mod whp;
 pub mod x86;
 
 /// The backend of ARM64 machines on this host.
@@ -23,6 +23,8 @@ pub type ArmBackend = hvf::Hvf;
 pub type ArmBackend = kvm::arm::Kvm;
 /// The A64 translator with a software GIC.
 pub type ArmTranslator = translated::Translated<translated::arm::Arm>;
+#[cfg(all(windows, target_arch = "aarch64"))]
+pub type ArmBackend = whp::Whp;
 #[cfg(target_arch = "x86_64")]
 pub type ArmBackend = ArmTranslator;
 /// The backend of x86 machines on every host.
@@ -99,7 +101,10 @@ pub trait Vm: Sync {
     fn decode_state(&self, bytes: &[u8]) -> Result<Self::State> {
         crate::snapshot::decode(bytes)
     }
-    /// Runs after every vCPU exists and before any vCPU state is restored.
+    /// Whether [`Vm::restore`] runs before the devices take their state, for an
+    /// interrupt controller that must keep the interrupts they raise.
+    const RESTORE_BEFORE_DEVICES: bool = false;
+    /// By default this runs after vCPU creation and before per-vCPU restore.
     fn restore(&self, state: &Self::State) -> Result<()>;
 }
 
@@ -227,7 +232,7 @@ pub struct Log {
 }
 
 /// Marks in the log the pages the backend's own record holds, clearing it.
-pub type Harvest = Box<dyn Fn(&Log) -> Result<()> + Send + Sync>;
+pub type Harvest = Box<dyn FnMut(&Log) -> Result<()> + Send>;
 
 /// Changes the protection of `bytes` at `offset`: writable or not.
 pub type Protect<'a> = &'a dyn Fn(u64, u64, bool) -> Result<()>;
@@ -301,6 +306,15 @@ impl Log {
         Ok(())
     }
 
+    #[cfg(any(target_os = "linux", all(windows, target_arch = "aarch64")))]
+    fn merge(&self, dirty: &[u64]) {
+        for (word, &bits) in self.bits.iter().zip(dirty) {
+            if bits != 0 {
+                word.fetch_or(bits, Ordering::AcqRel);
+            }
+        }
+    }
+
     /// Sets or clears the backend's own record of written pages.
     pub fn harvest_with(&self, harvest: Option<Harvest>) {
         *self.harvest.lock().unwrap() = harvest;
@@ -319,11 +333,14 @@ impl Log {
     /// per page from the page holding `offset`, and protects them again
     /// while the log is on.
     pub fn take(&self, offset: u64, bytes: u64, protect: Option<Protect>) -> Result<Vec<u64>> {
+        let pages = self.pages(offset, bytes);
+        if pages.is_empty() {
+            return Ok(Vec::new());
+        }
         let on = self.on.lock().unwrap();
-        if let Some(harvest) = &*self.harvest.lock().unwrap() {
+        if let Some(harvest) = self.harvest.lock().unwrap().as_mut() {
             harvest(self)?;
         }
-        let pages = self.pages(offset, bytes);
         // Clean pages are already protected; rearming them still makes the
         // hypervisor update its mappings and invalidate translations.
         if *on

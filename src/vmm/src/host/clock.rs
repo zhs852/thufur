@@ -1,6 +1,6 @@
 //! The host's monotonic clock in its own ticks, the counter the hypervisor's
 //! virtual timer offset is relative to: `mach_absolute_time` on Apple silicon, the
-//! generic timer's virtual counter on ARM64 Linux, and nanoseconds elsewhere.
+//! generic timer's virtual counter on other ARM64 hosts, and nanoseconds elsewhere.
 use std::{sync::OnceLock, time::Duration};
 
 /// Nanoseconds per tick, as a fraction.
@@ -27,7 +27,7 @@ fn timebase() -> &'static Timebase {
             unsafe { mach_timebase_info(&mut info) };
             info
         }
-        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        #[cfg(all(not(target_os = "macos"), target_arch = "aarch64"))]
         {
             let frequency = thufur_translator::codegen::counter_frequency();
             let divisor = gcd(1_000_000_000, frequency);
@@ -36,12 +36,12 @@ fn timebase() -> &'static Timebase {
                 denom: (frequency / divisor) as u32,
             }
         }
-        #[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
+        #[cfg(target_arch = "x86_64")]
         Timebase { numer: 1, denom: 1 }
     })
 }
 
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[cfg(all(not(target_os = "macos"), target_arch = "aarch64"))]
 fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
@@ -51,25 +51,18 @@ pub fn now() -> u64 {
     mach_absolute_time()
 }
 
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+#[cfg(all(not(target_os = "macos"), target_arch = "aarch64"))]
 pub fn now() -> u64 {
     let ticks: u64;
-    // SAFETY: Linux lets user space read the virtual counter, which KVM's
-    // guests count from too; the barrier keeps the read after earlier ones.
+    // SAFETY: The host lets user space read the virtual counter. The barrier
+    // keeps the read after earlier ones.
     unsafe { std::arch::asm!("isb", "mrs {}, cntvct_el0", out(reg) ticks) };
     ticks
 }
 
-#[cfg(all(target_arch = "x86_64", any(target_os = "linux", target_os = "macos")))]
+#[cfg(target_arch = "x86_64")]
 pub fn now() -> u64 {
     thufur_translator::codegen::counter()
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn now() -> u64 {
-    use std::time::Instant;
-    static ORIGIN: OnceLock<Instant> = OnceLock::new();
-    ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
 /// The host ticks in `duration`.

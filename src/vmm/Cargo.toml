@@ -21,7 +21,7 @@ thufur-platform = { path = "platform" }
 thufur-vmm-protocol = { path = "protocol" }
 thufur-x86 = { path = "translator/x86" }
 vm-fdt = "0.3.0"
-vm-memory = { version = "0.18.0", features = ["backend-mmap"] }
+vm-memory = { version = "0.18.0", default-features = false, features = ["backend-mmap"] }
 zstd = { version = "0.13.4", default-features = false }
 
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]

@@ -1,6 +1,6 @@
 # Architecture
 
-Thufur is a cross-platform app and a command line over one virtual machine monitor of its own. Hypervisor.framework and KVM run guests on matching hardware, and Thufur's translator runs the rest. Windows guests draw through VMware's SVGA devices or Thufur's own display driver, and the host renders with Metal on macOS and Vulkan elsewhere. Thufur Tools connect a running guest to the host's desktop.
+Thufur is a cross-platform app and a command line over one virtual machine monitor of its own. Hypervisor.framework, KVM and Windows Hypervisor Platform (WHP) run guests on matching hardware, and Thufur's translator runs the rest. Windows guests draw through VMware's SVGA devices or Thufur's own display driver, and the host renders with Metal on macOS and Vulkan elsewhere. Thufur Tools connect a running guest to the host's desktop.
 
 ## Source tree
 
@@ -12,7 +12,7 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 | `src/manager` | `thufur-manager` | The app's machine library and sessions: starting workers, saved state, logs, displays and Thufur Tools |
 | `src/config` | `thufur-config` | The machine format both front ends share: `config.toml`, its defaults and validation, and the bundle's layout |
 | `src/mcp` | `thufur-mcp` | The Model Context Protocol server for agents, shared by `thufur mcp` and the app |
-| `src/vmm` | `thufur-vmm` | The VMM library: machines, devices, Hypervisor.framework, KVM and the host services |
+| `src/vmm` | `thufur-vmm` | The VMM library: machines, devices, Hypervisor.framework, KVM, WHP and the host services |
 | `src/vmm/platform` | `thufur-platform` | Host files, locks, local sockets and the choice of Vulkan device, shared by the VMM and its front ends |
 | `src/vmm/protocol` | `thufur-vmm-protocol` | The control protocol between the manager and a worker |
 | `src/vmm/translator` | `thufur-translator` | The guest-independent translator: IR, passes, code generation, translation cache and software TLB |
@@ -46,7 +46,7 @@ Each running machine is one `thufur` process. The app starts it as a worker and 
 
 | | ARM64 | x86 |
 | --- | --- | --- |
-| Execution | Hypervisor.framework or KVM with GICv3, else the translator with a software GIC | A 32-bit P6 or an x86-64 CPU, on KVM on x86-64 Linux, else the translator |
+| Execution | Hypervisor.framework, KVM or WHP with GICv3, else the translator with a software GIC | A 32-bit P6 or an x86-64 CPU, on KVM on x86-64 Linux, else the translator |
 | Chipset | PCIe host bridge on a virtual board | i440FX with PIIX, or Q35 with ICH9 |
 | Firmware | EDK2 | SeaBIOS, or OVMF with Secure Boot on x86-64 |
 | Display | SVGA3 with Thufur's extension | VMware SVGA II, or SVGA3 for x64 Windows on Q35 with UEFI |

@@ -12,7 +12,12 @@ use crate::exec::{
     Access, ArmTranslator, Log, Sleep, Stopper,
     arm::{ArmVm, Config, Granule, Host, Interrupts},
 };
-use crate::{Error, Result, clock::Clock, irq::Line, memory::Memory};
+use crate::{
+    Error, Result,
+    clock::Clock,
+    irq::Line,
+    memory::{self, Memory},
+};
 pub use gic::GicState;
 use kvm_bindings::{
     KVM_ARM_IRQ_TYPE_SPI, KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR,
@@ -70,12 +75,6 @@ struct Mapping {
     log: Option<Arc<Log>>,
 }
 
-fn same(a: &Memory, b: &Memory) -> bool {
-    a.iter()
-        .map(|r| (r.start_addr(), r.as_ptr()))
-        .eq(b.iter().map(|r| (r.start_addr(), r.as_ptr())))
-}
-
 fn gic_attribute(gic: &DeviceFd, group: u32, attr: u64, value: Option<&u64>) -> Result<()> {
     let attribute = kvm_device_attr {
         flags: 0,
@@ -91,7 +90,11 @@ impl Kvm {
     fn map_with(&self, memory: &Memory, flags: u32, log: Option<Arc<Log>>) -> Result<()> {
         let granule = self.granule.bytes();
         let mut mappings = self.memory.lock().unwrap();
-        if mappings.mapped.iter().any(|m| same(&m.memory, memory)) {
+        if mappings
+            .mapped
+            .iter()
+            .any(|m| memory::same_mapping(&m.memory, memory))
+        {
             return Err(Error::Config("memory is already mapped".into()));
         }
         let mut slots = Vec::new();
@@ -320,7 +323,7 @@ impl crate::exec::Vm for Kvm {
         let index = mappings
             .mapped
             .iter()
-            .position(|m| same(&m.memory, memory))
+            .position(|m| memory::same_mapping(&m.memory, memory))
             .ok_or_else(|| Error::Config("memory is not mapped".into()))?;
         let mapping = mappings.mapped.swap_remove(index);
         if let Some(log) = &mapping.log {

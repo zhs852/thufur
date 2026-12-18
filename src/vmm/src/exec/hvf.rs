@@ -14,7 +14,7 @@ use crate::{
     clock::Clock,
     device::system::gic::{self, Gic},
     irq::Line,
-    memory::Memory,
+    memory::{self, Memory},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -141,7 +141,10 @@ impl Hvf {
     fn map_with(&self, memory: &Memory, flags: u64, log: Option<Arc<Log>>) -> Result<()> {
         let granule = self.granule.bytes();
         let mut mapped = self.memory.lock().unwrap();
-        if mapped.iter().any(|m| same(&m.memory, memory)) {
+        if mapped
+            .iter()
+            .any(|m| memory::same_mapping(&m.memory, memory))
+        {
             return Err(Error::Config("memory is already mapped".into()));
         }
         for region in memory.iter() {
@@ -434,7 +437,7 @@ impl super::Vm for Hvf {
         let mut mapped = self.memory.lock().unwrap();
         let index = mapped
             .iter()
-            .position(|m| same(&m.memory, memory))
+            .position(|m| memory::same_mapping(&m.memory, memory))
             .ok_or_else(|| Error::Config("memory is not mapped".into()))?;
         for region in memory.iter() {
             // SAFETY: The range was mapped from `memory`, which stays alive until the
@@ -546,12 +549,6 @@ struct Mapping {
     memory: Memory,
     writable: bool,
     log: Option<Arc<Log>>,
-}
-
-fn same(a: &Memory, b: &Memory) -> bool {
-    a.iter()
-        .map(|r| (r.start_addr(), r.as_ptr()))
-        .eq(b.iter().map(|r| (r.start_addr(), r.as_ptr())))
 }
 
 struct Spi {

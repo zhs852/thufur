@@ -115,9 +115,9 @@ impl<V: Vm + Send> Runtime<V> {
         let ticks = V::Vcpu::restore_clock(ticks, &mut resume.vcpus)?;
         tail.fill(&self.parts.ram)?;
         self.parts.clock.pause_at(ticks);
-        // Devices take their state now, so input before the run is kept; the
-        // backend's interrupt controller follows once the vCPUs exist and
-        // carries the same levels.
+        if V::RESTORE_BEFORE_DEVICES {
+            self.parts.vm.restore(&resume.vm)?;
+        }
         self.parts
             .tree
             .restore(saved.sections, &mut |memory| tail.fill(memory))?;
@@ -337,7 +337,8 @@ impl<V: Vm + Send> Runtime<V> {
                 });
             }
             phase.wait();
-            if let Some(resume) = &resume
+            if !V::RESTORE_BEFORE_DEVICES
+                && let Some(resume) = &resume
                 && let Err(error) = parts.vm.restore(&resume.vm)
             {
                 fail(Err(error));

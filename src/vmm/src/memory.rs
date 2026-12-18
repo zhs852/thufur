@@ -1,19 +1,31 @@
 //! Guest memory: anonymous host mappings placed at guest-physical addresses
 //! and mapped into the VM by the execution backend.
+#[cfg(windows)]
+pub use crate::host::windows::memory::{Memory, borrowed, new};
 use crate::{Error, Result};
 use std::io::{Read, Write};
-pub use vm_memory::{ByteValued, Bytes, GuestAddress, GuestMemoryMmap as Memory};
+#[cfg(unix)]
+pub use vm_memory::GuestMemoryMmap as Memory;
+pub use vm_memory::{ByteValued, Bytes, GuestAddress};
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion, MemoryRegionAddress};
 
 const CHUNK: usize = 1 << 20;
 
 /// Creates zeroed memory for `(guest address, length)` ranges.
+#[cfg(unix)]
 pub fn new(ranges: &[(u64, usize)]) -> Result<Memory> {
     let ranges: Vec<_> = ranges
         .iter()
         .map(|&(base, len)| (GuestAddress(base), len))
         .collect();
     Memory::from_ranges(&ranges).map_err(|e| Error::Config(format!("guest memory: {e}")))
+}
+
+#[cfg(target_arch = "aarch64")]
+pub(crate) fn same_mapping(a: &Memory, b: &Memory) -> bool {
+    a.iter()
+        .map(|r| (r.start_addr(), r.len(), r.as_ptr()))
+        .eq(b.iter().map(|r| (r.start_addr(), r.len(), r.as_ptr())))
 }
 
 /// Writes every region in address order.

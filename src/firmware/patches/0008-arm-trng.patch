@@ -1,0 +1,23 @@
+--- a/ArmPkg/Library/ArmHvcLib/AArch64/ArmHvc.S
++++ b/ArmPkg/Library/ArmHvcLib/AArch64/ArmHvc.S
+@@ -21,4 +21,20 @@
+   hvc   #0
+
++  // A hypervisor may consume SMCCC without providing the TRNG.
++  // Retry only unsupported TRNG calls through the VMM.
++  cmn   w0, #1
++  b.ne  1f
++  ldr   x9, [sp]
++  ldr   w10, [x9]
++  bic   w10, w10, #0x40000000
++  mov   w11, #0x84000000
++  add   w11, w11, #0x50
++  sub   w10, w10, w11
++  cmp   w10, #3
++  b.hi  1f
++  ldp   x0, x1, [x9]
++  hvc   #0x54
++1:
++
+   // Pop the ARM_HVC_ARGS structure address from the stack into x9
+   ldr   x9, [sp], #16

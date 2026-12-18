@@ -12,7 +12,7 @@ thufur-driver-protocol = { path = "../../driver/protocol" }
 thufur-svga-device = { path = "../device" }
 thufur-vmm = { path = "../../vmm" }
 thufur-vmm-protocol = { path = "../../vmm/protocol" }
-vm-memory = { version = "0.18.0", features = ["backend-mmap"] }
+vm-memory = { version = "0.18.0", default-features = false, features = ["backend-mmap"] }
 
 [lints]
 workspace = true

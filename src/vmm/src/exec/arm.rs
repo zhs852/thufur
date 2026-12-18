@@ -84,6 +84,52 @@ pub trait ArmVm: Vm + Sized + Send + 'static {
     fn line(&self, intid: u32) -> Result<Box<dyn Line>>;
 }
 
+#[cfg(all(target_arch = "aarch64", any(windows, target_os = "macos")))]
+pub(super) fn mmio(
+    syndrome: u64,
+    address: u64,
+    io: &mut crate::bus::Io,
+    read: impl FnOnce(u32) -> Result<u64>,
+    write: impl FnOnce(u32, u64) -> Result<()>,
+) -> Result<bool> {
+    if !io.mmio.decodes(address) {
+        return Ok(false);
+    }
+    if syndrome & 1 << 24 == 0 {
+        return Err(crate::Error::Guest(format!(
+            "MMIO access at {address:#x} without instruction syndrome"
+        )));
+    }
+    let size = 1 << (syndrome >> 22 & 3);
+    let reg = (syndrome >> 16 & 0x1f) as u32;
+    let mut bytes = [0u8; 8];
+    if syndrome & 1 << 6 != 0 {
+        if reg != 31 {
+            bytes = read(reg)?.to_le_bytes();
+        }
+        // An access that runs past its device's window reaches nothing.
+        if !io.mmio.write(address, &bytes[..size]) {
+            return Ok(false);
+        }
+    } else {
+        if !io.mmio.read(address, &mut bytes[..size]) {
+            return Ok(false);
+        }
+        let mut value = u64::from_le_bytes(bytes);
+        if syndrome & 1 << 21 != 0 {
+            let shift = 64 - 8 * size as u32;
+            value = ((value << shift) as i64 >> shift) as u64;
+        }
+        if syndrome & 1 << 15 == 0 {
+            value &= 0xffff_ffff;
+        }
+        if reg != 31 {
+            write(reg, value)?;
+        }
+    }
+    Ok(true)
+}
+
 /// PSCI 1.1, SMCCC and TRNG 1.0 function IDs, with the SMC64 bit cleared.
 pub mod psci {
     pub const SMCCC_VERSION: u64 = 0x8000_0000;
