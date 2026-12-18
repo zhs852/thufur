@@ -3,7 +3,7 @@
 use clap::Args;
 use serde_json::json;
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
 };
 use thufur_config::{Architecture, Capabilities, Config, Guest, bundle, host, machine};
@@ -90,7 +90,7 @@ pub struct Opened {
     pub accelerated: bool,
     pub capabilities: Capabilities,
     pub floppies: Vec<PathBuf>,
-    _lock: Option<File>,
+    _lock: Option<thufur_platform::DirectoryLock>,
     _bridge: Option<Bridged>,
 }
 

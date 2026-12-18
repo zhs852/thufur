@@ -2,14 +2,16 @@
 //! items and the same limits as the agent's transfers, with files written in
 //! place, since the guest's kernel writes them piece by piece.
 use crate::folders::Server;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs::{self, File, Metadata},
     io,
-    os::unix::fs::{FileExt, PermissionsExt},
     path::Path,
     time::{Duration, UNIX_EPOCH},
 };
 use thufur_guest_protocol::{message::FolderAnswer, tree};
+use thufur_platform::FileExt;
 use thufur_vmm_protocol::{
     FileEntry, FileError, FileReply, FileRequest, FileUsage, MAX_ENTRIES, MAX_FILE_BYTES,
 };
@@ -42,13 +44,16 @@ fn refused(answer: FolderAnswer) -> FileError {
 
 /// A file or directory's entry; links and other kinds are not there.
 fn entry(name: &str, metadata: &Metadata, writable: bool) -> Result<FileEntry, FileError> {
-    if !metadata.is_dir() && !metadata.is_file() {
+    if thufur_platform::linked(metadata) || (!metadata.is_dir() && !metadata.is_file()) {
         return Err(FileError::NotFound);
     }
     let modified = metadata.modified().ok();
     let since = modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    #[cfg(windows)]
+    let mut mode = if metadata.is_dir() { 0o777 } else { 0o666 };
+    #[cfg(unix)]
     let mut mode = (metadata.permissions().mode() & 0o777) as u16;
-    if !writable {
+    if !writable || metadata.permissions().readonly() {
         mode &= !0o222;
     }
     Ok(FileEntry {
@@ -61,6 +66,28 @@ fn entry(name: &str, metadata: &Metadata, writable: bool) -> Result<FileEntry, F
         },
         modified: since.map_or(0, |since| since.as_nanos() as u64),
         mode,
+    })
+}
+
+#[cfg(unix)]
+fn usage(path: &Path) -> io::Result<FileUsage> {
+    let usage = rustix::fs::statvfs(path)?;
+    Ok(FileUsage {
+        blocks: usage.f_blocks,
+        free: usage.f_bfree,
+        available: usage.f_bavail,
+        block_size: u32::try_from(usage.f_frsize).unwrap_or(4096),
+    })
+}
+
+#[cfg(windows)]
+fn usage(path: &Path) -> io::Result<FileUsage> {
+    let usage = thufur_platform::disk_space(path)?;
+    Ok(FileUsage {
+        blocks: usage.ActualTotalAllocationUnits,
+        free: usage.ActualAvailableAllocationUnits,
+        available: usage.CallerAvailableAllocationUnits,
+        block_size: usage.SectorsPerAllocationUnit * usage.BytesPerSector,
     })
 }
 
@@ -80,7 +107,7 @@ impl Server {
                 length,
             } => {
                 let (_, host) = self.resolve(&path).map_err(refused)?;
-                let file = self.regular(&host)?;
+                let file = self.regular(&host, false)?;
                 let mut bytes = vec![0; length.min(MAX_FILE_BYTES) as usize];
                 let mut read = 0;
                 while read < bytes.len() {
@@ -124,8 +151,7 @@ impl Server {
                     return Err(FileError::ReadOnly);
                 }
                 let time = UNIX_EPOCH + Duration::from_nanos(modified);
-                let file = File::open(&host).map_err(|e| failed(&e))?;
-                file.set_modified(time).map_err(|e| failed(&e))?;
+                thufur_platform::touch(&host, time).map_err(|e| failed(&e))?;
                 Ok(FileReply::Done)
             }
             FileRequest::MakeDirectory(path) => {
@@ -163,17 +189,15 @@ impl Server {
                     "" => self.first().ok_or(FileError::NotFound)?,
                     path => self.resolve(path).map_err(refused)?.1,
                 };
-                let usage = rustix::fs::statvfs(&host).map_err(|e| failed(&e.into()))?;
-                Ok(FileReply::Usage(FileUsage {
-                    blocks: usage.f_blocks,
-                    free: usage.f_bfree,
-                    available: usage.f_bavail,
-                    block_size: u32::try_from(usage.f_frsize).unwrap_or(4096),
-                }))
+                usage(&host).map(FileReply::Usage).map_err(|e| failed(&e))
             }
             FileRequest::Sync(path) => {
-                let (_, host) = self.resolve(&path).map_err(refused)?;
-                self.regular(&host)?.sync_all().map_err(|e| failed(&e))?;
+                let (item, host) = self.resolve(&path).map_err(refused)?;
+                // Windows flushes only through a handle that can write.
+                let file = self.regular(&host, item.writable && cfg!(windows))?;
+                if item.writable {
+                    file.sync_all().map_err(|e| failed(&e))?;
+                }
                 Ok(FileReply::Done)
             }
         }
@@ -186,14 +210,18 @@ impl Server {
     }
 
     /// Opens a file and nothing else: a FIFO would wait for a writer.
-    fn regular(&self, host: &Path) -> Result<File, FileError> {
+    fn regular(&self, host: &Path, write: bool) -> Result<File, FileError> {
         match fs::symlink_metadata(host) {
             Ok(metadata) if metadata.is_dir() => return Err(FileError::IsDirectory),
             Ok(metadata) if !metadata.is_file() => return Err(FileError::NotFound),
             Ok(_) => {}
             Err(error) => return Err(failed(&error)),
         }
-        File::open(host).map_err(|e| failed(&e))
+        File::options()
+            .read(!write)
+            .write(write)
+            .open(host)
+            .map_err(|e| failed(&e))
     }
 
     /// A file whose content the guest may change: one under a writable
@@ -203,11 +231,7 @@ impl Server {
         if !item.writable {
             return Err(FileError::ReadOnly);
         }
-        self.regular(&host)?;
-        File::options()
-            .write(true)
-            .open(host)
-            .map_err(|e| failed(&e))
+        self.regular(&host, true)
     }
 
     fn entries(&self, path: &str, from: usize) -> Answer {

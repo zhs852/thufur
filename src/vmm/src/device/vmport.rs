@@ -12,13 +12,12 @@
 use std::{
     collections::{HashMap, VecDeque},
     io::ErrorKind,
-    net::Shutdown,
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex, MutexGuard, Weak},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use thufur_platform::LocalStream;
 use thufur_vmm_protocol::{self as protocol, Relay};
 
 pub(crate) const MAGIC: u32 = 0x564d_5868;
@@ -70,7 +69,7 @@ pub struct Vmport(Arc<Shared>);
 struct Shared {
     state: Mutex<State>,
     replied: Condvar,
-    stream: Mutex<Option<UnixStream>>,
+    stream: Mutex<Option<LocalStream>>,
 }
 
 #[derive(Default)]
@@ -274,7 +273,7 @@ impl Vmport {
 impl Drop for Vmport {
     fn drop(&mut self) {
         if let Some(stream) = self.0.stream.lock().unwrap().take() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            thufur_platform::disconnect(&stream);
         }
     }
 }
@@ -384,7 +383,7 @@ impl Shared {
         if protocol::send(connected, message).is_ok() {
             return true;
         }
-        let _ = connected.shutdown(Shutdown::Both);
+        thufur_platform::disconnect(connected);
         *stream = None;
         false
     }
@@ -436,7 +435,7 @@ fn connections(this: &Weak<Shared>, path: &PathBuf) {
         let Some(shared) = this.upgrade() else {
             return;
         };
-        let Ok(stream) = UnixStream::connect(path) else {
+        let Ok(stream) = LocalStream::connect(path) else {
             drop(shared);
             thread::sleep(ABSENT);
             continue;
@@ -579,7 +578,7 @@ mod tests {
     fn a_session_that_stops_reading_is_cut_off() {
         let path = std::env::temp_dir().join(format!("thufur-vmport-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = thufur_platform::LocalListener::bind(&path).unwrap();
         let port = Vmport::new(&protocol::Vmport {
             session: Some(path.clone()),
         });

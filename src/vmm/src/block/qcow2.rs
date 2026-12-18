@@ -22,10 +22,10 @@ use std::{
     collections::{HashMap, hash_map::Entry},
     fs::File,
     io,
-    os::unix::fs::FileExt,
     path::Path,
     sync::Mutex,
 };
+use thufur_platform::FileExt;
 
 const MAGIC: u32 = 0x5146_49fb;
 const HEADER_V2: usize = 72;
@@ -211,7 +211,7 @@ impl Qcow2 {
         }
         header[96..100].copy_from_slice(&4u32.to_be_bytes());
         header[100..104].copy_from_slice(&(HEADER_V3 as u32).to_be_bytes());
-        let file = File::create_new(path)?;
+        let file = file::create_sparse(path)?;
         file.write_all_at(&header, 0)?;
         file.write_all_at(&(2 * cluster).to_be_bytes(), cluster)?;
         let counts: Vec<u8> = (0..used).flat_map(|_| 1u16.to_be_bytes()).collect();
@@ -311,11 +311,10 @@ impl Qcow2 {
     }
 
     pub fn info(&self) -> io::Result<Info> {
-        use std::os::unix::fs::MetadataExt;
         let inner = self.inner.lock().unwrap();
         Ok(Info {
             size: inner.size,
-            allocated: self.file.metadata()?.blocks() * 512,
+            allocated: file::allocated(&self.file)?,
             cluster_size: self.cluster(),
             extended: self.extended,
             snapshots: inner.snapshots.iter().map(Snapshot::info).collect(),

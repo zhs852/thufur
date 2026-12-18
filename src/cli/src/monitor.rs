@@ -7,8 +7,7 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::VecDeque,
     io::{self, BufRead, BufReader, Write},
-    os::unix::net::{UnixListener, UnixStream},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -21,6 +20,7 @@ use thufur_guest::{
     Clipboard,
     protocol::message::{Answer as QueryAnswer, Position, Query, TrayClick},
 };
+use thufur_platform::{LocalStream, SocketFile, listen};
 use thufur_vmm::control::Events;
 use thufur_vmm_protocol::{Battery, Envelope, Event, Request};
 
@@ -46,8 +46,8 @@ Monitor requests (--monitor), one per line, each answered with a line of JSON:
                                  Run a program, copy files in or out, where the machine allows commands
 Events arrive on the same channel: agent, agent_gone, guest_offer, network, media.
 
-The Thufur Tools image is installed beside the app: in Thufur.app/Contents/Resources,
-or /usr/share/thufur on Linux. The optical request puts it in the drive.";
+When included, Thufur Tools.iso is in Thufur.app/Contents/Resources on macOS
+or share/thufur beside bin on Linux and Windows. Use optical PATH to insert it.";
 
 #[derive(Clone)]
 pub enum Monitor {
@@ -56,10 +56,10 @@ pub enum Monitor {
 }
 
 impl Monitor {
-    pub fn socket(&self) -> Option<&Path> {
+    pub fn socket(&self) -> Option<SocketFile> {
         match self {
             Self::Stdio => None,
-            Self::Unix(path) => Some(path),
+            Self::Unix(path) => Some(SocketFile::bound(path)),
         }
     }
 
@@ -78,19 +78,19 @@ impl Monitor {
 /// unsolicited events follow the most recent connection.
 #[derive(Default)]
 struct Replies {
-    client: Option<Arc<UnixStream>>,
+    client: Option<Arc<LocalStream>>,
     lines: VecDeque<Line>,
 }
 
 struct Line {
-    client: Option<Arc<UnixStream>>,
+    client: Option<Arc<LocalStream>>,
     last: Option<u64>,
     reply: Answer,
 }
 
 type Answer = Result<Map<String, Value>, String>;
 
-fn send(client: Option<&UnixStream>, value: Value) {
+fn send(client: Option<&LocalStream>, value: Value) {
     fn line(mut output: impl Write, value: Value) {
         let _ = writeln!(output, "{value}");
         let _ = output.flush();
@@ -118,12 +118,12 @@ impl Replies {
 /// clipboard's to the Thufur Tools session, and returns the events callback
 /// that answers them and the session's report.
 pub fn serve(
-    monitor: Monitor,
+    monitor: &Monitor,
     requests: Sender<Envelope>,
     tools: Arc<OnceLock<Arc<dyn Session>>>,
 ) -> Result<(Events, Report), String> {
     let replies = Arc::new(Mutex::new(Replies::default()));
-    let listener = match &monitor {
+    let listener = match monitor {
         Monitor::Stdio => None,
         Monitor::Unix(path) => {
             Some(listen(path).map_err(|e| format!("monitor {}: {e}", path.display()))?)
@@ -194,23 +194,6 @@ pub fn serve(
 /// Whether Thufur's display driver runs, which then takes a viewport
 /// itself.
 static NATIVE: AtomicBool = AtomicBool::new(false);
-
-/// Listens at `path`, taking the place of a socket a run that was killed
-/// left behind, which nothing listens on any more.
-pub fn listen(path: &Path) -> io::Result<UnixListener> {
-    match UnixListener::bind(path) {
-        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-            let stale = UnixStream::connect(path)
-                .is_err_and(|error| error.kind() == io::ErrorKind::ConnectionRefused);
-            if !stale {
-                return Err(error);
-            }
-            std::fs::remove_file(path)?;
-            UnixListener::bind(path)
-        }
-        result => result,
-    }
-}
 
 fn answer(reply: Answer) -> Value {
     match reply {

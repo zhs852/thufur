@@ -8,17 +8,11 @@ use crate::{
     Clipboard, ClipboardRead, Desktop, Fault, Policy, Session,
     protocol::message::{Answer, Query},
 };
-use rustix::event::{PollFd, PollFlags};
 use std::{
     any::Any,
-    fs,
     io::{self, Read, Write},
-    os::unix::{
-        fs::MetadataExt,
-        net::{UnixListener, UnixStream},
-    },
     panic::{self, AssertUnwindSafe},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, Weak,
         atomic::{AtomicBool, Ordering},
@@ -26,25 +20,21 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use thufur_platform::{Closing, LocalStream, SocketFile};
 use thufur_vmm_protocol::{FileError, FileRelay, Relay};
 
 struct Shared<D> {
     session: Mutex<Session<D>>,
     changed: Condvar,
     /// The current connection, gone between epochs.
-    stream: Mutex<Option<UnixStream>>,
-    vmport: Mutex<Option<UnixStream>>,
-    files: Mutex<Option<UnixStream>>,
+    stream: Mutex<Option<LocalStream>>,
+    vmport: Mutex<Option<LocalStream>>,
+    files: Mutex<Option<LocalStream>>,
     /// Set as the channel closes, under each connection's lock, which a
     /// connection checks before it is served, so that none starts after.
     closed: AtomicBool,
-    /// Readable once the channel closed, which wakes the listeners from
-    /// `accept`; shutting a listening socket down does not on macOS.
-    closing: UnixStream,
-    close: UnixStream,
-    /// The sockets bound, by path and identity: one bound at the same path
-    /// since, as a later run's may be, is not this channel's to remove.
-    sockets: Mutex<Vec<(PathBuf, (u64, u64))>>,
+    closing: Closing,
+    sockets: Mutex<Vec<SocketFile>>,
 }
 
 impl<D> Shared<D> {
@@ -66,21 +56,19 @@ impl<D> Shared<D> {
             let connection = connection.lock().unwrap_or_else(|p| p.into_inner());
             self.closed.store(true, Ordering::Relaxed);
             if let Some(stream) = connection.as_ref() {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
+                thufur_platform::disconnect(stream);
             }
         }
-        let _ = self.close.shutdown(std::net::Shutdown::Both);
+        self.closing.close();
         self.wake();
-        let sockets = std::mem::take(&mut *self.sockets.lock().unwrap_or_else(|p| p.into_inner()));
-        for (path, bound) in sockets {
-            if identity(&path) == Some(bound) {
-                let _ = fs::remove_file(path);
-            }
-        }
+        self.sockets
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
     }
 
     /// Takes `stream` as the connection in `slot`, unless the channel closed.
-    fn connect(&self, slot: &Mutex<Option<UnixStream>>, stream: UnixStream) -> bool {
+    fn connect(&self, slot: &Mutex<Option<LocalStream>>, stream: LocalStream) -> bool {
         let mut slot = slot.lock().unwrap_or_else(|p| p.into_inner());
         let open = !self.closed.load(Ordering::Relaxed);
         if open {
@@ -88,11 +76,6 @@ impl<D> Shared<D> {
         }
         open
     }
-}
-
-fn identity(path: &Path) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    Some((metadata.dev(), metadata.ino()))
 }
 
 impl<D: Desktop> Shared<D> {
@@ -105,7 +88,7 @@ impl<D: Desktop> Shared<D> {
             .unwrap_or_else(|p| p.into_inner())
             .as_ref()
         {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            thufur_platform::disconnect(stream);
         }
     }
 
@@ -185,7 +168,6 @@ impl<D> Channel<D> {
 impl<D: Desktop + Send + 'static> Channel<D> {
     /// Listens at `path` for the carrier and serves each connection.
     pub fn listen(path: &Path, desktop: D, policy: Policy) -> io::Result<Self> {
-        let (closing, close) = UnixStream::pair()?;
         let shared = Arc::new(Shared {
             session: Mutex::new(Session::new(desktop, policy)),
             changed: Condvar::new(),
@@ -193,8 +175,7 @@ impl<D: Desktop + Send + 'static> Channel<D> {
             vmport: Mutex::new(None),
             files: Mutex::new(None),
             closed: AtomicBool::new(false),
-            closing,
-            close,
+            closing: Closing::new()?,
             sockets: Mutex::default(),
         });
         let channel = Self {
@@ -221,30 +202,19 @@ impl<D: Desktop + Send + 'static> Channel<D> {
         &self,
         path: &Path,
         name: &str,
-        connection: fn(&Arc<Shared<D>>, UnixStream) -> Option<Fault>,
+        connection: fn(&Arc<Shared<D>>, LocalStream) -> Option<Fault>,
     ) -> io::Result<()> {
         let shared = Arc::clone(self.shared());
-        let _ = fs::remove_file(path);
-        let listener = UnixListener::bind(path)?;
-        if let Some(bound) = identity(path) {
-            let mut sockets = shared.sockets.lock().unwrap_or_else(|p| p.into_inner());
-            sockets.push((path.to_path_buf(), bound));
-        }
+        let listener = thufur_platform::listen(path)?;
+        shared
+            .sockets
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(SocketFile::bound(path));
         listener.set_nonblocking(true)?;
-        let closing = shared.closing.try_clone()?;
         thread::Builder::new().name(name.into()).spawn(move || {
             let mut logged = None;
-            loop {
-                let mut ready = [
-                    PollFd::new(&listener, PollFlags::IN),
-                    PollFd::new(&closing, PollFlags::IN),
-                ];
-                if rustix::event::poll(&mut ready, None).is_err() {
-                    continue;
-                }
-                if !ready[1].revents().is_empty() {
-                    return;
-                }
+            while let Ok(true) = shared.closing.wait(&listener) {
                 match listener.accept() {
                     // macOS gives an accepted socket the listener's mode.
                     Ok((stream, _)) if stream.set_nonblocking(false).is_ok() => {
@@ -353,7 +323,7 @@ const ENDING: Duration = Duration::from_secs(10);
 /// fault. The session restarts as the connection arrives and as it ends.
 fn epoch<D: Desktop + Send + 'static>(
     shared: &Arc<Shared<D>>,
-    stream: UnixStream,
+    stream: LocalStream,
 ) -> Option<Fault> {
     let writer = stream.try_clone().ok()?;
     if let Err(fault) = guarded(|| shared.lock().restart()) {
@@ -391,7 +361,7 @@ fn epoch<D: Desktop + Send + 'static>(
         .unwrap_or_else(|p| p.into_inner())
         .take()
     {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        thufur_platform::disconnect(&stream);
     }
     shared.wake();
     let _ = writing.join();
@@ -451,7 +421,7 @@ fn writing<D: Desktop>(shared: &Shared<D>) {
 /// ends early only on a panic, which it returns.
 fn vmport<D: Desktop + Send + 'static>(
     shared: &Arc<Shared<D>>,
-    stream: UnixStream,
+    stream: LocalStream,
 ) -> Option<Fault> {
     let writer = stream.try_clone().ok()?;
     if !shared.connect(&shared.vmport, writer) {
@@ -526,7 +496,7 @@ fn write_vmport<D: Desktop>(shared: &Shared<D>) {
 
 /// Answers the shared folder's device, taking the server under the session's
 /// lock and doing the I/O outside it.
-fn files<D: Desktop>(shared: &Arc<Shared<D>>, stream: UnixStream) -> Option<Fault> {
+fn files<D: Desktop>(shared: &Arc<Shared<D>>, stream: LocalStream) -> Option<Fault> {
     let writer = stream.try_clone().ok()?;
     if !shared.connect(&shared.files, writer) {
         return None;
@@ -565,7 +535,7 @@ fn end_vmport<D>(shared: &Shared<D>) {
         .unwrap_or_else(|p| p.into_inner())
         .take()
     {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        thufur_platform::disconnect(&stream);
     }
 }
 

@@ -12,7 +12,7 @@ use rustix::{
 };
 use std::{
     ffi::{CString, c_int},
-    fs, io,
+    io,
     mem::offset_of,
     os::{
         fd::{AsRawFd, OwnedFd},
@@ -76,9 +76,11 @@ fn home() -> Option<PathBuf> {
     Some(OsStr::from_bytes(home.to_bytes()).into())
 }
 
-/// Listens at `path`, replacing whatever socket was left there.
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
-    let _ = fs::remove_file(path);
+    thufur_platform::listen_with(path, bind_at, connect)
+}
+
+fn bind_at(path: &Path) -> io::Result<UnixListener> {
     if let Ok(address) = SocketAddr::from_pathname(path) {
         return UnixListener::bind_addr(&address);
     }
@@ -166,6 +168,7 @@ mod tests {
             super::connect(&path).unwrap_err().kind(),
             std::io::ErrorKind::NotFound
         );
+        drop(super::bind(&path).unwrap());
         let listener = super::bind(&path).unwrap();
         let mut client = super::connect(&path).unwrap();
         assert!(fcntl_getfd(&client).unwrap().contains(FdFlags::CLOEXEC));

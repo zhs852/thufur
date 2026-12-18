@@ -4,7 +4,8 @@
 //! stores each grain deflated after a small header and keeps its directory
 //! in a footer. A monolithic image embeds its descriptor in its one extent.
 use super::{Source, invalid, le16, le32, le64, read_up_to, read_vec, split, unsupported};
-use std::{fs::File, io, os::unix::fs::FileExt, path::Path, sync::Mutex};
+use std::{fs::File, io, path::Path, sync::Mutex};
+use thufur_platform::FileExt;
 
 pub const MAGIC: &[u8] = b"KDMV";
 pub const DESCRIPTOR: &[u8] = b"# Disk DescriptorFile";

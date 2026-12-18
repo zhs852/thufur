@@ -10,6 +10,15 @@ use std::{
         unix::net::UnixDatagram,
     },
 };
+pub use thufur_platform::create_sparse;
+#[cfg(windows)]
+pub use thufur_platform::{allocated, punch};
+
+#[cfg(unix)]
+pub fn allocated(file: &File) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.blocks() * 512)
+}
 
 pub fn socket_buffers(socket: &UnixDatagram, receive: usize, send: usize) -> io::Result<()> {
     for (option, size) in [(libc::SO_RCVBUF, receive), (libc::SO_SNDBUF, send)] {
@@ -71,6 +80,7 @@ pub fn full_sync(file: &File) -> io::Result<()> {
 /// Frees the host storage behind `len` bytes at `offset`, which then read as
 /// zero; only whole filesystem blocks are freed. Advisory: a filesystem that
 /// cannot punch keeps the bytes.
+#[cfg(unix)]
 pub fn punch(file: &File, offset: u64, len: u64) {
     const BLOCK: u64 = 4096;
     let (start, end) = (

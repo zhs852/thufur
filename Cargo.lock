@@ -2589,10 +2589,12 @@ dependencies = [
  "thufur-guest",
  "thufur-mcp",
  "thufur-network",
+ "thufur-platform",
  "thufur-svga",
  "thufur-svga-adapter",
  "thufur-vmm",
  "thufur-vmm-protocol",
+ "windows-sys 0.61.2",
  "winit",
 ]
 
@@ -2635,6 +2637,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_ignored",
+ "thufur-platform",
  "thufur-vmm-protocol",
  "toml",
  "toml_edit",
@@ -2686,6 +2689,7 @@ version = "0.2.0"
 dependencies = [
  "rustix 1.1.6",
  "thufur-guest-protocol",
+ "thufur-platform",
  "thufur-vmm-protocol",
 ]
 
@@ -2745,6 +2749,7 @@ dependencies = [
  "thufur-helper",
  "thufur-mcp",
  "thufur-network",
+ "thufur-platform",
  "thufur-vmm-protocol",
  "uuid",
 ]
@@ -2761,6 +2766,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "rustix 1.1.6",
  "serde_json",
+ "thufur-platform",
  "thufur-vmm-protocol",
 ]
 
@@ -2778,6 +2784,16 @@ dependencies = [
  "rustix 1.1.6",
  "thufur-helper",
  "uuid",
+]
+
+[[package]]
+name = "thufur-platform"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "rustix 1.1.6",
+ "uds_windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2865,6 +2881,7 @@ dependencies = [
  "thufur-arm64",
  "thufur-helper",
  "thufur-net",
+ "thufur-platform",
  "thufur-translator",
  "thufur-vmm-protocol",
  "thufur-x86",

@@ -521,7 +521,6 @@ impl<D: Desktop> Session<D> {
 
     /// The shared folder's server while the user shares it, for the
     /// virtio-fs device, which needs no agent.
-    #[cfg(unix)]
     pub(crate) fn file_server(&self) -> Option<Arc<folders::Server>> {
         self.folders.clone().filter(|_| self.policy.folders)
     }

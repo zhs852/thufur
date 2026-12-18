@@ -8,16 +8,13 @@
 //! connection and closes the connection on a [`Fault`], so the carrier
 //! replugs.
 #![forbid(unsafe_code)]
-#[cfg(unix)]
 mod channel;
-#[cfg(unix)]
 mod files;
 pub mod folders;
 pub mod image;
 mod session;
 mod vmport;
 
-#[cfg(unix)]
 pub use channel::{Channel, WeakChannel};
 pub use session::{Agent, Clipboard, ClipboardFetch, ClipboardRead, Fault, Policy, Ran, Session};
 pub use thufur_guest_protocol as protocol;

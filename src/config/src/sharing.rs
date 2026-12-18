@@ -50,17 +50,4 @@ pub fn name_key(name: &str) -> String {
     name.nfc().flat_map(char::to_uppercase).collect()
 }
 
-pub fn valid_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    !name.is_empty()
-        && name.encode_utf16().count() <= 255
-        && !name.ends_with(['.', ' '])
-        && !matches!(name, "." | "..")
-        && !name
-            .chars()
-            .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
-        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        && !(stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
-}
+pub use thufur_platform::valid_name;

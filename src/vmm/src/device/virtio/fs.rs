@@ -15,12 +15,12 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex, MutexGuard, Weak},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use thufur_platform::LocalStream;
 use thufur_vmm_protocol::{
     self as protocol, FileEntry, FileError, FileRelay, FileReply, FileRequest, MAX_ENTRIES,
     MAX_FILE_BYTES, SharedFolder,
@@ -246,7 +246,7 @@ fn join(parent: &str, name: &str) -> String {
 /// connected again when it is needed and was lost.
 struct Client {
     path: Option<PathBuf>,
-    stream: Option<UnixStream>,
+    stream: Option<LocalStream>,
     next: u32,
 }
 
@@ -254,7 +254,7 @@ impl Client {
     /// The session's answer, or `None` without a session.
     fn ask(&mut self, request: FileRequest) -> Option<std::result::Result<FileReply, FileError>> {
         if self.stream.is_none() {
-            let stream = UnixStream::connect(self.path.as_ref()?).ok()?;
+            let stream = LocalStream::connect(self.path.as_ref()?).ok()?;
             stream.set_read_timeout(Some(ANSWER)).ok()?;
             stream.set_write_timeout(Some(ANSWER)).ok()?;
             self.stream = Some(stream);

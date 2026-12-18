@@ -1,0 +1,142 @@
+//! Host operations shared by the VMM and its front ends.
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::*;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+/// Flushes a complete new file before it replaces the old one. The temporary
+/// file is always new, since an existing one could link to an unrelated file.
+pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let nonce = getrandom::u64().map_err(io::Error::other)?;
+    let staged = path.with_file_name(format!(".{nonce:016x}.tmp"));
+    let mut file = fs::File::create_new(&staged)?;
+    let written = file.write_all(contents).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| rename(&staged, path));
+    if result.is_err() {
+        let _ = fs::remove_file(staged);
+    }
+    result
+}
+
+pub struct SocketFile {
+    path: PathBuf,
+    id: Option<FileId>,
+}
+
+impl SocketFile {
+    pub fn bound(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            id: identity(path),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for SocketFile {
+    fn drop(&mut self) {
+        // Another run may have bound a new socket at this path.
+        if self.id.is_some() && identity(&self.path) == self.id && is_socket(&self.path) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub fn listen(path: &Path) -> io::Result<LocalListener> {
+    listen_with(
+        path,
+        |p| LocalListener::bind(p),
+        |p| LocalStream::connect(p),
+    )
+}
+
+pub fn listen_with(
+    path: &Path,
+    bind: impl Fn(&Path) -> io::Result<LocalListener>,
+    connect: impl FnOnce(&Path) -> io::Result<LocalStream>,
+) -> io::Result<LocalListener> {
+    match bind(path) {
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            // A regular file can also refuse a connection.
+            let id = identity(path);
+            if id.is_none()
+                || !is_socket(path)
+                || !connect(path).is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+                || identity(path) != id
+            {
+                return Err(error);
+            }
+            fs::remove_file(path)?;
+            bind(path)
+        }
+        result => result,
+    }
+}
+
+#[test]
+fn only_a_stale_socket_can_be_replaced() {
+    let path = socket_directory()
+        .unwrap()
+        .join(format!("thufur-{}.sock", std::process::id()));
+    fs::File::create_new(&path).unwrap();
+    assert!(listen(&path).is_err());
+    fs::remove_file(&path).unwrap();
+
+    let listener = listen(&path).unwrap();
+    let first = SocketFile::bound(&path);
+    assert!(listen(&path).is_err());
+    drop(listener);
+    let next = listen(&path).unwrap();
+    let second = SocketFile::bound(&path);
+    drop(first);
+    assert!(LocalStream::connect(&path).is_ok());
+    drop(next);
+    drop(second);
+    assert!(!path.exists());
+}
+
+pub fn disconnect(stream: &LocalStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    #[cfg(windows)]
+    windows::cancel(stream);
+}
+
+/// Whether Windows takes `name` as a file name. Guests on every host see
+/// shared names, and bundles on Windows hold them.
+pub fn valid_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    !name.is_empty()
+        && name.encode_utf16().count() <= 255
+        && !name.ends_with(['.', ' '])
+        && !matches!(name, "." | "..")
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
+        && !matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        && !port.is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
+}

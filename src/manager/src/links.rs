@@ -50,11 +50,7 @@ impl Links {
     }
 
     fn save(&self) -> Result<(), String> {
-        let staged = self.file.with_extension("json.new");
         let bytes = serde_json::to_vec_pretty(&self.paths).map_err(|e| e.to_string())?;
-        let mut file = fs::File::create(&staged).map_err(|e| e.to_string())?;
-        std::io::Write::write_all(&mut file, &bytes).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        thufur_config::bundle::rename(&staged, &self.file).map_err(|e| e.to_string())
+        thufur_platform::replace_file(&self.file, &bytes).map_err(|e| e.to_string())
     }
 }

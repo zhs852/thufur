@@ -13,6 +13,7 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 | `src/config` | `thufur-config` | The machine format both front ends share: `config.toml`, its defaults and validation, and the bundle's layout |
 | `src/mcp` | `thufur-mcp` | The Model Context Protocol server for agents, shared by `thufur mcp` and the app |
 | `src/vmm` | `thufur-vmm` | The VMM library: machines, devices, Hypervisor.framework, KVM and the host services |
+| `src/vmm/platform` | `thufur-platform` | Host files, locks and local sockets, shared by the VMM and its front ends |
 | `src/vmm/protocol` | `thufur-vmm-protocol` | The control protocol between the manager and a worker |
 | `src/vmm/translator` | `thufur-translator` | The guest-independent translator: IR, passes, code generation, translation cache and software TLB |
 | `src/vmm/translator/x86` | `thufur-x86` | The x86 frontend: decoding, lowering to IR, paging, system state, x87 and SSE |

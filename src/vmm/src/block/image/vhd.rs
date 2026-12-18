@@ -2,7 +2,8 @@
 //! the disk followed by a 512-byte footer; a dynamic one adds a block table
 //! whose blocks each start with a bitmap of the sectors that hold data.
 use super::{Source, be32, be64, invalid, read_vec, split, unsupported};
-use std::{fs::File, io, os::unix::fs::FileExt};
+use std::{fs::File, io};
+use thufur_platform::FileExt;
 
 pub const MAGIC: &[u8] = b"conectix";
 const FIXED: u32 = 2;

@@ -11,13 +11,10 @@ use crate::{
     MachineView, Manager, Request,
     display::{Frame, Snapshot},
 };
-use rustix::event::{PollFd, PollFlags, Timespec};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
     io::BufReader,
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Weak,
@@ -28,12 +25,13 @@ use std::{
 };
 use thufur_guest::protocol::message::{Answer, Exit, Query};
 use thufur_mcp::{Tools, text};
+use thufur_platform::{LocalStream, SocketFile, disconnect};
 use uuid::Uuid;
 
 const DISCONNECTED: &str = "The app disconnected this server.";
 
 struct Listener {
-    socket: PathBuf,
+    socket: SocketFile,
     stopping: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
@@ -44,7 +42,7 @@ struct Connection {
     /// The machines this agent holds, by their run's process, so a claim
     /// lapses when that run ends.
     machines: BTreeMap<Uuid, u32>,
-    stream: UnixStream,
+    stream: LocalStream,
 }
 
 /// A machine's run that an agent started, kept while the run lasts however
@@ -67,7 +65,12 @@ pub struct Agents {
 
 impl Agents {
     pub fn set(&mut self, manager: &Arc<Manager>, socket: Option<PathBuf>) -> Result<(), String> {
-        if self.listener.as_ref().map(|listener| &listener.socket) == socket.as_ref() {
+        if self
+            .listener
+            .as_ref()
+            .map(|listener| listener.socket.path())
+            == socket.as_deref()
+        {
             return Ok(());
         }
         self.stop();
@@ -86,7 +89,7 @@ impl Agents {
             }
         });
         self.listener = Some(Listener {
-            socket,
+            socket: SocketFile::bound(&socket),
             stopping,
             thread,
         });
@@ -144,12 +147,11 @@ impl Agents {
         if let Some(listener) = self.listener.take() {
             listener.stopping.store(true, Ordering::Release);
             // Wake the accepting thread, which then sees the flag.
-            let _ = thufur_mcp::socket::connect(&listener.socket);
+            let _ = thufur_mcp::socket::connect(listener.socket.path());
             let _ = listener.thread.join();
-            let _ = fs::remove_file(&listener.socket);
         }
         for connection in self.connections.lock().unwrap().drain(..) {
-            let _ = connection.stream.shutdown(std::net::Shutdown::Both);
+            disconnect(&connection.stream);
         }
     }
 }
@@ -167,23 +169,7 @@ fn end(connections: &Mutex<Vec<Connection>>, id: Uuid) {
         .iter()
         .position(|connection| connection.id == id)
     {
-        let _ = connections
-            .remove(index)
-            .stream
-            .shutdown(std::net::Shutdown::Both);
-    }
-}
-
-/// Whether the client closed its end altogether, as its process's end does,
-/// rather than only stopped writing, after which it still reads answers.
-/// macOS reports HUP with OUT on a half-close. Linux reports HUP only
-/// on a full close, even when it also reports OUT.
-fn gone(stream: &UnixStream) -> bool {
-    let mut fds = [PollFd::new(stream, PollFlags::OUT)];
-    rustix::event::poll(&mut fds, Some(&Timespec::default())).is_ok() && {
-        let events = fds[0].revents();
-        events.contains(PollFlags::HUP)
-            && (cfg!(target_os = "linux") || !events.contains(PollFlags::OUT))
+        disconnect(&connections.remove(index).stream);
     }
 }
 
@@ -193,7 +179,7 @@ fn watch(manager: Weak<Manager>, connections: Connections, id: Uuid) {
     loop {
         thread::sleep(Duration::from_secs(1));
         let gone = match connections.lock().unwrap().iter().find(|c| c.id == id) {
-            Some(connection) => gone(&connection.stream),
+            Some(connection) => thufur_platform::peer_gone(&connection.stream),
             None => return,
         };
         if gone {
@@ -206,7 +192,12 @@ fn watch(manager: Weak<Manager>, connections: Connections, id: Uuid) {
     }
 }
 
-fn accept(stream: UnixStream, manager: &Weak<Manager>, connections: &Connections, starts: &Starts) {
+fn accept(
+    stream: LocalStream,
+    manager: &Weak<Manager>,
+    connections: &Connections,
+    starts: &Starts,
+) {
     let Ok(writer) = stream.try_clone() else {
         return;
     };
@@ -697,14 +688,16 @@ fn pretty(value: &impl serde::Serialize) -> Result<Vec<Value>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::Shutdown, os::unix::net::UnixStream};
+    use std::{io::Write, net::Shutdown};
+    use thufur_platform::{LocalStream, peer_gone};
 
     #[test]
     fn a_client_that_only_stops_writing_is_not_gone() {
-        let (app, client) = UnixStream::pair().unwrap();
+        let (app, client) = LocalStream::pair().unwrap();
         client.shutdown(Shutdown::Write).unwrap();
-        assert!(!super::gone(&app));
+        assert!(!peer_gone(&app));
+        (&app).write_all(b"reply").unwrap();
         drop(client);
-        assert!(super::gone(&app));
+        assert!(peer_gone(&app));
     }
 }

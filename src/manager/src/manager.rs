@@ -71,7 +71,7 @@ pub struct Manager {
     pub(crate) session_handles: SessionHandles,
     unavailable: Mutex<Vec<UnavailableMachine>>,
     links: Mutex<Links>,
-    _library_lock: fs::File,
+    _library_lock: thufur_platform::DirectoryLock,
     pub(crate) updates: crate::updates::Channels,
     /// The manager itself, for a session that starts its machine again.
     this: Weak<Manager>,
@@ -134,7 +134,7 @@ impl Vm {
         }
         let machine = self.machine();
         let metadata = fs::symlink_metadata(&machine.path).map_err(|e| e.to_string())?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        if !metadata.is_dir() || thufur_platform::linked(&metadata) {
             return Err("VM package must be an owned directory without a symlink.".into());
         }
         let store = logs::Store::new(machine.path.join("Logs"), logs::VM_LIMIT)?;
@@ -942,7 +942,7 @@ impl Manager {
         };
         let lock = storage::lock(&machine.path)?;
         let mut kept = None;
-        match fs::rename(&machine.path, &target) {
+        match thufur_platform::move_path(&machine.path, &target) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
                 let staging = target.with_file_name(format!(".import-{id}"));

@@ -7,10 +7,11 @@
 use crate::Config;
 use std::{
     collections::HashSet,
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs::{self, File},
+    io::Read,
     path::{Path, PathBuf},
 };
+pub use thufur_platform::{rename, sync_directory, sync_parents};
 use thufur_vmm_protocol::{Floppy, FloppyDrive, FloppyMedia};
 use uuid::Uuid;
 
@@ -43,18 +44,13 @@ pub const UNCOMMITTED_STATE: [&str; 4] = [
 /// The TPM's permanent state, in `Firmware`.
 const TPM_STATE: &str = "Firmware/TPM/permall";
 
-pub fn lock(path: &Path) -> Result<File, String> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path.join(".lock"))
-        .map_err(|e| e.to_string())?;
-    file.try_lock().map_err(|_| {
-        "This virtual machine is already in use by another session or application.".to_string()
-    })?;
-    Ok(file)
+pub fn lock(path: &Path) -> Result<thufur_platform::DirectoryLock, String> {
+    thufur_platform::lock_directory(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::WouldBlock => {
+            "This virtual machine is already in use by another session or application.".into()
+        }
+        _ => error.to_string(),
+    })
 }
 
 pub fn read_config(path: &Path) -> Result<Config, String> {
@@ -96,7 +92,9 @@ fn parse_config(text: &str) -> Result<(Config, Vec<String>), String> {
 }
 
 pub fn write_config(path: &Path, config: &Config) -> Result<(), String> {
-    replace_config(path, &config_toml(path, config)?)
+    let text = config_toml(path, config)?;
+    thufur_platform::replace_file(&path.join("config.toml"), text.as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 /// `config` as the text of the bundle's `config.toml`. Where a value is
@@ -197,56 +195,11 @@ fn same(a: &toml_edit::Item, b: &toml_edit::Item) -> bool {
     value(a).is_some_and(|a| Some(a) == value(b))
 }
 
-/// Puts `text` in place of the bundle's `config.toml` at once.
-fn replace_config(path: &Path, text: &str) -> Result<(), String> {
-    let temporary = path.join(format!(".config-{}.toml", Uuid::new_v4()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .map_err(|e| e.to_string())?;
-        file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        rename(&temporary, &path.join("config.toml")).map_err(|e| e.to_string())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
-}
-
-/// Renames `from` to `to` and syncs the directories that hold them, so that
-/// the new name survives a power loss.
-pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::rename(from, to)?;
-    sync_parents(from, to)
-}
-
-/// Syncs the directories that hold `from` and `to` after a rename between
-/// them.
-pub fn sync_parents(from: &Path, to: &Path) -> std::io::Result<()> {
-    let parent = |path: &Path| match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
-        _ => PathBuf::from("."),
-    };
-    let (from, to) = (parent(from), parent(to));
-    sync_directory(&to)?;
-    if from != to {
-        sync_directory(&from)?;
-    }
-    Ok(())
-}
-
-pub fn sync_directory(path: &Path) -> std::io::Result<()> {
-    File::open(path)?.sync_all()
-}
-
 pub fn owned_file(package: &Path, name: &str) -> Result<PathBuf, String> {
     let root = fs::canonicalize(package).map_err(|e| e.to_string())?;
     let file = root.join(name);
     let metadata = fs::symlink_metadata(&file).map_err(|e| format!("{name}: {e}"))?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
+    if !metadata.is_file() || thufur_platform::linked(&metadata) {
         return Err(format!(
             "{name} must be a regular file owned by the VM package."
         ));
@@ -256,29 +209,32 @@ pub fn owned_file(package: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// The file `name` in the bundle's `directory`, both owned by it.
 pub fn owned_in(package: &Path, directory: &str, name: &str) -> Result<PathBuf, String> {
-    let folder = package.join(directory);
-    let metadata = fs::symlink_metadata(&folder).map_err(|e| format!("{directory}: {e}"))?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err(format!(
-            "{directory} must be an owned directory without a symlink."
-        ));
-    }
+    let folder = existing_folder(package, directory)?
+        .ok_or_else(|| format!("Missing {directory} in the VM package."))?;
     owned_file(&folder, name)
 }
 
-pub fn folder(package: &Path, directory: &str) -> Result<PathBuf, String> {
+pub fn existing_folder(package: &Path, directory: &str) -> Result<Option<PathBuf>, String> {
     let folder = package.join(directory);
     match fs::symlink_metadata(&folder) {
-        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => Ok(folder),
+        Ok(metadata) if metadata.is_dir() && !thufur_platform::linked(&metadata) => {
+            Ok(Some(folder))
+        }
         Ok(_) => Err(format!(
             "{directory} must be an owned directory without a symlink."
         )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-            Ok(folder)
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
+}
+
+pub fn folder(package: &Path, directory: &str) -> Result<PathBuf, String> {
+    if let Some(folder) = existing_folder(package, directory)? {
+        return Ok(folder);
+    }
+    let folder = package.join(directory);
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    Ok(folder)
 }
 
 pub fn image(package: &Path, name: &str) -> Result<PathBuf, String> {
@@ -423,12 +379,15 @@ pub fn to_toml(config: &Config) -> Result<String, String> {
 
 /// A private directory for a running machine's sockets and temporary files,
 /// short enough for Unix socket paths when TMPDIR is containerized.
-#[cfg(unix)]
 pub fn runtime_directory() -> Result<PathBuf, String> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-    let runtime = std::env::temp_dir().join(format!("{:016x}", Uuid::new_v4().as_u128() as u64));
+    let runtime = thufur_platform::socket_directory()
+        .map_err(|e| e.to_string())?
+        .join(format!("{:016x}", Uuid::new_v4().as_u128() as u64));
     fs::create_dir(&runtime).map_err(|e| e.to_string())?;
     // Limit local passwordless sockets and temporary files to this user.
+    #[cfg(unix)]
     fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).map_err(|e| {
         let _ = fs::remove_dir(&runtime);
         e.to_string()

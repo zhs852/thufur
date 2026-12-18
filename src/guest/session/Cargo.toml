@@ -7,10 +7,11 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 thufur-guest-protocol = { path = "../protocol" }
+thufur-platform = { path = "../../vmm/platform" }
 thufur-vmm-protocol = { path = "../../vmm/protocol" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.5", features = ["event", "fs"] }
+rustix = { version = "1.1.5", features = ["fs"] }
 
 [lints]
 workspace = true

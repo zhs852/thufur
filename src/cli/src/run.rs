@@ -24,6 +24,7 @@ use std::{
     thread,
 };
 use thufur_guest::{Policy, protocol::message::FirmwareSetting};
+use thufur_platform::SocketFile;
 use thufur_vmm::{
     control,
     exec::arm::Host,
@@ -38,31 +39,6 @@ fn frontend() -> control::Frontend {
     control::Frontend {
         adapters: Some(Arc::new(thufur_svga_adapter::Adapters)),
         ..Default::default()
-    }
-}
-
-struct Removal(PathBuf);
-
-impl Drop for Removal {
-    fn drop(&mut self) {
-        tools::remove(&self.0);
-    }
-}
-
-struct Unlink(Option<PathBuf>);
-
-impl Unlink {
-    fn of(monitor: &Option<Monitor>) -> Self {
-        let socket = monitor.as_ref().and_then(Monitor::socket);
-        Self(socket.map(Path::to_path_buf))
-    }
-}
-
-impl Drop for Unlink {
-    fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
     }
 }
 
@@ -258,9 +234,7 @@ fn run_once(
     // The machine runs until its requests end; this sender keeps them open.
     let (sender, requests) = mpsc::channel();
     quit_on_signals(sender.clone());
-    let _socket = Unlink::of(&monitor);
     let serial = serial.map(|at| serial::open(&at, &monitor)).transpose()?;
-    let _serial_socket = Unlink(serial.as_ref().and_then(|serial| serial.socket.clone()));
     let port = serial.as_ref().map(|serial| Arc::clone(&serial.port));
     let input = Arc::new(window::Input::new(sender.clone()));
     let display = opened.start.machine.devices.iter().any(|device| {
@@ -273,7 +247,7 @@ fn run_once(
         input.viewport(protocol::VIEWPORT.0, protocol::VIEWPORT.1);
     }
     let session = Arc::new(OnceLock::new());
-    let (events, said): (control::Events, tools::Report) = match monitor {
+    let (events, said): (control::Events, tools::Report) = match &monitor {
         Some(monitor) => {
             let (answer, said) = monitor::serve(monitor, sender.clone(), Arc::clone(&session))?;
             let events = Arc::new(move |event| match event {
@@ -285,6 +259,7 @@ fn run_once(
         }
         None => (Arc::new(|event| report(&event)), Arc::new(|_| {})),
     };
+    let _socket = monitor.as_ref().and_then(Monitor::socket);
     // A removable disk the guest ejected leaves the bundle, as in the app,
     // unless the run leaves the bundle as it was.
     let events: control::Events = if discard {
@@ -352,13 +327,13 @@ fn run_once(
     if let Some(socket) = own.as_ref().filter(|_| guest_tools) {
         opened.start.machine.tools = Some(socket.clone());
     }
-    let _cleanup = own.map(Removal);
+    let _cleanup = own.as_deref().map(SocketFile::bound);
     let mut _vmport_cleanup = None;
     if let (Some(port), Some(tools)) = (&mut opened.start.machine.vmport, session.get()) {
-        let socket = tools::vmport_socket();
+        let socket = tools::socket("vmport")?;
         tools.serve_vmport(&socket)?;
         port.session = Some(socket.clone());
-        _vmport_cleanup = Some(Removal(socket));
+        _vmport_cleanup = Some(SocketFile::bound(&socket));
     }
     let mut _files_cleanup = None;
     let folder = (opened.start.machine.devices.iter_mut()).find_map(|device| match device {
@@ -366,10 +341,10 @@ fn run_once(
         _ => None,
     });
     if let (Some(folder), Some(tools)) = (folder, session.get()) {
-        let socket = tools::files_socket();
+        let socket = tools::socket("files")?;
         tools.serve_files(&socket)?;
         folder.session = Some(socket.clone());
-        _files_cleanup = Some(Removal(socket));
+        _files_cleanup = Some(SocketFile::bound(&socket));
     }
     let start = opened.start.clone();
     let refusing = Arc::clone(&events);
@@ -474,11 +449,11 @@ pub fn flat(
     // The machine runs until its requests end; this sender keeps them open.
     let (sender, requests) = mpsc::channel();
     quit_on_signals(sender.clone());
-    let _socket = Unlink::of(&monitor);
-    let events: control::Events = match monitor {
+    let events: control::Events = match &monitor {
         Some(monitor) => monitor::serve(monitor, sender.clone(), Arc::default())?.0,
         None => Arc::new(|event| report(&event)),
     };
+    let _socket = monitor.as_ref().and_then(Monitor::socket);
     let console: control::Log = Arc::new(|| Box::new(io::stdout()));
     result(control::serve(
         start,

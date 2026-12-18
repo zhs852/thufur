@@ -7,10 +7,13 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
-libc = "0.2"
-rustix = { version = "1.1.5", features = ["net", "process"] }
 serde_json = "1"
 thufur-vmm-protocol = { path = "../vmm/protocol" }
+thufur-platform = { path = "../vmm/platform" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1.1.5", features = ["net", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }

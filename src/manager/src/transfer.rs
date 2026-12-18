@@ -1,12 +1,10 @@
 //! A copy or an import that can take minutes: how far it is, and the user's
 //! word to stop it.
 use crate::Updates;
-use rustix::fs::SeekFrom;
 use serde::Serialize;
 use std::{
     fs::{self, File},
     io,
-    os::unix::fs::FileExt,
     path::Path,
     process::{Child, Command, Output, Stdio},
     sync::{
@@ -14,6 +12,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
+use thufur_platform::{FileExt, create_sparse, data_range};
 
 pub const CANCELLED: &str = "The operation was cancelled.";
 
@@ -107,27 +106,18 @@ impl Transfer {
         let source = File::open(from).map_err(text)?;
         let metadata = source.metadata().map_err(text)?;
         let size = metadata.len();
-        #[cfg(target_os = "macos")]
-        if rustix::fs::fclonefileat(
-            &source,
-            rustix::fs::CWD,
-            to,
-            rustix::fs::CloneFlags::empty(),
-        )
-        .is_ok()
-        {
-            return self.advance(size);
+        if thufur_platform::clone_file(&source, to).is_ok() {
+            self.advance(size)?;
+        } else {
+            let target = create_sparse(to).map_err(text)?;
+            self.pieces(&source, &target, size)?;
         }
-        let target = File::create_new(to).map_err(text)?;
-        #[cfg(target_os = "linux")]
-        if rustix::fs::ioctl_ficlone(&target, &source).is_ok() {
-            target
-                .set_permissions(metadata.permissions())
-                .map_err(text)?;
-            return self.advance(size);
+        let permissions = metadata.permissions();
+        if permissions.readonly() {
+            // Not every host can flush it once it is read-only.
+            thufur_platform::sync_file(to).map_err(text)?;
         }
-        self.pieces(&source, &target, size)?;
-        target.set_permissions(metadata.permissions()).map_err(text)
+        fs::set_permissions(to, permissions).map_err(text)
     }
 
     /// Fills the new file `target` with `source`'s `size` bytes, leaving
@@ -138,15 +128,7 @@ impl Transfer {
         let mut piece = vec![0; 4 << 20];
         let mut at = 0;
         while at < size {
-            // A volume that tells no holes holds data to the end.
-            let (data, hole) = match rustix::fs::seek(source, SeekFrom::Data(at)) {
-                Ok(data) => (
-                    data,
-                    rustix::fs::seek(source, SeekFrom::Hole(data)).unwrap_or(size),
-                ),
-                Err(rustix::io::Errno::NXIO) => (size, size),
-                Err(_) => (at, size),
-            };
+            let (data, hole) = data_range(source, at, size);
             self.advance(data - at)?;
             at = data;
             while at < hole {
@@ -213,14 +195,14 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let (from, to) = (folder.join("from"), folder.join("to"));
         let size = 9 << 20;
-        let source = File::create_new(&from).unwrap();
+        let source = create_sparse(&from).unwrap();
         source.set_len(size).unwrap();
         source.write_all_at(b"head", 0).unwrap();
         source.write_all_at(b"tail", size - 4).unwrap();
         let source = File::open(&from).unwrap();
         let transfer = Transfer::default();
         transfer.expect(size);
-        let target = File::create_new(&to).unwrap();
+        let target = create_sparse(&to).unwrap();
         transfer.pieces(&source, &target, size).unwrap();
         assert!(fs::read(&from).unwrap() == fs::read(&to).unwrap());
         assert_eq!(transfer.progress().done, size);

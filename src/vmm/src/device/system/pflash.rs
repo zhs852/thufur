@@ -15,9 +15,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    os::unix::fs::FileExt,
     sync::{Arc, Mutex},
 };
+use thufur_platform::FileExt;
 
 /// A bank's erase block and its width in bytes.
 #[derive(Clone, Copy)]

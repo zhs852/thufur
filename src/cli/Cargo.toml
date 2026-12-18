@@ -8,8 +8,6 @@ license = "Apache-2.0"
 [dependencies]
 clap = { version = "4", features = ["derive", "string"] }
 clap_complete = "4"
-libc = "0.2"
-rustix = { version = "1.1.5", features = ["fs", "process", "termios"] }
 serde_json = "1"
 thufur-config = { path = "../config" }
 thufur-desktop = { path = "../guest/desktop" }
@@ -19,7 +17,15 @@ thufur-network = { path = "../network" }
 thufur-svga = { path = "../graphics/svga" }
 thufur-svga-adapter = { path = "../graphics/adapter" }
 thufur-vmm = { path = "../vmm" }
+thufur-platform = { path = "../vmm/platform" }
 thufur-vmm-protocol = { path = "../vmm/protocol" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1.1.5", features = ["process", "termios"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }

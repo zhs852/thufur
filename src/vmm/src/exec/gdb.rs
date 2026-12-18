@@ -8,14 +8,12 @@
 //! read through the stopped vCPU's own translation.
 use super::{Stopper, x86::X86Vm};
 use crate::{Error, Result};
-use mio::{Events, Interest, Poll, Token, Waker, unix::SourceFd};
+use mio::{Events, Interest, Poll, Token, Waker, event::Source};
 use std::{
     collections::VecDeque,
     fmt::Write as _,
     io::{self, Read, Write},
     net::TcpListener,
-    os::fd::AsRawFd,
-    os::unix::net::UnixListener,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -212,8 +210,8 @@ impl Drop for Debugger {
     }
 }
 
-trait Stream: Read + Write + AsRawFd + Send {}
-impl<S: Read + Write + AsRawFd + Send> Stream for S {}
+trait Stream: Read + Write + Source + Send {}
+impl<S: Read + Write + Source + Send> Stream for S {}
 
 /// Serves the debugger connecting at `address` on a thread of its own.
 pub(super) fn serve<T: Target>(address: &str, debugger: Arc<Debugger>, vm: Arc<T>) -> Result<()> {
@@ -222,36 +220,38 @@ pub(super) fn serve<T: Target>(address: &str, debugger: Arc<Debugger>, vm: Arc<T
     let _ = debugger
         .waker
         .set(Waker::new(poll.registry(), Token(0)).map_err(failed)?);
-    let register = |fd| {
+    let register = |listener: &mut dyn Source| {
         poll.registry()
-            .register(&mut SourceFd(&fd), Token(1), Interest::READABLE)
+            .register(listener, Token(1), Interest::READABLE)
             .map_err(failed)
     };
     let accept: Box<dyn FnMut() -> io::Result<Box<dyn Stream>> + Send> =
         if let Some(address) = address.strip_prefix("tcp:") {
             let listener = TcpListener::bind(address).map_err(failed)?;
             listener.set_nonblocking(true).map_err(failed)?;
-            register(listener.as_raw_fd())?;
+            let mut listener = mio::net::TcpListener::from_std(listener);
+            register(&mut listener)?;
             Box::new(move || {
                 let stream = listener.accept()?.0;
-                stream.set_nonblocking(true)?;
                 stream.set_nodelay(true)?;
                 Ok(Box::new(stream))
             })
-        } else if let Some(path) = address.strip_prefix("unix:") {
-            // A reset's previous machine leaves its path behind.
-            let _ = std::fs::remove_file(path);
-            let listener = UnixListener::bind(path).map_err(failed)?;
-            listener.set_nonblocking(true).map_err(failed)?;
-            register(listener.as_raw_fd())?;
-            Box::new(move || {
-                let stream = listener.accept()?.0;
-                stream.set_nonblocking(true)?;
-                Ok(Box::new(stream))
-            })
         } else {
+            #[cfg(unix)]
+            if let Some(path) = address.strip_prefix("unix:") {
+                // A reset's previous machine leaves its path behind.
+                let _ = std::fs::remove_file(path);
+                let mut listener = mio::net::UnixListener::bind(path).map_err(failed)?;
+                register(&mut listener)?;
+                Box::new(move || Ok(Box::new(listener.accept()?.0) as Box<dyn Stream>))
+            } else {
+                return Err(Error::Config(format!(
+                    "expected tcp:ADDRESS or unix:PATH, got {address}"
+                )));
+            }
+            #[cfg(windows)]
             return Err(Error::Config(format!(
-                "not a debugger address: {address}; use tcp:ADDRESS or unix:PATH"
+                "expected tcp:ADDRESS, got {address}"
             )));
         };
     let mut accept = accept;
@@ -262,7 +262,7 @@ pub(super) fn serve<T: Target>(address: &str, debugger: Arc<Debugger>, vm: Arc<T
     thread::spawn(move || {
         let mut events = Events::with_capacity(3);
         while let Some(vm) = machine.upgrade() {
-            let stream = match accept() {
+            let mut stream = match accept() {
                 Ok(stream) => stream,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     drop(vm);
@@ -278,11 +278,7 @@ pub(super) fn serve<T: Target>(address: &str, debugger: Arc<Debugger>, vm: Arc<T
             };
             if poll
                 .registry()
-                .register(
-                    &mut SourceFd(&stream.as_raw_fd()),
-                    Token(2),
-                    Interest::READABLE,
-                )
+                .register(&mut *stream, Token(2), Interest::READABLE)
                 .is_err()
             {
                 continue;

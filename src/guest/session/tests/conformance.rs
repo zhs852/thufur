@@ -384,13 +384,14 @@ impl thufur_guest::Desktop for Panicking {
 
 #[test]
 fn a_panic_ends_its_connection_and_the_next_one_is_served() {
-    use std::{io::Read, io::Write, os::unix::net::UnixStream, time::Duration};
+    use std::{io::Read, io::Write, time::Duration};
+    use thufur_platform::LocalStream;
     let socket = std::env::temp_dir().join(format!("thufur-panic-{}.sock", std::process::id()));
     let channel = thufur_guest::Channel::listen(&socket, Panicking::default(), BOTH).unwrap();
     let mut said = Vec::new();
     hello(Vec::new()).encode(&mut said).unwrap();
     let serve = || {
-        let mut stream = UnixStream::connect(&socket).unwrap();
+        let mut stream = LocalStream::connect(&socket).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();

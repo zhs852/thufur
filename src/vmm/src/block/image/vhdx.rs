@@ -3,7 +3,8 @@
 //! allocation table and the metadata; the table interleaves one sector
 //! bitmap entry, unused without a parent, after each chunk of blocks.
 use super::{Source, crc32c, invalid, le16, le32, le64, read_vec, split, unsupported};
-use std::{fs::File, io, os::unix::fs::FileExt};
+use std::{fs::File, io};
+use thufur_platform::FileExt;
 
 pub const MAGIC: &[u8] = b"vhdxfile";
 const KIB: u64 = 1024;

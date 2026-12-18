@@ -18,7 +18,6 @@ use crate::{
 };
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, Weak,
@@ -27,6 +26,7 @@ use std::{
     thread,
     time::Duration,
 };
+use thufur_platform::LocalStream;
 
 /// Thufur's own vendor number, the display adapter's on PCI, for a device no
 /// bus ever carries; the agent's Linux carrier names the same pair and the
@@ -118,7 +118,7 @@ pub struct Carrier {
     changed: Condvar,
     wake: Mutex<Option<Wake>>,
     /// The current connection, shut down when the carrier goes.
-    stream: Mutex<Option<UnixStream>>,
+    stream: Mutex<Option<LocalStream>>,
     /// The machine ended; the carrier connects no more.
     stopped: AtomicBool,
 }
@@ -183,7 +183,7 @@ impl Carrier {
         self.lock().broken = true;
         self.changed.notify_all();
         if let Some(stream) = &*self.stream.lock().unwrap() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            thufur_platform::disconnect(stream);
         }
     }
 
@@ -231,7 +231,7 @@ impl Carrier {
 impl Drop for Carrier {
     fn drop(&mut self) {
         if let Some(stream) = &*self.stream.lock().unwrap() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            thufur_platform::disconnect(stream);
         }
     }
 }
@@ -257,7 +257,7 @@ fn connections(this: Weak<Carrier>) {
             if carrier.stopped.load(Ordering::SeqCst) {
                 return;
             }
-            match UnixStream::connect(&carrier.socket) {
+            match LocalStream::connect(&carrier.socket) {
                 Ok(stream) => break stream,
                 Err(_) => {
                     drop(carrier);
@@ -283,7 +283,7 @@ fn connections(this: Weak<Carrier>) {
             return;
         };
         if let Some(stream) = carrier.stream.lock().unwrap().take() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            thufur_platform::disconnect(&stream);
         }
         carrier.changed.notify_all();
         drop(carrier);
@@ -298,7 +298,7 @@ fn connections(this: Weak<Carrier>) {
 }
 
 /// Moves the session's bytes to bulk IN, one transfer at a time.
-fn read(this: Weak<Carrier>, mut stream: UnixStream) {
+fn read(this: Weak<Carrier>, mut stream: LocalStream) {
     let mut buffer = vec![0; TRANSFER];
     loop {
         let read = match stream.read(&mut buffer) {

@@ -6,6 +6,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+thufur-platform = { path = "../vmm/platform" }
 thufur-vmm-protocol = { path = "../vmm/protocol" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

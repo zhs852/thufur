@@ -8,7 +8,8 @@ mod vhdx;
 mod vmdk;
 
 use super::{Block, Raw, qcow2::Qcow2};
-use std::{fs::File, io, os::unix::fs::FileExt, path::Path};
+use std::{fs::File, io, path::Path};
+use thufur_platform::FileExt;
 
 /// Opens `path` for import, recognizing its format from its contents.
 pub fn open(path: &Path) -> io::Result<Box<dyn Block>> {

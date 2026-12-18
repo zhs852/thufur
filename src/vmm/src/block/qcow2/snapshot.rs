@@ -10,9 +10,9 @@ use crate::host::file;
 use std::{
     fs::File,
     io,
-    os::unix::fs::FileExt,
     time::{SystemTime, UNIX_EPOCH},
 };
+use thufur_platform::FileExt;
 
 /// The most snapshots and table bytes an image may have.
 const MAX_SNAPSHOTS: u32 = 65536;

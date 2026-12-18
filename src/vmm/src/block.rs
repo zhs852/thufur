@@ -8,10 +8,10 @@ use qcow2::Qcow2;
 use std::{
     fs::{self, File},
     io,
-    os::unix::fs::FileExt,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
+use thufur_platform::FileExt;
 
 /// Opens a qcow2 image, or any other file as raw.
 pub fn open(path: &Path, read_only: bool) -> io::Result<Box<dyn Block>> {
@@ -153,7 +153,7 @@ pub fn convert(
     let layout = qcow2::Layout::default();
     let cluster = 1 << layout.cluster_bits;
     let (qcow2, raw) = if format == Format::Raw {
-        File::create_new(path)?.set_len(size)?;
+        file::create_sparse(path)?.set_len(size)?;
         (None, Some(Raw::open(path, false)?))
     } else {
         Qcow2::create(path, size.next_multiple_of(512), layout)?;

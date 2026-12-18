@@ -8,13 +8,13 @@ use std::{
     collections::HashMap,
     fs,
     io::{self, BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 use thufur_mcp::{Kind, Tools, text, tool};
+use thufur_platform::LocalStream;
 
 /// The time between a gesture's pointer states, so the guest sees each.
 const PACE: Duration = Duration::from_millis(20);
@@ -28,8 +28,8 @@ const INSTRUCTIONS: &str = "This server runs Thufur virtual machine bundles with
 struct Machine {
     child: Child,
     runtime: PathBuf,
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<LocalStream>,
+    writer: LocalStream,
     /// The size of its last screenshot, which clicks are given in.
     size: (u32, u32),
 }
@@ -88,7 +88,7 @@ fn app_socket() -> Option<PathBuf> {
 enum App {
     #[default]
     Unopened,
-    Open(BufReader<UnixStream>, UnixStream),
+    Open(BufReader<LocalStream>, LocalStream),
     Ended,
 }
 
@@ -575,7 +575,7 @@ fn start(path: &Path, restore: bool) -> Result<Machine, String> {
     };
     let deadline = Instant::now() + Duration::from_secs(30);
     let stream = loop {
-        if let Ok(stream) = UnixStream::connect(&socket) {
+        if let Ok(stream) = LocalStream::connect(&socket) {
             break stream;
         }
         if !matches!(child.try_wait(), Ok(None)) || Instant::now() > deadline {

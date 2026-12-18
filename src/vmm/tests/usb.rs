@@ -5,7 +5,6 @@ mod common;
 use common::Attached;
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixListener,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,6 +12,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use thufur_platform::LocalListener;
 use thufur_vmm::{
     clock::Clock,
     device::{
@@ -284,7 +284,7 @@ fn ehci_carries_the_guest_tools_carrier_at_high_speed() {
     // The carrier plugs itself in once its session connects.
     let socket = std::env::temp_dir().join(format!("thufur-ehci-{}.sock", std::process::id()));
     let _ = std::fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).unwrap();
+    let listener = LocalListener::bind(&socket).unwrap();
     let carrier = Carrier::new(socket.clone(), Arc::clone(&ehci), 0, Speed::High).unwrap();
     let (mut session, _) = listener.accept().unwrap();
     wait(|| read(PORT_0) == 0x1003);
@@ -701,7 +701,7 @@ fn request(
 fn the_carrier_moves_bytes_and_returns_on_each_connection() {
     let socket = std::env::temp_dir().join(format!("thufur-carrier-{}.sock", std::process::id()));
     let _ = std::fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).unwrap();
+    let listener = LocalListener::bind(&socket).unwrap();
     let plugs = Plugs::default();
     let device = Carrier::new(socket.clone(), plugs.clone(), 5, Speed::Super).unwrap();
     let (session, _) = listener.accept().unwrap();

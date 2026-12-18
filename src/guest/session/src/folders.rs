@@ -28,6 +28,9 @@ pub struct Item {
 impl Item {
     /// The host item at `path`, named as it is on the host.
     pub fn new(path: &Path, writable: bool) -> Option<Self> {
+        if !path.is_absolute() {
+            return None;
+        }
         Some(Self {
             name: path.file_name()?.to_str()?.to_owned(),
             path: path.to_path_buf(),
@@ -120,7 +123,6 @@ impl Server {
     }
 
     /// The first item's host path, which stands for the folder's top.
-    #[cfg(unix)]
     pub(crate) fn first(&self) -> Option<PathBuf> {
         self.items.first().map(|item| item.path.clone())
     }
@@ -128,7 +130,9 @@ impl Server {
     /// The item a path starts with and the host path it names, with no
     /// link anywhere below the item.
     pub(crate) fn resolve(&self, path: &str) -> Result<(&Item, PathBuf), FolderAnswer> {
-        if !tree::relative(path) {
+        if !tree::relative(path)
+            || cfg!(windows) && !path.split('/').all(thufur_platform::valid_name)
+        {
             return Err(FolderAnswer::NotFound);
         }
         let mut components = path.split('/');
@@ -140,12 +144,12 @@ impl Server {
             .ok_or(FolderAnswer::NotFound)?;
         let mut host = item.path.clone();
         for component in components {
-            if fs::symlink_metadata(&host).is_ok_and(|m| m.file_type().is_symlink()) {
+            if fs::symlink_metadata(&host).is_ok_and(|m| thufur_platform::linked(&m)) {
                 return Err(FolderAnswer::NotFound);
             }
             host.push(component);
         }
-        if fs::symlink_metadata(&host).is_ok_and(|m| m.file_type().is_symlink()) {
+        if fs::symlink_metadata(&host).is_ok_and(|m| thufur_platform::linked(&m)) {
             return Err(FolderAnswer::NotFound);
         }
         Ok((item, host))
@@ -295,6 +299,9 @@ impl Server {
 /// An entry for a host path, unless it is a link or neither file nor folder.
 fn entry(name: String, host: &Path) -> Option<Entry> {
     let metadata = fs::symlink_metadata(host).ok()?;
+    if thufur_platform::linked(&metadata) {
+        return None;
+    }
     let (kind, size) = match &metadata {
         m if m.is_dir() => (Kind::Directory, 0),
         m if m.is_file() => (Kind::File, m.len()),
@@ -341,11 +348,13 @@ mod tests {
 
     #[test]
     fn the_server_keeps_to_its_items_and_both_versions_of_a_conflict() {
+        use thufur_vmm_protocol::{FileReply, FileRequest};
         let root = std::env::temp_dir().join(format!("thufur-folders-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("Shared/sub")).unwrap();
         fs::create_dir_all(root.join("Locked")).unwrap();
         fs::write(root.join("Shared/a.txt"), b"host").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/etc", root.join("Shared/link")).unwrap();
         let server = Server::new(vec![
             Item {
@@ -366,6 +375,10 @@ mod tests {
         assert_eq!(names(""), ["Shared", "Locked"]);
         assert_eq!(names("Shared"), ["a.txt", "sub"]);
         assert!(server.list("Shared/link").is_none());
+        #[cfg(windows)]
+        for path in ["Shared/.. /file", "Shared/nul.txt", "Shared/COM¹"] {
+            assert!(server.resolve(path).is_err());
+        }
         let mut read = String::new();
         server
             .read("Shared/a.txt", 1, 2)
@@ -373,6 +386,18 @@ mod tests {
             .read_to_string(&mut read)
             .unwrap();
         assert_eq!(read, "os");
+        let file = "Shared/a.txt";
+        assert!(
+            matches!(server.file(FileRequest::Usage(file.into())), Ok(FileReply::Usage(usage)) if usage.blocks > 0 && usage.block_size > 0)
+        );
+        server.file(FileRequest::Sync(file.into())).unwrap();
+        server
+            .file(FileRequest::Touch {
+                path: "Shared/sub".into(),
+                modified: 1_600_000_000_000_000_000,
+            })
+            .unwrap();
+        assert_eq!(modified(&root.join("Shared/sub")), Some(1_600_000_000_000));
 
         // A write over a version the guest saw takes its place.
         let seen = modified(&root.join("Shared/a.txt"));
@@ -402,10 +427,11 @@ mod tests {
         assert_eq!(server.finish(pending, false), FolderAnswer::Failed);
         assert!(!names("Shared").iter().any(|name| name.contains("new")));
         // Nor does an abandoned one, of a name as long as a name can be.
+        let before = fs::read_dir(root.join("Shared")).unwrap().count();
         let long = format!("Shared/{}", "\u{e9}".repeat(127));
         let (_, pending) = server.write(&long, None, None).unwrap();
         drop(pending);
-        assert_eq!(fs::read_dir(root.join("Shared")).unwrap().count(), 4);
+        assert_eq!(fs::read_dir(root.join("Shared")).unwrap().count(), before);
         assert!(matches!(
             server.write("Locked/x", None, None),
             Err(FolderAnswer::ReadOnly)

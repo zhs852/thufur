@@ -111,31 +111,15 @@ pub fn clone(
 }
 
 fn clone_file(source: &Path, target: &Path) -> Result<(), String> {
-    let failed = |error: io::Error| format!("cloning {}: {error}", source.display());
-    let from = fs::File::open(source).map_err(failed)?;
-    #[cfg(target_os = "macos")]
-    let result = rustix::fs::fclonefileat(
-        &from,
-        rustix::fs::CWD,
-        target,
-        rustix::fs::CloneFlags::empty(),
-    );
-    #[cfg(target_os = "linux")]
-    let result = {
-        let to = fs::File::create_new(target).map_err(failed)?;
-        rustix::fs::ioctl_ficlone(&to, &from).inspect_err(|_| {
-            let _ = fs::remove_file(target);
+    fs::File::open(source)
+        .and_then(|from| thufur_platform::clone_file(&from, target))
+        .map_err(|error| {
+            format!(
+                "cloning {}: {error}. --discard needs a volume that can clone files, \
+                 such as APFS, Btrfs or ReFS",
+                source.display()
+            )
         })
-    };
-    result.map_err(|error| match error.raw_os_error() {
-        #[cfg(target_os = "macos")]
-        libc::ENOTSUP => "--discard needs the bundle on an APFS volume".into(),
-        #[cfg(target_os = "linux")]
-        libc::EOPNOTSUPP | libc::EXDEV | libc::EINVAL => {
-            "--discard needs the bundle on a file system with reflinks, such as Btrfs".into()
-        }
-        _ => failed(error.into()),
-    })
 }
 
 /// Whether a discarded run takes `envelope`: it refuses to save, since a

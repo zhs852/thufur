@@ -1,24 +1,25 @@
 //! Where `thufur run --serial` connects the machine's serial port: this
 //! terminal or the client of a Unix socket.
-use crate::monitor::{self, Monitor};
+use crate::monitor::Monitor;
+#[cfg(windows)]
+use crate::windows::character_mode;
+#[cfg(windows)]
+pub use crate::windows::restore;
+#[cfg(unix)]
 use rustix::termios::{
     InputModes, LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
 };
-use std::{
-    io::{self, Write},
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    thread,
-};
+use std::{io, path::PathBuf, sync::Arc, thread};
 use thufur_vmm::host::serial::Port;
 
 /// The terminal's settings to put back when the run ends.
-static TERMINAL: Mutex<Option<Termios>> = Mutex::new(None);
+#[cfg(unix)]
+static TERMINAL: std::sync::Mutex<Option<Termios>> = std::sync::Mutex::new(None);
 
 /// The port, and the socket it listens at, which goes with the run.
 pub struct Serial {
     pub port: Arc<Port>,
-    pub socket: Option<PathBuf>,
+    _socket: Option<thufur_platform::SocketFile>,
 }
 
 impl Drop for Serial {
@@ -38,7 +39,7 @@ pub fn open(at: &str, monitor: &Option<Monitor>) -> Result<Serial, String> {
         }
         let serial = Serial {
             port: Port::new(Box::new(io::stdout())),
-            socket: None,
+            _socket: None,
         };
         character_mode();
         serial.port.listen(io::stdin()).map_err(|e| e.to_string())?;
@@ -48,7 +49,8 @@ pub fn open(at: &str, monitor: &Option<Monitor>) -> Result<Serial, String> {
         .strip_prefix("unix:")
         .map(PathBuf::from)
         .ok_or_else(|| format!("not a serial port: {at}; use stdio or unix:PATH"))?;
-    let listener = monitor::listen(&path).map_err(|e| format!("serial {}: {e}", path.display()))?;
+    let listener =
+        thufur_platform::listen(&path).map_err(|e| format!("serial {}: {e}", path.display()))?;
     // Until a client connects the guest's output has nowhere to go.
     let port = Port::new(Box::new(io::sink()));
     let serving = Arc::clone(&port);
@@ -63,13 +65,14 @@ pub fn open(at: &str, monitor: &Option<Monitor>) -> Result<Serial, String> {
     });
     Ok(Serial {
         port,
-        socket: Some(path),
+        _socket: Some(thufur_platform::SocketFile::bound(&path)),
     })
 }
 
 /// Hands the terminal's keys to the guest one at a time and unechoed, as a
 /// serial console expects; interrupts still reach this process, so Ctrl-C
 /// quits the machine.
+#[cfg(unix)]
 fn character_mode() {
     let input = io::stdin();
     let Ok(settings) = tcgetattr(&input) else {
@@ -89,7 +92,9 @@ fn character_mode() {
 
 /// Gives the terminal back as it was found, with the colors the guest's
 /// console set reset.
+#[cfg(unix)]
 pub fn restore() {
+    use io::Write;
     if let Some(settings) = TERMINAL.lock().unwrap().take() {
         let mut terminal = io::stdout();
         let _ = terminal

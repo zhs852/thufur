@@ -291,7 +291,7 @@ impl Tools {
     /// Serves a session for the monitor at a socket of its own, which the
     /// machine's carrier connects to, returning it and the socket's path.
     pub fn start(report: Report, policy: Policy) -> Result<(Self, PathBuf), String> {
-        let path = socket();
+        let path = socket("tools")?;
         let channel = Channel::listen(
             &path,
             Monitored {
@@ -411,16 +411,9 @@ impl Session for Tools {
     }
 }
 
-fn socket() -> PathBuf {
-    std::env::temp_dir().join(format!("thufur-tools-{}.sock", std::process::id()))
-}
-
-pub fn vmport_socket() -> PathBuf {
-    std::env::temp_dir().join(format!("thufur-vmport-{}.sock", std::process::id()))
-}
-
-pub fn files_socket() -> PathBuf {
-    std::env::temp_dir().join(format!("thufur-files-{}.sock", std::process::id()))
+pub fn socket(name: &str) -> Result<PathBuf, String> {
+    let directory = thufur_platform::socket_directory().map_err(|e| e.to_string())?;
+    Ok(directory.join(format!("thufur-{name}-{}.sock", std::process::id())))
 }
 
 pub fn vmware_tools(tools: &GuestTools) -> serde_json::Value {
@@ -440,7 +433,7 @@ pub fn pasteboard(
     report: Report,
     policy: Policy,
 ) -> Result<(Arc<thufur_desktop::Tools>, PathBuf), String> {
-    let path = socket();
+    let path = socket("tools")?;
     let said = Arc::new(move |event: Event| match event {
         Event::Connected(agent) => report(json!({
             "event": "agent",
@@ -483,8 +476,4 @@ pub fn pasteboard(
 /// The line a guest connection's fault leaves in the run's output.
 fn closed(fault: &Fault) -> String {
     format!("Thufur Tools closed a guest connection: {fault}.")
-}
-
-pub fn remove(path: &Path) {
-    let _ = std::fs::remove_file(path);
 }
