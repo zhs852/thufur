@@ -84,34 +84,9 @@ pub fn machine(
         })
     });
     let blackberry = config.guest.kind == Guest::BlackBerry10;
-    let platform = if arm64 {
-        protocol::Platform::Arm64 {
-            secure_boot: config.boot.secure_boot,
-            identity,
-        }
-    } else {
-        protocol::Platform::Pc {
-            chipset: match config.hardware.chipset {
-                Chipset::Q35 => protocol::Chipset::Q35,
-                _ => protocol::Chipset::I440fx,
-            },
-            cpu: match config.hardware.architecture {
-                Architecture::X86 => protocol::X86Cpu::P6,
-                _ => protocol::X86Cpu::X86_64,
-            },
-            firmware: if config.boot.uefi() {
-                protocol::X86Firmware::Ovmf {
-                    secure_boot: config.boot.secure_boot,
-                }
-            } else {
-                protocol::X86Firmware::SeaBios
-            },
-            gdb: None,
-        }
-    };
     protocol::Machine {
         guest,
-        platform,
+        platform: platform(config, identity),
         cpus: config.hardware.cpus,
         memory_mib: config.hardware.memory,
         firmware: protocol::Firmware {
@@ -182,4 +157,32 @@ fn boot(config: &Config) -> Vec<protocol::Boot> {
         first
     });
     boot
+}
+
+pub fn platform(config: &Config, identity: protocol::Identity) -> protocol::Platform {
+    if config.hardware.architecture == Architecture::Aarch64 {
+        protocol::Platform::Arm64 {
+            secure_boot: config.boot.secure_boot,
+            identity,
+        }
+    } else {
+        protocol::Platform::Pc {
+            chipset: match config.hardware.chipset {
+                Chipset::Q35 => protocol::Chipset::Q35,
+                _ => protocol::Chipset::I440fx,
+            },
+            cpu: match config.hardware.architecture {
+                Architecture::X86 => protocol::X86Cpu::P6,
+                _ => protocol::X86Cpu::X86_64,
+            },
+            firmware: if config.boot.uefi() {
+                protocol::X86Firmware::Ovmf {
+                    secure_boot: config.boot.secure_boot,
+                }
+            } else {
+                protocol::X86Firmware::SeaBios
+            },
+            gdb: None,
+        }
+    }
 }

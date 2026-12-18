@@ -11,7 +11,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     ptr,
-    sync::{Arc, Mutex, MutexGuard, OnceLock, atomic::AtomicU64},
+    sync::{Arc, Mutex, OnceLock, atomic::AtomicU64},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -48,19 +48,27 @@ const SAVE_WAIT: Duration = Duration::from_secs(5);
 /// and the size of its segment, if negotiated. The VRAM and the segment's
 /// contents are written beside it.
 #[derive(Deserialize, Serialize)]
-pub struct State {
-    stream: Vec<u8>,
-    fifo: Vec<u8>,
+pub struct State<Bytes = Vec<u8>> {
+    stream: Bytes,
+    fifo: Bytes,
     segment: u64,
     vga: Option<vga::State>,
 }
 
-/// A saved adapter, held under its lock so that neither its thread nor its
-/// completions change its memory while it is written.
-struct Held<'a> {
-    _device: MutexGuard<'a, Library>,
-    /// The VRAM, then any segment.
-    pub memory: Vec<Memory>,
+impl<'a> State<&'a [u8]> {
+    fn decode(section: &'a [u8], svga3: bool) -> Result<Self> {
+        let saved: Self = snapshot::decode(section)?;
+        if saved.vga.is_some() == svga3 || saved.fifo.len() != Library::fifo_size(svga3) as usize {
+            return Err(Error::State("the saved display adapter differs".into()));
+        }
+        Ok(saved)
+    }
+
+    pub fn graphics_memory(section: &'a [u8], svga3: bool) -> Result<u32> {
+        let saved = Self::decode(section, svga3)?;
+        Library::saved_memory(saved.stream)
+            .ok_or_else(|| Error::State("incomplete saved display state".into()))
+    }
 }
 
 /// An adapter over guest RAM, which the library reaches directly and which
@@ -125,7 +133,7 @@ impl PciDevice for Svga {
     }
 
     fn section(self: &Arc<Self>) -> Arc<dyn Section> {
-        Arc::new(Adapter(Arc::clone(self)))
+        self.clone()
     }
 
     /// Gives the adapter its function, whose BAR addresses it reports, and
@@ -133,25 +141,6 @@ impl PciDevice for Svga {
     fn attached(self: &Arc<Self>, endpoint: &Arc<Endpoint>) {
         let _ = self.core.host.endpoint.set(Arc::downgrade(endpoint));
         self.reset();
-    }
-}
-
-/// The adapter's section: its state, with the VRAM and any segment written
-/// after RAM while the adapter is held.
-struct Adapter(Arc<Svga>);
-
-impl Section for Adapter {
-    fn save(&self) -> Result<Saved<'_>> {
-        let (state, mut held) = self.0.save()?;
-        Ok(Saved {
-            state: snapshot::encode(&state)?,
-            memory: std::mem::take(&mut held.memory),
-            hold: Some(Box::new(held)),
-        })
-    }
-
-    fn restore(&self, state: &[u8], memory: &mut dyn FnMut(&Memory) -> Result<()>) -> Result<()> {
-        self.0.restore(snapshot::decode(state)?, memory)
     }
 }
 
@@ -256,13 +245,14 @@ impl Svga {
     pub fn reset(&self) {
         self.core.device.lock().reset();
     }
+}
 
-    /// Saves the device once the work it was given completes, holding it
-    /// until the returned hold, with its memory, is dropped.
-    fn save(&self) -> Result<(State, Held<'_>)> {
+impl Section for Svga {
+    // Keep the device locked until the writer has drained VRAM and any segment.
+    fn save(&self) -> Result<Saved<'_>> {
         let deadline = Instant::now() + SAVE_WAIT;
         let failed = |what: &dyn std::fmt::Display| {
-            Error::State(format!("saving the SVGA3 adapter: {what}"))
+            Error::State(format!("saving the display adapter: {what}"))
         };
         loop {
             let mut device = self.core.device.lock();
@@ -277,7 +267,6 @@ impl Svga {
                 }
                 Ok(stream) => stream,
             };
-            let fifo = device.fifo().to_vec();
             let mut memory = vec![self.core.host.vram.memory.clone()];
             let segment = self.core.host.segment.memory()?;
             let segment = segment.map_or(0, |segment| {
@@ -286,8 +275,8 @@ impl Svga {
                 bytes
             });
             let state = State {
-                stream,
-                fifo,
+                stream: stream.as_slice(),
+                fifo: device.fifo(),
                 segment,
                 vga: self
                     .core
@@ -296,22 +285,19 @@ impl Svga {
                     .as_ref()
                     .map(|vga| Snapshot::save(&**vga)),
             };
-            return Ok((
-                state,
-                Held {
-                    _device: device,
-                    memory,
-                },
-            ));
+            return Ok(Saved {
+                state: snapshot::encode(&state)?,
+                memory,
+                hold: Some(Box::new(device)),
+            });
         }
     }
 
-    /// Restores a saved device into this new one, filling its memory in the
-    /// order [`Svga::save`] gives it with `fill`.
-    fn restore(&self, state: State, mut fill: impl FnMut(&Memory) -> Result<()>) -> Result<()> {
+    fn restore(&self, section: &[u8], fill: &mut dyn FnMut(&Memory) -> Result<()>) -> Result<()> {
         let failed = |what: &dyn std::fmt::Display| {
-            Error::State(format!("restoring the SVGA3 adapter: {what}"))
+            Error::State(format!("restoring the display adapter: {what}"))
         };
+        let state = State::decode(section, matches!(self.model, Model::Svga3 { .. }))?;
         let mut device = self.core.device.lock();
         fill(&self.core.host.vram.memory)?;
         if state.segment != 0 {
@@ -334,15 +320,11 @@ impl Svga {
                     .expect("an attached segment"),
             )?;
         }
-        let fifo = device.fifo();
-        if fifo.len() != state.fifo.len() {
-            return Err(failed(&"its FIFO"));
-        }
-        fifo.copy_from_slice(&state.fifo);
+        device.fifo().copy_from_slice(state.fifo);
         if let (Some(vga), Some(saved)) = (&self.core.host.vga, state.vga) {
             Snapshot::restore(&**vga, saved)?;
         }
-        device.load(&state.stream).map_err(|error| failed(&error))
+        device.load(state.stream).map_err(|error| failed(&error))
     }
 }
 

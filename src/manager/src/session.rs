@@ -185,25 +185,20 @@ impl Session {
                 &resources.firmware,
                 restore,
             )?;
-            let mut hardware = profile::Hardware::for_launch(
+            let hardware = profile::Hardware::for_launch(
                 &machine.config,
                 &machine.path,
                 restore,
-                crate::graphics::ceiling(machine.config.svga3()),
+                |memory, svga3| {
+                    host.graphics_memory(
+                        machine.config.hardware.memory,
+                        occupied.memory,
+                        occupied.graphics,
+                        memory,
+                        svga3,
+                    )
+                },
             )?;
-            if let Some(graphics) = &mut hardware.graphics {
-                graphics.memory = host.graphics_memory(
-                    machine.config.hardware.memory,
-                    occupied.memory,
-                    occupied.graphics,
-                    if restore {
-                        Some(graphics.memory)
-                    } else {
-                        machine.config.graphics.memory
-                    },
-                    machine.config.svga3(),
-                )?;
-            }
             let architecture = machine.config.hardware.architecture;
             let vmport = machine.config.has_vmport();
             let tools = tools::start(&machine.config, &runtime, &reported, &archive)?;
@@ -218,7 +213,7 @@ impl Session {
             // The VMM keeps the TPM's permanent state in one file.
             let tpm = hardware
                 .tpm
-                .then(|| thufur_config::bundle::tpm_state(&machine.path))
+                .then(|| thufur_config::bundle::tpm_state(&machine.path, !restore))
                 .transpose()?;
             let saved = hardware
                 .optical

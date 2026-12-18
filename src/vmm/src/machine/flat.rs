@@ -20,7 +20,7 @@ use crate::{
 use std::{
     fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 use thufur_x86::apic::FIXED;
@@ -160,8 +160,8 @@ impl Board for Machine {
         self.runtime.control()
     }
 
-    fn restore(&self, path: &Path) -> Result<()> {
-        self.runtime.restore(path)
+    fn load(&self, image: super::saved::Image) -> Result<()> {
+        self.runtime.restore(image)
     }
 
     fn run(&self) -> Result<Stop> {

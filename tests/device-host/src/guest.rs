@@ -107,6 +107,10 @@ impl Guest {
 
     /// A machine that continues from `state`.
     pub fn restore(state: &State, options: Options) -> Self {
+        assert_eq!(
+            thufur_svga_device::Device::saved_memory(&state.stream),
+            Some(options.memory_mb)
+        );
         let guest = Self::new(Options {
             incoming: true,
             ..options

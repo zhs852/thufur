@@ -25,17 +25,19 @@ impl Hardware {
         config: &Config,
         package: &Path,
         restore: bool,
-        graphics_memory: u32,
+        graphics_memory: impl FnOnce(Option<u32>, bool) -> Result<u32, String>,
     ) -> Result<Self, String> {
         if !restore {
+            let svga3 = config.svga3();
+            let graphics = config
+                .graphics
+                .enabled
+                .then(|| graphics_memory(config.graphics.memory, svga3))
+                .transpose()?
+                .map(|memory| crate::graphics::Allocation { memory });
             return Ok(Self {
-                graphics: config
-                    .graphics
-                    .enabled
-                    .then_some(crate::graphics::Allocation {
-                        memory: graphics_memory,
-                    }),
-                svga3: config.svga3(),
+                graphics,
+                svga3,
                 identity: config.graphics.identity.protocol(),
                 tpm: config.hardware.tpm,
                 battery: crate::battery::read()?,
@@ -57,11 +59,7 @@ impl Hardware {
         }
         if let Some(graphics) = &saved.graphics {
             graphics.validate(saved.svga3)?;
-            if graphics.memory > graphics_memory {
-                return Err(
-                    "Insufficient graphics memory to restore the saved virtual machine.".into(),
-                );
-            }
+            graphics_memory(Some(graphics.memory), saved.svga3)?;
         }
         saved.validate_optical(config, package)?;
         saved.validate_floppy(config)?;
@@ -120,12 +118,13 @@ mod tests {
 
     #[test]
     fn format_1_saved_hardware_restores() {
-        let package = Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/formats/1/Machine.thufur"
-        ));
-        let config = crate::storage::read_config(package).unwrap();
-        let saved = Hardware::for_launch(&config, package, true, 1024).unwrap();
+        let package = crate::paths::root().join("tests/formats/1/Machine.thufur");
+        let config = crate::storage::read_config(&package).unwrap();
+        let saved = Hardware::for_launch(&config, &package, true, |memory, svga3| {
+            assert!(svga3);
+            Ok(memory.unwrap())
+        })
+        .unwrap();
         assert_eq!(saved.graphics.as_ref().map(|g| g.memory), Some(512));
         assert!(saved.svga3 && saved.tpm && saved.removable_ejected);
         assert_eq!(saved.identity, thufur_vmm_protocol::Identity::Thufur);

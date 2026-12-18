@@ -6,7 +6,7 @@
 //! describes none, so drivers poll.
 use crate::device::{Platform, reply, value};
 use crate::{
-    Result,
+    Error, Result,
     bus::Device,
     host::tpm::Engine,
     memory::Memory,
@@ -133,6 +133,23 @@ pub struct TpmTis {
 }
 
 impl TpmTis {
+    fn decode(section: &[u8]) -> Result<(State, &[u8])> {
+        let (state, volatile): (State, &[u8]) = snapshot::decode(section)?;
+        if state.active.is_some_and(|n| usize::from(n) >= LOCALITIES)
+            || state.read > state.buffer.len()
+            || (matches!(state.phase, Phase::Ready | Phase::Reception)
+                && state.buffer.len() > BUFFER)
+        {
+            return Err(Error::State("invalid saved TPM interface".into()));
+        }
+        Ok((state, volatile))
+    }
+
+    pub(crate) fn validate(path: &std::path::Path, section: &[u8]) -> Result<()> {
+        let (_, volatile) = Self::decode(section)?;
+        Engine::validate(path, volatile.to_vec())
+    }
+
     pub fn new(engine: Engine) -> Self {
         Self {
             engine,
@@ -295,8 +312,8 @@ impl Section for TpmTis {
     }
 
     fn restore(&self, state: &[u8], _: &mut dyn FnMut(&Memory) -> Result<()>) -> Result<()> {
-        let (interface, engine): (State, Vec<u8>) = snapshot::decode(state)?;
-        self.engine.restore(&engine)?;
+        let (interface, engine) = Self::decode(state)?;
+        self.engine.restore(engine)?;
         Snapshot::restore(self, interface)
     }
 }

@@ -16,7 +16,7 @@ use crate::{
         },
     },
     exec::{
-        ArmTranslator, Stop,
+        ArmBackend, ArmTranslator, Stop, Vm,
         arm::{ArmVm, Host},
         x86::Model,
     },
@@ -25,7 +25,9 @@ use crate::{
     host::net::{capture::Capture, user},
     host::serial::Port,
     host::usb::Accessory,
-    machine::{Network, Nic, Pci, arm, flat, pc, runtime::Control, smbios::Processor},
+    machine::{
+        Network, Nic, Pci, arm, flat, pc, runtime::Control, saved::Image, smbios::Processor,
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -44,7 +46,10 @@ pub trait Board {
     fn control(&self) -> Control;
     /// Loads a saved machine of the same configuration; the
     /// next run continues it.
-    fn restore(&self, path: &Path) -> Result<()>;
+    fn restore(&self, path: &Path) -> Result<()> {
+        self.load(Image::open(path)?)
+    }
+    fn load(&self, image: Image) -> Result<()>;
     fn run(&self) -> Result<Stop>;
     fn inputs(&self) -> Inputs {
         Inputs::default()
@@ -250,19 +255,44 @@ pub struct Frontend {
     pub translate: bool,
 }
 
+/// The machine and its saved state, opened once for inspection and restore.
+pub struct Launch {
+    pub machine: protocol::Machine,
+    pub restore: Option<Image>,
+}
+
+impl TryFrom<Start> for Launch {
+    type Error = Error;
+
+    fn try_from(start: Start) -> Result<Self> {
+        Ok(Self {
+            machine: start.machine,
+            restore: start.restore.as_deref().map(Image::open).transpose()?,
+        })
+    }
+}
+
 /// Runs the machine `start` describes on `host` until it powers off, is
 /// quit or fails, taking `requests` and reporting through `events`, which
 /// ends with [`Event::Exited`]. `log` opens the firmware's debug output for
 /// each machine. Requests that end with the stream quit the machine. The
 /// machine's [reports](crate::report) go to `events` while it runs.
 pub fn serve(
-    start: Start,
+    start: impl TryInto<Launch, Error: std::fmt::Display>,
     host: Host,
     requests: impl Iterator<Item = Envelope> + Send + 'static,
     events: Events,
     log: Log,
     mut front: Frontend,
 ) -> Exit {
+    let start = match start.try_into() {
+        Ok(start) => start,
+        Err(error) => {
+            let exit = Exit::Failed(error.to_string());
+            events(Event::Exited(exit.clone()));
+            return exit;
+        }
+    };
     front.serial = start
         .machine
         .serial
@@ -296,7 +326,7 @@ pub fn serve(
 }
 
 fn run(
-    start: Start,
+    mut start: Launch,
     host: Host,
     current: &Arc<Current>,
     events: &Events,
@@ -307,12 +337,11 @@ fn run(
         Ok(build) => build,
         Err(error) => return Exit::Failed(error.to_string()),
     };
-    let mut restore = start.restore;
     loop {
         let built = build(log(), &current.slot.lock().unwrap());
         let machine = match built.and_then(|machine| {
-            if let Some(path) = restore.take() {
-                machine.restore(&path)?;
+            if let Some(image) = start.restore.take() {
+                machine.load(image)?;
             }
             Ok(machine)
         }) {
@@ -389,66 +418,96 @@ fn run(
     }
 }
 
-/// What builds the machines of `start`'s session.
-fn build(start: &Start, host: Host, events: &Events, front: &Frontend) -> Result<Build> {
-    if let Platform::Flat { gdb } = &start.machine.platform {
-        let (machine, gdb) = (start.machine.clone(), gdb.clone());
-        return Ok(Box::new(move |log, _| {
-            Ok(Box::new(flat::Machine::new(flat::Config {
-                cpus: machine.cpus,
-                memory: u64::from(machine.memory_mib) << 20,
-                image: machine.firmware.code.clone(),
-                log,
-                gdb: gdb.clone(),
-            })?))
-        }));
-    }
-    if let Platform::Pc { .. } = &start.machine.platform {
-        let configure = pc_configuration(start.machine.clone(), events, front)?;
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        let translated = start
-            .restore
-            .as_deref()
-            .map(crate::machine::saved::translated)
-            .transpose()?
-            .or(front.translate.then_some(true));
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-        let translated = None;
-        return Ok(Box::new(move |log, slot| {
-            let mut config = configure(log);
-            if let Some(optical) = &slot.optical {
-                config.optical.clone_from(optical);
-            }
-            if let (Some(removable), true) = (&mut config.removable, slot.removable_ejected) {
-                *removable = None;
-            }
-            if let (Some(floppy), Some(image)) = (&mut config.floppy, &slot.floppy) {
-                floppy.image.clone_from(image);
-            }
-            pc::build(config, translated)
-        }));
-    }
-    let saved = start
-        .restore
-        .as_deref()
-        .map(|path| arm::SavedHost::read(path, host))
-        .transpose()?;
-    let host = if front.translate && saved.is_none() {
-        ArmTranslator::host()
-    } else {
-        host
-    };
-    let configure = arm_configuration(start.machine.clone(), host, events, front)?;
-    Ok(Box::new(move |log, slot| {
-        let mut config = configure(log);
-        if let Some(optical) = &slot.optical {
-            config.optical.clone_from(optical);
+enum Execution {
+    Arm(Host, Option<arm::SavedHost>),
+    Pc(pc::Backend),
+    Flat(Option<String>),
+}
+
+impl Launch {
+    fn execution(&self, host: Host, translate: bool) -> Result<Execution> {
+        let machine = &self.machine;
+        let image = self.restore.as_ref();
+        if let Some(image) = image {
+            image.check_machine(machine)?;
         }
-        if let (Some(removable), true) = (&mut config.removable, slot.removable_ejected) {
-            *removable = None;
+        Ok(match &machine.platform {
+            Platform::Arm64 { .. } => {
+                let saved = image
+                    .map(|image| arm::SavedHost::read(image, host))
+                    .transpose()?;
+                let host = match &saved {
+                    Some(saved) => saved.host,
+                    None if translate => ArmTranslator::host(),
+                    None => host,
+                };
+                Execution::Arm(host, saved)
+            }
+            Platform::Pc { .. } => Execution::Pc(pc::Backend::select(machine, translate, image)?),
+            Platform::Flat { gdb } => Execution::Flat(gdb.clone()),
+        })
+    }
+
+    /// The backend a launch would use and why it fell back to translation.
+    pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<&'static str>)> {
+        let (hypervisor, fallback) = match self.execution(Host::probe(), translate)? {
+            Execution::Arm(host, _) if host.translated => (None, host.fallback),
+            Execution::Arm(..) => (ArmBackend::HYPERVISOR, None),
+            Execution::Pc(backend) => (backend.hypervisor, None),
+            Execution::Flat(_) => (None, None),
+        };
+        if let Some(name) = hypervisor {
+            return Ok((name, None));
         }
-        arm::build(config, saved.as_ref())
-    }))
+        thufur_translator::codegen::probe().map_err(Error::Config)?;
+        Ok(("translator", fallback))
+    }
+}
+
+fn build(start: &Launch, host: Host, events: &Events, front: &Frontend) -> Result<Build> {
+    match start.execution(host, front.translate)? {
+        Execution::Flat(gdb) => {
+            let machine = start.machine.clone();
+            Ok(Box::new(move |log, _| {
+                Ok(Box::new(flat::Machine::new(flat::Config {
+                    cpus: machine.cpus,
+                    memory: u64::from(machine.memory_mib) << 20,
+                    image: machine.firmware.code.clone(),
+                    log,
+                    gdb: gdb.clone(),
+                })?))
+            }))
+        }
+        Execution::Pc(backend) => {
+            let configure = pc_configuration(start.machine.clone(), events, front)?;
+            Ok(Box::new(move |log, slot| {
+                let mut config = configure(log);
+                if let Some(optical) = &slot.optical {
+                    config.optical.clone_from(optical);
+                }
+                if let (Some(removable), true) = (&mut config.removable, slot.removable_ejected) {
+                    *removable = None;
+                }
+                if let (Some(floppy), Some(image)) = (&mut config.floppy, &slot.floppy) {
+                    floppy.image.clone_from(image);
+                }
+                (backend.build)(config)
+            }))
+        }
+        Execution::Arm(host, saved) => {
+            let configure = arm_configuration(start.machine.clone(), host, events, front)?;
+            Ok(Box::new(move |log, slot| {
+                let mut config = configure(log);
+                if let Some(optical) = &slot.optical {
+                    config.optical.clone_from(optical);
+                }
+                if let (Some(removable), true) = (&mut config.removable, slot.removable_ejected) {
+                    *removable = None;
+                }
+                arm::build(config, saved.as_ref())
+            }))
+        }
+    }
 }
 
 /// Checks that this VMM has the machine and returns what builds its

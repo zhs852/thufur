@@ -6,7 +6,7 @@ use crate::{Error, Result};
 use std::{
     ffi::{CStr, c_char, c_int, c_uchar, c_void},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr,
     sync::{
         Mutex,
@@ -19,6 +19,7 @@ const FAIL: u32 = 9;
 /// No state yet: libtpms manufactures a new TPM.
 const RETRY: u32 = 0x800;
 const VERSION_2: c_int = 1;
+const PERMANENT: c_int = 1;
 const VOLATILE: c_int = 1 << 1;
 
 #[repr(C)]
@@ -36,6 +37,7 @@ struct Callbacks {
 unsafe extern "C" {
     fn TPMLIB_ChooseTPMVersion(version: c_int) -> u32;
     fn TPMLIB_RegisterCallbacks(callbacks: *mut Callbacks) -> u32;
+    fn TPMLIB_ValidateState(kind: c_int, flags: u32) -> u32;
     fn TPMLIB_MainInit() -> u32;
     fn TPMLIB_Terminate();
     fn TPMLIB_Process(
@@ -51,19 +53,22 @@ unsafe extern "C" {
     fn free(pointer: *mut c_void);
 }
 
-/// Where the running engine keeps its permanent state, which the callbacks
-/// need; set while an engine exists.
-static STATE: Mutex<Option<PathBuf>> = Mutex::new(None);
+struct Storage {
+    permanent: PathBuf,
+    // Only preflight reads the volatile state through the NVRAM callback.
+    volatile: Option<Vec<u8>>,
+}
+
+static STATE: Mutex<Option<Storage>> = Mutex::new(None);
 /// The locality of the command being executed.
 static LOCALITY: AtomicU8 = AtomicU8::new(0);
 
 fn path(name: *const c_char) -> Option<PathBuf> {
     // SAFETY: libtpms passes a NUL-terminated name.
-    let name = unsafe { CStr::from_ptr(name) }.to_str().ok()?;
-    // Only the permanent state is stored; libtpms names no other blob for a
-    // TPM 2.0.
-    let state = STATE.lock().unwrap().clone()?;
-    (name == "permall").then_some(state)
+    if unsafe { CStr::from_ptr(name) } != c"permall" {
+        return None;
+    }
+    Some(STATE.lock().unwrap().as_ref()?.permanent.clone())
 }
 
 extern "C" fn success() -> u32 {
@@ -71,9 +76,23 @@ extern "C" fn success() -> u32 {
 }
 
 extern "C" fn load(data: *mut *mut c_uchar, length: *mut u32, _: u32, name: *const c_char) -> u32 {
-    let Some(path) = path(name) else { return FAIL };
-    let Ok(contents) = fs::read(&path) else {
-        return RETRY;
+    // SAFETY: libtpms passes a NUL-terminated name.
+    let contents = if unsafe { CStr::from_ptr(name) } == c"volatilestate" {
+        let mut state = STATE.lock().unwrap();
+        let Some(bytes) = state.as_mut().and_then(|s| s.volatile.take()) else {
+            return FAIL;
+        };
+        bytes
+    } else {
+        let Some(path) = path(name) else { return FAIL };
+        match fs::read(&path) {
+            Ok(contents) => contents,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return RETRY,
+            Err(_) => return FAIL,
+        }
+    };
+    let Ok(size) = u32::try_from(contents.len()) else {
+        return FAIL;
     };
     // SAFETY: libtpms frees the buffer with free; both outputs are valid.
     unsafe {
@@ -83,7 +102,7 @@ extern "C" fn load(data: *mut *mut c_uchar, length: *mut u32, _: u32, name: *con
         }
         ptr::copy_nonoverlapping(contents.as_ptr(), buffer, contents.len());
         *data = buffer;
-        *length = contents.len() as u32;
+        *length = size;
     }
     SUCCESS
 }
@@ -92,18 +111,7 @@ extern "C" fn store(data: *const c_uchar, length: u32, _: u32, name: *const c_ch
     let Some(path) = path(name) else { return FAIL };
     // SAFETY: libtpms passes `length` readable bytes.
     let contents = unsafe { std::slice::from_raw_parts(data, length as usize) };
-    let temporary = path.with_extension("new");
-    let written = fs::File::create(&temporary).and_then(|mut file| {
-        std::io::Write::write_all(&mut file, contents)?;
-        file.sync_all()
-    });
-    // The folder holds the new name, which must survive a power loss too.
-    let renamed = written
-        .and_then(|()| fs::rename(&temporary, &path))
-        .and_then(|()| {
-            fs::File::open(path.parent().unwrap_or(std::path::Path::new(".")))?.sync_all()
-        });
-    match renamed {
+    match thufur_platform::replace_file(&path, contents) {
         Ok(()) => SUCCESS,
         Err(_) => FAIL,
     }
@@ -141,9 +149,7 @@ fn check(call: &str, code: u32) -> Result<()> {
 pub struct Engine(());
 
 impl Engine {
-    /// Starts the TPM with its permanent state in `state`, manufacturing a
-    /// new TPM when the file does not exist.
-    pub fn start(state: PathBuf) -> Result<Self> {
+    fn prepare(permanent: PathBuf, volatile: Option<Vec<u8>>) -> Result<Self> {
         {
             let mut slot = STATE.lock().unwrap();
             if slot.is_some() {
@@ -151,7 +157,10 @@ impl Engine {
                     "a TPM is already running in this process".into(),
                 ));
             }
-            *slot = Some(state);
+            *slot = Some(Storage {
+                permanent,
+                volatile,
+            });
         }
         let mut callbacks = Callbacks {
             size: size_of::<Callbacks>() as c_int,
@@ -175,8 +184,29 @@ impl Engine {
                 "TPMLIB_RegisterCallbacks",
                 TPMLIB_RegisterCallbacks(&mut callbacks),
             )?;
-            check("TPMLIB_MainInit", TPMLIB_MainInit())?;
         }
+        Ok(engine)
+    }
+
+    pub(crate) fn validate(path: &Path, volatile: Vec<u8>) -> Result<()> {
+        let _engine = Self::prepare(path.to_owned(), Some(volatile))?;
+        // SAFETY: Only this engine owns the callbacks. Validation precedes
+        // initialization, which would manufacture a missing TPM.
+        let code = unsafe { TPMLIB_ValidateState(PERMANENT | VOLATILE, 0) };
+        if code != SUCCESS {
+            return Err(Error::State(format!(
+                "cannot restore the saved TPM with {} ({code:#x})",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Starts the TPM, manufacturing a new one only if the file is missing.
+    pub fn start(state: PathBuf) -> Result<Self> {
+        let engine = Self::prepare(state, None)?;
+        // SAFETY: This engine owns the library and its callbacks.
+        check("TPMLIB_MainInit", unsafe { TPMLIB_MainInit() })?;
         Ok(engine)
     }
 
@@ -245,7 +275,7 @@ fn failure(code: u32) -> Vec<u8> {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        // SAFETY: The engine started the library, and nothing else uses it.
+        // SAFETY: The engine owns the library, and nothing else uses it.
         unsafe { TPMLIB_Terminate() };
         *STATE.lock().unwrap() = None;
     }

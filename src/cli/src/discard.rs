@@ -9,12 +9,13 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use thufur_config::{Config, bundle};
 use thufur_vmm_protocol::{self as protocol, Envelope, Event, Request};
 
 /// The clones' directory in the bundle, removed when the run that owns it
 /// ends, and the floppy images by their originals.
 pub struct Clones {
-    directory: PathBuf,
+    pub directory: PathBuf,
     floppies: Floppies,
 }
 
@@ -48,14 +49,12 @@ impl Floppies {
     }
 }
 
-/// Points `machine` at clones of the files in `bundle` it writes, among
-/// them each of the `floppies`.
 pub fn clone(
-    bundle: &Path,
+    path: &Path,
+    config: &Config,
     machine: &mut protocol::Machine,
-    floppies: &[PathBuf],
 ) -> Result<Clones, String> {
-    let directory = bundle.join(".discard");
+    let directory = path.join(".discard");
     // A run that was killed leaves its clones behind.
     match fs::remove_dir_all(&directory) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.to_string()),
@@ -66,6 +65,15 @@ pub fn clone(
         directory,
         floppies: Floppies::default(),
     };
+    if let Some(vars) = &mut machine.firmware.variables {
+        let arch = config.hardware.architecture;
+        if vars.try_exists().map_err(|e| e.to_string())? {
+            let source = bundle::owned_in(path, bundle::FIRMWARE, arch.vars_name())?;
+            let folder = bundle::folder(&clones.directory, bundle::FIRMWARE)?;
+            clone_file(&source, &folder.join(arch.vars_name()))?;
+        }
+        *vars = clones.directory.join(arch.vars_file());
+    }
     let target = |index: usize, path: &Path| {
         let name = path.file_name().ok_or("a machine file has no name")?;
         let mut target = clones.directory.join(index.to_string());
@@ -76,22 +84,22 @@ pub fn clone(
         .disks
         .iter_mut()
         .chain(machine.removable.iter_mut().flatten())
-        .chain(&mut machine.firmware.variables)
         .chain(&mut machine.tpm);
     let mut index = 0;
     for path in written {
         let target = target(index, path)?;
         // A TPM that has not run yet has no state to clone.
-        if path.exists() {
+        if path.try_exists().map_err(|e| e.to_string())? {
             clone_file(path, &target)?;
         }
         *path = target;
         index += 1;
     }
     let mut floppies_cloned = Vec::new();
-    for floppy in floppies {
-        let target = target(index, floppy)?;
-        clone_file(floppy, &target)?;
+    for name in config.storage.floppy_images() {
+        let floppy = bundle::floppy(path, name)?;
+        let target = target(index, &floppy)?;
+        clone_file(&floppy, &target)?;
         let original = fs::canonicalize(floppy).map_err(|e| e.to_string())?;
         floppies_cloned.push((original, target));
         index += 1;

@@ -23,7 +23,7 @@ use crate::{
     device::system::gic::{self, Gic},
     device::vmport::Vmport,
     device::{
-        pci::{PciBus, PortWindow},
+        pci::{PciBus, PortWindow, function_path},
         storage::ahci::Ahci,
         system::battery::{self, Battery},
         system::fw_cfg::{self, FwCfg},
@@ -40,7 +40,7 @@ use crate::{
         },
     },
     exec::{
-        Access, ArmBackend, ArmTranslator, Stop, Stopper,
+        Access, ArmBackend, ArmTranslator, Stop, Stopper, Vm,
         arm::{self, ArmVm, Granule, Host, Interrupts},
     },
     host::audio::Ring,
@@ -70,7 +70,7 @@ const FW_CFG: u64 = 0x0902_0000;
 const GED: u64 = 0x0908_0000;
 /// The battery's registers and the TPM's TIS window.
 const BATTERY: u64 = 0x090c_0000;
-const TPM: u64 = 0x0c00_0000;
+pub(super) const TPM: u64 = 0x0c00_0000;
 const MMIO: u64 = 0x1000_0000;
 const MMIO_SIZE: u64 = 0x2eff_0000;
 const PIO: u64 = 0x3eff_0000;
@@ -94,6 +94,14 @@ const GIC_PATH: &str = "/intc@8000000";
 /// EL2: the guest found it in the firmware tables and may be running on it.
 const EL2_PATH: &str = "/el2";
 const PCI_PATH: &str = "/pcie@3f000000";
+
+pub(super) fn storage_and_display() -> (String, String) {
+    (
+        function_path(PCI_PATH, AHCI_SLOT, 0),
+        function_path(PCI_PATH, SLOTS.display, 0),
+    )
+}
+
 /// The SPIs of PCI INTA–INTD, swizzled by slot.
 const PCI_SPI: u32 = 3;
 const GED_SPI: u32 = 9;
@@ -195,25 +203,29 @@ impl Section for El2 {
 /// Facilities fixed when the guest booted, even if the host now offers
 /// a different backend or has gained or lost its battery.
 pub(crate) struct SavedHost {
-    host: Host,
+    pub(crate) host: Host,
     battery: bool,
 }
 
 impl SavedHost {
-    pub(crate) fn read(path: &Path, host: Host) -> Result<Self> {
-        let (saved, _) = saved::header(path)?;
-        let translated = saved.translated();
-        if !translated && (host.translated || ArmBackend::TRANSLATED) {
+    pub(crate) fn read(image: &saved::Image, host: Host) -> Result<Self> {
+        let host = if image.translated() {
+            ArmTranslator::host()
+        } else if host.translated || ArmBackend::TRANSLATED {
             return Err(Error::State(
                 "the saved machine requires ARM64 hardware virtualization".into(),
             ));
-        }
-        let host = if translated {
-            ArmTranslator::host()
         } else {
+            crate::snapshot::decode::<<ArmBackend as Vm>::State>(&image.header.resume.vm).map_err(
+                |_| {
+                    Error::State(
+                        "the saved ARM64 hypervisor state is incompatible with this host".into(),
+                    )
+                },
+            )?;
             host
         };
-        let has = |name: &str| saved.sections.iter().any(|(path, _)| path == name);
+        let has = |name: &str| image.section(name).is_some();
         let kernel_gic = !has(GIC_PATH);
         let el2 = has(EL2_PATH);
         if kernel_gic && !host.kernel_gic {
@@ -239,7 +251,6 @@ impl SavedHost {
 
 pub(crate) fn build(mut config: Config, saved: Option<&SavedHost>) -> Result<Box<dyn Board>> {
     if let Some(saved) = saved {
-        config.host = saved.host;
         config.battery = saved.battery.then(|| {
             config.battery.unwrap_or(battery::Status {
                 online: true,
@@ -413,7 +424,7 @@ impl<V: ArmVm> Arm<V> {
                     passthrough::SUPER,
                 ),
         );
-        let usb = format!("{PCI_PATH}/{XHCI_SLOT:02x}.0");
+        let usb = function_path(PCI_PATH, XHCI_SLOT, 0);
         tree.add(
             format!("{usb}/usb@1"),
             Arc::new(Snap(Arc::clone(&keyboard))),
@@ -537,8 +548,8 @@ impl<V: ArmVm> Board for Arm<V> {
         self.runtime.control()
     }
 
-    fn restore(&self, path: &Path) -> Result<()> {
-        self.runtime.restore(path)
+    fn load(&self, image: super::saved::Image) -> Result<()> {
+        self.runtime.restore(image)
     }
 
     fn run(&self) -> Result<Stop> {

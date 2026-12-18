@@ -45,16 +45,26 @@ impl<'a> Stream<'a> {
         }
     }
 
-    pub fn read(&mut self, data: &mut [u8]) {
+    pub fn take(&mut self, bytes: usize) -> Option<&'a [u8]> {
         if self.error != 0 {
-            return;
+            return None;
         }
         match &mut self.direction {
-            Direction::Load { input, at } if input.len() - *at >= data.len() => {
-                data.copy_from_slice(&input[*at..*at + data.len()]);
-                *at += data.len();
+            Direction::Load { input, at } if input.len() - *at >= bytes => {
+                let data = &input[*at..*at + bytes];
+                *at += bytes;
+                Some(data)
             }
-            _ => self.error = -libc::EIO,
+            _ => {
+                self.error = -libc::EIO;
+                None
+            }
+        }
+    }
+
+    pub fn read(&mut self, data: &mut [u8]) {
+        if let Some(input) = self.take(data.len()) {
+            data.copy_from_slice(input);
         }
     }
 
@@ -70,12 +80,8 @@ impl<'a> Stream<'a> {
 
     /// Zero after an error.
     pub fn get(&mut self, bytes: usize) -> u64 {
-        let mut data = [0; 8];
-        self.read(&mut data[..bytes]);
-        if self.error != 0 {
-            return 0;
-        }
-        data[..bytes]
+        self.take(bytes)
+            .unwrap_or_default()
             .iter()
             .fold(0, |value, &byte| value << 8 | u64::from(byte))
     }

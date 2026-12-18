@@ -165,6 +165,7 @@ impl Kvm {
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         Host {
             translated: false,
+            fallback: None,
             // KVM traps no GICv3 system registers to user space, so the
             // software GIC cannot stand in; `new` reports what is missing.
             kernel_gic: true,
@@ -295,6 +296,7 @@ impl ArmVm for Kvm {
 }
 
 impl crate::exec::Vm for Kvm {
+    const HYPERVISOR: Option<&'static str> = Some("kvm");
     type Vcpu<'a> = KvmVcpu<'a>;
     type State = GicState;
 

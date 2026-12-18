@@ -207,7 +207,12 @@ fn run_once(
     if let Some(patterns) = &trace {
         thufur_svga_adapter::trace(patterns).map_err(|error| error.to_string())?;
     }
-    let mut opened = bundle::open(path, &resources.resolve()?, restore, true)?;
+    let mode = if discard {
+        bundle::Mode::Discard
+    } else {
+        bundle::Mode::Run
+    };
+    let mut opened = bundle::open(path, &resources.resolve()?, restore, mode)?;
     let guest_tools = opened.guest_tools;
     // The session serves the backdoor port's guest RPC too.
     let vmport = opened.start.machine.vmport.is_some();
@@ -234,9 +239,6 @@ fn run_once(
         };
         *slot = gdb;
     }
-    let clones = discard
-        .then(|| discard::clone(path, &mut opened.start.machine, &opened.floppies))
-        .transpose()?;
     let host = Host::probe();
     // The machine runs until its requests end; this sender keeps them open.
     let (sender, requests) = mpsc::channel();
@@ -353,9 +355,9 @@ fn run_once(
         folder.session = Some(socket.clone());
         _files_cleanup = Some(SocketFile::bound(&socket));
     }
-    let start = opened.start.clone();
+    let start = opened.start;
     let refusing = Arc::clone(&events);
-    let redirect = clones.as_ref().map(discard::Clones::floppies);
+    let redirect = opened.clones.as_ref().map(discard::Clones::floppies);
     let requests = requests
         .into_iter()
         .filter(move |envelope| !discard || discard::takes(envelope, &*refusing))

@@ -124,7 +124,7 @@ impl State {
             gb: None,
             fifo_storage: None,
             fifo_ptr: ptr::null_mut(),
-            fifo_size: 0,
+            fifo_size: crate::Device::fifo_size(config.svga3),
             staged_fifo: None,
             staging: false,
             fifo_configured: false,
@@ -140,7 +140,6 @@ impl State {
         s.backend_open(&backend)?;
         #[cfg(not(target_os = "macos"))]
         s.backend_open()?;
-        s.fifo_size = s.fifo_bytes();
         let pages = s.fifo_size as usize / size_of::<FifoPage>();
         let fifo = vec![FifoPage([0; 1024]); pages].into_boxed_slice();
         s.fifo_ptr = s.fifo_storage.insert(fifo).as_mut_ptr().cast();

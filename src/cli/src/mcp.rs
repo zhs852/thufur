@@ -211,8 +211,9 @@ impl Tools for Server {
             tool(
                 "check",
                 "Check Bundle",
-                "Validates a bundle without running it and returns the machine it describes.",
-                json!({"path": path}),
+                "Validates a bundle and returns its machine and execution backend.",
+                json!({"path": path, "restore": {"type": "boolean", "description":
+                    "Check the saved configuration for a restore."}}),
                 &["path"],
                 Kind::ReadOnly,
             ),
@@ -286,8 +287,9 @@ impl Tools for Server {
             }
             "check" => {
                 let resources = bundle::ResourceArgs::default().resolve()?;
-                let opened = bundle::open(&path()?, &resources, false, false)?;
-                Ok(text(opened.description()?))
+                let restore = arguments["restore"].as_bool().unwrap_or(false);
+                let opened = bundle::open(&path()?, &resources, restore, bundle::Mode::Check)?;
+                Ok(text(opened.description(true)?))
             }
             "list" => {
                 let mut lines: Vec<_> = self

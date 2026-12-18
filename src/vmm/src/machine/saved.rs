@@ -3,8 +3,10 @@
 //! interrupt controller, and every device's section by its path in the
 //! machine tree), then RAM and the memory devices save after it. RAM
 //! layout, vCPU count and the tree must match the machine restoring it.
+use super::{arm, device_path, pc};
 use crate::{
     Error, Result,
+    device::{pci, system::tpm_tis::TpmTis},
     memory::{self, Memory},
     snapshot,
 };
@@ -14,6 +16,7 @@ use std::{
     io::{BufReader, Read, Write},
     path::Path,
 };
+use thufur_vmm_protocol::{Machine, Platform};
 
 const MAGIC: &[u8; 8] = b"THUFURVM";
 /// The version of the format this build writes and reads: the stream's
@@ -62,43 +65,110 @@ pub(super) fn write(
     stream.finish().map_err(failed)?.sync_all().map_err(failed)
 }
 
-/// Opens a saved machine and decodes its header, leaving its RAM next.
-pub(super) fn header(path: &Path) -> Result<(Saved, Tail)> {
-    let failed = |e: std::io::Error| Error::State(format!("reading {}: {e}", path.display()));
-    let mut stream =
-        zstd::stream::Decoder::new(File::open(path).map_err(failed)?).map_err(failed)?;
-    let mut prefix = [0; 20];
-    stream.read_exact(&mut prefix).map_err(failed)?;
-    if &prefix[..8] != MAGIC {
-        return Err(Error::State(format!(
-            "{} is not a saved machine",
-            path.display()
-        )));
-    }
-    let format = u32::from_le_bytes(prefix[8..12].try_into().unwrap());
-    if format != FORMAT {
-        return Err(Error::State(match format > FORMAT {
-            true => format!("the machine was saved by a newer version of Thufur (format {format})"),
-            false => format!("the saved machine has an unknown format, {format}"),
-        }));
-    }
-    let len = u64::from_le_bytes(prefix[12..].try_into().unwrap());
-    let mut header = vec![0; len as usize];
-    stream.read_exact(&mut header).map_err(failed)?;
-    Ok((snapshot::decode(&header)?, Tail { stream }))
+/// A saved machine with the stream positioned at the start of RAM.
+pub struct Image {
+    pub(super) header: Saved,
+    pub(super) tail: Tail,
 }
 
-impl Saved {
-    /// Only the translator saves `()` for the VM. Hardware backends encode
-    /// interrupt controller state even when the controller is absent.
-    pub(super) fn translated(&self) -> bool {
-        self.resume.vm.is_empty()
+impl Image {
+    pub fn open(path: &Path) -> Result<Self> {
+        let failed = |e: std::io::Error| Error::State(format!("reading {}: {e}", path.display()));
+        let mut stream =
+            zstd::stream::Decoder::new(File::open(path).map_err(failed)?).map_err(failed)?;
+        let mut prefix = [0; 20];
+        stream.read_exact(&mut prefix).map_err(failed)?;
+        if &prefix[..8] != MAGIC {
+            return Err(Error::State(format!(
+                "{} is not a saved machine",
+                path.display()
+            )));
+        }
+        let format = u32::from_le_bytes(prefix[8..12].try_into().unwrap());
+        if format != FORMAT {
+            return Err(Error::State(match format > FORMAT {
+                true => {
+                    format!("the machine was saved by a newer version of Thufur (format {format})")
+                }
+                false => format!("the saved machine has an unknown format, {format}"),
+            }));
+        }
+        let len = u64::from_le_bytes(prefix[12..].try_into().unwrap());
+        let mut header = Vec::new();
+        stream
+            .by_ref()
+            .take(len)
+            .read_to_end(&mut header)
+            .map_err(failed)?;
+        if header.len() as u64 != len {
+            return Err(Error::State("incomplete saved machine header".into()));
+        }
+        Ok(Self {
+            header: snapshot::decode(&header)?,
+            tail: Tail { stream },
+        })
     }
-}
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) fn translated(path: &Path) -> Result<bool> {
-    Ok(header(path)?.0.translated())
+    // Only the translator encodes the VM as ().
+    pub(crate) fn translated(&self) -> bool {
+        self.header.resume.vm.is_empty()
+    }
+
+    pub(crate) fn check_machine(&self, machine: &Machine) -> Result<()> {
+        self.check(u64::from(machine.memory_mib) << 20, machine.cpus)?;
+        let base = match machine.platform {
+            Platform::Arm64 { .. } => arm::TPM,
+            Platform::Pc { .. } => pc::TPM,
+            Platform::Flat { .. } => return Ok(()),
+        };
+        match (self.section(&device_path::<TpmTis>(base)), &machine.tpm) {
+            (None, None) => Ok(()),
+            (Some(section), Some(path)) => TpmTis::validate(path, section),
+            _ => Err(Error::State("the saved TPM configuration differs".into())),
+        }
+    }
+
+    pub(super) fn check(&self, ram: u64, cpus: u32) -> Result<()> {
+        if self.header.ram != ram {
+            return Err(Error::State(format!(
+                "guest memory differs (saved {} MiB, configured {} MiB)",
+                self.header.ram >> 20,
+                ram >> 20
+            )));
+        }
+        let count = self.header.resume.vcpus.len();
+        if count != cpus as usize {
+            return Err(Error::State(format!(
+                "vCPU count differs (saved {count}, configured {cpus})"
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn section(&self, path: &str) -> Option<&[u8]> {
+        self.header
+            .sections
+            .iter()
+            .find(|(name, _)| name == path)
+            .map(|(_, data)| data.as_slice())
+    }
+
+    /// The fixed storage controller identifies the board even without a display.
+    pub fn display(&self, platform: &Platform) -> Result<Option<&[u8]>> {
+        let (storage, display) = match platform {
+            Platform::Arm64 { .. } => arm::storage_and_display(),
+            Platform::Pc { chipset, .. } => pc::storage_and_display(*chipset),
+            Platform::Flat { .. } => return Ok(None),
+        };
+        if self.section(&storage).is_none() {
+            return Err(Error::State(
+                "the saved machine has a different board".into(),
+            ));
+        }
+        self.section(&display)
+            .map(|state| pci::split_state(state).map(|(_, device)| device))
+            .transpose()
+    }
 }
 
 /// The memory a saved machine holds after its RAM, read in the order it

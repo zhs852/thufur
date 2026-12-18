@@ -28,7 +28,7 @@ use crate::{
     control::{Board, Inputs},
     device::{
         display::Adapter,
-        pci::{Ecam, PciBus},
+        pci::{Ecam, PciBus, function_path},
         storage::fdc::{self, Fdc},
         system::{
             battery::{self, Battery},
@@ -74,7 +74,7 @@ use ports::{Coprocessor, DEBUG, Debug, FastGate, Gates, PowerOff, SystemControl}
 use shadow::{SHADOW, SHADOW_SIZE, Shadows};
 use std::{
     io::Write,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
@@ -93,8 +93,19 @@ const ONE_MIB: u64 = 1 << 20;
 const CONVENTIONAL: u64 = 0xa_0000;
 
 const PCI_PATH: &str = "/pci@cf8";
+
+pub(super) fn storage_and_display(chipset: thufur_vmm_protocol::Chipset) -> (String, String) {
+    let ((slot, function), slots) = match chipset {
+        thufur_vmm_protocol::Chipset::Q35 => (q35::STORAGE, q35::SLOTS),
+        thufur_vmm_protocol::Chipset::I440fx => (i440fx::STORAGE, i440fx::SLOTS),
+    };
+    (
+        function_path(PCI_PATH, slot, function),
+        function_path(PCI_PATH, slots.display, 0),
+    )
+}
 /// The TPM's window, where the firmware and guests look for it.
-const TPM: u64 = 0xfed4_0000;
+pub(super) const TPM: u64 = 0xfed4_0000;
 /// The battery's ports.
 const BATTERY: u16 = 0xb00;
 
@@ -479,7 +490,7 @@ fn usb(
     };
     let (slot, function) = usb.ehci;
     let ehci = pci.attach_function::<Ehci>(tree, slot, function, options)?;
-    let controller = format!("{PCI_PATH}/{slot:02x}.{function}");
+    let controller = function_path(PCI_PATH, slot, function);
     let tools = tools
         .map(|socket| {
             let port = (Arc::clone(&ehci), 0, Speed::High);
@@ -600,22 +611,48 @@ pub struct Pc<V: X86Vm> {
     usb: Arc<Hub>,
 }
 
-/// A saved or explicitly selected backend takes precedence over probing.
-pub(crate) fn build(config: Config, translated: Option<bool>) -> Result<Box<dyn Board>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        use crate::exec::X86Accelerator;
-        let accelerated = translated.map_or_else(
-            || !config.blackberry && X86Accelerator::available(config.gdb.is_some()),
-            |translated| !translated,
-        );
-        if accelerated {
-            return Ok(Box::new(Pc::<X86Accelerator>::new(config)?));
+pub(crate) struct Backend {
+    pub hypervisor: Option<&'static str>,
+    pub build: fn(Config) -> Result<Box<dyn Board>>,
+}
+
+impl Backend {
+    fn for_vm<V: X86Vm + 'static>() -> Self {
+        Self {
+            hypervisor: V::HYPERVISOR,
+            build: |config| Ok(Box::new(Pc::<V>::new(config)?)),
         }
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    let _ = translated;
-    Ok(Box::new(Machine::new(config)?))
+
+    pub fn select(
+        machine: &thufur_vmm_protocol::Machine,
+        translate: bool,
+        saved: Option<&super::saved::Image>,
+    ) -> Result<Self> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            use crate::exec::X86Accelerator;
+            let debug = matches!(
+                machine.platform,
+                thufur_vmm_protocol::Platform::Pc { gdb: Some(_), .. }
+            );
+            let requested = saved.map_or_else(
+                || !translate && machine.guest != thufur_vmm_protocol::Guest::BlackBerry10,
+                |image| !image.translated(),
+            );
+            if requested && X86Accelerator::available(debug) {
+                return Ok(Self::for_vm::<X86Accelerator>());
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        let _ = (machine, translate);
+        if saved.is_some_and(|image| !image.translated()) {
+            return Err(Error::State(
+                "the saved machine requires x86 hardware virtualization".into(),
+            ));
+        }
+        Ok(Self::for_vm::<X86Backend>())
+    }
 }
 
 impl<V: X86Vm> Pc<V> {
@@ -778,11 +815,11 @@ impl<V: X86Vm> Board for Pc<V> {
         self.runtime.control()
     }
 
-    fn restore(&self, path: &Path) -> Result<()> {
+    fn load(&self, image: super::saved::Image) -> Result<()> {
         if let Some(menu) = &self.boot_menu {
             menu.stop();
         }
-        self.runtime.restore(path)
+        self.runtime.restore(image)
     }
 
     fn run(&self) -> Result<Stop> {

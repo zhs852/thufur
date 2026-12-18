@@ -15,6 +15,7 @@ pub(crate) const BACKDOOR_X7: u64 = 0x86_0000_000e;
 pub struct Host {
     /// Run the A64 translator even on a host with an ARM64 hardware backend.
     pub translated: bool,
+    pub fallback: Option<&'static str>,
     /// An in-kernel GICv3.
     pub kernel_gic: bool,
     /// A 4 KiB stage-2 granule.
@@ -75,7 +76,6 @@ pub struct Config {
 }
 
 pub trait ArmVm: Vm + Sized + Send + 'static {
-    const TRANSLATED: bool = false;
     fn device_wrote(&self, _address: u64, _bytes: u64) {}
 
     fn host() -> Host;

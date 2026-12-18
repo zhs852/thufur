@@ -24,7 +24,8 @@ use crate::{
 use std::sync::{Arc, OnceLock};
 
 const LPC_SLOT: u8 = 0x1f;
-const SLOTS: Slots = Slots {
+pub(super) const STORAGE: (u8, u8) = (LPC_SLOT, AHCI_FUNCTION);
+pub(super) const SLOTS: Slots = Slots {
     display: 1,
     network: 2,
     sound: 3,

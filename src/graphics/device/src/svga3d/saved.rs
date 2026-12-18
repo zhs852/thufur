@@ -543,7 +543,6 @@ impl State {
         if !self.stream_sync() {
             return Err(-libc::EIO);
         }
-        f.put(self.graphics_memory_mb.into(), 4);
         match self.cursor.shape.as_ref() {
             Some(cursor) => {
                 for word in [cursor.width, cursor.height, cursor.hot_x, cursor.hot_y] {
@@ -998,9 +997,6 @@ impl State {
 
     /// Loads the graphics state, onto a reset backend.
     pub fn graphics_load(&mut self, f: &mut Stream) -> Io {
-        if f.get32() != self.graphics_memory_mb {
-            return Err(-libc::EINVAL);
-        }
         self.surfaces_clear();
         self.gb_clear();
         self.contexts_clear();

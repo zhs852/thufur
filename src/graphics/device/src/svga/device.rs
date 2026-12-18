@@ -159,12 +159,6 @@ impl State {
         self.extension_machine_reset();
     }
 
-    /// The FIFO's bytes: SVGA3 stages command buffers in a private one to
-    /// reuse the decoder.
-    pub fn fifo_bytes(&self) -> u32 {
-        if self.svga3 { 1 << 20 } else { SVGA_FIFO_SIZE }
-    }
-
     pub fn watch(&self) -> &Arc<Watch> {
         self.watch.as_ref().expect("the device's watcher")
     }
@@ -208,50 +202,8 @@ impl State {
         self.commands = None;
     }
 
-    fn registers_state(&mut self, f: &mut Stream) {
-        f.field(&mut self.new_depth);
-        f.field(&mut self.enable);
-        f.field(&mut self.config);
-        let cursor = &mut self.cursor;
-        for value in [&mut cursor.id, &mut cursor.x, &mut cursor.y, &mut cursor.on] {
-            f.field(value);
-        }
-        f.field(&mut cursor.screen_id);
-        f.field(&mut cursor.count);
-        let mut index = self.watch().index();
-        f.field(&mut index);
-        self.watch().set_index(index);
-        f.field(&mut *self.scratch);
-        f.field(&mut self.new_width);
-        f.field(&mut self.new_height);
-        f.field(&mut self.guest);
-        f.field(&mut self.svgaid);
-        self.syncing |= self.watch().busy();
-        f.field(&mut self.syncing);
-        self.watch().set_busy(self.syncing);
-        f.field(&mut self.pitchlock);
-        f.field(&mut self.mode.width);
-        f.field(&mut self.mode.height);
-        f.field(&mut self.mode.stride);
-        f.field(&mut self.gmr_id);
-        f.field(&mut self.screen_objects);
-        f.field(&mut self.irq_mask);
-        f.field(&mut self.irq_status);
-        f.field(&mut self.gmrfb_defined);
-        let fb = &mut self.gmrfb;
-        for value in [&mut fb.gmr, &mut fb.offset, &mut fb.pitch, &mut fb.format] {
-            f.field(value);
-        }
-        for value in [
-            &mut self.devcap,
-            &mut self.command_high,
-            &mut self.command_prepend_high,
-            &mut self.command_contexts,
-            &mut self.fence_goal,
-        ] {
-            f.field(value);
-        }
-        f.field(&mut self.command_serial);
+    pub fn saved_memory(f: &mut Stream) -> Option<u32> {
+        Header::transfer(f, None).ok().map(|header| header.memory)
     }
 
     /// Whether buffers or preemptions are outstanding.
@@ -270,25 +222,16 @@ impl State {
         }
         self.framebuffer_trace();
         self.cursor_poll();
-        f.field(&mut self.display_count);
-        self.registers_state(f);
-        let mut cursor = self.cursor.shape.is_some();
-        let mut extension = self
-            .extension
-            .as_ref()
-            .is_some_and(|e| !e.segment.is_null());
-        f.field(&mut cursor);
-        f.field(&mut extension);
-        f.status()?;
+        let header = Header::transfer(f, Some(self))?;
         self.graphics_save(f)?;
         self.framebuffer_save(f)?;
         if self.screen_objects {
             self.screens_save(f)?;
         }
-        if cursor {
+        if header.cursor {
             self.cursor_save(f)?;
         }
-        if extension {
+        if header.extension {
             self.extension_state(f)?;
         }
         Ok(())
@@ -321,17 +264,28 @@ impl State {
             && self.gb_residency_valid()
     }
 
-    pub fn load(&mut self, f: &mut Stream) -> Io {
+    pub fn load(&mut self, f: &mut Stream) -> Result<(), String> {
+        let failed = |code: i32| std::io::Error::from_raw_os_error(-code).to_string();
         self.load_clear();
-        let (mut display_count, mut cursor, mut extension) = (0u32, false, false);
-        f.field(&mut display_count);
-        self.registers_state(f);
-        f.field(&mut cursor);
-        f.field(&mut extension);
-        f.status()?;
+        let Header {
+            display_count,
+            cursor,
+            extension,
+            memory,
+        } = Header::transfer(f, Some(self)).map_err(failed)?;
         if display_count != self.display_count || extension && self.extension.is_none() {
-            return Err(-libc::EINVAL);
+            return Err("saved display configuration does not match".into());
         }
+        if memory != self.graphics_memory_mb {
+            return Err(format!(
+                "saved graphics memory is {memory} MiB, configured {} MiB",
+                self.graphics_memory_mb
+            ));
+        }
+        self.load_contents(f, cursor, extension).map_err(failed)
+    }
+
+    fn load_contents(&mut self, f: &mut Stream, cursor: bool, extension: bool) -> Io {
         self.graphics_load(f)?;
         self.framebuffer_load(f)?;
         if self.screen_objects {
@@ -351,5 +305,66 @@ impl State {
         self.fifo_configured |= self.config || self.extension_enabled();
         self.update_irq();
         Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Header {
+    display_count: u32,
+    cursor: bool,
+    extension: bool,
+    memory: u32,
+}
+
+impl Header {
+    // Preflight reads the same fields without a device or a scratch buffer.
+    fn transfer(f: &mut Stream, mut device: Option<&mut State>) -> Io<Self> {
+        let mut header = Self::default();
+        let mut index = 0;
+        if let Some(s) = device.as_deref_mut() {
+            header.display_count = s.display_count;
+            header.cursor = s.cursor.shape.is_some();
+            header.extension = s.extension.as_ref().is_some_and(|e| !e.segment.is_null());
+            header.memory = s.graphics_memory_mb;
+            index = s.watch().index();
+            s.syncing |= s.watch().busy();
+        }
+        macro_rules! registers {
+            ($($field:ident$(.$member:ident)?),+ $(,)?) => {
+                $(f.field(device.as_deref_mut().map(|s| &mut s.$field$(.$member)?)
+                    .unwrap_or(&mut Default::default()));)+
+            };
+        }
+        f.field(&mut header.display_count);
+        registers!(new_depth, enable, config);
+        registers!(
+            cursor.id,
+            cursor.x,
+            cursor.y,
+            cursor.on,
+            cursor.screen_id,
+            cursor.count
+        );
+        f.field(&mut index);
+        if let Some(s) = device.as_deref_mut() {
+            f.field(&mut *s.scratch);
+        } else {
+            f.take(SVGA_SCRATCH_SIZE as usize * size_of::<u32>());
+        }
+        registers!(new_width, new_height, guest, svgaid, syncing, pitchlock);
+        registers!(mode.width, mode.height, mode.stride);
+        registers!(gmr_id, screen_objects, irq_mask, irq_status, gmrfb_defined);
+        registers!(gmrfb.gmr, gmrfb.offset, gmrfb.pitch, gmrfb.format);
+        registers!(devcap, command_high, command_prepend_high, command_contexts);
+        registers!(fence_goal, command_serial);
+        f.field(&mut header.cursor);
+        f.field(&mut header.extension);
+        f.field(&mut header.memory);
+        f.status()?;
+        if let Some(s) = device {
+            s.watch().set_index(index);
+            s.watch().set_busy(s.syncing);
+        }
+        Ok(header)
     }
 }

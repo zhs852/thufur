@@ -21,7 +21,8 @@ use crate::{
 };
 use std::sync::{Arc, OnceLock};
 
-const SLOTS: Slots = Slots {
+pub(super) const STORAGE: (u8, u8) = (CHIPSET_SLOT, IDE_FUNCTION);
+pub(super) const SLOTS: Slots = Slots {
     display: 2,
     network: 3,
     sound: 4,

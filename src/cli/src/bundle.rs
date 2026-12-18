@@ -1,5 +1,6 @@
 //! Machine bundles: creating a blank one, and the machine description a
 //! bundle runs as, with the firmware and render backend it runs on.
+use crate::discard;
 use clap::Args;
 use serde_json::json;
 use std::{
@@ -10,7 +11,8 @@ use thufur_config::{Architecture, Capabilities, Config, Guest, bundle, host, mac
 #[cfg(target_os = "macos")]
 use thufur_network::Bridged as _;
 use thufur_vmm::block::qcow2::{Layout, Qcow2};
-use thufur_vmm_protocol::{self as protocol, Start};
+use thufur_vmm::{control::Launch, machine::saved::Image};
+use thufur_vmm_protocol as protocol;
 
 // The configuration plans memory with the device library's working set
 // without linking that library, which the app's manager does not need.
@@ -77,8 +79,15 @@ impl ResourceArgs {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Check,
+    Run,
+    Discard,
+}
+
 pub struct Opened {
-    pub start: Start,
+    pub start: Launch,
     pub guest_tools: bool,
     pub clipboard: thufur_config::clipboard::Clipboard,
     /// Whether the guest's tools may run programs for the monitor.
@@ -89,7 +98,7 @@ pub struct Opened {
     /// Whether a cold boot may use hardware virtualization.
     pub accelerated: bool,
     pub capabilities: Capabilities,
-    pub floppies: Vec<PathBuf>,
+    pub clones: Option<discard::Clones>,
     _lock: Option<thufur_platform::DirectoryLock>,
     _bridge: Option<Bridged>,
 }
@@ -125,7 +134,10 @@ impl Drop for Bridged {
 /// so the command line runs under sudo for it, and then becomes the user
 /// who ran sudo again before it touches the bundle, whose files stay theirs.
 #[cfg(target_os = "macos")]
-fn bridge(config: &Config) -> Result<Bridged, String> {
+fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
+    if !prepare {
+        return Ok(None);
+    }
     if !rustix::process::geteuid().is_root() {
         return Err(
             "A bridged network needs root on the command line: run the machine with \
@@ -168,12 +180,12 @@ fn bridge(config: &Config) -> Result<Bridged, String> {
             return Err(std::io::Error::last_os_error().to_string());
         }
     }
-    Ok(bridged)
+    Ok(Some(bridged))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn bridge(_config: &Config) -> Result<Bridged, String> {
-    Err("This host cannot bridge a machine's network yet.".into())
+fn bridge(_: &Config, _: bool) -> Result<Option<Bridged>, String> {
+    Err("Bridged networking is unavailable here. Set network.mode = \"nat\" in config.toml.".into())
 }
 
 /// The user and group that ran sudo.
@@ -184,24 +196,60 @@ fn invoker() -> Option<(u32, u32)> {
 }
 
 impl Opened {
-    pub fn description(&self) -> Result<String, String> {
-        let description = json!({
-            "machine": self.start.machine,
-            "capabilities": self.capabilities,
-        });
-        serde_json::to_string_pretty(&description).map_err(|e| e.to_string())
+    pub fn description(&self, json: bool) -> Result<String, String> {
+        let (backend, fallback) = self
+            .start
+            .backend(!self.accelerated)
+            .map_err(|e| e.to_string())?;
+        if json {
+            let description = json!({
+                "machine": self.start.machine,
+                "capabilities": self.capabilities,
+                "backend": backend,
+                "fallback": fallback,
+            });
+            return serde_json::to_string_pretty(&description).map_err(|e| e.to_string());
+        }
+        let reason = fallback.map_or_else(String::new, |reason| format!(" ({reason})"));
+        Ok(format!(
+            "{:#?}\n{:#?}\nBackend: {backend}{reason}",
+            self.start.machine, self.capabilities
+        ))
     }
 }
 
-/// The machine the bundle at `path` runs, as the app would start it. With
-/// `prepare`, the bundle is locked and given its variable store and TPM
-/// state; without, it is only read.
+fn graphics_memory(config: &Config, saved: Option<&Image>) -> Result<Option<u32>, String> {
+    let svga3 = config.svga3();
+    let requested = if let Some(image) = saved {
+        let platform = machine::platform(config, config.graphics.identity.protocol());
+        let section = image.display(&platform).map_err(|e| e.to_string())?;
+        if section.is_some() != config.graphics.enabled {
+            return Err("The saved display configuration does not match config.toml.".into());
+        }
+        let Some(section) = section else {
+            return Ok(None);
+        };
+        let memory = thufur_svga_adapter::State::graphics_memory(section, svga3)
+            .map_err(|e| e.to_string())?;
+        thufur_config::graphics::Allocation { memory }.validate(svga3)?;
+        Some(memory)
+    } else if config.graphics.enabled {
+        config.graphics.memory
+    } else {
+        return Ok(None);
+    };
+    host::Resources::read()?
+        .graphics_memory(config.hardware.memory, 0, 0, requested, svga3)
+        .map(Some)
+}
+
 pub fn open(
     path: &Path,
     resources: &Resources,
     restore: bool,
-    prepare: bool,
+    mode: Mode,
 ) -> Result<Opened, String> {
+    let prepare = mode != Mode::Check;
     let config = bundle::read_config(path)?;
     for key in bundle::unknown_keys(path)? {
         eprintln!("thufur: config.toml has no key {key}; it stays as written");
@@ -210,22 +258,33 @@ pub fn open(
     let bridged =
         config.network.enabled && config.network.mode == thufur_config::NetworkMode::Bridged;
     // First, so that nothing in the bundle is made as root.
-    let bridge = (bridged && prepare).then(|| bridge(&config)).transpose()?;
+    let bridge = if bridged {
+        bridge(&config, prepare)?
+    } else {
+        None
+    };
     let lock = prepare.then(|| bundle::lock(path)).transpose()?;
     let disks = bundle::disks(path, &config)?;
     let removable = bundle::removable(path, &config)?;
-    let state = path.join(bundle::SAVED_STATE);
-    if restore && !state.exists() {
-        return Err("The bundle has no saved state.".into());
-    }
-    if prepare {
-        bundle::variables(path, &config, &resources.firmware, restore)?;
-    }
-    let tpm = match (config.hardware.tpm, prepare) {
-        (false, _) => None,
-        (true, true) => Some(bundle::tpm_state(path)?),
-        (true, false) => Some(bundle::tpm_path(path)),
+    let saved = if restore {
+        if !path
+            .join(bundle::SAVED_STATE)
+            .try_exists()
+            .map_err(|e| e.to_string())?
+        {
+            return Err("The bundle has no saved state.".into());
+        }
+        let name = bundle::SAVED_STATE.trim_start_matches("State/");
+        let state = bundle::owned_in(path, bundle::STATE, name)?;
+        Some(Image::open(&state).map_err(|e| e.to_string())?)
+    } else {
+        None
     };
+    let tpm = config
+        .hardware
+        .tpm
+        .then(|| bundle::tpm_state(path, mode == Mode::Run && !restore))
+        .transpose()?;
     let firmware = config.firmware();
     let optical = config
         .storage
@@ -234,24 +293,7 @@ pub fn open(
         .map(|name| bundle::image(path, name))
         .transpose()?;
     let floppy = bundle::floppy_drive_of(path, &config)?;
-    let floppies = config
-        .storage
-        .floppy_images()
-        .map(|name| bundle::floppy(path, name))
-        .collect::<Result<Vec<_>, _>>()?;
-    let graphics = config
-        .graphics
-        .enabled
-        .then(|| {
-            host::Resources::read()?.graphics_memory(
-                config.hardware.memory,
-                0,
-                0,
-                config.graphics.memory,
-                config.svga3(),
-            )
-        })
-        .transpose()?;
+    let graphics = graphics_memory(&config, saved.as_ref())?;
     let forwards = config
         .network
         .port_mappings
@@ -265,7 +307,7 @@ pub fn open(
             guest: mapping.guest_port,
         })
         .collect();
-    let machine = machine::machine(
+    let mut machine = machine::machine(
         &config,
         graphics,
         config.graphics.identity.protocol(),
@@ -300,10 +342,17 @@ pub fn open(
             service: None,
         },
     );
+    let clones = (mode == Mode::Discard)
+        .then(|| discard::clone(path, &config, &mut machine))
+        .transpose()?;
+    if prepare {
+        let root = clones.as_ref().map_or(path, |c| &c.directory);
+        bundle::variables(root, &config, &resources.firmware, restore)?;
+    }
     Ok(Opened {
-        start: Start {
+        start: Launch {
             machine,
-            restore: restore.then_some(state),
+            restore: saved,
         },
         guest_tools: config.supports_guest_tools(),
         capabilities: config.capabilities(),
@@ -312,19 +361,15 @@ pub fn open(
         auto_resize: config.graphics.resizes(),
         sharing: config.sharing,
         accelerated: config.hardware.accelerated,
-        floppies,
+        clones,
         _lock: lock,
         _bridge: bridge,
     })
 }
 
 pub fn check(path: &Path, json: bool, resources: &ResourceArgs) -> Result<(), String> {
-    let opened = open(path, &resources.resolve()?, false, false)?;
-    if json {
-        println!("{}", opened.description()?);
-    } else {
-        println!("{:#?}\n{:#?}", opened.start.machine, opened.capabilities);
-    }
+    let opened = open(path, &resources.resolve()?, false, Mode::Check)?;
+    println!("{}", opened.description(json)?);
     Ok(())
 }
 

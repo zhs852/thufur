@@ -97,19 +97,12 @@ impl<V: Vm + Send> Runtime<V> {
         }
     }
 
-    pub fn restore(&self, path: &Path) -> Result<()> {
-        let (saved, mut tail) = saved::header(path)?;
-        if saved.ram != memory::size(&self.parts.ram) {
-            return Err(Error::State(
-                "the machine was saved with other memory".into(),
-            ));
-        }
-        if saved.resume.vcpus.len() != self.parts.cpus as usize {
-            return Err(Error::State(format!(
-                "the machine was saved with {} vCPUs",
-                saved.resume.vcpus.len()
-            )));
-        }
+    pub fn restore(&self, image: saved::Image) -> Result<()> {
+        image.check(memory::size(&self.parts.ram), self.parts.cpus)?;
+        let saved::Image {
+            header: saved,
+            mut tail,
+        } = image;
         let resume = Resume {
             vm: self.parts.vm.decode_state(&saved.resume.vm)?,
             vcpus: saved.resume.vcpus,

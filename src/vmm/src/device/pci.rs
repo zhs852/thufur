@@ -818,6 +818,14 @@ struct FunctionSection {
     device: Arc<dyn Section>,
 }
 
+pub(crate) fn function_path(bus: &str, slot: u8, function: u8) -> String {
+    format!("{bus}/{slot:02x}.{function}")
+}
+
+pub(crate) fn split_state(state: &[u8]) -> Result<(State, &[u8])> {
+    snapshot::decode(state)
+}
+
 impl Section for FunctionSection {
     fn save(&self) -> Result<Saved<'_>> {
         let mut saved = self.device.save()?;
@@ -826,9 +834,9 @@ impl Section for FunctionSection {
     }
 
     fn restore(&self, state: &[u8], memory: &mut dyn FnMut(&Memory) -> Result<()>) -> Result<()> {
-        let (endpoint, device): (State, Vec<u8>) = snapshot::decode(state)?;
+        let (endpoint, device) = split_state(state)?;
         self.endpoint.restore(endpoint)?;
-        self.device.restore(&device, memory)
+        self.device.restore(device, memory)
     }
 }
 
@@ -960,7 +968,7 @@ impl<'a> PciBus<'a> {
             endpoint,
             device: device.section(),
         };
-        let path = format!("{}/{slot:02x}.{function}", self.path);
+        let path = function_path(&self.path, slot, function);
         tree.add(path, Arc::new(section))?;
         Ok(device)
     }

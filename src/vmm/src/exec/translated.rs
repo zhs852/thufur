@@ -133,7 +133,6 @@ impl gdb::Target for Translated {
 }
 
 impl X86Vm for Translated {
-    const TRANSLATED: bool = true;
     fn new(config: Config, board: Option<Arc<dyn Board>>, clock: Arc<Clock>) -> Result<Arc<Self>> {
         let reach = || board.clone();
         let frontend = X86 {
@@ -229,6 +228,7 @@ impl Interrupts for Translated {
 }
 
 impl<P: Platform> Vm for Translated<P> {
+    const HYPERVISOR: Option<&'static str> = None;
     type Vcpu<'a> = P::Cpu<'a>;
     type State = ();
 

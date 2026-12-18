@@ -257,12 +257,24 @@ impl Device {
         Ok(output)
     }
 
+    /// Reads the graphics budget before allocating the device.
+    pub fn saved_memory(input: &[u8]) -> Option<u32> {
+        base::State::saved_memory(&mut stream::Stream::load(input))
+    }
+
+    /// SVGA3 stages command buffers in a private FIFO to reuse the decoder.
+    pub fn fifo_size(svga3: bool) -> u32 {
+        if svga3 {
+            1 << 20
+        } else {
+            protocol::SVGA_FIFO_SIZE
+        }
+    }
+
     /// Loads a saved stream, the whole of `input`.
     pub fn load(&mut self, input: &[u8]) -> Result<(), String> {
         let mut stream = stream::Stream::load(input);
-        self.0
-            .load(&mut stream)
-            .map_err(|error| std::io::Error::from_raw_os_error(-error).to_string())?;
+        self.0.load(&mut stream)?;
         if stream.remaining() == 0 {
             Ok(())
         } else {

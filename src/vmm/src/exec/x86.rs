@@ -60,9 +60,6 @@ pub trait Interrupts: Send + Sync {
 
 /// A backend that runs x86 machines.
 pub trait X86Vm: Vm + Interrupts + Sized + 'static {
-    /// Whether the guest's code is translated, so that device writes to RAM
-    /// must reach the translations and the TSC runs at the model's rate.
-    const TRANSLATED: bool;
     /// A VM whose processors reach back into `board`, which a minimal
     /// board leaves out.
     fn new(config: Config, board: Option<Arc<dyn Board>>, clock: Arc<Clock>) -> Result<Arc<Self>>;

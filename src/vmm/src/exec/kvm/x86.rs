@@ -222,7 +222,6 @@ impl Interrupts for Kvm {
 }
 
 impl X86Vm for Kvm {
-    const TRANSLATED: bool = false;
     fn new(config: Config, board: Option<Arc<dyn Board>>, _clock: Arc<Clock>) -> Result<Arc<Self>> {
         let board =
             board.ok_or_else(|| Error::Config("native execution needs a PC board".into()))?;
@@ -343,6 +342,7 @@ impl X86Vm for Kvm {
 }
 
 impl Vm for Kvm {
+    const HYPERVISOR: Option<&'static str> = Some("kvm");
     type Vcpu<'a> = KvmVcpu<'a>;
     type State = State;
     fn map(&self, memory: &Memory, access: Access) -> Result<()> {

@@ -56,6 +56,8 @@ pub enum Stop {
 /// One VM. Its vCPUs borrow it, so none outlives the VM, and the VM keeps
 /// every mapped [`Memory`] alive until it is destroyed.
 pub trait Vm: Sync {
+    const HYPERVISOR: Option<&'static str>;
+    const TRANSLATED: bool = Self::HYPERVISOR.is_none();
     type Vcpu<'a>: Vcpu
     where
         Self: 'a;

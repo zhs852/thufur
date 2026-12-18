@@ -15,7 +15,7 @@ const PAGE: usize = 4096;
 pub struct State {
     pci: Vec<u8>,
     fifo: Vec<u8>,
-    stream: Vec<u8>,
+    pub(crate) stream: Vec<u8>,
     /// Each memory's nonzero pages by index.
     memory: Vec<Vec<(usize, Box<[u8]>)>>,
 }

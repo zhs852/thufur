@@ -42,9 +42,6 @@ pub const UNCOMMITTED_STATE: [&str; 4] = [
     "hardware.json",
 ];
 
-/// The TPM's permanent state, in `Firmware`.
-const TPM_STATE: &str = "Firmware/TPM/permall";
-
 pub fn lock(path: &Path) -> Result<thufur_platform::DirectoryLock, String> {
     thufur_platform::lock_directory(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::WouldBlock => {
@@ -364,16 +361,21 @@ pub fn variables(
     owned_in(path, FIRMWARE, architecture.vars_name()).map(drop)
 }
 
-/// The in-house VMM's file for the TPM's permanent state in the bundle at
-/// `path`, its folder made if missing.
-pub fn tpm_state(path: &Path) -> Result<PathBuf, String> {
-    folder(path, "Firmware/TPM")?;
-    Ok(path.join(TPM_STATE))
-}
-
-/// Where the TPM's permanent state is, made or not.
-pub fn tpm_path(path: &Path) -> PathBuf {
-    path.join(TPM_STATE)
+pub fn tpm_state(path: &Path, create: bool) -> Result<PathBuf, String> {
+    let state = path.join(FIRMWARE).join("TPM").join("permall");
+    let exists = match fs::symlink_metadata(&state) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.to_string()),
+    };
+    if create || exists {
+        let firmware = folder(path, FIRMWARE)?;
+        let tpm = folder(&firmware, "TPM")?;
+        if exists {
+            return owned_file(&tpm, "permall");
+        }
+    }
+    Ok(state)
 }
 
 pub fn to_toml(config: &Config) -> Result<String, String> {

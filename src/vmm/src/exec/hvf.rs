@@ -256,6 +256,7 @@ impl ArmVm for Hvf {
         let optional = ffi::optional();
         Host {
             translated: false,
+            fallback: None,
             kernel_gic: optional.gic.is_some(),
             granule_4k: optional.set_ipa_granule.is_some_and(|set| {
                 // SAFETY: The configuration is created, used and released here.
@@ -406,6 +407,7 @@ impl Drop for Hvf {
 }
 
 impl super::Vm for Hvf {
+    const HYPERVISOR: Option<&'static str> = Some("hvf");
     type Vcpu<'a> = HvfVcpu<'a>;
     /// The in-kernel GIC's state; the software GIC is saved with the devices.
     type State = Option<Vec<u8>>;

@@ -60,8 +60,6 @@ pub struct Arm {
 }
 
 impl ArmVm for Translated<Arm> {
-    const TRANSLATED: bool = true;
-
     fn host() -> Host {
         Host {
             translated: true,

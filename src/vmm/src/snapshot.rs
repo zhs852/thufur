@@ -3,7 +3,7 @@
 //! the saved machine's format version, so a device's structure is part of that
 //! format and changes only with a migration.
 use crate::{Error, Result};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// A device whose state survives save and restore.
 pub trait Snapshot {
@@ -18,7 +18,7 @@ pub fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
 
 /// Decodes `bytes` whole: a structure that lost a field leaves bytes over,
 /// which is as much a different layout as one that gained a field.
-pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T> {
     match postcard::take_from_bytes(bytes) {
         Ok((value, [])) => Ok(value),
         Ok((_, rest)) => Err(Error::State(format!(
