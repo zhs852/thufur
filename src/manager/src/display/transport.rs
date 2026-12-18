@@ -2,12 +2,15 @@
 //! head's frames, which go back to the sender once their last reader drops
 //! them, and each head's pointer image, which the manager keeps. A host's
 //! module gives the lease's [`Surface`], the [`Ack`] that returns a frame,
-//! and the [`Receiver`] of its transport: on macOS, IOSurfaces over Mach;
-//! on Linux, memfds over a Unix socket.
+//! and the [`Receiver`] of its transport.
 #[cfg(target_os = "macos")]
 mod mach;
 #[cfg(target_os = "linux")]
 mod memfd;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as platform;
 
 #[cfg(target_os = "macos")]
 use mach as platform;

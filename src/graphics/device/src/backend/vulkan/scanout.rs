@@ -1,11 +1,8 @@
-//! Scanout into Linux's display leases, BGRA pictures in memfds the VMM
-//! maps: the surface's level is read back after the work before it and
-//! written into the lease on the CPU, so a pass completes before
-//! `scanout_begin` returns and nothing waits on it later.
+//! Scanout reads the surface back into the lease before returning.
 use super::{INVALID, Vulkan};
 use ash::vk;
 use std::ffi::c_void;
-use thufur_vmm_protocol::display::memfd::Image;
+use thufur_vmm_protocol::display::Image;
 
 /// A lease the device names by its [`Image`].
 ///

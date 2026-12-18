@@ -10,7 +10,6 @@ use crate::{
 };
 use std::{
     io,
-    mem::MaybeUninit,
     os::{
         fd::{FromRawFd, OwnedFd},
         unix::net::UnixStream,
@@ -54,34 +53,46 @@ static QUIT: Mutex<Option<mpsc::Sender<Envelope>>> = Mutex::new(None);
 fn quit_on_signals(requests: mpsc::Sender<Envelope>) {
     *QUIT.lock().unwrap_or_else(PoisonError::into_inner) = Some(requests);
     static WATCH: Once = Once::new();
-    WATCH.call_once(|| {
-        let mut set = MaybeUninit::<libc::sigset_t>::uninit();
-        // SAFETY: sigemptyset initializes the set the other calls then read,
-        // and the mask's previous value is not asked for.
-        let set = unsafe {
-            libc::sigemptyset(set.as_mut_ptr());
-            libc::sigaddset(set.as_mut_ptr(), libc::SIGINT);
-            libc::sigaddset(set.as_mut_ptr(), libc::SIGTERM);
-            libc::pthread_sigmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut());
-            set.assume_init()
-        };
-        thread::spawn(move || {
-            loop {
-                let mut signal = 0;
-                // SAFETY: both pointers are to live values.
-                unsafe { libc::sigwait(&set, &mut signal) };
-                let requests = QUIT.lock().unwrap_or_else(PoisonError::into_inner).take();
-                let Some(requests) = requests else {
-                    serial::restore();
-                    std::process::exit(128 + signal);
-                };
-                let request = protocol::Request::Quit;
-                let _ = requests.send(Envelope {
-                    id: SIGNAL,
-                    request,
-                });
+    WATCH.call_once(watch);
+}
+
+pub(crate) fn quit() -> bool {
+    let requests = QUIT.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let Some(requests) = requests else {
+        serial::restore();
+        return false;
+    };
+    let _ = requests.send(Envelope {
+        id: SIGNAL,
+        request: protocol::Request::Quit,
+    });
+    true
+}
+
+#[cfg(windows)]
+use crate::windows::watch;
+
+#[cfg(unix)]
+fn watch() {
+    let mut set = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: sigemptyset initializes the set the other calls then read,
+    // and the mask's previous value is not asked for.
+    let set = unsafe {
+        libc::sigemptyset(set.as_mut_ptr());
+        libc::sigaddset(set.as_mut_ptr(), libc::SIGINT);
+        libc::sigaddset(set.as_mut_ptr(), libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut());
+        set.assume_init()
+    };
+    thread::spawn(move || {
+        loop {
+            let mut signal = 0;
+            // SAFETY: both pointers are to live values.
+            unsafe { libc::sigwait(&set, &mut signal) };
+            if !quit() {
+                std::process::exit(128 + signal);
             }
-        });
+        }
     });
 }
 
@@ -373,16 +384,15 @@ fn run_once(
     // host's.
     input.takes_pointer();
     let primary = Arc::new(AtomicU32::new(0));
+    let frames = Arc::<window::Frames>::default();
     let showing = Arc::clone(&primary);
-    let show = Arc::new(move |index, shown: Option<&Shown>| match shown {
+    let show = Arc::new(move |index, shown: Option<Shown>| match shown {
         Some(shown) if shown.primary => {
             showing.store(index, Ordering::Relaxed);
-            // SAFETY: A lease's surface is live while it is shown.
-            unsafe { window::show(shown.surface) }
+            frames.show(Some(shown));
         }
-        Some(_) => {}
-        // SAFETY: Null shows black.
-        None => unsafe { window::show(std::ptr::null()) },
+        None if index == showing.load(Ordering::Relaxed) => frames.show(None),
+        _ => {}
     });
     let pointer = Arc::new(move |index, image: Option<&PointerImage>| {
         if index == primary.load(Ordering::Relaxed) {
@@ -390,6 +400,7 @@ fn run_once(
         }
     });
     front.leases = Some(Arc::new(Sender::local(show, pointer)));
+    let window = window::open()?;
     let machine = thread::spawn(move || {
         let exit = control::serve(start, host, requests, events, log, front);
         window::stop();
@@ -398,14 +409,20 @@ fn run_once(
     let title = path
         .file_stem()
         .map_or("Thufur".into(), |name| name.to_string_lossy());
-    window::run(&title, protocol::VIEWPORT.0, protocol::VIEWPORT.1, input);
+    let status = window::run(
+        window,
+        &title,
+        protocol::VIEWPORT.0,
+        protocol::VIEWPORT.1,
+        input,
+    );
+    if status.is_err() {
+        quit();
+    }
     drop(sender);
-    result(
-        machine
-            .join()
-            .unwrap_or_else(|_| Exit::Failed("the machine panicked".into())),
-    )
-    .map(|()| None)
+    let exit = machine.join().map_err(|_| "the machine panicked")?;
+    status?;
+    result(exit).map(|()| None)
 }
 
 /// Runs the flat image at `image` on the minimal x86 board until it powers

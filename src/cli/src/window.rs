@@ -8,15 +8,34 @@ mod cocoa;
 mod winit;
 
 #[cfg(not(target_os = "macos"))]
-pub use self::winit::{pointer, refresh, run, show, stop};
+use self::winit as platform;
 #[cfg(target_os = "macos")]
-pub use cocoa::{pointer, refresh, run, show, stop};
+use cocoa as platform;
+pub use platform::{open, pointer, refresh, run, stop};
 use std::sync::{
-    Mutex, OnceLock,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicU32, AtomicU64, Ordering},
     mpsc::Sender,
 };
+use thufur_vmm::host::display::Shown;
 use thufur_vmm_protocol::{Envelope, Request};
+
+/// A slow event loop must not hold the entire pool. Queue one redraw and
+/// replace its picture until the window takes it. A pending None clears it.
+#[derive(Default)]
+pub struct Frames(Mutex<Option<Option<Shown>>>);
+
+impl Frames {
+    pub fn show(self: &Arc<Self>, picture: Option<Shown>) {
+        if self.0.lock().unwrap().replace(picture).is_none() {
+            platform::redraw(Arc::clone(self));
+        }
+    }
+
+    fn take(&self) -> Option<Shown> {
+        self.0.lock().unwrap().take().flatten()
+    }
+}
 
 /// Request identities the window uses, apart from the monitor's.
 const IDENTITY: u64 = 1 << 63;

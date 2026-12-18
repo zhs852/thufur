@@ -1,7 +1,7 @@
 //! What the device asks of the backend's memory and display: images are
-//! never evicted or pinned here, and on Linux each scanout pass completes
+//! never evicted or pinned here, and each scanout pass completes
 //! before it returns, so there is nothing to wait for.
-use super::{INVALID, Vulkan, copies, unsupported};
+use super::{INVALID, Vulkan, copies};
 use crate::backend::*;
 use std::{ffi::c_void, ptr::NonNull};
 use thufur_svga::transfer;
@@ -11,18 +11,12 @@ impl Residency for Vulkan {
 
     fn scanout_wait(&self) {}
 
-    #[cfg(target_os = "linux")]
     fn scanout_read(&self, lease: Handle, pixels: &mut [u8]) -> bool {
         Self::scanout_pixels(lease, pixels)
     }
 
-    #[cfg(not(target_os = "linux"))]
-    fn scanout_read(&self, _lease: Handle, _pixels: &mut [u8]) -> bool {
-        unsupported("scanout reads", false)
-    }
-
     fn display_prepare(&self) -> bool {
-        cfg!(target_os = "linux") || unsupported("display", false)
+        true
     }
 
     fn update(&self, _id: u32, _cpu_bytes: u64) -> i32 {
@@ -45,7 +39,6 @@ impl Residency for Vulkan {
 
     fn cpu_finish(&self, _commit: bool) {}
 
-    #[cfg(target_os = "linux")]
     fn scanout_begin(
         &self,
         slot: u32,
@@ -60,19 +53,6 @@ impl Residency for Vulkan {
             done(data, true);
         }
         shown
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn scanout_begin(
-        &self,
-        _slot: u32,
-        _lease: Handle,
-        _alpha: bool,
-        _ordered: bool,
-        _done: extern "C" fn(*mut c_void, bool),
-        _data: *mut c_void,
-    ) -> bool {
-        unsupported("scanout", false)
     }
 
     fn configure(

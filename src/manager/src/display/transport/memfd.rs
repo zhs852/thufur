@@ -3,7 +3,7 @@
 //! frame goes back as its sequence on the same socket. A head's pool of
 //! memfds comes round again and again, so the receiver keeps each head's
 //! recent mappings and maps a memfd only the first time it sees it.
-use super::{Frame, HEADS, MAX_DIMENSION, Pointer, Receive, Received, Wake};
+use super::{Frame, HEADS, Pointer, Receive, Received, Wake};
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
     fd::{AsFd, BorrowedFd, OwnedFd},
@@ -22,10 +22,10 @@ use std::{
     ptr::{self, NonNull},
     sync::Arc,
 };
-pub(super) use thufur_vmm_protocol::display::memfd::Message;
+pub(super) use thufur_vmm_protocol::display::shared::Message;
 use thufur_vmm_protocol::display::{
-    BUFFERS, MAX_POINTER,
-    memfd::{FRAME_MESSAGE, HEAD_REMOVED, POINTER_MESSAGE},
+    BUFFERS,
+    shared::{FRAME_MESSAGE, HEAD_REMOVED, POINTER_MESSAGE},
 };
 
 /// A sender that could shrink a mapped memfd would fault its reader, so a
@@ -262,38 +262,22 @@ impl Receiver {
         message: &Message,
         memfd: Option<OwnedFd>,
     ) -> Option<Received> {
-        if message.head >= HEADS || message.sequence == 0 {
-            return None;
-        }
         let mut frame = Frame::from_message(message);
         match message.kind {
-            HEAD_REMOVED
-                if memfd.is_none()
-                    && message.width == 0
-                    && message.height == 0
-                    && message.stride == 0 =>
-            {
+            HEAD_REMOVED if memfd.is_none() => {
                 self.mappings.borrow_mut()[message.head as usize].clear();
                 Some(Received::Head {
                     frame,
                     removed: true,
                 })
             }
-            POINTER_MESSAGE
-                if (1..=MAX_POINTER).contains(&message.width)
-                    && (1..=MAX_POINTER).contains(&message.height)
-                    && message.x >= 0
-                    && message.y >= 0 =>
-            {
+            POINTER_MESSAGE => {
                 let memfd = memfd?;
                 let (file, length) = sealed(&memfd)?;
                 let surface = Surface(Arc::new(Mapping::new(&memfd, file, length)?));
                 Pointer::received(message, surface, message.primary)
             }
-            FRAME_MESSAGE
-                if (1..=MAX_DIMENSION).contains(&message.width)
-                    && (1..=MAX_DIMENSION).contains(&message.height) =>
-            {
+            FRAME_MESSAGE => {
                 let memfd = memfd?;
                 frame.ack = Some(Ack {
                     socket: Arc::clone(connection),

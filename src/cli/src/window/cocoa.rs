@@ -2,7 +2,7 @@
 //! IOSurface, reporting keys by Apple key code, the pointer in tablet
 //! coordinates, wheel detents and close requests, with the guest's pointer
 //! as the Mac's over it. It has no menu, so every key reaches the guest.
-use super::Input;
+use super::{Frames, Input};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -15,7 +15,7 @@ use objc2_app_kit::{
     NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSResponder, NSScreen, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_core_foundation::{CFData, CFRetained, CGFloat};
+use objc2_core_foundation::{CFData, CGFloat};
 use objc2_core_graphics::{
     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGDisplayCopyDisplayMode,
     CGDisplayMode, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
@@ -28,11 +28,10 @@ use objc2_io_surface::IOSurfaceRef;
 use objc2_quartz_core::{CATransaction, kCAGravityResizeAspect};
 use std::{
     cell::{Cell, RefCell},
-    ffi::c_void,
     ptr::{self, NonNull},
     sync::Arc,
 };
-use thufur_vmm::host::display::PointerImage;
+use thufur_vmm::host::display::{PointerImage, Shown};
 
 /// The device-dependent modifier bit of each modifier's Apple key code.
 fn modifier(code: u16) -> NSEventModifierFlags {
@@ -431,10 +430,17 @@ thread_local! {
     static VIEW: RefCell<Option<Retained<ThufurView>>> = const { RefCell::new(None) };
 }
 
-/// Runs the window on this thread, which must be the process's main thread,
-/// until [`stop`].
-pub fn run(title: &str, width: u32, height: u32, input: Arc<Input>) {
-    let main = MainThreadMarker::new().expect("the window runs on the main thread");
+pub fn open() -> Result<MainThreadMarker, String> {
+    MainThreadMarker::new().ok_or_else(|| "the window needs the main thread".into())
+}
+
+pub fn run(
+    main: MainThreadMarker,
+    title: &str,
+    width: u32,
+    height: u32,
+    input: Arc<Input>,
+) -> Result<(), String> {
     autoreleasepool(|_| {
         let application = NSApplication::sharedApplication(main);
         application.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -511,28 +517,15 @@ pub fn run(title: &str, width: u32, height: u32, input: Arc<Input>) {
             unsafe { NSEvent::removeMonitor(&monitor) };
         }
     });
+    Ok(())
 }
 
-/// A retained IOSurface on its way to the main thread.
-struct Surface(CFRetained<IOSurfaceRef>);
-
-// SAFETY: An IOSurface's retain count and properties are thread-safe.
-unsafe impl Send for Surface {}
-
-/// Shows an `IOSurfaceRef`, or black for null, from any thread; the window
-/// retains it.
-///
-/// # Safety
-/// `surface` is null or a live `IOSurfaceRef` for the call.
-pub unsafe fn show(surface: *const c_void) {
-    let surface = NonNull::new(surface.cast_mut()).map(|surface| {
-        // SAFETY: As the caller promises.
-        Surface(unsafe { CFRetained::retain(surface.cast::<IOSurfaceRef>()) })
-    });
+pub(super) fn redraw(frames: Arc<Frames>) {
     DispatchQueue::main().exec_async(move || {
+        let picture = frames.take();
         VIEW.with_borrow(|view| {
             if let Some(view) = view {
-                view.show(surface.as_ref().map(|surface| &*surface.0));
+                view.show(picture.as_ref().map(Shown::surface));
             }
         });
     });

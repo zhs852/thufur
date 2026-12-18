@@ -6,34 +6,18 @@ use std::ffi::c_void;
 mod iosurface;
 #[cfg(target_os = "linux")]
 mod memfd;
+#[cfg(windows)]
+mod windows;
 #[cfg(target_os = "macos")]
 use iosurface::Surface;
 #[cfg(target_os = "linux")]
 use memfd::Surface;
+#[cfg(windows)]
+use windows::Surface;
 
 type Ref = *const c_void;
 
 const BUFFERS: usize = 3;
-
-/// Other hosts lend no scanout surfaces yet: heads show the device's own
-/// pixels.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-enum Surface {}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-impl Surface {
-    fn new(_width: u32, _height: u32) -> Option<Self> {
-        None
-    }
-
-    fn name(&self) -> Ref {
-        match *self {}
-    }
-
-    fn pixels(&self, _width: u32, _height: u32) -> Vec<u32> {
-        match *self {}
-    }
-}
 
 struct Lease {
     surface: Surface,

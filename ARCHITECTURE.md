@@ -40,7 +40,7 @@ Dependencies run one way: the app links the manager, the manager and `thufur` li
 
 ## Processes
 
-Each running machine is one `thufur` process. The app starts it as a worker and talks to it over the control protocol. `thufur run` runs a machine in its own process with a window or headless. A machine is a `NAME.thufur` folder holding `config.toml` and its disks, firmware variables, saved state and logs, so either front end runs any bundle, one at a time under its lock. Displays travel from the worker to the app as IOSurfaces, without copies. On Linux they travel in shared memory.
+Each running machine is one `thufur` process. The app starts it as a worker and talks to it over the control protocol. `thufur run` runs a machine in its own process with a window or headless. A machine is a `NAME.thufur` folder holding `config.toml` and its disks, firmware variables, saved state and logs, so either front end runs any bundle, one at a time under its lock. The worker shares display frames with the manager through IOSurfaces on macOS, memory files on Linux and named file mappings on Windows.
 
 ## Machines
 

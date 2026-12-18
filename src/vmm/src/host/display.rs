@@ -6,15 +6,19 @@
 //! fourth lets the next picture start meanwhile, so the device never waits
 //! for the window's turn. For the manager a picture travels in the host's
 //! [`Transport`] and returns after the manager's last reader; for a window in
-//! this process it is handed over directly and returns once two newer
-//! pictures replaced it. The guest's pointer also goes on its own, as an
-//! image with its hot spot and whether the guest shows it, for a host that
-//! shows it as its own pointer.
+//! this process it stays out for at least two pictures and until the
+//! window drops its last reference. The guest's pointer also goes on its
+//! own, as an image with its hot spot and visibility, for a host that shows
+//! it as its own pointer.
 //!
 //! A host's module gives the lease's memory, a `Surface` the GPU, the CPU
 //! and the manager share (`new`, `name`, `locked`, its width and height),
 //! and its [`Transport`] to the manager, which `HostTransport` names: on
-//! macOS, IOSurfaces over Mach; on Linux, memfds over a Unix socket.
+//! macOS, IOSurfaces over Mach. Other hosts share memory over a local socket.
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{HostTransport, Surface};
 #[cfg(target_os = "macos")]
 mod mach;
 #[cfg(target_os = "linux")]
@@ -40,7 +44,7 @@ pub use thufur_vmm_protocol::display::HEADS;
 use thufur_vmm_protocol::display::{BUFFERS, MAX_DIMENSION, MAX_POINTER};
 
 /// A lease as the graphics device names it: its `IOSurfaceRef` on macOS,
-/// its `memfd::Image` on Linux.
+/// its BGRA image elsewhere.
 type Ref = *const c_void;
 
 #[derive(Clone, Copy)]
@@ -187,11 +191,52 @@ impl Damage {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Surface {
+    fn name(&self) -> Ref {
+        (&raw const *self.image).cast()
+    }
+
+    fn locked<R>(&self, _lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
+        access(self.image.pixels, self.image.stride as usize)
+    }
+}
+
+// SAFETY: Local windows share read-only frames. Both CPU writers and new
+// GPU leases require exclusive ownership of the slot's surface.
+unsafe impl Sync for Surface {}
+
+#[cfg(not(target_os = "macos"))]
+impl Shown {
+    pub fn row(&self, row: usize) -> &[[u8; 4]] {
+        let image = &self.surface.image;
+        assert!(row < image.height as usize);
+        // SAFETY: Every row holds width BGRA pixels. The lease prevents reuse.
+        unsafe {
+            std::slice::from_raw_parts(
+                image.pixels.add(row * image.stride as usize).cast(),
+                image.width as usize,
+            )
+        }
+    }
+}
+
+impl Surface {
+    fn write<R>(&mut self, access: impl FnOnce(&mut [u8], usize) -> R) -> R {
+        self.locked(Lock::Write, |base, stride| {
+            // SAFETY: The whole surface is locked for this writer.
+            let bytes =
+                unsafe { std::slice::from_raw_parts_mut(base, stride * self.height as usize) };
+            access(bytes, stride)
+        })
+    }
+
     /// The surface's pixels as tight x8r8g8b8 rows.
     fn pixels(&self) -> Vec<u32> {
         let width = self.width as usize;
-        self.locked(Lock::Read, self.height, |bytes, stride| {
+        self.locked(Lock::Read, |base, stride| {
+            // SAFETY: The mapping holds height rows and may have other readers.
+            let bytes = unsafe { std::slice::from_raw_parts(base, stride * self.height as usize) };
             let rows = bytes.chunks(stride).map(|row| &row[..width * 4]);
             rows.flat_map(|row| {
                 row.as_chunks::<4>()
@@ -205,9 +250,10 @@ impl Surface {
 
     /// Copies `damage` of `picture` and composes its cursor; returns the
     /// surface's row stride.
-    fn fill(&self, picture: &Picture, damage: Damage) -> u32 {
-        self.locked(Lock::Write, self.height, |output, stride| {
-            let (columns, rows) = damage.clip(self.width, self.height);
+    fn fill(&mut self, picture: &Picture, damage: Damage) -> u32 {
+        let size = [self.width, self.height];
+        let (columns, rows) = damage.clip(self.width, self.height);
+        self.write(|output, stride| {
             let bytes = columns.start * 4..columns.end * 4;
             for row in rows {
                 let target = &mut output[row * stride..][bytes.clone()];
@@ -220,7 +266,6 @@ impl Surface {
                 }
             }
             if let Some(cursor) = &picture.cursor {
-                let size = [self.width, self.height];
                 if cursor.xor {
                     invert(cursor, output, size, stride);
                 } else {
@@ -238,9 +283,9 @@ fn pointer_surface(pointer: &Pointer) -> Option<SentPointer> {
     if !sides.contains(&pointer.width) || !sides.contains(&pointer.height) {
         return None;
     }
-    let surface = Surface::new(pointer.width, pointer.height)?;
+    let mut surface = Surface::new(pointer.width, pointer.height)?;
     let image = pointer.image();
-    let stride = surface.locked(Lock::Write, pointer.height, |output, stride| {
+    let stride = surface.write(|output, stride| {
         for (row, words) in image.chunks(pointer.width as usize).enumerate() {
             for (column, word) in words.iter().enumerate() {
                 output[row * stride + column * 4..][..4].copy_from_slice(&word.to_le_bytes());
@@ -311,11 +356,21 @@ fn invert(cursor: &Cursor, output: &mut [u8], [width, height]: [u32; 2], stride:
 
 #[derive(Default)]
 struct Slot {
-    surface: Option<Surface>,
+    surface: Option<Arc<Surface>>,
     /// The sequence it went out with while the manager holds it.
     sequence: u64,
     busy: bool,
     damage: Damage,
+}
+
+impl Slot {
+    fn free(&self) -> bool {
+        !self.busy
+            && self
+                .surface
+                .as_ref()
+                .is_none_or(|s| Arc::strong_count(s) == 1)
+    }
 }
 
 #[derive(Default)]
@@ -349,6 +404,30 @@ struct SentPointer {
 }
 
 impl Head {
+    fn acquire(&mut self, width: u32, height: u32) -> Option<(usize, &mut Surface, Damage)> {
+        let sides = 1..=MAX_DIMENSION;
+        if !sides.contains(&width) || !sides.contains(&height) {
+            return None;
+        }
+        let at = self.slots.iter().position(Slot::free)?;
+        let slot = &mut self.slots[at];
+        if slot
+            .surface
+            .as_ref()
+            .is_none_or(|s| (s.width, s.height) != (width, height))
+        {
+            let Some(surface) = Surface::new(width, height) else {
+                report::error(Source::Vmm, "Cannot allocate a display surface");
+                return None;
+            };
+            slot.surface = Some(Arc::new(surface));
+            slot.damage = Damage::ALL;
+        }
+        let surface = Arc::get_mut(slot.surface.as_mut()?)?;
+        slot.busy = true;
+        Some((at, surface, slot.damage))
+    }
+
     fn slot(&self, lease: Ref) -> Option<usize> {
         let holds = |slot: &Slot| {
             let surface = slot.surface.as_ref();
@@ -358,11 +437,9 @@ impl Head {
     }
 }
 
-/// A head's picture handed to a window in this process.
+/// A local window holds its lease through delivery and redraw.
 pub struct Shown {
-    /// The surface as the graphics device names it, which the window
-    /// retains to keep it: its `IOSurfaceRef` on macOS.
-    pub surface: *const c_void,
+    surface: Arc<Surface>,
     pub width: u32,
     pub height: u32,
     pub x: i32,
@@ -371,7 +448,7 @@ pub struct Shown {
 }
 
 /// Shows `head`'s picture in this process, or removes the head.
-pub type Show = Arc<dyn Fn(u32, Option<&Shown>) + Send + Sync>;
+pub type Show = Arc<dyn Fn(u32, Option<Shown>) + Send + Sync>;
 
 /// The guest's pointer for a window in this process: premultiplied BGRA
 /// words, width × height, and its hot spot.
@@ -400,6 +477,26 @@ struct Lease {
     y: i32,
     primary: bool,
     off: bool,
+}
+
+#[cfg(not(target_os = "macos"))]
+use thufur_vmm_protocol::display::shared::Message;
+#[cfg(not(target_os = "macos"))]
+impl Lease {
+    fn message(&self, kind: u32) -> Message {
+        Message {
+            kind,
+            width: self.width,
+            height: self.height,
+            stride: self.stride,
+            sequence: self.sequence,
+            head: self.head,
+            x: self.x,
+            y: self.y,
+            primary: self.primary,
+            off: self.off,
+        }
+    }
 }
 
 /// How leases reach the manager in another process. A frame stays with the
@@ -543,7 +640,7 @@ impl Sender {
                     (surface.width, surface.height) != (picture.width, picture.height)
                 })
             });
-            if !slot.busy && stale {
+            if stale && slot.free() {
                 slot.surface = None;
             }
         }
@@ -558,34 +655,20 @@ impl Sender {
                 }
             }
             if let Destination::Local { .. } = self.destination {
-                for slot in &mut head.slots {
-                    slot.busy = false;
+                // A GPU pass may still be writing a different slot.
+                for at in std::mem::take(&mut head.shown).into_iter().flatten() {
+                    head.slots[at].busy = false;
                 }
-                head.shown = [None; 2];
             }
             head.dirty = false;
             return;
         };
-        if head.leased.is_some()
-            || !head.dirty
-            || !(1..=MAX_DIMENSION).contains(&picture.width)
-            || !(1..=MAX_DIMENSION).contains(&picture.height)
-        {
+        if head.leased.is_some() || !head.dirty {
             return;
         }
-        let Some(at) = head.slots.iter().position(|slot| !slot.busy) else {
+        let Some((at, surface, mut damage)) = head.acquire(picture.width, picture.height) else {
             return;
         };
-        let slot = &mut head.slots[at];
-        if slot.surface.is_none() {
-            slot.surface = Surface::new(picture.width, picture.height);
-            slot.damage = Damage::ALL;
-        }
-        let Some(surface) = &slot.surface else {
-            report::error(Source::Vmm, "Cannot allocate a display surface");
-            return;
-        };
-        let mut damage = slot.damage;
         // The cursor's background is restored before it is composed again.
         if let Some(region) = picture
             .cursor
@@ -682,15 +765,8 @@ impl Sender {
     pub fn lease(&self, index: u32, width: u32, height: u32) -> Option<Ref> {
         let mut state = self.shared.state.lock().unwrap();
         let head = state.heads.get_mut(index as usize)?;
-        let free = |slot: &&mut Slot| !slot.busy;
-        let slot = head.slots.iter_mut().find(free)?;
-        let stale = |surface: &Surface| (surface.width, surface.height) != (width, height);
-        if slot.surface.as_ref().is_none_or(stale) {
-            slot.surface = Surface::new(width, height);
-        }
-        let surface = slot.surface.as_ref()?.name();
-        slot.busy = true;
-        Some(surface)
+        let (_, surface, _) = head.acquire(width, height)?;
+        Some(surface.name())
     }
 
     /// Takes back a lease with nothing shown.
@@ -717,6 +793,10 @@ impl Sender {
         let Some(at) = head.slot(lease) else {
             return;
         };
+        let Some(surface) = head.slots[at].surface.as_mut().and_then(Arc::get_mut) else {
+            return;
+        };
+        let stride = surface.fill(picture, Damage::NONE);
         for slot in &mut head.slots {
             slot.damage = Damage::ALL;
         }
@@ -724,8 +804,6 @@ impl Sender {
         head.dirty = true;
         head.leased = Some(at);
         head.stale = false;
-        let surface = head.slots[at].surface.as_ref().expect("a lent surface");
-        let stride = surface.fill(picture, Damage::NONE);
         self.deliver(index, head, sequence, at, picture, stride);
     }
 
@@ -772,16 +850,15 @@ impl Sender {
             Destination::Local { show, .. } => {
                 show(
                     index,
-                    Some(&Shown {
-                        surface: surface.name(),
-                        width: picture.width,
-                        height: picture.height,
+                    Some(Shown {
+                        surface: Arc::clone(surface),
+                        width: surface.width,
+                        height: surface.height,
                         x: picture.x,
                         y: picture.y,
                         primary: picture.primary,
                     }),
                 );
-                slot.busy = true;
                 slot.damage = Damage::NONE;
                 let [current, previous] = head.shown;
                 if let Some(old) = previous.filter(|&old| old != at) {
@@ -795,8 +872,8 @@ impl Sender {
         };
         let lease = Lease {
             head: index,
-            width: picture.width,
-            height: picture.height,
+            width: surface.width,
+            height: surface.height,
             stride,
             sequence: *sequence,
             x: picture.x,
@@ -807,7 +884,6 @@ impl Sender {
         slot.sequence = *sequence;
         if transport.frame(surface, &lease) {
             head.reported = true;
-            slot.busy = true;
             slot.damage = Damage::NONE;
             head.dirty = false;
         } else {

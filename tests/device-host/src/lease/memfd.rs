@@ -5,7 +5,7 @@ use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     ptr,
 };
-use thufur_vmm_protocol::display::memfd::Image;
+use thufur_vmm_protocol::display::Image;
 
 pub(super) struct Surface {
     /// Boxed, so the address the device holds stays put.
@@ -16,8 +16,8 @@ pub(super) struct Surface {
 
 impl Surface {
     pub(super) fn new(width: u32, height: u32) -> Option<Self> {
-        let stride = (width as usize * 4).next_multiple_of(256);
-        let bytes = stride * height as usize;
+        let stride = Image::stride(width);
+        let bytes = stride as usize * height as usize;
         // SAFETY: The name is a C string.
         let fd = unsafe { libc::memfd_create(c"thufur-test-lease".as_ptr(), libc::MFD_CLOEXEC) };
         if fd < 0 {
@@ -45,7 +45,7 @@ impl Surface {
         }
         let image = Box::new(Image {
             pixels: pixels.cast(),
-            stride: stride as u32,
+            stride,
             width,
             height,
             fd: memory.as_raw_fd(),

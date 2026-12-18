@@ -47,6 +47,12 @@ pub(super) struct Surface {
 // SAFETY: IOSurface references and port rights are usable from any thread.
 unsafe impl Send for Surface {}
 
+impl super::Shown {
+    pub fn surface(&self) -> &IOSurfaceRef {
+        &self.surface.surface
+    }
+}
+
 impl Surface {
     pub(super) fn new(width: u32, height: u32) -> Option<Self> {
         // SAFETY: The keys are the framework's constants.
@@ -83,14 +89,7 @@ impl Surface {
         CFRetained::as_ptr(&self.surface).as_ptr().cast()
     }
 
-    /// Runs `access` over the surface's first `rows` rows and their stride,
-    /// locked as `lock` asks.
-    pub(super) fn locked<R>(
-        &self,
-        lock: Lock,
-        rows: u32,
-        access: impl FnOnce(&mut [u8], usize) -> R,
-    ) -> R {
+    pub(super) fn locked<R>(&self, lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
         let options = match lock {
             Lock::Read => IOSurfaceLockOptions::ReadOnly,
             Lock::Write => IOSurfaceLockOptions::empty(),
@@ -99,16 +98,10 @@ impl Surface {
         // SAFETY: A null seed is allowed; the lock makes the pixels
         // CPU-accessible until the unlock below.
         unsafe { surface.lock(options, ptr::null_mut()) };
-        let stride = surface.bytes_per_row();
-        // SAFETY: The locked surface holds at least `rows` rows of `stride`
-        // bytes, which only this lease's holder reaches meanwhile.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(
-                surface.base_address().as_ptr().cast::<u8>(),
-                stride * rows as usize,
-            )
-        };
-        let result = access(bytes, stride);
+        let result = access(
+            surface.base_address().as_ptr().cast(),
+            surface.bytes_per_row(),
+        );
         // SAFETY: Locked above.
         unsafe { surface.unlock(options, ptr::null_mut()) };
         result

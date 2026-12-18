@@ -31,7 +31,6 @@ mod residency;
 mod rows;
 mod samplers;
 mod samples;
-#[cfg(target_os = "linux")]
 mod scanout;
 mod segment;
 mod shaders;

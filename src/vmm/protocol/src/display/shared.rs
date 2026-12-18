@@ -1,30 +1,11 @@
-//! The display's leases on Linux: BGRA pictures in memfds the VMM maps. The
-//! graphics device in the VMM's process names a lease by the address of its
-//! [`Image`].
+//! Messages for displays backed by shared memory.
 
-/// A lease's picture: `height` rows of `stride` bytes at `pixels`, mapped
-/// from the memfd `fd`, which both stay open while the lease exists.
-#[repr(C)]
-pub struct Image {
-    pub pixels: *mut u8,
-    pub stride: u32,
-    pub width: u32,
-    pub height: u32,
-    pub fd: i32,
-}
-
-/// A head's picture, its memfd in the message's `SCM_RIGHTS`.
 pub const FRAME_MESSAGE: u32 = 0x4452_5046;
-/// A head the guest removed, with no memfd.
 pub const HEAD_REMOVED: u32 = 0x4452_5052;
-/// A head's pointer image in its memfd, its hot spot in `x` and `y` and
-/// whether the guest shows it in `primary`.
 pub const POINTER_MESSAGE: u32 = 0x4452_5043;
 
-/// A message on the display's `SOCK_SEQPACKET` socket, which the VMM
-/// connects to the manager's path, in [`Message::SIZE`] little-endian bytes.
-/// Each frame comes back as its `sequence` alone, eight bytes, once the
-/// manager's last reader lets it go; the manager keeps pointer images.
+/// A frame returns as its sequence once its last reader lets go.
+/// Pointer messages use x and y for the hot spot and primary for visibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Message {
     pub kind: u32,
@@ -70,7 +51,7 @@ impl Message {
         let words = bytes.as_chunks::<4>().0;
         let word = |at: usize| u32::from_le_bytes(words[at]);
         let flags = word(9);
-        (flags < 4).then(|| Self {
+        let message = Self {
             kind: word(0),
             width: word(1),
             height: word(2),
@@ -81,6 +62,25 @@ impl Message {
             y: word(8) as i32,
             primary: flags & 1 != 0,
             off: flags & 2 != 0,
-        })
+        };
+        let valid = match message.kind {
+            FRAME_MESSAGE => message.sides(super::MAX_DIMENSION),
+            POINTER_MESSAGE => {
+                message.sides(super::MAX_POINTER)
+                    && (message.x as u32) < message.width
+                    && (message.y as u32) < message.height
+            }
+            HEAD_REMOVED => message.width == 0 && message.height == 0 && message.stride == 0,
+            _ => false,
+        };
+        (valid && flags < 4 && message.head < super::HEADS && message.sequence != 0)
+            .then_some(message)
+    }
+
+    fn sides(&self, max: u32) -> bool {
+        (1..=max).contains(&self.width)
+            && (1..=max).contains(&self.height)
+            && self.stride >= self.width * 4
+            && self.stride.is_multiple_of(16)
     }
 }

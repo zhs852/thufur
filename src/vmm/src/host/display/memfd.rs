@@ -2,7 +2,7 @@
 //! by its [`Image`], and it travels to the manager in a `SOCK_SEQPACKET`
 //! message's `SCM_RIGHTS`. A thread returns frames as the manager sends
 //! their sequences back, and hears of the manager's end.
-use super::{Lease, Lock, Ref, Shared, Transport};
+use super::{Lease, Shared, Transport};
 use crate::report::{self, Source};
 use crate::{Error, Result};
 use rustix::{
@@ -22,16 +22,14 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-use thufur_vmm_protocol::display::memfd::{
-    FRAME_MESSAGE, HEAD_REMOVED, Image, Message, POINTER_MESSAGE,
+use thufur_vmm_protocol::display::{
+    Image,
+    shared::{FRAME_MESSAGE, HEAD_REMOVED, Message, POINTER_MESSAGE},
 };
-
-/// Rows start at this alignment, which Vulkan's buffer copies favor.
-const ROW_ALIGNMENT: usize = 256;
 
 pub(super) struct Surface {
     /// Boxed, so the address the device holds stays put.
-    image: Box<Image>,
+    pub(super) image: Box<Image>,
     memory: OwnedFd,
     bytes: usize,
     pub(super) width: u32,
@@ -44,8 +42,8 @@ unsafe impl Send for Surface {}
 
 impl Surface {
     pub(super) fn new(width: u32, height: u32) -> Option<Self> {
-        let stride = (width as usize * 4).next_multiple_of(ROW_ALIGNMENT);
-        let bytes = stride * height as usize;
+        let stride = Image::stride(width);
+        let bytes = stride as usize * height as usize;
         let memory = memfd_create(
             c"thufur-display",
             MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
@@ -76,7 +74,7 @@ impl Surface {
         Some(Self {
             image: Box::new(Image {
                 pixels: pixels.cast(),
-                stride: stride as u32,
+                stride,
                 width,
                 height,
                 fd: memory.as_raw_fd(),
@@ -86,30 +84,6 @@ impl Surface {
             width,
             height,
         })
-    }
-
-    /// The surface as the graphics device names it: its [`Image`].
-    pub(super) fn name(&self) -> Ref {
-        (&raw const *self.image).cast()
-    }
-
-    /// Runs `access` over the surface's first `rows` rows and their stride.
-    pub(super) fn locked<R>(
-        &self,
-        _lock: Lock,
-        rows: u32,
-        access: impl FnOnce(&mut [u8], usize) -> R,
-    ) -> R {
-        let stride = self.image.stride as usize;
-        // SAFETY: The mapping holds `height` rows of `stride` bytes, which
-        // only this lease's holder reaches meanwhile.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(
-                self.image.pixels,
-                stride * rows.min(self.height) as usize,
-            )
-        };
-        access(bytes, stride)
     }
 }
 
@@ -129,21 +103,6 @@ pub(super) struct Socket {
 }
 
 impl Socket {
-    fn message(kind: u32, lease: &Lease) -> Message {
-        Message {
-            kind,
-            width: lease.width,
-            height: lease.height,
-            stride: lease.stride,
-            sequence: lease.sequence,
-            head: lease.head,
-            x: lease.x,
-            y: lease.y,
-            primary: lease.primary,
-            off: lease.off,
-        }
-    }
-
     /// Sends without waiting for room; a closed receiver is lost for good.
     fn send(&self, message: &Message, memfd: Option<BorrowedFd<'_>>) -> bool {
         let Err(error) = thufur_helper::send_message(
@@ -206,21 +165,18 @@ impl Transport for Socket {
     }
 
     fn frame(&self, surface: &Surface, lease: &Lease) -> bool {
-        self.send(
-            &Self::message(FRAME_MESSAGE, lease),
-            Some(surface.memory.as_fd()),
-        )
+        self.send(&lease.message(FRAME_MESSAGE), Some(surface.memory.as_fd()))
     }
 
     fn pointer(&self, surface: &Surface, lease: &Lease) -> bool {
         self.send(
-            &Self::message(POINTER_MESSAGE, lease),
+            &lease.message(POINTER_MESSAGE),
             Some(surface.memory.as_fd()),
         )
     }
 
     fn removed(&self, lease: &Lease) -> bool {
-        self.send(&Self::message(HEAD_REMOVED, lease), None)
+        self.send(&lease.message(HEAD_REMOVED), None)
     }
 }
 

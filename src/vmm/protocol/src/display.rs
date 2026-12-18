@@ -2,8 +2,7 @@
 //! manager's `display::transport` receiver: each head's pictures in a pool
 //! of shared BGRA surfaces, each frame returned by its sequence once the
 //! manager's last reader lets it go, and each head's pointer image. A host
-//! moves them in its own transport: on macOS, IOSurfaces over [Mach](mach);
-//! on Linux the pictures are [memfds](memfd).
+//! moves them over Mach or in shared memory.
 
 /// The heads the manager takes.
 pub const HEADS: u32 = 16;
@@ -17,5 +16,25 @@ pub const BGRA: u32 = 0x4247_5241;
 
 #[cfg(target_os = "macos")]
 pub mod mach;
-#[cfg(target_os = "linux")]
-pub mod memfd;
+#[cfg(not(target_os = "macos"))]
+pub mod shared;
+
+/// A BGRA lease shared by the device and the window.
+#[cfg(not(target_os = "macos"))]
+#[repr(C)]
+pub struct Image {
+    pub pixels: *mut u8,
+    pub stride: u32,
+    pub width: u32,
+    pub height: u32,
+    #[cfg(target_os = "linux")]
+    pub fd: i32,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl Image {
+    /// BGRA rows use the alignment Vulkan buffer copies favor.
+    pub fn stride(width: u32) -> u32 {
+        (width * 4).next_multiple_of(256)
+    }
+}

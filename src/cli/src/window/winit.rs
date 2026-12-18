@@ -1,16 +1,14 @@
 //! Other hosts: a winit window, which copies the shown lease's picture into
 //! a softbuffer surface, fitted and centered with black bars, and shows the
 //! guest's pointer as a cursor of the host's.
-use super::Input;
+use super::{Frames, Input};
 use softbuffer::{Context, Surface};
 use std::{
-    ffi::c_void,
     num::NonZeroU32,
     rc::Rc,
     sync::{Arc, Mutex},
 };
-use thufur_vmm::host::display::PointerImage;
-use thufur_vmm_protocol::display::memfd::Image;
+use thufur_vmm::host::display::{PointerImage, Shown as Picture};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -20,13 +18,6 @@ use winit::{
     window::{Cursor, CustomCursor, Window, WindowId},
 };
 
-/// A lease's picture, live while the window shows it: a lease returns only
-/// once two newer pictures replaced it.
-struct Picture(*const Image);
-
-// SAFETY: The image is read on the window's thread while its lease lasts.
-unsafe impl Send for Picture {}
-
 struct GuestPointer {
     rgba: Vec<u8>,
     width: u16,
@@ -35,7 +26,7 @@ struct GuestPointer {
 }
 
 enum Message {
-    Show(Option<Picture>),
+    Show(Arc<Frames>),
     Pointer(Option<GuestPointer>),
     Stop,
 }
@@ -48,42 +39,42 @@ fn send(message: Message) {
     }
 }
 
-/// Runs the window on this thread until [`stop`].
-pub fn run(title: &str, width: u32, height: u32, input: Arc<Input>) {
-    let event_loop = match EventLoop::with_user_event().build() {
-        Ok(event_loop) => event_loop,
-        Err(error) => {
-            eprintln!("thufur: no window: {error}");
-            // Nothing can close the window later: end the machine now.
-            input.close();
-            input.close();
-            return;
-        }
-    };
-    *PROXY.lock().unwrap() = Some(event_loop.create_proxy());
+pub struct Events(EventLoop<Message>);
+
+pub fn open() -> Result<Events, String> {
+    let events = EventLoop::with_user_event()
+        .build()
+        .map_err(|e| format!("no window: {e}"))?;
+    *PROXY.lock().unwrap() = Some(events.create_proxy());
+    Ok(Events(events))
+}
+
+pub fn run(
+    events: Events,
+    title: &str,
+    width: u32,
+    height: u32,
+    input: Arc<Input>,
+) -> Result<(), String> {
     let mut app = App {
         title: title.into(),
         size: PhysicalSize::new(width, height),
         input,
         shown: None,
+        error: None,
         picture: None,
         at: (0, 0),
         buttons: 0,
         wheel: (0.0, 0.0),
     };
-    if let Err(error) = event_loop.run_app(&mut app) {
-        eprintln!("thufur: the window failed: {error}");
-    }
+    let result = events.0.run_app(&mut app);
     PROXY.lock().unwrap().take();
+    result.map_err(|e| format!("the window failed: {e}"))?;
+    app.error.map_or(Ok(()), Err)
 }
 
-/// Shows a lease's `memfd::Image`, or black for null, from any thread.
-///
-/// # Safety
-/// `surface` is null or a live `memfd::Image` while the lease is shown.
-pub unsafe fn show(surface: *const c_void) {
-    let picture = (!surface.is_null()).then(|| Picture(surface.cast()));
-    send(Message::Show(picture));
+pub(super) fn redraw(frames: Arc<Frames>) {
+    send(Message::Show(frames));
 }
 
 /// Shows the guest's pointer as the host's over the picture, or none while
@@ -128,6 +119,7 @@ struct App {
     size: PhysicalSize<u32>,
     input: Arc<Input>,
     shown: Option<Shown>,
+    error: Option<String>,
     picture: Option<Picture>,
     /// The pointer's last position over the picture.
     at: (u16, u16),
@@ -138,9 +130,7 @@ struct App {
 
 impl App {
     /// Where the picture lies in the window: its origin and size.
-    fn fitted(&self, window: PhysicalSize<u32>) -> Option<(u32, u32, u32, u32)> {
-        // SAFETY: The picture's image lives while it is shown.
-        let image = unsafe { &*self.picture.as_ref()?.0 };
+    fn fitted(image: &Picture, window: PhysicalSize<u32>) -> Option<(u32, u32, u32, u32)> {
         if image.width == 0 || image.height == 0 || window.width == 0 || window.height == 0 {
             return None;
         }
@@ -157,14 +147,10 @@ impl App {
     }
 
     fn draw(&mut self) {
-        let Some(shown) = &self.shown else {
-            return;
-        };
-        let size = shown.window.inner_size();
-        let fitted = self.fitted(size);
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let size = shown.window.inner_size();
         let (Some(width), Some(height)) =
             (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
@@ -176,27 +162,30 @@ impl App {
         let Ok(mut buffer) = shown.surface.buffer_mut() else {
             return;
         };
-        buffer.fill(0);
-        if let (Some((x, y, w, h)), Some(picture)) = (fitted, &self.picture) {
-            // SAFETY: The picture's image and its pixels live while shown.
-            let image = unsafe { &*picture.0 };
-            let stride = image.stride as usize;
+        if let Some(image) = &self.picture
+            && let Some((x, y, w, h)) = Self::fitted(image, size)
+        {
+            if (w, h) != (size.width, size.height) {
+                buffer.fill(0);
+            }
             for row in 0..h {
                 let from = (u64::from(row) * u64::from(image.height) / u64::from(h)) as usize;
-                // SAFETY: Row `from` lies within the image's mapping.
-                let source = unsafe {
-                    std::slice::from_raw_parts(
-                        image.pixels.add(from * stride).cast::<u8>(),
-                        image.width as usize * 4,
-                    )
-                };
-                let start = ((y + row) * size.width + x) as usize;
-                for (column, target) in buffer[start..start + w as usize].iter_mut().enumerate() {
-                    let at = (column as u64 * u64::from(image.width) / u64::from(w)) as usize * 4;
-                    let bgra = [source[at], source[at + 1], source[at + 2], 0];
-                    *target = u32::from_le_bytes(bgra);
+                let source = image.row(from);
+                let start = (y + row) as usize * size.width as usize + x as usize;
+                let line = &mut buffer[start..start + w as usize];
+                if w == image.width {
+                    for (target, pixel) in line.iter_mut().zip(source) {
+                        *target = u32::from_le_bytes(*pixel) & 0x00ff_ffff;
+                    }
+                } else {
+                    for (column, target) in line.iter_mut().enumerate() {
+                        let at = (column as u64 * u64::from(image.width) / u64::from(w)) as usize;
+                        *target = u32::from_le_bytes(source[at]) & 0x00ff_ffff;
+                    }
                 }
             }
+        } else {
+            buffer.fill(0);
         }
         let _ = buffer.present();
     }
@@ -204,10 +193,11 @@ impl App {
     /// Sends the pointer's position in 0...32767 on each axis, top-left
     /// first.
     fn moved(&mut self, x: f64, y: f64) {
-        let Some(shown) = &self.shown else {
+        let (Some(shown), Some(image)) = (&self.shown, &self.picture) else {
             return;
         };
-        let Some((left, top, width, height)) = self.fitted(shown.window.inner_size()) else {
+        let Some((left, top, width, height)) = Self::fitted(image, shown.window.inner_size())
+        else {
             return;
         };
         let x = (x - f64::from(left)) / f64::from(width);
@@ -233,7 +223,7 @@ impl ApplicationHandler<Message> for App {
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Rc::new(window),
             Err(error) => {
-                eprintln!("thufur: no window: {error}");
+                self.error = Some(format!("no window: {error}"));
                 event_loop.exit();
                 return;
             }
@@ -243,7 +233,7 @@ impl ApplicationHandler<Message> for App {
         match surface {
             Ok(surface) => self.shown = Some(Shown { window, surface }),
             Err(error) => {
-                eprintln!("thufur: no window surface: {error}");
+                self.error = Some(format!("no window surface: {error}"));
                 event_loop.exit();
             }
         }
@@ -251,8 +241,8 @@ impl ApplicationHandler<Message> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, message: Message) {
         match message {
-            Message::Show(picture) => {
-                self.picture = picture;
+            Message::Show(frames) => {
+                self.picture = frames.take();
                 if let Some(shown) = &self.shown {
                     shown.window.request_redraw();
                 }
