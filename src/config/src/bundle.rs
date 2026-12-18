@@ -20,6 +20,7 @@ pub const EXTENSION: &str = "thufur";
 pub const DISKS: &str = "Disks";
 pub const IMAGES: &str = "Images";
 pub const FLOPPIES: &str = "Floppies";
+pub const STORAGE_DIRECTORIES: [&str; 3] = [IMAGES, FLOPPIES, DISKS];
 pub const REMOVABLE: &str = "Removable";
 pub const FIRMWARE: &str = "Firmware";
 pub const STATE: &str = "State";
@@ -288,6 +289,12 @@ pub fn disk(package: &Path, entry: &str) -> Result<PathBuf, String> {
 }
 
 pub fn disks(package: &Path, config: &Config) -> Result<Vec<PathBuf>, String> {
+    // A committed update can still have a replacement disk under the same name.
+    for name in STORAGE_DIRECTORIES {
+        if existing_folder(package, &format!("{name}.new"))?.is_some() {
+            return Err("Finish the interrupted storage update in the library before starting this machine.".into());
+        }
+    }
     config
         .storage
         .disks()

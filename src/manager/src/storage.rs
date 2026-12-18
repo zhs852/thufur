@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+use thufur_config::bundle::{DISKS, FLOPPIES, IMAGES, STORAGE_DIRECTORIES, existing_folder};
+use thufur_platform::identity;
 use uuid::Uuid;
 
 pub use thufur_config::bundle::{
@@ -105,7 +106,7 @@ impl<'a> Shelf<'a> {
             if !held.contains(&name) {
                 return Err("Cannot retain an image that is not in this virtual machine.".into());
             }
-            thufur_config::bundle::owned_file(&package.join(directory), name)
+            owned_in(package, directory, name)
         })?;
         let changed = listed.iter().collect::<BTreeSet<_>>() != held.iter().collect()
             || sources.iter().any(|image| image.path.is_some());
@@ -183,20 +184,17 @@ pub(crate) fn package_path(
     config: &Config,
     current: Option<&Path>,
 ) -> Result<PathBuf, String> {
-    let current = current
-        .map(fs::symlink_metadata)
-        .transpose()
-        .map_err(|e| e.to_string())?;
+    let current = current.and_then(identity);
     let available = |path: &Path| match fs::symlink_metadata(path) {
-        Ok(metadata) => Ok(current.as_ref().is_some_and(|original| {
-            metadata.is_dir()
-                && metadata.dev() == original.dev()
-                && metadata.ino() == original.ino()
-        })),
+        Ok(metadata) => Ok(metadata.is_dir() && current.is_some() && identity(path) == current),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
         Err(error) => Err(error.to_string()),
     };
     let name = config.name.trim();
+    #[cfg(windows)]
+    if !thufur_platform::valid_name(name) {
+        return Err("The machine name is not a valid file name on this host.".into());
+    }
     let plain = root.join(format!("{name}.{EXTENSION}"));
     if available(&plain)? {
         return Ok(plain);
@@ -375,9 +373,9 @@ pub fn create(
     config.sharing = crate::sharing::canonicalize(config.sharing)?;
     let none = || (root, Vec::new());
     let optical = config.storage.optical_images().collect();
-    let images = Shelf::new("Images", optical, &images, none(), images::validate)?;
+    let images = Shelf::new(IMAGES, optical, &images, none(), images::validate)?;
     let listed = config.storage.floppy_images().collect();
-    let floppies = Shelf::new("Floppies", listed, &floppies, none(), floppy)?;
+    let floppies = Shelf::new(FLOPPIES, listed, &floppies, none(), floppy)?;
     check_floppies(&floppies)?;
     match_disks(&config, &disks)?;
     config.validate()?;
@@ -390,7 +388,7 @@ pub fn create(
             shelf.prepare(&staging.join(shelf.directory), transfer)?;
         }
         if !disks.is_empty() {
-            fs::create_dir(staging.join("Disks")).map_err(|e| e.to_string())?;
+            fs::create_dir(staging.join(DISKS)).map_err(|e| e.to_string())?;
         }
         for source in &disks {
             let disk = source
@@ -570,6 +568,7 @@ pub fn update(
         return Err("VM identity cannot change.".into());
     }
     let _lock = lock(&machine.path)?;
+    recover_storage(&machine.path, resources)?;
     let mut config = config;
     // Keys only config.toml chooses, which the app neither shows nor sends.
     config.boot.kernel.clone_from(&machine.config.boot.kernel);
@@ -583,14 +582,14 @@ pub fn update(
     config.sharing = crate::sharing::canonicalize(config.sharing)?;
     let held = &machine.config.storage;
     let images = Shelf::new(
-        "Images",
+        IMAGES,
         config.storage.optical_images().collect(),
         &images,
         (&machine.path, held.optical_images().collect()),
         images::validate,
     )?;
     let floppies = Shelf::new(
-        "Floppies",
+        FLOPPIES,
         config.storage.floppy_images().collect(),
         &floppies,
         (&machine.path, held.floppy_images().collect()),
@@ -611,14 +610,6 @@ pub fn update(
     let old_disks: Vec<&str> = machine.config.storage.disks().collect();
     let disks_changed = config.storage.disks().ne(old_disks.iter().copied())
         || disks.iter().any(|source| source.disk.is_some());
-    let swapped: Vec<&str> = [
-        ("Images", images.changed),
-        ("Floppies", floppies.changed),
-        ("Disks", disks_changed),
-    ]
-    .into_iter()
-    .filter_map(|(name, changed)| changed.then_some(name))
-    .collect();
     // The new configuration comes first, so that recovery knows the update
     // has not committed while it lies beside the old one.
     write_pending(&old_path, &config)?;
@@ -629,34 +620,33 @@ pub fn update(
         {
             let staged = old_path.join(format!("{}.new", shelf.directory));
             shelf.prepare(&staged, transfer)?;
-            if !staged.exists() {
+            if shelf.sources.is_empty() {
                 fs::create_dir(&staged).map_err(|e| e.to_string())?;
             }
+            sync_tree(&staged)?;
         }
         if disks_changed {
-            let destination = old_path.join("Disks.new");
+            let destination = old_path.join(format!("{DISKS}.new"));
             fs::create_dir(&destination).map_err(|e| e.to_string())?;
             let target = |name: &str| destination.join(name);
             prepare_disks(resources, &old_path, &disks, &old_disks, target, transfer)?;
+            sync_tree(&destination)?;
         } else {
             // Kept disks only grow in place.
             for source in &disks {
                 check_resize(resources, &old_path, source)?;
             }
         }
-        for name in &swapped {
-            sync_tree(&old_path.join(format!("{name}.new")))?;
-        }
         Ok::<_, String>(())
     })();
     if let Err(error) = preparation {
-        roll_back(&old_path);
+        roll_back(&old_path)?;
         return Err(error);
     }
     if new_path != old_path
-        && let Err(error) = fs::rename(&old_path, &new_path)
+        && let Err(error) = thufur_platform::move_path(&old_path, &new_path)
     {
-        roll_back(&old_path);
+        roll_back(&old_path)?;
         return Err(error.to_string());
     }
     let committed = (|| {
@@ -677,35 +667,42 @@ pub fn update(
                 )?;
             }
         }
-        thufur_config::bundle::rename(
-            &new_path.join(PENDING_CONFIG),
-            &new_path.join("config.toml"),
+        thufur_platform::move_path(
+            new_path.join(PENDING_CONFIG).as_path(),
+            new_path.join("config.toml").as_path(),
         )
         .map_err(|e| e.to_string())
     })();
     if let Err(error) = committed {
-        roll_back(&new_path);
+        let cleanup = roll_back(&new_path);
         if new_path != old_path {
-            let _ = thufur_config::bundle::rename(&new_path, &old_path);
+            if let Err(restore) = thufur_platform::move_path(&new_path, &old_path) {
+                machine.path = new_path;
+                return Err(format!(
+                    "{error}. Could not restore the package name: {restore}"
+                ));
+            }
+            thufur_config::bundle::sync_parents(&new_path, &old_path).map_err(|e| e.to_string())?;
         }
+        cleanup?;
         return Err(error);
     }
     machine.config = config;
     machine.path = new_path;
+    // Once the pending name is gone, even a failed sync must leave the swaps
+    // for recovery, never roll them back under the new configuration.
+    thufur_config::bundle::sync_directory(&machine.path).map_err(|e| e.to_string())?;
     finish(&machine.path, resources)
 }
 
 /// Where an update puts the new configuration until it commits.
 const PENDING_CONFIG: &str = "config.toml.new";
-/// The directories an update stages as `NAME.new` and keeps as
-/// `NAME.previous` until it is done.
-const STAGED: [&str; 3] = ["Images", "Floppies", "Disks"];
 
 /// Writes `config` beside the package's own as the update's intent.
 fn write_pending(package: &Path, config: &Config) -> Result<(), String> {
     let text = thufur_config::bundle::config_toml(package, config)?;
     let path = package.join(PENDING_CONFIG);
-    let mut file = fs::File::create(&path).map_err(|e| e.to_string())?;
+    let mut file = fs::File::create_new(&path).map_err(|e| e.to_string())?;
     std::io::Write::write_all(&mut file, text.as_bytes()).map_err(|e| e.to_string())?;
     file.sync_all().map_err(|e| e.to_string())?;
     thufur_config::bundle::sync_directory(package).map_err(|e| e.to_string())
@@ -718,44 +715,50 @@ fn sync_tree(path: &Path) -> Result<(), String> {
         if kind.is_dir() {
             sync_tree(&entry.path())?;
         } else if kind.is_file() {
-            fs::File::open(entry.path())
-                .and_then(|file| file.sync_all())
-                .map_err(|e| e.to_string())?;
+            thufur_platform::sync_file(&entry.path()).map_err(|e| e.to_string())?;
         }
     }
     thufur_config::bundle::sync_directory(path).map_err(|e| e.to_string())
 }
 
-/// Undoes an update of the package at `package` that has not committed:
-/// what it staged and its pending configuration go.
-fn roll_back(package: &Path) {
-    for name in STAGED {
-        remove_entry(&package.join(format!("{name}.new")));
+// Keep the pending marker until every staged directory is gone. Without it,
+// recovery would treat a partial copy as a committed replacement.
+fn roll_back(package: &Path) -> Result<(), String> {
+    for name in STORAGE_DIRECTORIES {
+        if let Some(staged) = existing_folder(package, &format!("{name}.new"))? {
+            fs::remove_dir_all(staged).map_err(|e| e.to_string())?;
+        }
     }
-    let _ = fs::remove_file(package.join(PENDING_CONFIG));
-    let _ = thufur_config::bundle::sync_directory(package);
+    fs::remove_file(package.join(PENDING_CONFIG)).map_err(|e| e.to_string())?;
+    thufur_config::bundle::sync_directory(package).map_err(|e| e.to_string())
 }
 
-/// Completes the swaps of an update of the package at `package` that has
-/// committed: each staged `NAME.new` takes the place of `NAME`, which
-/// becomes `NAME.previous`, and what `NAME.previous` holds that the new
-/// directory does not goes to the Trash.
+/// Completes a committed update, also after a crash partway: each staged
+/// `NAME.new` takes the place of `NAME`, kept as `NAME.previous` until every
+/// swap is done.
 fn finish(package: &Path, resources: &Resources) -> Result<(), String> {
     let renamed =
         |from: &Path, to: &Path| thufur_config::bundle::rename(from, to).map_err(|e| e.to_string());
-    for name in STAGED {
-        let (live, staged) = (package.join(name), package.join(format!("{name}.new")));
-        let previous = package.join(format!("{name}.previous"));
-        if staged.exists() {
-            if live.exists() {
-                renamed(&live, &previous)?;
+    for name in STORAGE_DIRECTORIES {
+        if let Some(staged) = existing_folder(package, &format!("{name}.new"))? {
+            if let Some(live) = existing_folder(package, name)? {
+                renamed(&live, &package.join(format!("{name}.previous")))?;
             }
+            let live = package.join(name);
             renamed(&staged, &live)?;
             // A list that names none of these leaves no directory.
             let _ = fs::remove_dir(&live);
         }
-        if previous.exists() {
-            discard_previous(resources, &previous, &live)?;
+    }
+    // A failure to remove an old image must never leave a later disk unswapped.
+    for name in STORAGE_DIRECTORIES {
+        if let Some(previous) = existing_folder(package, &format!("{name}.previous"))? {
+            discard_previous(resources, &previous, &package.join(name)).map_err(|e| {
+                format!(
+                    "Storage updated, but could not clean up {}: {e}",
+                    previous.display()
+                )
+            })?;
         }
     }
     Ok(())
@@ -763,44 +766,46 @@ fn finish(package: &Path, resources: &Resources) -> Result<(), String> {
 
 /// Empties and removes the directory `previous` that `live` replaced: an
 /// entry `live` links as well is unlinked, and every other one, which the
-/// update removed or replaced, goes to the Trash.
+/// update removed or replaced, goes to the Trash, or is deleted if it cannot.
+/// An entry left here would keep the machine from loading.
 fn discard_previous(resources: &Resources, previous: &Path, live: &Path) -> Result<(), String> {
     for entry in fs::read_dir(previous).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
-        let metadata = entry.metadata().map_err(|e| e.to_string())?;
-        let kept = fs::symlink_metadata(live.join(entry.file_name()))
-            .is_ok_and(|held| (held.dev(), held.ino()) == (metadata.dev(), metadata.ino()));
+        let kept =
+            identity(&path).is_some_and(|id| identity(&live.join(entry.file_name())) == Some(id));
         if kept || crate::trash::discard(resources, &path).is_err() {
-            remove_entry(&path);
+            fs::remove_file(&path).map_err(|e| e.to_string())?;
         }
     }
-    fs::remove_dir_all(previous).map_err(|e| e.to_string())?;
+    fs::remove_dir(previous).map_err(|e| e.to_string())?;
     thufur_config::bundle::sync_directory(previous.parent().unwrap()).map_err(|e| e.to_string())
 }
 
-/// Brings the package at `path` back to one consistent state after the app
-/// stopped in the middle of changing it: an update that had not committed
-/// is undone and one that had is completed, and a saved state that was not
-/// committed goes. The caller holds the package's lock.
-pub fn recover(path: &Path, resources: &Resources) -> Result<(), String> {
-    if path.join(PENDING_CONFIG).exists() {
-        roll_back(path);
+fn recover_storage(path: &Path, resources: &Resources) -> Result<(), String> {
+    if path
+        .join(PENDING_CONFIG)
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        roll_back(path)?;
     }
-    finish(path, resources)?;
-    let state = path.join(thufur_config::bundle::STATE);
-    if state.is_dir() && !path.join(thufur_config::bundle::SAVED_STATE).exists() {
+    finish(path, resources)
+}
+
+/// The caller holds the package lock. Only a committed save keeps the
+/// hardware and preview alongside it.
+pub fn recover(path: &Path, resources: &Resources) -> Result<(), String> {
+    recover_storage(path, resources)?;
+    if let Some(state) = existing_folder(path, thufur_config::bundle::STATE)?
+        && !path
+            .join(thufur_config::bundle::SAVED_STATE)
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
         for name in thufur_config::bundle::UNCOMMITTED_STATE {
             let _ = fs::remove_file(state.join(name));
         }
     }
     Ok(())
-}
-
-fn remove_entry(path: &Path) {
-    if path.is_dir() {
-        let _ = fs::remove_dir_all(path);
-    } else {
-        let _ = fs::remove_file(path);
-    }
 }

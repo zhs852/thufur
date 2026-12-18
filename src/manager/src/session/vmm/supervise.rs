@@ -894,14 +894,9 @@ fn save(
         if let Some(picture) = &picture {
             picture.write_png(&picture_path)?;
         }
-        fs::write(
-            &hardware_path,
-            serde_json::to_vec(hardware).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        fs::File::open(&hardware_path)
-            .and_then(|file| file.sync_all())
-            .map_err(|e| e.to_string())?;
+        let file = fs::File::create(&hardware_path).map_err(|e| e.to_string())?;
+        serde_json::to_writer(&file, hardware).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
         connection.request(Request::Save(temporary.clone()))
     })();
     if result.is_err() {
