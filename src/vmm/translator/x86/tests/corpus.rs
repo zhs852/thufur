@@ -14,7 +14,6 @@ use iced_x86::{
     InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RflagsBits,
 };
 use random::XorShift;
-use std::{fs, path::PathBuf};
 use thufur_translator::{Devices, Ram, Translator};
 use thufur_x86::{HALT, PORTS, SHUTDOWN_STOP, X86};
 
@@ -934,13 +933,9 @@ fn image_digest(output: &[u8], sequences: &[Sequence]) -> u64 {
         })
 }
 
-fn corpus_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus.txt")
-}
-
 #[test]
 fn every_mode_matches_the_corpus() {
-    let expected = fs::read_to_string(corpus_path()).unwrap_or_default();
+    let expected = include_str!("corpus.txt");
     let mut failures = Vec::new();
     for mode in MODES {
         for seed in SEEDS {

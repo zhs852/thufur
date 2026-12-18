@@ -68,7 +68,7 @@ fn first_nan() -> bool {
     })
 }
 
-extern "C" fn shift_each<const ROUND: bool, const SATURATE: bool>(
+extern "sysv64" fn shift_each<const ROUND: bool, const SATURATE: bool>(
     values: u128,
     counts: u128,
     width: i32,
@@ -1547,10 +1547,10 @@ impl Asm {
         Some(unordered)
     }
     fn soft_mul_add(&mut self, p: Precision, signs: u8, fields: [u32; 3], form: FloatForm) {
-        extern "C" fn single(a: f32, b: f32, c: f32, signs: u32) -> f32 {
+        extern "sysv64" fn single(a: f32, b: f32, c: f32, signs: u32) -> f32 {
             (if signs & 2 != 0 { -a } else { a }).mul_add(b, if signs & 1 != 0 { -c } else { c })
         }
-        extern "C" fn double(a: f64, b: f64, c: f64, signs: u32) -> f64 {
+        extern "sysv64" fn double(a: f64, b: f64, c: f64, signs: u32) -> f64 {
             let a = if signs & 2 != 0 { -a } else { a };
             // A nonzero product plus zero rounds as a single multiply.
             // Software FMA may lose its sign if it underflows to zero.

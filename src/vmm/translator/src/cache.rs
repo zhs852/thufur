@@ -1,7 +1,6 @@
-//! The code cache: one mapping of [code memory](os::Code) translations are
+//! The code cache: one mapping of [code memory](os::Mapping) translations are
 //! appended to, each vCPU through a [`Span`] of its own so that translating
-//! needs no lock. Every write goes through [`os::write`], which makes it
-//! visible to instruction fetch.
+//! needs no lock. Instruction writes go through [`os::write`].
 //!
 //! Past what [`Cache::add`] places for good, the cache is [`REGIONS`]
 //! regions that spans come from in turn. Once the last is full the first is
@@ -16,7 +15,7 @@ const SPAN: usize = 1 << 18;
 const REGIONS: usize = 16;
 
 pub struct Cache {
-    code: os::Code,
+    code: os::Mapping,
     size: usize,
     /// Where the regions start, past what `add` placed.
     start: usize,
@@ -98,7 +97,7 @@ unsafe impl Send for Cache {}
 impl Cache {
     pub fn new(size: usize) -> io::Result<Self> {
         Ok(Self {
-            code: os::Code::new(size)?,
+            code: os::Mapping::new(size, true)?,
             size,
             start: 0,
             used: 0,
@@ -119,7 +118,7 @@ impl Cache {
         // SAFETY: `at..at + code.len()` lies within the mapping, past
         // everything added.
         let start = unsafe {
-            let start = self.code.base().add(at);
+            let start = self.code.base.add(at);
             place(start, code);
             start
         };
@@ -147,7 +146,7 @@ impl Cache {
         self.filled[self.region] = true;
         // SAFETY: `at..at + taken` lies within the mapping.
         let (next, end) = unsafe {
-            let next = self.code.base().add(at);
+            let next = self.code.base.add(at);
             (next, next.add(taken))
         };
         Some(Span {
@@ -173,7 +172,7 @@ impl Cache {
         let bounds = self.bounds(self.region);
         self.used = bounds.start;
         self.epoch += 1;
-        let base = self.code.base() as u64;
+        let base = self.code.base as u64;
         std::mem::take(&mut self.filled[self.region])
             .then(|| base + bounds.start as u64..base + bounds.end as u64)
     }
@@ -181,17 +180,22 @@ impl Cache {
     /// Replaces the link at `at`, which code already added holds;
     /// other threads may be running it.
     pub fn patch(&mut self, at: u64, word: Link) {
-        let offset = (at - self.code.base() as u64) as usize;
+        let offset = (at - self.code.base as u64) as usize;
         let bytes = size_of::<Link>();
         assert!(offset.is_multiple_of(bytes) && offset + bytes <= self.size);
         // SAFETY: The word lies within what was added, and an aligned
         // link store is single-copy atomic, so a concurrent fetch sees the
         // old link or the new one.
         unsafe {
-            let start = self.code.base().add(offset);
+            let start = self.code.base.add(offset);
+            #[cfg(target_arch = "aarch64")]
             os::write(start, bytes, || {
                 ptr::write_volatile(start.cast::<Link>(), word)
             });
+            // On x86 only the destination pointer changes, so the instruction cache stays valid.
+            #[cfg(target_arch = "x86_64")]
+            std::sync::atomic::AtomicU64::from_ptr(start.cast())
+                .store(word, std::sync::atomic::Ordering::Release);
         }
     }
 

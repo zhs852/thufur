@@ -1,20 +1,19 @@
+use super::Mapping;
 use std::{io, ptr};
 
-/// A mapping generated code runs from, unmapped when dropped.
-pub struct Code {
-    base: *mut u8,
-    size: usize,
-}
-
-impl Code {
-    pub fn new(size: usize) -> io::Result<Self> {
+impl Mapping {
+    pub fn new(size: usize, executable: bool) -> io::Result<Self> {
         // SAFETY: An anonymous mapping takes no pointers.
         let base = unsafe {
             libc::mmap(
                 ptr::null_mut(),
                 size,
-                libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
-                super::CODE_FLAGS,
+                libc::PROT_READ | libc::PROT_WRITE | if executable { libc::PROT_EXEC } else { 0 },
+                if executable {
+                    super::CODE_FLAGS
+                } else {
+                    libc::MAP_PRIVATE | libc::MAP_ANON
+                },
                 -1,
                 0,
             )
@@ -27,13 +26,9 @@ impl Code {
             size,
         })
     }
-
-    pub fn base(&self) -> *mut u8 {
-        self.base
-    }
 }
 
-impl Drop for Code {
+impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: The mapping is this one's, and nothing runs from it once
         // it is dropped.

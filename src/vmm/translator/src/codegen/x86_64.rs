@@ -14,6 +14,8 @@ use crate::{
 use std::mem::offset_of;
 pub use vector::{control, exceptions, fpcr, set_fpcr};
 
+pub(crate) type Enter = extern "sysv64" fn(*mut Head, *const u8) -> u64;
+
 /// Whether hardware implements FPCR's default NaN and underflow semantics.
 pub const NATIVE_FPCR: bool = false;
 
@@ -755,6 +757,22 @@ impl Asm {
         self.join(slow)
     }
     fn call(&mut self, helper: u64) {
+        // The generated code uses System V internally. A Win64 helper
+        // takes four registers, 32 bytes of home space and a fifth argument.
+        #[cfg(windows)]
+        {
+            self.immediate(true, 5, SP, 48);
+            self.mem(true, &[0x89], R8, SP, 32);
+            self.mov(R9, CX);
+            self.mov(R8, DX);
+            self.mov(DX, SI);
+            self.mov(CX, DI);
+        }
+        self.call_direct(helper);
+        #[cfg(windows)]
+        self.immediate(true, 0, SP, 48);
+    }
+    fn call_direct(&mut self, helper: u64) {
         self.mov_imm(PTR, helper);
         self.rr(false, &[0xff], 2, PTR)
     }
@@ -781,7 +799,7 @@ impl Asm {
         }
         self.push(AX);
         prepare(self);
-        self.call(helper);
+        self.call_direct(helper);
         self.pop(CX);
         for r in TEMPS.into_iter().rev() {
             self.pop(r)

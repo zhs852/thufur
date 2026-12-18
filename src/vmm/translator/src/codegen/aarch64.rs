@@ -18,6 +18,8 @@ use crate::{
 use std::mem::offset_of;
 pub use vector::{control, exceptions};
 
+pub(crate) type Enter = extern "C" fn(*mut Head, *const u8) -> u64;
+
 /// Whether hardware implements FPCR's default NaN and underflow semantics.
 pub const NATIVE_FPCR: bool = true;
 

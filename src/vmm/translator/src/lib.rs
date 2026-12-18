@@ -297,10 +297,7 @@ const SPLIT: u32 = 3;
 pub const SINGLE: u64 = 1 << 31;
 
 /// An anonymous mapping to map as guest memory.
-pub struct Ram {
-    base: *mut u8,
-    len: usize,
-}
+pub struct Ram(os::Mapping);
 
 // SAFETY: The mapping is owned and only reached through its methods or by
 // the vCPU that runs on it.
@@ -308,41 +305,17 @@ unsafe impl Send for Ram {}
 
 impl Ram {
     pub fn new(len: usize) -> io::Result<Self> {
-        // SAFETY: An anonymous mapping takes no pointers.
-        let base = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
-                len,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANON,
-                -1,
-                0,
-            )
-        };
-        if base == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self {
-            base: base.cast(),
-            len,
-        })
+        os::Mapping::new(len, false).map(Self)
     }
 
     pub fn as_slice(&self) -> &[u8] {
-        // SAFETY: The mapping is `len` bytes for the life of `self`.
-        unsafe { std::slice::from_raw_parts(self.base, self.len) }
+        // SAFETY: The mapping is this RAM's for the life of the slice.
+        unsafe { std::slice::from_raw_parts(self.0.base, self.0.size) }
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
-        // SAFETY: As above, borrowed mutably.
-        unsafe { std::slice::from_raw_parts_mut(self.base, self.len) }
-    }
-}
-
-impl Drop for Ram {
-    fn drop(&mut self) {
-        // SAFETY: The mapping is this RAM's.
-        unsafe { libc::munmap(self.base.cast(), self.len) };
+        // SAFETY: The mapping is exclusively borrowed.
+        unsafe { std::slice::from_raw_parts_mut(self.0.base, self.0.size) }
     }
 }
 
@@ -400,7 +373,7 @@ pub struct Translator<F: Frontend> {
     codegen: Codegen,
     shared: Arc<Shared>,
     map: Mutex<Arc<Map>>,
-    enter: extern "C" fn(*mut Head, *const u8) -> u64,
+    enter: codegen::Enter,
     /// Whether every translation is one instruction, so that a breakpoint
     /// or a step stops on one, and the breakpoints.
     debugging: AtomicBool,
@@ -451,11 +424,8 @@ impl<F: Frontend> Translator<F> {
             codegen,
             shared: Arc::default(),
             map: Mutex::default(),
-            // SAFETY: The code was compiled for this signature in the host's
-            // convention.
-            enter: unsafe {
-                std::mem::transmute::<*const u8, extern "C" fn(*mut Head, *const u8) -> u64>(enter)
-            },
+            // SAFETY: The backend emits its entry with this signature.
+            enter: unsafe { std::mem::transmute::<*const u8, codegen::Enter>(enter) },
             debugging: AtomicBool::new(false),
             breakpoints: Mutex::default(),
         })
@@ -617,7 +587,7 @@ impl<F: Frontend> Translator<F> {
     /// `ram` outlives the translator.
     pub unsafe fn map_ram(&self, ram: &mut Ram) -> Result<(), Error> {
         // SAFETY: The caller keeps the RAM until the translator ends.
-        unsafe { self.map(0, ram.base, ram.len as u64, true) }
+        unsafe { self.map(0, ram.0.base, ram.0.size as u64, true) }
     }
 
     /// Removes the region at guest physical `base` with its translations.

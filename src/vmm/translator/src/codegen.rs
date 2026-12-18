@@ -24,8 +24,10 @@ use crate::{
 #[cfg(target_arch = "aarch64")]
 use aarch64 as host;
 use host::{Asm, Label, Routines, TEMPS};
-pub(crate) use host::{Link, exchange16, native_aes, native_polynomial, set_fpcr};
-pub use host::{NATIVE_FPCR, control, counter, counter_frequency, exceptions, fpcr, native_crypto};
+pub(crate) use host::{Enter, Link, exchange16, native_aes, native_polynomial, set_fpcr};
+pub use host::{
+    NATIVE_FPCR, control, counter, counter_frequency, exceptions, fpcr, native_crypto, probe,
+};
 use std::mem::offset_of;
 #[cfg(target_arch = "x86_64")]
 use x86_64 as host;
