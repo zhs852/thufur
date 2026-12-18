@@ -1,9 +1,5 @@
-//! The heads follow the host's window. Thufur's display driver offers the
-//! window's size as its monitor's preferred mode and reconnects the monitor,
-//! which Windows only adds to the monitor's modes, keeping its own; the agent
-//! then sets each head to its preferred mode. The driver's other modes stay
-//! for programs to choose, and a program holding the display full screen
-//! keeps its mode until it lets go.
+//! Windows can keep its previous mode when a monitor reconnects. The agent
+//! follows the viewport unless a full-screen application holds the display.
 use super::heads;
 use std::{
     sync::{
@@ -27,6 +23,7 @@ use windows::{
         Graphics::Gdi::{
             CDS_NORESET, CDS_TYPE, CDS_UPDATEREGISTRY, ChangeDisplaySettingsExW, DEVMODEW,
             DISP_CHANGE_BADMODE, DISP_CHANGE_SUCCESSFUL, DM_PELSHEIGHT, DM_PELSWIDTH, DM_POSITION,
+            ENUM_DISPLAY_SETTINGS_MODE, EnumDisplaySettingsW,
         },
         UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
     },
@@ -188,11 +185,12 @@ fn apply() -> Applied {
         .filter(|path| thufur(path))
         .filter_map(|path| {
             let source = heads::source(path, &modes)?;
+            let device = device(path)?;
             Some(Target {
                 head: path.targetInfo.id,
-                device: device(path)?,
+                device,
                 size: (source.width, source.height),
-                preferred: preferred(path)?,
+                preferred: preferred(path, &device)?,
             })
         })
         .collect();
@@ -238,8 +236,11 @@ fn apply() -> Applied {
         }
     }
     // SAFETY: Applies the modes recorded above.
-    unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
-    Applied::Done
+    match unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) } {
+        DISP_CHANGE_SUCCESSFUL => Applied::Done,
+        DISP_CHANGE_BADMODE => Applied::NotListed,
+        error => Applied::Refused(format!("cannot apply display modes ({})", error.0)),
+    }
 }
 
 /// Asks Windows about a path's source or target, filling `info`, whose
@@ -278,16 +279,45 @@ fn thufur(path: &DISPLAYCONFIG_PATH_INFO) -> bool {
         .contains("#THF")
 }
 
-fn preferred(path: &DISPLAYCONFIG_PATH_INFO) -> Option<(u32, u32)> {
+fn preferred(path: &DISPLAYCONFIG_PATH_INFO, device: &[u16; 32]) -> Option<(u32, u32)> {
     let mut mode = DISPLAYCONFIG_TARGET_PREFERRED_MODE::default();
     let target = path.targetInfo;
-    ask(
+    if !ask(
         DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE,
         target.adapterId,
         target.id,
         &mut mode,
-    )
-    .then_some((mode.width, mode.height))
+    ) {
+        return None;
+    }
+    let size = (mode.width, mode.height);
+    if size != (800, 600) {
+        return Some(size);
+    }
+    // Windows can prefer 800x600 to a wide or tall viewport below 1024x768.
+    // For small viewports the driver lists only modes that fit inside them.
+    let name = PCWSTR(device.as_ptr());
+    let mut largest = size;
+    let mut listed = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    for index in 0.. {
+        // SAFETY: The source name is terminated and the mode has its size.
+        let found =
+            unsafe { EnumDisplaySettingsW(name, ENUM_DISPLAY_SETTINGS_MODE(index), &mut listed) };
+        if !found.as_bool() {
+            break;
+        }
+        let (width, height) = (listed.dmPelsWidth, listed.dmPelsHeight);
+        if width >= 1024 && height >= 768 {
+            return Some(size);
+        }
+        if width >= largest.0 && height >= largest.1 {
+            largest = (width, height);
+        }
+    }
+    Some(largest)
 }
 
 fn device(path: &DISPLAYCONFIG_PATH_INFO) -> Option<[u16; 32]> {
