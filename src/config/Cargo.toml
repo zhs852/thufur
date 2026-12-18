@@ -33,5 +33,15 @@ rustix = { version = "1.1.5", features = ["process"] }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 ash = "0.38.0"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Time",
+    "Win32_System_WindowsProgramming",
+] }
+
 [lints]
 workspace = true

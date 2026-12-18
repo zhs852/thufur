@@ -1,26 +1,29 @@
 //! What the host offers a machine: memory, processors, graphics memory,
 //! its processor's identity and its battery. The host's own answers come
-//! from a module per OS; on a host without one, each fact reads as unknown.
+//! from a module per OS.
 pub mod battery;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 mod unix;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 mod vulkan;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as os;
-#[cfg(target_os = "linux")]
-pub use linux::prepare_file_limits;
 #[cfg(target_os = "macos")]
 use macos as os;
-#[cfg(target_os = "macos")]
-pub use macos::{prepare_file_limits, read_sysctl};
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-use unknown as os;
+pub use os::prepare_file_limits;
+#[cfg(unix)]
+pub use unix::{local_time, utc_offset};
+#[cfg(windows)]
+use windows as os;
+#[cfg(windows)]
+pub use windows::utc_offset;
 
 pub struct Resources {
     pub memory_mb: u32,
@@ -64,7 +67,7 @@ impl Resources {
         svga3: bool,
     ) -> Result<u32, String> {
         let bytes = os::graphics_memory();
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         if bytes == 0 {
             return Err(vulkan::UNAVAILABLE.into());
         }
@@ -138,41 +141,6 @@ pub fn brand() -> String {
                 && name.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
         })
         .map_or_else(|| VIRTUAL_PROCESSOR.into(), str::to_owned)
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use unix::{local_time, utc_offset};
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub use unknown::utc_offset;
-
-/// A host without a module of its own: every fact reads as unknown.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-mod unknown {
-    use super::battery::State;
-
-    pub fn memory() -> Result<u64, String> {
-        Err("Unable to read the host's memory capacity.".into())
-    }
-
-    pub fn graphics_memory() -> u64 {
-        0
-    }
-
-    pub fn cpu_mhz() -> u32 {
-        0
-    }
-
-    pub fn brand() -> Option<String> {
-        None
-    }
-
-    pub fn utc_offset() -> i64 {
-        0
-    }
-
-    pub fn battery() -> Result<Option<State>, String> {
-        Ok(None)
-    }
 }
 
 #[cfg(test)]

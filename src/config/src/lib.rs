@@ -29,7 +29,8 @@ pub const PORT_MAPPING_MAX: usize = 32;
 const INTERFACE_NAME_MAX: usize = 15;
 
 pub fn image_name(name: &str) -> bool {
-    !name.is_empty()
+    (!cfg!(windows) || sharing::valid_name(name))
+        && !name.is_empty()
         && name.len() <= 255
         && !name.starts_with('.')
         && !name

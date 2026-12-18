@@ -254,6 +254,17 @@ pub fn open(
     for key in bundle::unknown_keys(path)? {
         eprintln!("thufur: config.toml has no key {key}; it stays as written");
     }
+    if config.sharing.enabled
+        && config
+            .sharing
+            .entries
+            .iter()
+            .any(|entry| !entry.path.is_absolute())
+    {
+        return Err(
+            "Update the shared paths in config.toml to use absolute paths on this host.".into(),
+        );
+    }
     let architecture = config.hardware.architecture;
     let bridged =
         config.network.enabled && config.network.mode == thufur_config::NetworkMode::Bridged;
@@ -485,8 +496,8 @@ fn toml_text(config: &Config) -> Result<String, String> {
 # boot.firmware            uefi on aarch64, uefi or bios on q35 with x86_64,
 #                          bios elsewhere
 # boot.secure_boot         true to enforce Secure Boot, with UEFI
-# boot.kernel.image        a kernel UEFI starts in place of the boot devices;
-#                          relative paths are in the bundle
+# boot.kernel.image        a kernel UEFI starts in place of the boot devices.
+#                          Relative paths start in the bundle
 # boot.kernel.initrd       its initial RAM disk
 # boot.kernel.cmdline      its command line, such as \"console=ttyAMA0 root=/dev/sda2\"
 # graphics.enabled         false to leave out the display adapter, so the guest
@@ -501,10 +512,9 @@ fn toml_text(config: &Config) -> Result<String, String> {
 # audio.input              true to let the guest record from the host's sound input
 # audio.model              hda, ac97 or es1371, or leave it out for the guest's default
 # network.enabled          false to leave out the network adapter
-# network.mode             nat, or bridged to join the host's network, which
-#                          `thufur run` starts only under sudo
+# network.mode             nat, or bridged where the host supports it
 # network.model            vmxnet3, rtl8139 or pcnet, or leave it out for the default
-# network.interface        the interface a bridged network uses, such as en0
+# network.interface        the host interface to bridge to, or leave it out for automatic
 # network.port_mappings    [{ protocol = \"tcp\", host_port = 2222, guest_port = 22 }]
 # storage.media            the machine's storage in boot order, each a path in
 #                          the bundle: disks as Disks/NAME, made with

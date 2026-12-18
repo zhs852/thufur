@@ -8,10 +8,11 @@ mod app;
 pub mod base64;
 mod batch;
 mod catalog;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub mod freedesktop;
 mod input;
 mod picture;
+#[cfg_attr(windows, path = "socket/windows.rs")]
 pub mod socket;
 
 pub use app::{app_instructions, app_tools};

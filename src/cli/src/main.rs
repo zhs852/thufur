@@ -11,6 +11,8 @@ mod run;
 mod serial;
 mod tools;
 mod window;
+#[cfg(windows)]
+mod windows;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::{path::PathBuf, process::ExitCode};
@@ -80,7 +82,8 @@ enum Command {
         /// Takes requests line by line from `stdio` or `unix:PATH`.
         #[arg(long, value_parser = monitor::Monitor::parse)]
         monitor: Option<monitor::Monitor>,
-        /// Waits for a debugger at `tcp:ADDRESS` or `unix:PATH`.
+        /// Waits for a debugger at `tcp:ADDRESS`.
+        #[cfg_attr(unix, doc = " A local debugger can also use `unix:PATH`.")]
         #[arg(long)]
         gdb: Option<String>,
     },

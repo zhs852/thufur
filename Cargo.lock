@@ -2653,6 +2653,7 @@ dependencies = [
  "toml_edit",
  "unicode-normalization",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2762,6 +2763,7 @@ dependencies = [
  "thufur-platform",
  "thufur-vmm-protocol",
  "uuid",
+ "windows",
 ]
 
 [[package]]

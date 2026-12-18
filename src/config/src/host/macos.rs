@@ -11,7 +11,7 @@ use std::{
     ptr::{self, NonNull},
 };
 
-pub fn read_sysctl<const N: usize>(name: &CStr) -> Result<[u8; N], String> {
+fn read_sysctl<const N: usize>(name: &CStr) -> Result<[u8; N], String> {
     let mut value = [0; N];
     let mut size = value.len();
     // SAFETY: The live name and byte buffer cover the declared size. Every

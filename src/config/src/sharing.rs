@@ -29,7 +29,7 @@ impl Config {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("");
-            if !entry.path.is_absolute() || !valid_name(name) || !names.insert(name_key(name)) {
+            if !entry.path.has_root() || !valid_name(name) || !names.insert(name_key(name)) {
                 return Err(
                     "Shared items need absolute paths and unique, valid Windows file names.".into(),
                 );

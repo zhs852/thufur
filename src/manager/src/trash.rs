@@ -1,16 +1,18 @@
 //! What the user removes goes to the Trash, where they can still recover it.
-//! A host's module moves a path there: on macOS through the file manager,
-//! elsewhere by the freedesktop.org Trash specification.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod freedesktop;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use freedesktop::trash;
 #[cfg(target_os = "macos")]
 use macos::trash;
 use std::path::Path;
+#[cfg(windows)]
+use windows::trash;
 
 /// Moves `path` to the Trash, or deletes it when the manager keeps no Trash.
 pub(crate) fn discard(resources: &crate::Resources, path: &Path) -> Result<(), String> {

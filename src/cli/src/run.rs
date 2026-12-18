@@ -150,8 +150,8 @@ pub struct Options {
     /// standard error. A trailing `*` matches a prefix.
     #[arg(long)]
     pub trace: Option<String>,
-    /// Lets a debugger connect to an x86 guest at `tcp:ADDRESS` or
-    /// `unix:PATH`. Connecting stops the guest.
+    /// Lets a debugger connect to an x86 guest at `tcp:ADDRESS`. Connecting stops the guest.
+    #[cfg_attr(unix, doc = " A local debugger can also use `unix:PATH`.")]
     #[arg(long)]
     pub gdb: Option<String>,
     /// Connects the machine's serial port, `stdio` to this terminal or
