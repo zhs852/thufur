@@ -294,6 +294,18 @@ fn unwritten_color(guest: &Guest, draw: &[u32]) {
     guest.send(1061, &[1, 2, 0]);
 }
 
+fn luminance(guest: &Guest, draw: &[u32]) {
+    assert_ne!(guest.cap(42) & 1, 0);
+    guest.define(26, 11, 2, 2, 32);
+    guest.dma(26, 2, 2, 1, Some(&[85; 4]));
+    guest.send(1051, &[1, 0, 1, 26]);
+    guest.send(1063, draw);
+    let pixels = guest.dma(20, W, H, 4, None);
+    assert_eq!(pixels, [17, 34, 68, 128].repeat((W * H) as usize));
+    guest.send(1051, &[1, 0, 1, 21]);
+    guest.send(1041, &[26]);
+}
+
 /// A line three pixels wide, then an antialiased one, as GL drivers draw
 /// them: without their last pixel. Both cross row 4's pixel centres, at
 /// D3D9's integers, from x 1.25 to 6.25.
@@ -448,6 +460,7 @@ fn lifecycle(svga3: bool) {
     capabilities(&guest);
     let (draw, vertices) = textured_triangle(&guest);
     draw_frame(&guest, &draw, false);
+    luminance(&guest, &draw);
     lines(&guest);
     programs(&guest);
     draw_frame(&guest, &draw, true);

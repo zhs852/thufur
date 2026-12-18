@@ -111,8 +111,8 @@ impl Formats for Vulkan {
     /// a view has the storage's format, sRGB if asked.
     fn support(&self, format: u32, srgb: bool) -> u32 {
         use format_support::*;
-        // Packed RGB is decoded before the image reaches the backend.
-        let storage = if thufur_svga::format::packed_rgb(format) {
+        // The device expands luminance and packed RGB before upload.
+        let storage = if format == SVGA3D_LUMINANCE8 || thufur_svga::format::packed_rgb(format) {
             SVGA3D_A8R8G8B8
         } else {
             device_storage_format(format)
