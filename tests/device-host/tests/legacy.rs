@@ -2,7 +2,9 @@
 //! surface transfers, fixed-function and SM3 draws, wide and antialiased
 //! lines, presentation, screen objects and Metal-to-Metal restore, also of
 //! the format 1 SVGA3 state.
-use std::{fs, path::Path};
+#[path = "../../paths.rs"]
+pub mod paths;
+use std::fs;
 use thufur_device_host::{Guest, H, Options, State, W, bytes, reports, wait};
 
 const VRAM: u64 = 0xe000_0000;
@@ -578,7 +580,7 @@ fn svga3() {
 #[test]
 #[ignore = "needs a backend: make check"]
 fn a_format_1_svga3_device_continues() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../formats/1/svga3/device.state");
+    let path = paths::root().join("tests/formats/1/svga3/device.state");
     if std::env::var_os("THUFUR_WRITE_FIXTURES").is_some() {
         let guest = Guest::new(options(true));
         guest.configure();

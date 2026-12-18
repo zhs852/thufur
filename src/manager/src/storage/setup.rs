@@ -324,10 +324,9 @@ mod tests {
         assert_eq!(commands(false), with[..1]);
     }
 
-    /// macOS's own FAT driver reads the image back: the label, and the file
-    /// under its long name with every byte.
+    #[cfg(target_os = "macos")]
     #[test]
-    #[ignore = "attaches a disk image with hdiutil; runs in make check-manager"]
+    #[ignore = "attaches a disk image with hdiutil in make check-manager"]
     fn answer_medium_mounts() {
         let directory = std::env::temp_dir().join(format!("thufur-setup-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();

@@ -1,10 +1,15 @@
-use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
+mod common;
+use common::{resources, test_directory};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+use std::{fs, path::PathBuf};
 use thufur_manager::{
-    Manager, Request, Resolution, Resources,
+    Manager, Request, Resolution,
     config::{Config, Guest, NetworkMode, PortMapping, Protocol},
     storage::{self, DiskEntry, DiskSource, ImageSource},
     transfer::Transfer,
 };
+use thufur_platform::identity;
 use uuid::Uuid;
 
 /// A new machine's first disk, made by `disk`.
@@ -15,24 +20,11 @@ fn first_disk(disk: DiskSource) -> Vec<DiskEntry> {
     }]
 }
 
-fn resources() -> Resources {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    Resources {
-        vmm: root.join("target/release/thufur"),
-        firmware: root.join(".build/firmware"),
-        backend: root.join(".build/metal/libthufur_render_metal.dylib"),
-        tools: None,
-        trash: false,
-    }
-}
-
 #[test]
 #[ignore = "requires make metal thufur"]
 fn commits_owned_packages_and_preserves_failed_imports() {
     let resources = resources();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.build/manager-tests")
-        .join(Uuid::new_v4().to_string());
+    let root = test_directory();
     let library = root.join("Machines");
     fs::create_dir_all(&root).unwrap();
     let source = root.join("source.raw");
@@ -129,7 +121,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
         })
         .unwrap();
     let data = manager.views()[0].machine.path.join("Disks/Data.qcow2");
-    let inode = fs::metadata(&data).unwrap().ino();
+    let original = identity(&data).unwrap();
     config.storage.media.insert(0, "Disks/Data 2.qcow2".into());
     manager
         .request(Request::Update {
@@ -139,7 +131,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             images: Vec::new(),
         })
         .unwrap();
-    assert_eq!(fs::metadata(&data).unwrap().ino(), inode);
+    assert_eq!(identity(&data), Some(original));
     assert!(data.with_file_name("Data 2.qcow2").is_file());
     config
         .storage
@@ -283,7 +275,10 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     // An import the user stops fails as cancelled and leaves nothing.
     let sparse = root.join("sparse.raw");
     let size = 64 << 30;
-    fs::File::create(&sparse).unwrap().set_len(size).unwrap();
+    thufur_platform::create_sparse(&sparse)
+        .unwrap()
+        .set_len(size)
+        .unwrap();
     let config = Config::preset(Guest::Windows).unwrap();
     let transfer = config.id;
     let stopped = std::thread::scope(|scope| {
@@ -431,6 +426,7 @@ fn interrupted_packages_recover() {
         names(committed.join("Disks")),
         ["Added.qcow2", "Kept.qcow2"]
     );
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(committed.join("Disks/Kept.qcow2"))
             .unwrap()

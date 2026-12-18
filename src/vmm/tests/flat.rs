@@ -1,14 +1,12 @@
 //! Flat images exercise the translator through the machine runtime.
 //! The second vCPU starts by INIT and startup IPI, so the guest controls
 //! when the two processors begin sharing memory.
-#![cfg(all(
-    any(target_os = "macos", target_os = "linux"),
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
 #[path = "common/gdb.rs"]
 mod gdb;
 #[path = "common/log.rs"]
 mod log;
+#[path = "../../../tests/paths.rs"]
+pub mod paths;
 use gdb::Client;
 use iced_x86::{BlockEncoderOptions, code_asm::*};
 use log::Log;
@@ -444,10 +442,7 @@ fn a_saved_machine_continues_in_a_new_one() {
 #[test]
 fn a_format_1_machine_continues() {
     const SAVED: u64 = 45_282_686;
-    let fixture = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/formats/1/flat"
-    ));
+    let fixture = paths::root().join("tests/formats/1/flat");
     let restored = machine(&fixture.join("counting.img"), 1, &Log::default(), None);
     restored.restore(&fixture.join("run.vmstate")).unwrap();
     assert_eq!(get::<u64>(&restored, COUNTED), SAVED);

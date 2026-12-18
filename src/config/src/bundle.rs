@@ -403,16 +403,17 @@ pub fn runtime_directory() -> Result<PathBuf, String> {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/paths.rs"]
+pub mod paths;
+
+#[cfg(test)]
 mod tests {
     use super::{merged, parse_config, read_config, to_toml};
 
     #[test]
     fn a_format_1_configuration_reads() {
-        let package = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/formats/1/Machine.thufur"
-        );
-        let config = read_config(package.as_ref()).unwrap();
+        let package = super::paths::root().join("tests/formats/1/Machine.thufur");
+        let config = read_config(&package).unwrap();
         assert_eq!(config.name, "Machine");
         assert_eq!(config.hardware.architecture, crate::Architecture::Aarch64);
         assert_eq!((config.hardware.cpus, config.hardware.memory), (2, 2048));
@@ -430,10 +431,7 @@ mod tests {
 
     #[test]
     fn writing_keeps_what_it_leaves_alone() {
-        let fixture = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/formats/1/Machine.thufur/config.toml"
-        );
+        let fixture = super::paths::root().join("tests/formats/1/Machine.thufur/config.toml");
         let written = std::fs::read_to_string(fixture).unwrap();
         let text = format!("# Mine\n{written}\n[future]\nkey = 1\n")
             .replace("cpus = 2", "cpus = 0x2 # two")

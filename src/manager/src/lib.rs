@@ -6,6 +6,9 @@ mod host;
 mod input;
 mod links;
 pub mod logs;
+#[cfg(test)]
+#[path = "../../../tests/paths.rs"]
+pub mod paths;
 pub mod peripherals;
 mod profile;
 pub mod session;

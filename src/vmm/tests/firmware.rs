@@ -2,22 +2,27 @@
 //! Typing `reset -s` over xHCI after restore exercises both keyboard input
 //! and PSCI shutdown, including on the diskless format 1 fixture.
 //! Requires `make firmware`.
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+#[path = "../../../tests/paths.rs"]
+mod paths;
 use std::{
     collections::BTreeSet,
     fs,
     io::{self, Write},
-    os::unix::net::UnixStream,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
     time::Duration,
 };
+use thufur_platform::LocalStream;
 use thufur_vmm::{
     block::qcow2::{Layout, Qcow2},
     control,
-    exec::{Stop, arm::Host},
-    machine::arm::{Config, Machine},
+    exec::{
+        ArmBackend, ArmTranslator, Stop,
+        arm::{ArmVm, Host},
+    },
+    machine::arm::{Arm, Config},
     memory::{Bytes, GuestAddress, Memory},
 };
 use thufur_vmm_protocol::{Boot, Envelope, Event, Exit, Firmware, Guest, Platform, Request, Start};
@@ -27,6 +32,7 @@ const MEMORY: u64 = 256 << 20;
 /// HID keyboard usages.
 const ESCAPE: u8 = 0x29;
 const ENTER: u8 = 0x28;
+const TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 120 } else { 30 });
 
 /// Collects the firmware log.
 struct Watch(Arc<Mutex<Vec<u8>>>);
@@ -128,7 +134,7 @@ fn smbios(ram: &Memory) -> Vec<u8> {
     )
 }
 
-fn boot(host: Host, root: &Path) {
+fn boot<V: ArmVm>(host: Host, root: &Path) {
     let scratch = std::env::temp_dir().join(format!("thufur-vmm-{}", std::process::id()));
     fs::create_dir_all(&scratch).unwrap();
     let template = fs::read(root.join("uefi-arm64-vars.fd")).expect("make firmware");
@@ -148,7 +154,7 @@ fn boot(host: Host, root: &Path) {
     let tpm = scratch.join("tpm");
     let _ = fs::remove_file(&tpm);
     let log = Arc::<Mutex<Vec<u8>>>::default();
-    let config = || Config {
+    let machine = Arm::<V>::new(Config {
         host,
         cpus: 2,
         memory: MEMORY,
@@ -170,23 +176,19 @@ fn boot(host: Host, root: &Path) {
         serial: None,
         kernel: None,
         el1_start: false,
-    };
-    // A firmware that stops making progress fails instead of hanging the test.
-    let watch = |machine: &Machine| {
-        let watchdog = machine.stopper();
-        thread::spawn(move || {
-            thread::sleep(Duration::from_secs(30));
-            watchdog.request();
-        });
-    };
+    })
+    .unwrap();
+    let watchdog = machine.stopper();
+    thread::spawn(move || {
+        thread::sleep(TIMEOUT);
+        watchdog.request();
+    });
     let press = |keyboard: &thufur_vmm::device::usb::hid::Keyboard, usage| {
         for down in [true, false] {
             keyboard.key(usage, down);
             thread::sleep(Duration::from_millis(20));
         }
     };
-    let machine = Machine::new(config()).unwrap();
-    watch(&machine);
     // Skip the startup script's countdown, then take a snapshot at the prompt.
     let (keyboard, typed, control, path) = (
         machine.keyboard(),
@@ -194,6 +196,7 @@ fn boot(host: Host, root: &Path) {
         machine.control(),
         saved.clone(),
     );
+    let stopper = machine.stopper();
     let saving = thread::spawn(move || {
         let seen = |text: &str| {
             let log = typed.lock().unwrap();
@@ -202,6 +205,11 @@ fn boot(host: Host, root: &Path) {
         };
         for text in ["UEFI Interactive Shell", "Shell> "] {
             while !seen(text) {
+                if stopper.requested() {
+                    return Err(thufur_vmm::Error::Guest(format!(
+                        "firmware stopped before {text}"
+                    )));
+                }
                 thread::sleep(Duration::from_millis(50));
             }
             if text != "Shell> " {
@@ -292,8 +300,6 @@ fn boot(host: Host, root: &Path) {
         },
         restore: Some(saved.clone()),
     };
-    // A state saved as macOS 14 would restores on this host's facilities,
-    // keeping its interrupt controller.
     let (exit, events) = serve_script(start, Host::probe(), &log, |send| {
         send(Request::Pause);
         send(Request::Resume);
@@ -323,18 +329,23 @@ fn boot(host: Host, root: &Path) {
 #[ignore = "needs make firmware"]
 fn firmware_reaches_its_shell() {
     let _one = one_vm();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/firmware");
-    let native = Host::probe();
-    boot(native, &root);
-    if native.kernel_gic || native.granule_4k {
-        boot(Host::default(), &root);
+    let root = paths::firmware();
+    let host = Host::probe();
+    if host.translated {
+        return boot::<ArmTranslator>(host, &root);
+    }
+    boot::<ArmBackend>(host, &root);
+    #[cfg(target_os = "macos")]
+    if host.kernel_gic || host.granule_4k {
+        boot::<ArmBackend>(Host::default(), &root);
     }
 }
 
 /// The format 1 machine of an ARM64 board with the devices a Windows machine
 /// carries, beside its firmware, at its shell: no disk, 128 MiB of RAM, the
 /// TPM, the battery, VMXNET3 on the user network and HDA.
-fn format_1_board(fixture: &Path, root: &Path, restore: Option<PathBuf>) -> Start {
+#[cfg(target_os = "macos")]
+fn format_1_board(fixture: &Path, root: &Path, restore: Option<std::path::PathBuf>) -> Start {
     Start {
         machine: thufur_vmm_protocol::Machine {
             guest: Guest::Windows,
@@ -387,20 +398,18 @@ fn format_1_board(fixture: &Path, root: &Path, restore: Option<PathBuf>) -> Star
 }
 
 /// Serves `start` with the requests `script` sends, 20 ms apart across a
-/// socket as they would come from the manager, until the machine exits or 30
-/// seconds pass; the firmware's log goes to `log`. Returns the exit and the
-/// events sent meanwhile.
+/// socket as they would come from the manager. Returns the exit and events.
 fn serve_script(
     start: Start,
     host: Host,
     log: &Arc<Mutex<Vec<u8>>>,
     script: impl FnOnce(&dyn Fn(Request)) + Send + 'static,
 ) -> (Exit, Vec<Event>) {
-    let (requests, received) = UnixStream::pair().unwrap();
+    let (requests, received) = LocalStream::pair().unwrap();
     // The watchdog's end keeps the socket open after the script.
     let watchdog = requests.try_clone().unwrap();
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(30));
+        thread::sleep(TIMEOUT);
         let quit = Envelope {
             id: 0,
             request: Request::Quit,
@@ -442,15 +451,13 @@ fn type_line(send: &dyn Fn(Request), text: &str) {
 
 /// The ARM64 board's format 1 machine restores, every device's section read
 /// whole, and its shell powers off when told to.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs make firmware"]
 fn a_format_1_board_continues() {
     let _one = one_vm();
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/firmware");
-    let fixture = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/formats/1/arm64"
-    ));
+    let root = paths::firmware();
+    let fixture = paths::root().join("tests/formats/1/arm64");
     // The variables and the TPM's state change as the machine runs.
     let scratch = std::env::temp_dir().join(format!("thufur-board-{}", std::process::id()));
     fs::create_dir_all(&scratch).unwrap();

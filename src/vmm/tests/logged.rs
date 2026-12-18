@@ -2,7 +2,6 @@
 //! tracking meets them: each store lands and is recorded for its memory alone,
 //! a taken page is protected again, and mapping a memory anew at the same
 //! address does not leave it writable.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 use iced_x86::code_asm::*;
 use std::{sync::Arc, thread, time::Duration};
 use thufur_vmm::{
@@ -68,11 +67,12 @@ fn guest_stores_reach_only_their_own_log() {
 }
 
 #[cfg(target_arch = "aarch64")]
+#[cfg_attr(windows, ignore = "needs Windows Hypervisor Platform")]
 #[test]
 fn native_guest_stores_reach_only_their_own_log() {
     #[cfg(target_os = "macos")]
     arm::<thufur_vmm::exec::ArmBackend>(software_gic(), Granule::K16);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     arm::<thufur_vmm::exec::ArmBackend>(
         Interrupts::Kernel {
             distributor: 0x0800_0000,

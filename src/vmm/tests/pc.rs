@@ -1,15 +1,13 @@
 //! SeaBIOS boots both i440FX and Q35. The format 1 fixtures resume while
 //! the boot sector waits on the BIOS timer. `make check-vmm` builds the
 //! required firmware.
-#![cfg(all(
-    any(target_os = "macos", target_os = "linux"),
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "common/gdb.rs"]
 mod gdb;
 #[path = "common/log.rs"]
 mod log;
+#[path = "../../../tests/paths.rs"]
+mod paths;
 use iced_x86::code_asm::*;
 use log::Log;
 use std::{
@@ -174,10 +172,6 @@ fn the_keyboard_controller_translates_and_gates() {
     assert_eq!(packet, [0x18, 0xff, 0, 0xff]);
 }
 
-fn firmware() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.build/firmware/bios-x86.bin")
-}
-
 const BOOTED: &[u8] = b"THUFUR FLOPPY BOOTED\n\0";
 const FAILED: &[u8] = b"THUFUR BOOT FAILED\n\0";
 /// The second sector, which the boot sector reads from the floppy disk,
@@ -298,7 +292,7 @@ fn config(chipset: Chipset, model: Model, floppy: Option<PathBuf>, log: &Log) ->
         chipset,
         cpus: 2,
         memory: 64 << 20,
-        firmware: firmware(),
+        firmware: paths::firmware().join("bios-x86.bin"),
         variables: None,
         secure_boot: false,
         disks: Vec::new(),
@@ -503,9 +497,7 @@ fn write_format_1(chipset: Chipset, scratch: &Path, fixture: &Path) {
 /// the restored controllers, and the guest powers off. Before the first
 /// release, `THUFUR_WRITE_FIXTURES` saves the machine anew first.
 fn format_1_continues(chipset: Chipset, name: &str) {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/formats/1")
-        .join(name);
+    let fixture = paths::root().join("tests/formats/1").join(name);
     let scratch = std::env::temp_dir().join(format!("thufur-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).unwrap();

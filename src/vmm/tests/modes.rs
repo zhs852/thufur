@@ -1,9 +1,5 @@
 //! The minimal board starts each image in real mode. Guest code sets up
 //! the mode under test and records the results in memory.
-#![cfg(all(
-    any(target_os = "macos", target_os = "linux"),
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
 #[path = "common/log.rs"]
 mod log;
 use iced_x86::code_asm::*;

@@ -1,47 +1,22 @@
+mod common;
+use common::{resources, test_directory};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
     path::PathBuf,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 use thufur_manager::{
-    MachineView, Manager, Request, Resources, UsbAccessory,
+    MachineView, Manager, Request, UsbAccessory,
     agents::Agents,
     config::{Architecture, Chipset, Config, Firmware, Guest, PortMapping, Protocol},
     session::Status,
     storage::{DiskEntry, DiskSource, ImageSource},
 };
 use uuid::Uuid;
-
-/// The workspace's built VMM, firmware and backend.
-fn resources() -> Resources {
-    let root = workspace();
-    Resources {
-        vmm: root.join("target/release/thufur"),
-        firmware: root.join(".build/firmware"),
-        backend: root.join(".build/metal/libthufur_render_metal.dylib"),
-        tools: None,
-        trash: false,
-    }
-}
-
-fn workspace() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
-}
-
-/// A fresh directory under the build tree for one test.
-fn test_directory() -> PathBuf {
-    workspace()
-        .join(".build/manager-tests")
-        .join(Uuid::new_v4().to_string())
-}
 
 /// A manager over a fresh library.
 fn open_manager() -> (PathBuf, std::sync::Arc<Manager>) {
@@ -142,6 +117,7 @@ fn two_native_sessions_run_and_save_independently() {
     let mut ids = Vec::new();
     for index in 0..2 {
         let mut config = session_config(&format!("Native test {index}"), Chipset::Q35);
+        config.graphics.enabled = index == 0;
         config.network.enabled = true;
         config.network.port_mappings = vec![PortMapping {
             protocol: Protocol::Tcp,
@@ -317,7 +293,7 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     let socket = std::env::temp_dir().join(format!("thufur-agents-{}.sock", std::process::id()));
     let mut agents = Agents::default();
     agents.set(&manager, Some(socket.clone())).unwrap();
-    let mut client = Command::new(workspace().join("target/release/thufur"))
+    let mut client = Command::new(resources().vmm)
         .arg("mcp")
         .env("THUFUR_AGENTS", &socket)
         .stdin(Stdio::piped())
@@ -405,7 +381,7 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     assert_eq!(connected["connected"][0]["name"], "Thufur Test");
     let connection = serde_json::from_value(connected["connected"][0]["id"].clone()).unwrap();
 
-    let mut other = UnixStream::connect(&socket).unwrap();
+    let mut other = thufur_mcp::socket::connect(&socket).unwrap();
     other
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
