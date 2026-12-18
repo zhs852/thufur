@@ -875,24 +875,35 @@ fn a_program_runs_where_allowed_and_its_output_returns() {
     // A machine that does not allow commands asks for none.
     assert!(pair.host.run("true", &[], None).is_err());
 
-    pair.host.set_policy(Policy {
+    let policy = Policy {
         commands: true,
         ..Policy::default()
-    });
+    };
+    pair.host.set_policy(policy);
     pair.carry().unwrap();
+    let (first, pending) = pair.host.run("sleep", &["9".into()], None).unwrap();
+    pair.carry().unwrap();
+    let Some(&Event::Run(old, ..)) = pair.agent.desktop().events.last() else {
+        panic!("the agent ran nothing");
+    };
+
+    // A restored machine has a fresh host while the old program can still finish.
+    pair = Pair::connect(Session::new(Recorder::default(), policy), pair.agent);
+    assert!(pending.recv().is_err());
     let (asked, ran) = pair.host.run("uname", &["-a".into()], None).unwrap();
+    assert_eq!(asked, first);
     pair.carry().unwrap();
     let Some(Event::Run(id, program, arguments)) = pair.agent.desktop().events.last() else {
         panic!("the agent ran nothing");
     };
     let id = *id;
-    assert_eq!(id, asked);
     assert_eq!(
         (program.as_str(), arguments.as_slice()),
         ("uname", &["-a".to_string()][..])
     );
     // Output beyond the first credit still arrives whole, before the exit.
     let output = content(300_000);
+    pair.agent.ran(old, Exit::Code(1), Vec::new(), Vec::new());
     pair.agent
         .ran(id, Exit::Code(3), output.clone(), b"warning".to_vec());
     pair.carry().unwrap();
@@ -910,7 +921,10 @@ fn a_program_runs_where_allowed_and_its_output_returns() {
     let (id, _ran) = pair.host.run("sleep", &["9".into()], None).unwrap();
     pair.host.kill(id);
     pair.carry().unwrap();
-    assert_eq!(pair.agent.desktop().events.last(), Some(&Event::Killed(id)));
+    assert!(matches!(
+        pair.agent.desktop().events.as_slice(),
+        [.., Event::Run(local, ..), Event::Killed(killed)] if local == killed
+    ));
 
     // A reset ends the wait.
     let (_, ran) = pair.host.run("sleep", &["9".into()], None).unwrap();

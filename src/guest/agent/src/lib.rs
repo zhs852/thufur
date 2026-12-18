@@ -170,6 +170,13 @@ pub struct Host {
     pub version: String,
 }
 
+struct Running {
+    local: u32,
+    request: u32,
+    output: StreamId,
+    errors: StreamId,
+}
+
 pub struct Agent<D> {
     desktop: D,
     hello: Hello,
@@ -182,9 +189,7 @@ pub struct Agent<D> {
     /// The guest's names on its network, which each host that connects is
     /// told after the Hello.
     network: Option<message::Network>,
-    /// The output and error streams of the programs running for the host,
-    /// by request.
-    runs: Vec<(u32, StreamId, StreamId)>,
+    runs: Vec<Running>,
     /// The files the host is writing: their streams, requests and paths.
     puts: Vec<(StreamId, u32, String)>,
     decoder: Decoder,
@@ -284,22 +289,30 @@ impl<D: Desktop> Agent<D> {
     /// Reports how the program the host asked for by `id` ended, sending
     /// what it wrote first; a program of an epoch since gone is dropped.
     pub fn ran(&mut self, id: u32, exit: message::Exit, output: Vec<u8>, errors: Vec<u8>) {
-        let Some(place) = self.runs.iter().position(|run| run.0 == id) else {
+        let Some(place) = self.runs.iter().position(|run| run.local == id) else {
             return;
         };
-        let (_, out, err) = self.runs.swap_remove(place);
+        let run = self.runs.swap_remove(place);
         if self.fault.is_some() {
             return;
         }
-        self.transfers.send(out, Box::new(Cursor::new(output)));
-        self.transfers.send(err, Box::new(Cursor::new(errors)));
+        self.transfers
+            .send(run.output, Box::new(Cursor::new(output)));
+        self.transfers
+            .send(run.errors, Box::new(Cursor::new(errors)));
         let exit = match exit {
             message::Exit::Failed(reason) => {
                 message::Exit::Failed(reason.chars().take(256).collect())
             }
             exit => exit,
         };
-        send(Message::Exited { id, exit }, &mut self.output);
+        send(
+            Message::Exited {
+                id: run.request,
+                exit,
+            },
+            &mut self.output,
+        );
     }
 
     /// Reports the guest's names on its network as they change, cut to the
@@ -795,18 +808,27 @@ impl<D: Desktop> Agent<D> {
                 if self.transfers.outgoing() + 2 > MAX_STREAMS {
                     return Err(Fault::Violation("more open streams than the limit"));
                 }
-                self.runs.push((id, run.output, run.errors));
+                // A program can outlive the connection that assigned its request ID.
+                let local = self.request();
+                self.runs.push(Running {
+                    local,
+                    request: id,
+                    output: run.output,
+                    errors: run.errors,
+                });
                 if self.allows(Feature::EXEC) {
-                    self.desktop.run(id, run);
+                    self.desktop.run(local, run);
                 } else {
                     let refused = message::Exit::Failed("the guest does not run programs".into());
-                    self.ran(id, refused, Vec::new(), Vec::new());
+                    self.ran(local, refused, Vec::new(), Vec::new());
                 }
                 Ok(())
             }
             Message::Kill(id) => {
-                if self.allows(Feature::EXEC) {
-                    self.desktop.kill(id);
+                if self.allows(Feature::EXEC)
+                    && let Some(run) = self.runs.iter().find(|run| run.request == id)
+                {
+                    self.desktop.kill(run.local);
                 }
                 Ok(())
             }
