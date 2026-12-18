@@ -6,6 +6,10 @@ By submitting a contribution, you accept the [Contributor License Agreement](#cl
 
 Thufur takes bug fixes, compatibility fixes for guests and hosts, and corrections to its documentation and translations. It doesn't take new features as contributions for now, so start a discussion that describes what you need. For a fix of more than a few lines, open an issue first to agree on the approach.
 
+## Use of AI
+
+Thufur is developed largely with AI tools, and you may use them too. Say which tools and models you used and for what, test what you change, and be ready to answer questions about it. Whoever submits a change is responsible for it.
+
 ## Building and testing
 
 Run `make` to list the targets. You need Docker, which builds the firmware, and [rustup](https://rustup.rs), which installs the toolchain and cross targets that [`rust-toolchain.toml`](rust-toolchain.toml) names.
