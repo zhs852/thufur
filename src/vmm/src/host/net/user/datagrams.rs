@@ -48,8 +48,7 @@ impl Stack {
                     false => IpAddr::from(Ipv4Addr::UNSPECIFIED),
                     true => IpAddr::from(Ipv6Addr::UNSPECIFIED),
                 };
-                let Ok(socket) = crate::host::file::shared_udp_socket((unspecified, 0).into())
-                else {
+                let Ok(socket) = crate::host::file::udp_socket((unspecified, 0).into()) else {
                     return;
                 };
                 let mut socket = UdpSocket::from_std(socket);
@@ -104,7 +103,7 @@ impl Stack {
     }
 
     /// The socket of `flow` connected to `target`, which the guest knows as
-    /// `destination`, made on the flow's port if it has none yet; none past
+    /// `destination`, sharing the flow's port where possible. None past
     /// [`PEERS`] or [`ENTRIES`] or if the host has no socket to spare, and
     /// the refusal if connecting fails as sending would.
     fn peer(
@@ -126,7 +125,7 @@ impl Stack {
         let Ok(socket) = udp
             .socket
             .local_addr()
-            .and_then(crate::host::file::shared_udp_socket)
+            .and_then(crate::host::file::udp_socket)
         else {
             return Ok(None);
         };

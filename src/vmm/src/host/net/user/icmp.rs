@@ -1,12 +1,9 @@
 //! ICMP: echo to the network's addresses and out through the host, and
 //! IPv6 router advertisement and neighbor discovery.
 use super::*;
-use crate::host::file;
 
 const ECHO_REQUEST: u8 = 8;
-const ECHO_REPLY: u8 = 0;
 const ECHO_REQUEST_V6: u8 = 128;
-const ECHO_REPLY_V6: u8 = 129;
 const ROUTER_SOLICITATION: u8 = 133;
 const ROUTER_ADVERTISEMENT: u8 = 134;
 const NEIGHBOR_SOLICITATION: u8 = 135;
@@ -21,7 +18,7 @@ const ECHOES: usize = 4096;
 /// Requests of two guest programs to one address with one sequence number
 /// then share their replies.
 fn tag(message: &[u8]) -> u16 {
-    let at = if file::ICMP_OWN_IDENTIFIER { 6 } else { 4 };
+    let at = if echo::OWN_IDENTIFIER { 6 } else { 4 };
     u16::from_be_bytes([message[at], message[at + 1]])
 }
 
@@ -135,18 +132,14 @@ impl Stack {
         let token = match self.echo[usize::from(v6)] {
             Some(token) => token,
             None => {
-                let Ok(socket) = file::icmp_socket(v6) else {
+                let Ok(mut socket) = echo::open(v6) else {
                     return;
                 };
-                if socket.set_nonblocking(true).is_err() {
-                    return;
-                }
-                let mut socket = UdpSocket::from_std(socket);
                 let token = self.token();
                 if self
                     .poll
                     .registry()
-                    .register(&mut socket, token, Interest::READABLE)
+                    .register(echo::source(&mut socket), token, Interest::READABLE)
                     .is_err()
                 {
                     return;
@@ -189,10 +182,10 @@ impl Stack {
         let Some(Entry::Echo(echo)) = self.entries.get_mut(&token) else {
             return;
         };
-        let reply = if echo.v6 { ECHO_REPLY_V6 } else { ECHO_REPLY };
+        let reply = echo::reply_type(echo.v6);
         while let Ok((len, from)) = echo.socket.recv_from(&mut buffer) {
             let header = match from {
-                SocketAddr::V4(_) if file::ICMP_IPV4_HEADER => usize::from(buffer[0] & 0xf) * 4,
+                SocketAddr::V4(_) if echo::IPV4_HEADER => usize::from(buffer[0] & 0xf) * 4,
                 _ => 0,
             };
             let Some(message) = buffer[..len].get_mut(header..).filter(|m| m.len() >= 8) else {
@@ -205,7 +198,7 @@ impl Stack {
             if message[0] != reply {
                 continue;
             }
-            if file::ICMP_OWN_IDENTIFIER {
+            if echo::OWN_IDENTIFIER {
                 message[4..6].copy_from_slice(&identifier.to_be_bytes());
                 // ICMPv6's checksum is made anew with the packet.
                 if !echo.v6 {

@@ -34,7 +34,7 @@ use crate::{
     },
     host::{
         audio::{Microphone, Ring},
-        net::{Adapter, Backend, capture::Capture, socket::Socket, user, user::User},
+        net::{Adapter, Backend, capture::Capture, user, user::User},
     },
     tree::Tree,
 };
@@ -236,8 +236,11 @@ fn adapter<D: PciDevice + NetworkAdapter + 'static>(
     }
     let mut backend: Arc<dyn Backend> = match nic.network {
         Network::User(config) => User::start(config, weak).map(|user| user as _),
+        #[cfg(windows)]
+        Network::Socket { .. } => Err(std::io::ErrorKind::Unsupported.into()),
+        #[cfg(unix)]
         Network::Socket { local, peer } => {
-            Socket::start(&local, &peer, weak).map(|socket| socket as _)
+            crate::host::net::socket::Socket::start(&local, &peer, weak).map(|socket| socket as _)
         }
     }
     .map_err(|e| Error::Config(format!("starting the network: {e}")))?;

@@ -26,7 +26,6 @@ use thufur_vmm::{
     host::net::{
         Adapter, Backend,
         packet::{self, ACK, ARP, ICMPV6, IPV4, IPV6, Ip, RST, SYN},
-        socket::Socket,
         user::{self, User},
     },
     memory::{self, Bytes, GuestAddress, Memory},
@@ -106,6 +105,7 @@ impl Guest {
 
     /// The next frame the adapter received, answering the network's ARP
     /// and neighbor solicitations for the guest on the way.
+    #[track_caller]
     fn receive(&mut self) -> Vec<u8> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -162,6 +162,7 @@ impl Guest {
 
     /// The next IP packet of `protocol`, passing over what the earlier
     /// connection still sends.
+    #[track_caller]
     fn next(&mut self, protocol: u8) -> Vec<u8> {
         loop {
             let frame = self.receive();
@@ -331,8 +332,10 @@ fn loopback_is_refused() {
 
 /// The socket backend carries a whole frame each way, and stops when dropped
 /// even after its directory is gone, as the session's end removes it.
+#[cfg(unix)]
 #[test]
 fn socket_exchanges_frames() {
+    use thufur_vmm::host::net::socket::Socket;
     let directory = std::env::temp_dir().join(format!("thufur-net-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let (local, peer) = (directory.join("vm"), directory.join("bridge"));

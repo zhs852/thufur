@@ -1,14 +1,13 @@
 //! The host file operations block backends need beyond the standard library:
 //! ordering points, durable flushes and hole punching; and the user network's
-//! ICMP and shared UDP sockets and the socket network's buffers.
+//! shared UDP sockets and the socket network's buffers.
+use socket2::{Domain, Protocol, Socket, Type};
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::{
     fs::File,
     io,
-    net::SocketAddr,
-    os::{
-        fd::{AsFd, AsRawFd},
-        unix::net::UnixDatagram,
-    },
+    net::{SocketAddr, UdpSocket},
 };
 pub use thufur_platform::create_sparse;
 #[cfg(windows)]
@@ -20,24 +19,15 @@ pub fn allocated(file: &File) -> io::Result<u64> {
     Ok(file.metadata()?.blocks() * 512)
 }
 
-pub fn socket_buffers(socket: &UnixDatagram, receive: usize, send: usize) -> io::Result<()> {
-    for (option, size) in [(libc::SO_RCVBUF, receive), (libc::SO_SNDBUF, send)] {
-        let size = size as libc::c_int;
-        // SAFETY: the value outlives the call, which reads the length given.
-        let result = unsafe {
-            libc::setsockopt(
-                socket.as_fd().as_raw_fd(),
-                libc::SOL_SOCKET,
-                option,
-                (&raw const size).cast(),
-                size_of::<libc::c_int>() as libc::socklen_t,
-            )
-        };
-        if result != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
+#[cfg(unix)]
+pub fn socket_buffers(
+    socket: &std::os::unix::net::UnixDatagram,
+    receive: usize,
+    send: usize,
+) -> io::Result<()> {
+    let socket = socket2::SockRef::from(socket);
+    socket.set_recv_buffer_size(receive)?;
+    socket.set_send_buffer_size(send)
 }
 
 #[cfg(target_os = "macos")]
@@ -113,94 +103,18 @@ pub fn punch(file: &File, offset: u64, len: u64) {
     };
 }
 
-/// Whether an IPv4 [`icmp_socket`] delivers each reply behind its IP
-/// header, as macOS's does; IPv6 sockets, and Linux's of either kind,
-/// deliver the message alone.
-pub const ICMP_IPV4_HEADER: bool = cfg!(target_os = "macos");
-/// Whether an [`icmp_socket`] sends echo requests under an identifier of its
-/// own in place of the caller's, as Linux's do, so replies carry that one.
-pub const ICMP_OWN_IDENTIFIER: bool = !cfg!(target_os = "macos");
-
-/// An unprivileged ICMP or ICMPv6 socket, which macOS offers as a datagram
-/// socket, and Linux to the groups `net.ipv4.ping_group_range` names.
-pub fn icmp_socket(v6: bool) -> io::Result<std::net::UdpSocket> {
-    use std::os::fd::FromRawFd;
-    let (family, protocol) = match v6 {
-        false => (libc::AF_INET, libc::IPPROTO_ICMP),
-        true => (libc::AF_INET6, libc::IPPROTO_ICMPV6),
-    };
-    // SAFETY: socket() takes no pointers.
-    let fd = unsafe { libc::socket(family, libc::SOCK_DGRAM, protocol) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: fd is a socket this call created and nothing else owns.
-    Ok(unsafe { std::net::UdpSocket::from_raw_fd(fd) })
-}
-
-/// A UDP socket bound to `address` with `SO_REUSEPORT`, so that sockets
-/// connected to single peers can share its port and take their errors.
-pub fn shared_udp_socket(address: SocketAddr) -> io::Result<std::net::UdpSocket> {
-    use std::os::fd::FromRawFd;
-    let family = match address {
-        SocketAddr::V4(_) => libc::AF_INET,
-        SocketAddr::V6(_) => libc::AF_INET6,
-    };
-    // SAFETY: socket() takes no pointers.
-    let fd = unsafe { libc::socket(family, libc::SOCK_DGRAM, 0) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: fd is a socket this call created and nothing else owns; the
-    // socket closes it on every return below.
-    let socket = unsafe { std::net::UdpSocket::from_raw_fd(fd) };
-    let one: libc::c_int = 1;
-    // SAFETY: the value outlives the call, which reads the length given.
-    let result = unsafe {
-        libc::setsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_REUSEPORT,
-            (&raw const one).cast(),
-            size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
-    if result != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: zeroed socket addresses are valid, each is filled for its
-    // family, and bind reads the length given.
-    let result = unsafe {
-        match address {
-            SocketAddr::V4(address) => {
-                let mut raw: libc::sockaddr_in = std::mem::zeroed();
-                let length = size_of::<libc::sockaddr_in>() as libc::socklen_t;
-                #[cfg(target_os = "macos")]
-                {
-                    raw.sin_len = length as u8;
-                }
-                raw.sin_family = libc::AF_INET as libc::sa_family_t;
-                raw.sin_port = address.port().to_be();
-                raw.sin_addr.s_addr = u32::from_ne_bytes(address.ip().octets());
-                libc::bind(fd, (&raw const raw).cast(), length)
-            }
-            SocketAddr::V6(address) => {
-                let mut raw: libc::sockaddr_in6 = std::mem::zeroed();
-                let length = size_of::<libc::sockaddr_in6>() as libc::socklen_t;
-                #[cfg(target_os = "macos")]
-                {
-                    raw.sin6_len = length as u8;
-                }
-                raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
-                raw.sin6_port = address.port().to_be();
-                raw.sin6_addr.s6_addr = address.ip().octets();
-                libc::bind(fd, (&raw const raw).cast(), length)
-            }
-        }
-    };
-    if result != 0 {
-        return Err(io::Error::last_os_error());
-    }
+pub fn udp_socket(address: SocketAddr) -> io::Result<UdpSocket> {
+    // Winsock delivers errors to the first socket on a shared port.
+    #[cfg(windows)]
+    let address = SocketAddr::new(address.ip(), 0);
+    let socket = Socket::new(
+        Domain::for_address(address),
+        Type::DGRAM,
+        Some(Protocol::UDP),
+    )?;
+    #[cfg(unix)]
+    socket.set_reuse_port(true)?;
+    socket.bind(&address.into())?;
     socket.set_nonblocking(true)?;
-    Ok(socket)
+    Ok(socket.into())
 }

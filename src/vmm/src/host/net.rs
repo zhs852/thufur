@@ -5,6 +5,7 @@ pub mod capture;
 mod dns;
 mod names;
 pub mod packet;
+#[cfg(unix)]
 pub mod socket;
 pub mod user;
 

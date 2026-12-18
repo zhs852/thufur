@@ -1,7 +1,7 @@
 //! The Mac's resolver, mDNSResponder, through libSystem's DNS Service
 //! Discovery client: one record query at a time, whose answers arrive on a
 //! socket the caller polls.
-use super::{Record, Results};
+use super::{Record, Results, encode};
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
     io,
@@ -156,8 +156,12 @@ extern "C" fn reply(
             };
             // SAFETY: a NUL-terminated name, valid for the call.
             let name = unsafe { CStr::from_ptr(name) };
+            let Some(name) = encode(name.to_bytes()) else {
+                results.failed = true;
+                return;
+            };
             let record = Record {
-                name: name.to_string_lossy().into_owned(),
+                name,
                 kind,
                 class,
                 ttl,

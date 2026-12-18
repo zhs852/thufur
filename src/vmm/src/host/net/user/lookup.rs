@@ -17,7 +17,7 @@ impl Stack {
         if repeated || !self.room() {
             return;
         }
-        let query = match dns::Query::start(message) {
+        let mut query = match dns::Query::start(message) {
             Ok(query) => query,
             Err(answer) => {
                 if let Some(answer) = answer {
@@ -27,12 +27,7 @@ impl Stack {
             }
         };
         let token = self.token();
-        if self
-            .poll
-            .registry()
-            .register(&mut SourceFd(&query.fd()), token, Interest::READABLE)
-            .is_err()
-        {
+        if query.lookup.register(self.poll.registry(), token).is_err() {
             return;
         }
         let name = Name {
@@ -93,19 +88,14 @@ impl Stack {
         if waiting >= LOOKUPS {
             return;
         }
-        let Some(search) = Search::start(request) else {
+        let Some(mut search) = Search::start(request) else {
             return;
         };
         let token = self.token();
         let mut watches = Vec::new();
-        for (index, fd) in search.fds().into_iter().enumerate() {
+        for (index, lookup) in search.lookups().enumerate() {
             let watch = self.token();
-            if self
-                .poll
-                .registry()
-                .register(&mut SourceFd(&fd), watch, Interest::READABLE)
-                .is_ok()
-            {
+            if lookup.register(self.poll.registry(), watch).is_ok() {
                 self.entries.insert(watch, Entry::Watch(token, index));
                 watches.push(watch);
             }

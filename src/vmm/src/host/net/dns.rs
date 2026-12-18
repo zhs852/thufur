@@ -7,11 +7,8 @@
 //! The resolver tells no missing name from a name without that type, so a
 //! negative answer is an empty NOERROR, which leaves the guest's cache of the
 //! name's other types alone.
-use crate::host::resolver::{Lookup, Record, Results};
-use std::{
-    os::fd::RawFd,
-    time::{Duration, Instant},
-};
+use crate::host::resolver::{Lookup, Record, Results, word};
+use std::time::{Duration, Instant};
 
 /// The longest wait for the resolver, after which the guest hears SERVFAIL.
 const TIMEOUT: Duration = Duration::from_secs(4);
@@ -44,8 +41,14 @@ pub(super) struct Question {
     size: usize,
 }
 
+impl Question {
+    pub(super) fn wire_name(&self) -> &[u8] {
+        &self.raw[..self.raw.len() - 4]
+    }
+}
+
 pub struct Query {
-    lookup: Lookup,
+    pub(super) lookup: Lookup,
     question: Question,
     started: Instant,
     /// When a negative answer from the cache stands.
@@ -66,11 +69,6 @@ impl Query {
             started: Instant::now(),
             settles: None,
         })
-    }
-
-    /// The resolver's socket, which becomes readable as it answers.
-    pub fn fd(&self) -> RawFd {
-        self.lookup.fd()
     }
 
     /// The guest's query identifier, which tells its retransmissions.
@@ -132,8 +130,12 @@ fn ended(kind: u16, results: &Results) -> bool {
         || results.records.iter().any(|record| record.kind != CNAME)
 }
 
-fn word(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]))
+/// The additional record count for a single question without answers.
+pub(super) fn additional(message: &[u8]) -> Option<u16> {
+    if word(message, 4)? != 1 || word(message, 6)? != 0 || word(message, 8)? != 0 {
+        return None;
+    }
+    word(message, 10)
 }
 
 /// Reads a standard query of one question, with at most an EDNS record
@@ -142,7 +144,6 @@ fn word(bytes: &[u8], at: usize) -> Option<u16> {
 pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     let id = word(message, 0).ok_or((None, FORMERR))?;
     let flags = word(message, 2).ok_or((None, FORMERR))?;
-    let counts: Vec<u16> = (0..4).filter_map(|n| word(message, 4 + 2 * n)).collect();
     // A response, or an opcode other than QUERY.
     if flags & 0x8000 != 0 {
         return Err((None, FORMERR));
@@ -150,10 +151,8 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     if flags & 0x7800 != 0 {
         return Err((Some(id), NOTIMP));
     }
-    if counts != [1, 0, 0, 0] && counts != [1, 0, 0, 1] {
-        return Err((Some(id), FORMERR));
-    }
     let malformed = (Some(id), FORMERR);
+    let additional = additional(message).filter(|&n| n <= 1).ok_or(malformed)?;
     let mut at = 12;
     let mut name = String::new();
     loop {
@@ -168,6 +167,9 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
             .filter(|_| len < 64)
             .ok_or(malformed)?;
         at += len;
+        if at >= 12 + 255 {
+            return Err(malformed);
+        }
         for &byte in label {
             match byte {
                 b'.' | b'\\' => {
@@ -180,9 +182,6 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
         }
         name.push('.');
     }
-    if at > 12 + 255 {
-        return Err(malformed);
-    }
     if name.is_empty() {
         name.push('.');
     }
@@ -191,7 +190,7 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     let raw = message[12..at + 4].to_vec();
     at += 4;
     let mut size = CLASSIC;
-    if counts[3] == 1 {
+    if additional == 1 {
         // The EDNS record: the root name, its type and the size it takes.
         if message.get(at) != Some(&0) || word(message, at + 1) != Some(OPT) {
             return Err(malformed);
@@ -217,46 +216,6 @@ fn refusal(id: u16, rcode: u8) -> Vec<u8> {
     message
 }
 
-/// A resolver's escaped name in wire form.
-fn encode(name: &str) -> Option<Vec<u8>> {
-    let mut wire = Vec::new();
-    let mut label = Vec::new();
-    let mut bytes = name.bytes();
-    let close = |label: &mut Vec<u8>, wire: &mut Vec<u8>| {
-        if label.is_empty() || label.len() > 63 {
-            return label.is_empty();
-        }
-        wire.push(label.len() as u8);
-        wire.append(label);
-        true
-    };
-    while let Some(byte) = bytes.next() {
-        match byte {
-            b'\\' => {
-                let first = bytes.next()?;
-                if first.is_ascii_digit() {
-                    let digits = [first, bytes.next()?, bytes.next()?];
-                    let value = std::str::from_utf8(&digits).ok()?.parse::<u8>().ok()?;
-                    label.push(value);
-                } else {
-                    label.push(first);
-                }
-            }
-            b'.' => {
-                if label.is_empty() || !close(&mut label, &mut wire) {
-                    return None;
-                }
-            }
-            _ => label.push(byte),
-        }
-    }
-    if !close(&mut label, &mut wire) {
-        return None;
-    }
-    wire.push(0);
-    (wire.len() <= 255).then_some(wire)
-}
-
 /// The answer to `question` with `rcode` and `records`, with recursion
 /// available.
 fn answer(question: &Question, rcode: u8, records: &[Record]) -> Vec<u8> {
@@ -271,67 +230,50 @@ fn answer(question: &Question, rcode: u8, records: &[Record]) -> Vec<u8> {
 /// size the guest takes, with the truncation bit if that left records out.
 pub(super) fn reply(question: &Question, flags: u16, records: &[Record]) -> Vec<u8> {
     let edns = question.size > CLASSIC;
-    let mut encoded = Vec::new();
-    // Names written so far and where: the question's, then each record's
-    // and each CNAME's target, so the chain's names go by pointer.
-    let mut written: Vec<(Vec<u8>, usize)> = encode(&question.name)
-        .map(|name| (name, 12))
-        .into_iter()
-        .collect();
-    let mut at = 12 + question.raw.len();
-    for record in records {
-        let Some(name) = encode(&record.name) else {
-            continue;
-        };
-        let Ok(length) = u16::try_from(record.data.len()) else {
-            continue;
-        };
-        let mut bytes = match written
-            .iter()
-            .find(|(known, _)| known.eq_ignore_ascii_case(&name))
-        {
-            Some(&(_, offset)) => (0xc000 | offset as u16).to_be_bytes().to_vec(),
-            None => {
-                written.push((name.clone(), at));
-                name
-            }
-        };
-        bytes.extend(record.kind.to_be_bytes());
-        bytes.extend(record.class.to_be_bytes());
-        bytes.extend(record.ttl.to_be_bytes());
-        bytes.extend(length.to_be_bytes());
-        if record.kind == CNAME {
-            written.push((record.data.clone(), at + bytes.len()));
-        }
-        bytes.extend(&record.data);
-        at += bytes.len();
-        encoded.push(bytes);
-    }
     let opt: &[u8] = &[0, 0, 41, (EDNS >> 8) as u8, EDNS as u8, 0, 0, 0, 0, 0, 0];
     let room = question.size - if edns { opt.len() } else { 0 };
-    let mut size = 12 + question.raw.len();
-    let fitting = encoded
-        .iter()
-        .take_while(|bytes| {
-            size += bytes.len();
-            size <= room
-        })
-        .count();
-    let truncated = fitting < encoded.len();
-    let mut flags = flags;
-    if truncated {
-        flags |= 0x0200;
-    }
     let mut message = question.id.to_be_bytes().to_vec();
     message.extend(flags.to_be_bytes());
     message.extend(1u16.to_be_bytes());
-    message.extend((fitting as u16).to_be_bytes());
-    message.extend(0u16.to_be_bytes());
+    message.extend([0; 4]);
     message.extend(u16::from(edns).to_be_bytes());
     message.extend(&question.raw);
-    for bytes in &encoded[..fitting] {
-        message.extend(bytes);
+
+    // The question, owners and CNAME targets can all serve as pointers.
+    let mut written = vec![(question.wire_name(), 12)];
+    let mut count = 0u16;
+    for record in records {
+        let Ok(length) = u16::try_from(record.data.len()) else {
+            continue;
+        };
+        let at = message.len();
+        let name = record.name.as_slice();
+        match written
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        {
+            Some(&(_, offset)) => message.extend((0xc000 | offset as u16).to_be_bytes()),
+            None => {
+                written.push((name, at));
+                message.extend(name);
+            }
+        }
+        if message.len() + 10 + record.data.len() > room {
+            message.truncate(at);
+            message[2] |= 0x02;
+            break;
+        }
+        message.extend(record.kind.to_be_bytes());
+        message.extend(record.class.to_be_bytes());
+        message.extend(record.ttl.to_be_bytes());
+        message.extend(length.to_be_bytes());
+        if record.kind == CNAME {
+            written.push((&record.data, message.len()));
+        }
+        message.extend(&record.data);
+        count += 1;
     }
+    message[6..8].copy_from_slice(&count.to_be_bytes());
     if edns {
         message.extend(opt);
     }
@@ -341,6 +283,7 @@ pub(super) fn reply(question: &Question, flags: u16, records: &[Record]) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::resolver::encode;
 
     fn query(name: &[u8], kind: u16, edns: bool) -> Vec<u8> {
         let mut message = vec![0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, u8::from(edns)];
@@ -365,12 +308,15 @@ mod tests {
             (question.id, question.flags, question.size),
             (0x1234, 0x0100, 512)
         );
-        assert_eq!(encode(&question.name).unwrap(), b"\x03a.b\x06thufur\x00");
-        assert_eq!(encode("x\\032y.").unwrap(), b"\x03x y\x00");
+        assert_eq!(
+            encode(question.name.as_bytes()).unwrap(),
+            b"\x03a.b\x06thufur\x00"
+        );
+        assert_eq!(encode(b"x\\032y.").unwrap(), b"\x03x y\x00");
         assert_eq!(parse(&query(b"\x00", 2, true)).unwrap().size, 1232);
 
         let record = |data: Vec<u8>| Record {
-            name: "a\\.b.THUFUR.".into(),
+            name: encode(b"a\\.b.THUFUR.").unwrap(),
             kind: 1,
             class: 1,
             ttl: 60,
@@ -386,7 +332,7 @@ mod tests {
 
         // A chain's next name points at the CNAME's target.
         let target = Record {
-            name: "c.thufur.".into(),
+            name: encode(b"c.thufur.").unwrap(),
             ..record(vec![10, 0, 2, 3])
         };
         let cname = Record {
@@ -415,7 +361,7 @@ mod tests {
     #[test]
     fn cname_chains_end_before_answering() {
         let record = |kind| Record {
-            name: "storeedgefd.dsx.mp.microsoft.com.".into(),
+            name: encode(b"storeedgefd.dsx.mp.microsoft.com.").unwrap(),
             kind,
             class: 1,
             ttl: 60,

@@ -8,11 +8,8 @@
 //! one. A name the host cannot resolve gets no answer, as on a LAN where no
 //! one has it, so the guest falls back when its own wait ends.
 use super::dns::{self, Question};
-use crate::host::resolver::{Lookup, Record};
-use std::{
-    os::fd::RawFd,
-    time::{Duration, Instant},
-};
+use crate::host::resolver::{Lookup, Record, word};
+use std::time::{Duration, Instant};
 
 pub const LLMNR: u16 = 5355;
 pub const NETBIOS: u16 = 137;
@@ -51,22 +48,18 @@ impl Request {
 
     /// A NetBIOS name query for a workstation or file server name.
     pub fn netbios(message: &[u8]) -> Option<Self> {
-        let word = |at: usize| {
-            Some(u16::from_be_bytes([
-                *message.get(at)?,
-                *message.get(at + 1)?,
-            ]))
-        };
-        let flags = word(2)?;
+        let flags = word(message, 2)?;
         // A request with opcode QUERY, one question and nothing else.
-        if flags & 0xf800 != 0
-            || (4..12).step_by(2).map(word).collect::<Option<Vec<_>>>()? != [1, 0, 0, 0]
-        {
+        if flags & 0xf800 != 0 || dns::additional(message)? != 0 {
             return None;
         }
         // The first-level encoding without a scope: 32 letters for 16 bytes.
         let encoded = message.get(12..46)?;
-        if encoded[0] != 32 || encoded[33] != 0 || word(46)? != NB || word(48)? != IN {
+        if encoded[0] != 32
+            || encoded[33] != 0
+            || word(message, 46)? != NB
+            || word(message, 48)? != IN
+        {
             return None;
         }
         let mut bytes = [0u8; 16];
@@ -80,7 +73,7 @@ impl Request {
         }
         let name = std::str::from_utf8(&bytes[..15]).ok()?.trim_end();
         let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        let id = word(0)?;
+        let id = word(message, 0)?;
         (!name.is_empty() && name.chars().all(valid)).then(|| Self::Netbios {
             id,
             encoded: encoded.to_vec(),
@@ -124,7 +117,7 @@ impl Request {
                 let records: Vec<Record> = found
                     .iter()
                     .map(|record| Record {
-                        name: question.name.clone(),
+                        name: question.wire_name().to_vec(),
                         kind,
                         class: IN,
                         ttl: record.ttl,
@@ -190,12 +183,8 @@ impl Search {
         &self.request
     }
 
-    /// The resolver's sockets, in the order [`Search::read`] numbers them.
-    pub fn fds(&self) -> Vec<RawFd> {
-        self.lookups
-            .iter()
-            .map(|(lookup, ..)| lookup.fd())
-            .collect()
+    pub fn lookups(&mut self) -> impl Iterator<Item = &mut Lookup> {
+        self.lookups.iter_mut().map(|(lookup, ..)| lookup)
     }
 
     /// When [`Search::settle`] may have an answer.
@@ -268,7 +257,7 @@ mod tests {
         assert_eq!(request.names(), ["smbbox.", "smbbox.local."]);
         assert_eq!(Request::netbios(&netbios("WORKGROUP", 0x1c)), None);
         let record = |kind: u16, data: Vec<u8>| Record {
-            name: "smbbox.local.".into(),
+            name: b"\x06smbbox\x05local\0".to_vec(),
             kind,
             class: IN,
             ttl: 120,

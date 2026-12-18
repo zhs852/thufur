@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod clock;
 pub mod display;
+mod echo;
 pub mod file;
 #[forbid(unsafe_code)]
 pub mod net;
@@ -20,3 +21,5 @@ pub mod usb;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[path = "host/usb_unavailable.rs"]
 pub mod usb;
+#[cfg(windows)]
+pub(crate) mod windows;

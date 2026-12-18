@@ -3,14 +3,14 @@
 //! for the guest) with port forwards from the host's loopback. TCP
 //! terminates in smoltcp: a guest connection is accepted only once the host
 //! connection it asks for succeeds, and each side's data waits for the
-//! other's buffer space. UDP leaves through one host port per guest port,
-//! each destination's datagrams through a socket connected to it, so that a
+//! other's buffer space. UDP uses a socket connected to
+//! each destination, sharing a host port where possible, so that a
 //! refusal or an unreachable host comes back to the guest as ICMP. Name
 //! queries go to the host's resolver, which also answers the guest's LLMNR
 //! and NetBIOS lookups of single-label names, though no broadcast or
 //! multicast leaves the network; DHCP and ARP are answered here. The
 //! network's own addresses answer ICMP echo, and echo to the outside goes
-//! through the host's unprivileged ICMP socket. IPv6 has the prefix
+//! through the host. IPv6 has the prefix
 //! fec0::/64 with the host at ::2 and DNS at ::3: the router at fe80::2
 //! advertises it with its name server for stateless configuration, answers
 //! neighbor discovery for its addresses, and carries TCP, UDP and echo as
@@ -20,10 +20,10 @@ use super::{
     names::{self, Outcome, Request, Search},
     packet::{self, ACK, ARP, ETHERNET, ICMP, ICMPV6, Ip, SYN, TCP, UDP, Unreachable},
 };
+use crate::host::echo;
 use mio::{
     Events, Interest, Poll, Token, Waker,
     net::{TcpListener, TcpStream, UdpSocket},
-    unix::SourceFd,
 };
 use smoltcp::{
     iface::{Config as InterfaceConfig, Interface, SocketHandle, SocketSet},
@@ -303,7 +303,7 @@ struct Flow {
     tuple: (SocketAddr, SocketAddr),
 }
 
-/// A guest port's flow to hosts of one IP version, on one host port: this
+/// A guest port's flow to hosts of one IP version. This
 /// socket takes what comes from hosts the guest has not sent to.
 struct Udp {
     socket: UdpSocket,
@@ -316,7 +316,7 @@ struct Udp {
     last: std::time::Instant,
 }
 
-/// A flow's socket on its port connected to one host address, which takes
+/// A flow's socket connected to one host address, which takes
 /// that host's datagrams and the errors sending to it brings.
 struct Peer {
     socket: UdpSocket,
@@ -362,7 +362,7 @@ enum Entry {
 /// through it, by destination and the tag replies keep, with when each was
 /// sent, the guest address it came from and its identifier.
 struct Echo {
-    socket: UdpSocket,
+    socket: echo::Socket,
     v6: bool,
     requests: HashMap<(IpAddr, u16), (std::time::Instant, IpAddr, u16)>,
 }
@@ -604,12 +604,10 @@ impl Stack {
                     udp.peers.remove(&peer.target);
                 }
             }
-            Entry::Name(name) => {
-                let _ = registry.deregister(&mut SourceFd(&name.query.fd()));
-            }
-            Entry::Searching(searching) => {
-                for fd in searching.search.fds() {
-                    let _ = registry.deregister(&mut SourceFd(&fd));
+            Entry::Name(mut name) => name.query.lookup.deregister(registry),
+            Entry::Searching(mut searching) => {
+                for lookup in searching.search.lookups() {
+                    lookup.deregister(registry);
                 }
                 for watch in searching.watches {
                     self.entries.remove(&watch);
@@ -617,7 +615,7 @@ impl Stack {
             }
             Entry::Watch(..) => {}
             Entry::Echo(mut echo) => {
-                let _ = registry.deregister(&mut echo.socket);
+                let _ = registry.deregister(echo::source(&mut echo.socket));
                 self.echo[usize::from(echo.v6)] = None;
             }
             Entry::TcpListener(..) | Entry::UdpListener(..) => {}
@@ -727,7 +725,7 @@ impl Stack {
         } else if address == IpAddr::from(self.config.dns())
             || address == IpAddr::from(self.config.dns6())
         {
-            Some(SocketAddr::new(nameserver()?, port))
+            Some(SocketAddr::new(crate::host::resolver::nameserver()?, port))
         } else if self.config.local(address) || loopback(address) {
             None
         } else {
@@ -851,18 +849,11 @@ fn loopback(address: IpAddr) -> bool {
 /// Why sending a datagram failed, if the guest should hear of it.
 fn reason(error: &io::Error) -> Option<Unreachable> {
     match error.kind() {
-        io::ErrorKind::ConnectionRefused => Some(Unreachable::Port),
+        io::ErrorKind::ConnectionRefused | io::ErrorKind::ConnectionReset => {
+            Some(Unreachable::Port)
+        }
         io::ErrorKind::HostUnreachable => Some(Unreachable::Host),
         io::ErrorKind::NetworkUnreachable => Some(Unreachable::Network),
         _ => None,
     }
-}
-
-/// The host's first name server, which carries name queries over TCP.
-fn nameserver() -> Option<IpAddr> {
-    let config = std::fs::read_to_string("/etc/resolv.conf").ok()?;
-    config.lines().find_map(|line| {
-        let mut words = line.split_whitespace();
-        (words.next() == Some("nameserver")).then(|| words.next()?.parse().ok())?
-    })
 }
