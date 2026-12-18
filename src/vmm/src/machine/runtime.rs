@@ -103,16 +103,17 @@ impl<V: Vm + Send> Runtime<V> {
             header: saved,
             mut tail,
         } = image;
-        let resume = Resume {
+        let mut resume = Resume {
             vm: self.parts.vm.decode_state(&saved.resume.vm)?,
             vcpus: saved.resume.vcpus,
         };
-        tail.fill(&self.parts.ram)?;
         let ticks = if V::Vcpu::SAVES_NANOSECONDS {
             host::clock::ticks(Duration::from_nanos(saved.clock))
         } else {
             saved.clock
         };
+        let ticks = V::Vcpu::restore_clock(ticks, &mut resume.vcpus)?;
+        tail.fill(&self.parts.ram)?;
         self.parts.clock.pause_at(ticks);
         // Devices take their state now, so input before the run is kept; the
         // backend's interrupt controller follows once the vCPUs exist and

@@ -332,7 +332,7 @@ impl<'a> KvmVcpu<'a> {
             vmport::MARKER.into(),
         ]
         .map(|r| r & 0xffff_ffff);
-        if !self.vm.board.backdoor(&mut args) {
+        if !self.vm.board.backdoor(&mut args, None) {
             return Ok(u32::MAX);
         }
         for (field, value) in [

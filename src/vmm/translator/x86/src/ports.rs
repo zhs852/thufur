@@ -71,9 +71,8 @@ impl Lower<'_> {
     }
 }
 
-/// Answers a VMware backdoor call in the registers it is given, or returns
-/// false.
-pub type Backdoor = Box<dyn Fn(&mut [u64; 8]) -> bool + Send + Sync>;
+/// A VMware backdoor call with the running vCPU's TSC frequency.
+pub type Backdoor = Box<dyn Fn(&mut [u64; 8], u64) -> bool + Send + Sync>;
 
 /// Answers a VMware backdoor call if `detail` is one: IN EAX, DX on its port
 /// with its magic number in EAX, which any privilege level may make, though
@@ -101,7 +100,10 @@ pub(crate) fn backdoor(state: &mut State, detail: u64, backdoor: &Backdoor) -> b
         *register = state.regs[index] & 0xffff_ffff;
     }
     registers[7] = BACKDOOR_MARKER;
-    if !backdoor(&mut registers) {
+    // A restored guest keeps its TSC rate even when the host's CPU changes.
+    let counter = thufur_translator::codegen::counter_frequency();
+    let hz = (u128::from(state.tsc_scale) * u128::from(counter) + (1 << 31)) >> 32;
+    if !backdoor(&mut registers, hz as u64) {
         state.regs[0] = u32::MAX.into();
         return true;
     }

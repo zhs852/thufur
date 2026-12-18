@@ -110,6 +110,11 @@ pub trait Vcpu {
     /// whose saved timers count host ticks keep the original timebase.
     const SAVES_NANOSECONDS: bool = false;
 
+    /// Converts the stopped clock and any saved timers to this host's ticks.
+    fn restore_clock(ticks: u64, _cpus: &mut [Vec<u8>]) -> Result<u64> {
+        Ok(ticks)
+    }
+
     /// Runs the guest until it stops; the clock must be running. A vCPU that
     /// is powered off waits here until the guest turns it on.
     fn run(&mut self, io: &mut Io) -> Result<Stop>;

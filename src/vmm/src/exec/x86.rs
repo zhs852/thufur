@@ -39,7 +39,7 @@ pub trait Board: Send + Sync {
     /// An x87 exception with CR0.NE clear, which raises FERR#.
     fn ferr(&self);
     /// Answers a VMware backdoor call in place, or returns false.
-    fn backdoor(&self, registers: &mut [u64; 8]) -> bool;
+    fn backdoor(&self, registers: &mut [u64; 8], tsc_hz: Option<u64>) -> bool;
 }
 
 /// Delivery into a VM's processors.

@@ -7,13 +7,14 @@ use super::{
     gdb::{self, Debugger},
     x86::{Board, Config, Interrupts, Message, X86Vm},
 };
-use crate::{Error, Result, bus::Io, clock::Clock, irq::Line, memory::Memory};
+use crate::{Error, Result, bus::Io, clock::Clock, irq::Line, memory::Memory, snapshot};
 use std::sync::{
     Arc, Mutex, OnceLock,
     atomic::{self, AtomicBool},
 };
 use thufur_translator::{
     Devices, EXIT_BREAK, EXIT_REQUESTED, Frontend, MEMORY, Signals, Translator,
+    codegen::counter_frequency,
 };
 use thufur_x86::{
     HALT, HALTED, INTR, PORTS, RUNNING, SHUTDOWN_STOP, State, WAITING, X86,
@@ -137,8 +138,9 @@ impl X86Vm for Translated {
         let reach = || board.clone();
         let frontend = X86 {
             acknowledge: reach().map(|board| Box::new(move || board.acknowledge()) as _),
-            backdoor: reach()
-                .map(|board| Box::new(move |registers: &mut _| board.backdoor(registers)) as _),
+            backdoor: reach().map(|board| {
+                Box::new(move |registers: &mut _, hz| board.backdoor(registers, Some(hz))) as _
+            }),
             eoi: reach().map(|board| Box::new(move |vector| board.eoi(vector)) as _),
             ferr: reach().map(|board| Box::new(move || board.ferr()) as _),
             model: config.model,
@@ -461,7 +463,29 @@ impl gdb::Cpu for TranslatedVcpu<'_> {
 }
 
 impl Vcpu for TranslatedVcpu<'_> {
-    type State = State;
+    type State = (State, u64);
+
+    fn restore_clock(ticks: u64, cpus: &mut [Vec<u8>]) -> Result<u64> {
+        let hz = counter_frequency();
+        let mut source = None;
+        let mut clock = ticks;
+        for bytes in cpus {
+            // Older states count the original host's ticks without recording its rate.
+            let (mut cpu, from) = match snapshot::decode::<Self::State>(bytes) {
+                Ok(pair) => pair,
+                Err(_) => (snapshot::decode::<State>(bytes)?, hz),
+            };
+            if from == 0 || source.replace(from).is_some_and(|old| old != from) {
+                return Err(Error::State("invalid saved counter frequency".into()));
+            }
+            if from != hz {
+                clock = thufur_x86::rebase_clock(&mut cpu, ticks, from, hz)
+                    .ok_or_else(|| Error::State("saved timer is out of range".into()))?;
+            }
+            *bytes = snapshot::encode(&(cpu, hz))?;
+        }
+        Ok(clock)
+    }
 
     fn run(&mut self, io: &mut Io) -> Result<Stop> {
         let vm = self.vm;
@@ -522,14 +546,14 @@ impl Vcpu for TranslatedVcpu<'_> {
         Ok(())
     }
 
-    fn save(&mut self) -> Result<State> {
+    fn save(&mut self) -> Result<Self::State> {
         let signals = Arc::clone(self.vcpu.signals());
         let frontend = &self.vm.translator.frontend;
         frontend.settle(&mut self.vcpu.state, &signals);
-        Ok(self.vcpu.state)
+        Ok((self.vcpu.state, counter_frequency()))
     }
 
-    fn restore(&mut self, state: &State) -> Result<()> {
+    fn restore(&mut self, (state, _): &Self::State) -> Result<()> {
         self.vcpu.state = *state;
         let frontend = &self.vm.translator.frontend;
         frontend.restored(state);
@@ -538,4 +562,22 @@ impl Vcpu for TranslatedVcpu<'_> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn saved_timers_follow_the_restoring_counter() {
+    let mut state = State {
+        tsc_scale: 1 << 32,
+        tsc_offset: 10,
+        ..State::default()
+    };
+    state.apic.start = 80;
+    state.apic.expires = Some(140);
+    let hz = counter_frequency();
+    let mut cpus = [snapshot::encode(&(state, hz * 2)).unwrap()];
+    let clock = TranslatedVcpu::restore_clock(101, &mut cpus).unwrap();
+    let (state, rate): (State, u64) = snapshot::decode(&cpus[0]).unwrap();
+    assert_eq!((clock, rate), (51, hz));
+    assert_eq!((state.tsc_scale, state.tsc_offset), (2 << 32, 9));
+    assert_eq!((state.apic.start, state.apic.expires), (40, Some(70)));
 }

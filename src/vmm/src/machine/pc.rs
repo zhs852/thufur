@@ -272,8 +272,6 @@ struct Wiring {
     /// The display adapter, whose driver's calls also come through the
     /// backdoor.
     adapter: OnceLock<Weak<dyn Adapter>>,
-    /// The TSC's frequency, which the backdoor reports.
-    hz: Option<u64>,
 }
 
 struct Controllers {
@@ -335,8 +333,8 @@ impl x86::Board for Wiring {
         self.controllers().irqs.ferr(true);
     }
 
-    fn backdoor(&self, registers: &mut [u64; 8]) -> bool {
-        let rates = self.hz.map(|hz| (hz, thufur_x86::apic::BUS_HZ));
+    fn backdoor(&self, registers: &mut [u64; 8], tsc_hz: Option<u64>) -> bool {
+        let rates = tsc_hz.map(|hz| (hz, thufur_x86::apic::BUS_HZ));
         let display = self.adapter.get().and_then(Weak::upgrade);
         self.vmport
             .as_ref()
@@ -356,7 +354,6 @@ fn processors<V: X86Vm>(config: &Config, clock: &Arc<Clock>) -> Result<(Arc<V>, 
         controllers: OnceLock::new(),
         vmport: config.vmport.as_ref().map(Vmport::new),
         adapter: OnceLock::new(),
-        hz: V::TRANSLATED.then_some(hz),
     });
     let vm = V::new(
         x86::Config {

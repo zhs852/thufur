@@ -318,8 +318,33 @@ pub fn resume(state: &mut State, signals: &Signals, offset: u64) {
 }
 
 pub fn tsc(state: &State) -> u64 {
-    let product = u128::from(now(state)) * u128::from(state.tsc_scale);
+    tsc_at(state, now(state))
+}
+
+fn tsc_at(state: &State, ticks: u64) -> u64 {
+    let product = u128::from(ticks) * u128::from(state.tsc_scale);
     ((product >> 32) as u64).wrapping_add(state.tsc_offset)
+}
+
+/// Preserves the stopped TSC and the APIC timer across counter rates.
+pub fn rebase_clock(state: &mut State, ticks: u64, from: u64, to: u64) -> Option<u64> {
+    fn scale(value: u64, numerator: u64, denominator: u64) -> Option<u64> {
+        let scaled = u128::from(value) * u128::from(numerator);
+        (scaled + u128::from(denominator / 2))
+            .checked_div(u128::from(denominator))?
+            .try_into()
+            .ok()
+    }
+    let clock = scale(ticks, to, from)?;
+    let tsc = tsc_at(state, ticks);
+    state.tsc_scale = scale(state.tsc_scale, from, to)?;
+    state.tsc_offset = 0;
+    state.tsc_offset = tsc.wrapping_sub(tsc_at(state, clock));
+    state.apic.start = scale(state.apic.start, to, from)?;
+    if let Some(at) = state.apic.expires {
+        state.apic.expires = Some(scale(at, to, from)?);
+    }
+    Some(clock)
 }
 
 /// Makes the TSC of `state` count the machine's clock at `hz` from its
