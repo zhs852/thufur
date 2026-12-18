@@ -5,16 +5,14 @@
 //! nominal rate on the virtual clock; the rings absorb the difference to the
 //! host's audio clock.
 //!
-//! A host's module plays the rings on its output device and records its
-//! input device into a ring, as [`Output`] and [`Input`]: on macOS, Core
-//! Audio's; on Linux, ALSA's default device; other hosts have none yet.
+//! The host modules use the default devices of Core Audio, ALSA and WASAPI.
 #[cfg(target_os = "linux")]
 mod alsa;
 #[cfg(target_os = "macos")]
 mod coreaudio;
 mod microphone;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-mod unavailable;
+#[cfg(windows)]
+mod wasapi;
 
 use crate::Result;
 #[cfg(target_os = "linux")]
@@ -26,8 +24,8 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-use unavailable::{Input as HostInput, Output as HostOutput};
+#[cfg(windows)]
+use wasapi::{Stream as HostInput, Stream as HostOutput};
 
 /// The host rate, of output and input alike.
 pub const RATE: u32 = 48_000;
@@ -45,7 +43,7 @@ pub trait Input: Sized {
 }
 
 pub fn play(rings: Vec<Arc<Ring>>) -> Result<impl Sized> {
-    HostOutput::start(rings)
+    <HostOutput as Output>::start(rings)
 }
 
 /// A guest PCM format: unsigned 8-bit or signed 16-bit little-endian samples,

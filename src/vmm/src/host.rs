@@ -18,8 +18,7 @@ pub mod usb;
 #[cfg(target_os = "linux")]
 #[path = "host/usbfs.rs"]
 pub mod usb;
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-#[path = "host/usb_unavailable.rs"]
-pub mod usb;
 #[cfg(windows)]
 pub(crate) mod windows;
+#[cfg(windows)]
+pub use windows::usb;

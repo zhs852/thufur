@@ -322,9 +322,8 @@ pub struct UsbAccessory {
     pub product: u16,
     /// `low`, `full`, `high` or `super`.
     pub speed: String,
-    /// The host's handle for it, which the VMM opens: on macOS the XPC
-    /// representation of the accessory the user gave the app, on Linux the
-    /// path of its usbfs node.
+    /// The XPC representation on macOS, the usbfs node on Linux or the
+    /// WinUSB device interface path on Windows. Paths are UTF-8.
     pub accessory: Vec<u8>,
 }
 

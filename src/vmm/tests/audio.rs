@@ -17,9 +17,10 @@ use thufur_vmm::{
 const PORT: u64 = 0x1000;
 const MMIO: u64 = 0x1000_0000;
 
-/// A clock stopped at `milliseconds`, on Apple silicon's 24 MHz counter.
 fn at(clock: &Clock, milliseconds: u64) {
-    clock.pause_at(milliseconds * 24_000);
+    clock.pause_at(thufur_vmm::host::clock::ticks(
+        std::time::Duration::from_millis(milliseconds),
+    ));
     assert_eq!(clock.nanoseconds(), milliseconds * 1_000_000);
 }
 

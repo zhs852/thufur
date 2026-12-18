@@ -1,4 +1,5 @@
 pub mod memory;
+pub mod usb;
 use std::{
     io,
     net::UdpSocket,
