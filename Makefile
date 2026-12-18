@@ -8,15 +8,14 @@ BACKEND = $(CURDIR)/.build/metal/libthufur_render_metal.dylib
 MEMORY_TEST = .build/graphics-tests/metal_memory
 MACOS_BUILD = xcodebuild -project src/app/macos/Thufur.xcodeproj -scheme Thufur \
     -derivedDataPath .build/xcode -destination 'platform=macOS,arch=arm64'
-NATIVE_SOURCES = $(shell find src tests -name '*.[chm]' -o -name '*.cpp')
+NATIVE_SOURCES = $(shell find src tests script/windows -name '*.[chm]' -o -name '*.cpp')
 SHADER_SOURCES = $(shell find src tests -name '*.metal')
-SHELL_SOURCES = $(shell grep -ls '^\#!/bin/sh' script/*)
-# The cross checks include the VMM on both Linux targets.
+SHELL_SOURCES = $(shell grep -ls '^\#!/bin/sh' script/* script/windows/*)
 PORTABLE_CRATES = thufur-svga thufur-shader thufur-svga-device thufur-device-host thufur-dxil thufur-config \
-    thufur-vmm-protocol thufur-network thufur-guest thufur-guest-protocol
-LINUX_CRATES = thufur-translator thufur-arm64 thufur-x86 thufur-manager thufur-vmm thufur thufur-svga-adapter thufur-mcp
+    thufur-vmm-protocol thufur-network thufur-guest thufur-guest-protocol \
+    thufur-translator thufur-arm64 thufur-x86 thufur-vmm thufur thufur-svga-adapter thufur-mcp thufur-manager
 
-.PHONY: help deps firmware metal thufur app install-linux driver tools-image package-linux sign-linux release upload dmg \
+.PHONY: help deps firmware metal thufur app thufur-windows install-linux driver tools-image package-linux sign-linux release upload dmg \
     format check-format check check-metal check-vulkan check-vmm check-manager check-app check-driver check-targets
 
 help:
@@ -33,6 +32,8 @@ metal: ## Build the Metal backend
 thufur: ## Build the thufur command, signed for the hypervisor
 	cargo build --offline --locked --release -p thufur
 	codesign --force --sign - --entitlements src/vmm/hvf.entitlements target/release/thufur
+thufur-windows: ## Build the Windows CLI for ARM64 and x64
+	JOBS="$(JOBS)" script/build-windows-cli
 app: ## Build the macOS app
 	$(MACOS_BUILD) -configuration Release -allowProvisioningUpdates build
 install-linux: ## Build and install the Linux app under PREFIX, by default ~/.local
@@ -95,9 +96,8 @@ check-driver: ## Check the Windows drivers without packaging them
 # A check links nothing, so zstd's C library needs no cross compiler.
 check-targets: export RUSTFLAGS = -D warnings
 check-targets: ## Check the portable crates for Linux and Windows
-	for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-musl; do \
+	for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-pc-windows-msvc x86_64-pc-windows-msvc; do \
 	    cargo check --offline --locked --target $$target \
 	        --config "target.$$target.zstd.rustc-link-lib=[\"zstd\"]" \
-	        $(addprefix -p ,$(PORTABLE_CRATES) $(LINUX_CRATES)) || exit 1; \
+	        $(addprefix -p ,$(PORTABLE_CRATES)) || exit 1; \
 	done
-	cargo check --offline --locked --target x86_64-pc-windows-msvc $(addprefix -p ,$(PORTABLE_CRATES))

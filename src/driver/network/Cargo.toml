@@ -6,6 +6,10 @@ publish.workspace = true
 license = "GPL-3.0-or-later"
 build = "../build.rs"
 
+[features]
+default = ["ndis"]
+ndis = []
+
 [lib]
 crate-type = ["rlib", "staticlib"]
 

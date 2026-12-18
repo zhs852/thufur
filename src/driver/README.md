@@ -17,6 +17,8 @@ The display driver is built for ARM64 and x64, and the network driver for ARM64 
 | `lib/x64/crt/`, `lib/x64/um/` | The same for x64 |
 | `tools/` | `signtool.exe`, `wintrust.dll`, `wintrust.dll.ini` and `Microsoft.Windows.Build.Signing.wintrust.dll.manifest` from Kits `bin/10.0.28000.0/arm64/`, and `Inf2Cat.exe` with its manifest, `WindowsProtectedFiles.xml` and the `Microsoft.UniversalStore.HardwareWorkflow.{Cabinets,Catalogs,InfReader,SubmissionBuilder}.dll` files from Kits `bin/10.0.28000.0/x86/` |
 
+To build the `thufur` command for Windows, also copy MSVC's ARM64 and x64 `libcpmt.lib` to `lib/crt/` and `lib/x64/crt/`.
+
 To package the drivers, make their catalogs after each build:
 
 1. Copy `.build/driver/package/` to Windows 11 on ARM64 and run `powershell -NoProfile -ExecutionPolicy Bypass -File .\catalog.ps1 -Inf2Cat .\tools\Inf2Cat.exe` there.

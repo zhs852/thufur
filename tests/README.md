@@ -11,6 +11,19 @@ The device suites are Rust tests that link the [device test host](device-host), 
 | `make check-manager` | VM configuration/packages, native lifecycle and Screen Object transport |
 | `make check-app` | Packaged application lifecycle, multiple displays and ARM64/x64 sessions with TPM/Secure Boot |
 
+## Windows tests
+
+Run `script/build-windows-cli --tests` on macOS and copy `.build/windows-cli/arm64` or `.build/windows-cli/x64` to a Windows host. Run the suites from the copied directory in PowerShell.
+
+```powershell
+foreach ($suite in Get-ChildItem .\tests\*.exe) {
+    & $suite.FullName
+    if ($LASTEXITCODE) { throw $suite.Name }
+}
+```
+
+Run `firmware.exe` and `pc.exe` with `--ignored` to boot the bundled firmware and exercise restore. With a Vulkan 1.3 device, also run `library.exe` and `native_sessions.exe` with `--ignored`. On ARM64 with WHP enabled, `logged.exe --ignored` checks hardware dirty page tracking.
+
 ## Device suites
 
 | Suite | Coverage |

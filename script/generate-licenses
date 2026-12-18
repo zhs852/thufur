@@ -29,7 +29,7 @@ fi
 
 # A crate that links native code may bring code its license field does not
 # name; its notices need a look before its library joins this list.
-unknown=$(cargo metadata --locked --format-version 1 | jq -r '
+unknown=$(cargo metadata --locked --format-version 1 | jq -er '
     [.packages[].links | select(. != null)] - ["IOKit", "defmt", "gtk-4", "objc_0_3", "wasm_bindgen", "zstd"] | unique | join(" ")')
 if [ -n "$unknown" ]; then
     echo "New crates link native code: $unknown. Check that their notices are collected, then list them in $0." >&2
@@ -112,6 +112,10 @@ if [ "${1:-}" = --linux ]; then
     output=.build/licenses/linux/Licenses.txt
     native=
     targets="--target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-gnu"
+elif [ "${1:-}" = --windows ]; then
+    platform=windows
+    output=.build/licenses/windows/Licenses.txt
+    targets="--target aarch64-pc-windows-msvc --target x86_64-pc-windows-msvc"
 fi
 spdx=${output%.txt}.spdx
 firmware=.build/firmware
@@ -183,8 +187,8 @@ if [ "$platform" = linux ]; then
         printf '%s\n' GPL-3.0-or-later Apache-2.0 MIT CC-BY-4.0 BSD-2-Clause-Patent LGPL-3.0-only \
             'Apache-2.0 WITH LLVM-exception'
         # shellcheck disable=SC2086
-        about --workspace $targets --format json | jq -r '.licenses[].id'
-        rust_std --format json | jq -r '.licenses[].id'
+        about --workspace $targets --format json | jq -er '.licenses[].id'
+        rust_std --format json | jq -er '.licenses[].id'
     } >"$spdx.ids"
     LC_ALL=C sort -u "$spdx.ids" | awk 'NR > 1 { printf " AND " } { printf "%s", $0 } END { print "" }' >"$spdx"
     rm "$spdx.ids"

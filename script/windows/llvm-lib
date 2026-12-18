@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+
+# OpenSSL appends several batches of objects to the same archive.
+if [ "$1" = qc ]; then
+    file=$2
+    shift 2
+    if [ -f "$file" ]; then
+        set -- "$file" "$@"
+    fi
+    set -- "/out:$file" "$@"
+fi
+export DYLD_LIBRARY_PATH="$rustlib"
+exec lld-link /lib "$@"

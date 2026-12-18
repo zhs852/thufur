@@ -25,6 +25,7 @@ You also need an Apple Silicon Mac with Xcode 27 or later, and `shfmt` and [carg
 - `make check-targets` checks the code for Linux and Windows.
 - `make metal thufur` builds the `thufur` command, which runs machines without the app.
 - `make driver` builds the Windows drivers and the [guest test programs](tests/README.md) with files from the Enterprise WDK, which [`src/driver/README.md`](src/driver/README.md) lists.
+- `make thufur-windows` cross-builds the `thufur` command for Windows with the same files.
 
 ### Linux
 

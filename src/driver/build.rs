@@ -8,6 +8,9 @@ fn main() {
         return;
     }
     let kind = name.strip_prefix("thufur-").unwrap();
+    if kind == "net" && env::var_os("CARGO_FEATURE_NDIS").is_none() {
+        return;
+    }
     assert!(
         kind == "umd"
             || target == "aarch64-pc-windows-msvc"

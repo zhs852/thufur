@@ -803,9 +803,9 @@ fn main() -> Result {
         &project,
         &["guest", "vmm", "Cargo.toml", "Cargo.lock"],
     )?;
-    copy_tree(&source.join("src/guest"), &project.join("guest"), &[])?;
-    // The session's VMware messages.
-    copy_tree(&source.join("src/vmm/protocol"), &project.join("vmm/protocol"), &[])?;
+    for tree in ["guest", "vmm/platform", "vmm/protocol"] {
+        copy_tree(&source.join("src").join(tree), &project.join(tree), &[])?;
+    }
     let root = fs::read_to_string(source.join("Cargo.toml")).map_err(|e| e.to_string())?;
     write_changed(&project.join("Cargo.toml"), workspace_manifest(&root).as_bytes())?;
     // The app's lock pins the agent's crates to those the registry holds.

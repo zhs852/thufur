@@ -4,7 +4,23 @@ use std::{env, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-env-changed=DEPS_ROOT");
     let root = env::var_os("DEPS_ROOT").map(PathBuf::from);
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if os == "windows" {
+        if let Some(root) = root {
+            let lib = root.join("lib");
+            println!("cargo:rustc-link-search=native={}", lib.display());
+            for file in ["tpms.lib", "libcrypto.lib"] {
+                println!("cargo:rerun-if-changed={}", lib.join(file).display());
+            }
+        }
+        println!("cargo:rustc-link-lib=static=tpms");
+        println!("cargo:rustc-link-lib=static=libcrypto");
+        for lib in ["advapi32", "crypt32", "user32"] {
+            println!("cargo:rustc-link-lib={lib}");
+        }
+        return;
+    }
+    if os != "macos" {
         // Other hosts link the distribution's shared libtpms, which brings
         // its own libcrypto; DEPS_ROOT names a prefix holding it elsewhere.
         if let Some(root) = root {

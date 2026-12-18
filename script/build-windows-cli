@@ -1,0 +1,132 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+cd "$(dirname -- "$0")/.."
+. ./script/native-versions
+jobs=${JOBS:-4}
+case ${1:-} in
+"") tests=false ;;
+--tests) tests=true ;;
+*)
+    echo "Usage: $0 [--tests]" >&2; exit 64
+    ;;
+esac
+native=$PWD/.build/macos-native
+sdk=$PWD/.build/ewdk/sdk
+mkdir -p .build/windows-cli
+root=$(cd .build/windows-cli && pwd -P)
+export support=$PWD/script/windows
+archive=$native/downloads/$libtpms.tar.gz
+header=$native/build/libtpms/include/libtpms/tpm_library.h
+export TPMS=$root/native/$libtpms
+export OPENSSL=$native/sources/$openssl
+export rustlib=$(rustc --print sysroot)/lib
+
+for path in "$OPENSSL/Configure" "$archive" "$header" "$sdk/msvc/vcruntime.h" \
+    "$sdk/lib/crt/libcpmt.lib" "$sdk/lib/x64/crt/libcpmt.lib"; do
+    if [ ! -f "$path" ]; then
+        echo "Missing $path. Run make deps and see src/driver/README.md for the SDK." >&2
+        exit 66
+    fi
+done
+mkdir -p "$root/native/bin"
+ln -sf "$(xcrun --find clang)" "$root/native/bin/clang-cl"
+ln -sf "$(rustc --print target-libdir)/../bin/rust-lld" "$root/native/bin/lld-link"
+export PATH="$root/native/bin:$support:$PATH"
+
+sources=$TPMS/sources.mk
+if [ ! -f "$sources" ] || [ script/build-windows-cli -nt "$sources" ] || [ "$archive" -nt "$sources" ] || [ "$header" -nt "$sources" ]; then
+    mkdir -p "$TPMS"
+    tar -xf "$archive" -C "$TPMS" --strip-components 1 "$libtpms/src" "$libtpms/include"
+    cp "$header" "$TPMS/include/libtpms/"
+    (
+        cd "$TPMS/src"
+        sed -i '' 's/^#elif defined __APPLE__$/#elif defined _WIN32/; /# include <libkern\/OSByteOrder.h>/d' tpm2/TpmProfile_Common.h
+        sed -i '' '/# include <endian.h>/d' tpm2/Volatile.c
+        sed -i '' '/#include <unistd.h>/d' tpm_library.c
+        sed -i '' 's/^#ifdef TPM_WINDOWS$/#ifdef _WIN32/' tpm2/simulator_sysheaders.h
+        sed -i '' 's/ = index(/ = strchr(/g' tpm2/RuntimeProfile.c
+        awk '/^libtpms(_tpm2)?_la_SOURCES /{part=1} part {print} ! /\\$/ {part=0}' Makefile.am >"$sources.tmp"
+        mv "$sources.tmp" "$sources"
+    )
+fi
+
+native_make() {
+    make -s -j"$jobs" "$@" >"$1.log" 2>&1 || {
+        tail -40 "$1.log" >&2
+        exit 1
+    }
+}
+
+build() {
+    target=$1-pc-windows-msvc
+    dest=$root/$2
+    libs=$sdk/lib$3
+    export DEPS_ROOT=$root/native/$1
+    mkdir -p "$DEPS_ROOT/lib" "$DEPS_ROOT/crypto" "$DEPS_ROOT/tpms/tpm2/crypto/openssl"
+    (
+        cd "$DEPS_ROOT/crypto"
+        export CC="clang --target=$target -fms-runtime-lib=static -fms-compatibility-version=19.40 -O2 \
+            -isystem $sdk/msvc -isystem $sdk/ucrt -isystem $sdk/shared -isystem $sdk/um \
+            -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -Wno-ignored-attributes \
+            -Wno-deprecated-declarations -Wno-unused-command-line-argument -Wno-pragma-pack \
+            -Wno-unknown-pragmas -Wno-nonportable-include-path"
+        set -- mingw64 no-asm no-tests no-shared no-module no-dso no-apps no-docs no-legacy \
+            no-engine no-sock no-ui-console no-autoload-config no-makedepend \
+            --prefix=/thufur --openssldir=/thufur/ssl
+        config=$(printf '%s\n' "$OPENSSL" "$CC" "$@")
+        if [ ! -f Makefile ] || [ "$(cat .source 2>/dev/null)" != "$config" ]; then
+            if [ -f Makefile ]; then
+                native_make clean
+            fi
+            AR=llvm-lib RANLIB=true perl "$OPENSSL/Configure" "$@"
+            printf '%s\n' "$config" >.source
+        fi
+        native_make build_generated
+        native_make libcrypto.a
+        [ -L ../lib/libcrypto.lib ] || ln -s ../crypto/libcrypto.a ../lib/libcrypto.lib
+        make -s -j"$jobs" -C ../tpms -f "$support/cli.mk"
+    )
+    flags="-imsvc$sdk/msvc -imsvc$sdk/ucrt -imsvc$sdk/shared -imsvc$sdk/um"
+    export CFLAGS_aarch64_pc_windows_msvc="$flags" CFLAGS_x86_64_pc_windows_msvc="$flags"
+    export CC_aarch64_pc_windows_msvc=clang-cl CC_x86_64_pc_windows_msvc=clang-cl
+    export AR_aarch64_pc_windows_msvc=llvm-lib AR_x86_64_pc_windows_msvc=llvm-lib
+    export RUSTFLAGS="-C target-feature=+crt-static -C linker=lld-link -C link-arg=/ignore:4099 -L native=$libs/crt -L native=$libs/um"
+    cargo build --offline --locked --release --jobs "$jobs" --target "$target" -p thufur
+    mkdir -p "$dest/bin" "$dest/share/thufur"
+    rsync -a "${CARGO_TARGET_DIR:-target}/$target/release/thufur.exe" "$dest/bin/"
+    rsync -aL --delete "$stage/share/" "$dest/share/thufur/"
+    if "$tests"; then
+        manifest=$stage/tests.json
+        cargo test --offline --locked --release --jobs "$jobs" --target "$target" --tests --no-run \
+            -p thufur-vmm -p thufur-platform -p thufur-config -p thufur-manager -p thufur-mcp -p thufur-device-host \
+            --message-format json-render-diagnostics >"$manifest"
+        suites=$stage/$2
+        mkdir -p "$suites/formats/1"
+        for sample in Machine.thufur flat i440fx q35 svga3; do
+            ln -s "$PWD/tests/formats/1/$sample" "$suites/formats/1/"
+        done
+        jq -er 'select(.profile.test and .executable) | [.target.name, .executable] | @tsv' "$manifest" >"$stage/tests.tsv"
+        while IFS="$(printf '\t')" read -r name executable; do
+            ln -s "$executable" "$suites/$name.exe"
+        done <"$stage/tests.tsv"
+        rsync -aL --delete "$suites/" "$dest/tests/"
+    fi
+}
+
+script/generate-licenses --windows
+stage=$(mktemp -d "$root/stage.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/share"
+# Package only the firmware covered by the verified notices.
+for manifest in .build/firmware/edk2-licenses.sha256 .build/firmware/seabios-licenses.sha256; do
+    while read -r _ name; do
+        ln -s "$PWD/.build/firmware/$name" "$stage/share/"
+    done <"$manifest"
+done
+ln -s "$PWD/.build/licenses/windows/Licenses.txt" "$stage/share/"
+if [ -f ".build/tools/Thufur Tools.iso" ]; then
+    ln -s "$PWD/.build/tools/Thufur Tools.iso" "$stage/share/"
+fi
+build aarch64 arm64 ""
+build x86_64 x64 /x64

@@ -3,9 +3,8 @@
 # Build the pinned native dependencies in a repository-local prefix.
 set -eu
 
-openssl=openssl-3.5.9
-libtpms=libtpms-0.10.2
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+. "$project_root/script/native-versions"
 state_root="${project_root}/.build/macos-native"
 downloads="${state_root}/downloads"
 sources="${state_root}/sources"
