@@ -1,11 +1,9 @@
 //! The Vulkan device the backend renders with and its one queue.
 use ash::vk;
+use thufur_platform::vulkan::Instance;
 
 pub struct Context {
-    /// Keeps the loader that the instance's and device's entry points come
-    /// from.
-    _entry: ash::Entry,
-    pub instance: ash::Instance,
+    pub instance: Instance,
     pub physical: vk::PhysicalDevice,
     pub device: ash::Device,
     pub family: u32,
@@ -122,98 +120,10 @@ pub struct Features {
     pub wireframe: bool,
 }
 
-struct OpenDevice {
-    physical: vk::PhysicalDevice,
-    device: ash::Device,
-    family: u32,
-    timestamp_bits: u32,
-    limits: vk::PhysicalDeviceLimits,
-    features: Features,
-    host_memory: Option<HostMemory>,
-}
-
 impl Context {
     pub fn new() -> Result<Self, String> {
-        // SAFETY: Loading the system's Vulkan loader runs its initializers,
-        // as any Vulkan program's start does.
-        let entry = unsafe { ash::Entry::load() }
-            .map_err(|error| format!("Cannot load Vulkan: {error}"))?;
-        let application = vk::ApplicationInfo::default()
-            .application_name(c"Thufur")
-            .api_version(vk::API_VERSION_1_3);
-        let info = vk::InstanceCreateInfo::default().application_info(&application);
-        // SAFETY: The create info and what it points to live through the call.
-        let instance = unsafe { entry.create_instance(&info, None) }
-            .map_err(|error| format!("Cannot create a Vulkan instance: {error}"))?;
-        let OpenDevice {
-            physical,
-            device,
-            family,
-            timestamp_bits,
-            limits,
-            features,
-            host_memory,
-        } = Self::open(&instance).inspect_err(|_| {
-            // SAFETY: No device survived the failed initialization.
-            unsafe { instance.destroy_instance(None) };
-        })?;
-        // SAFETY: The device was made with one queue of `family`.
-        let queue = unsafe { device.get_device_queue(family, 0) };
-        // SAFETY: The instance enumerated this physical device.
-        let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
-        let transform_feedback = features
-            .transform_feedback
-            .then(|| ash::ext::transform_feedback::Device::new(&instance, &device));
-        Ok(Self {
-            _entry: entry,
-            instance,
-            physical,
-            device,
-            family,
-            queue,
-            memory,
-            limits,
-            timestamp_bits,
-            features,
-            transform_feedback,
-            host_memory,
-        })
-    }
-
-    fn open(instance: &ash::Instance) -> Result<OpenDevice, String> {
-        // SAFETY: The instance is live.
-        let devices = unsafe { instance.enumerate_physical_devices() }
-            .map_err(|error| format!("Cannot list Vulkan devices: {error}"))?;
-        let rank = |kind| match kind {
-            vk::PhysicalDeviceType::DISCRETE_GPU => 0,
-            vk::PhysicalDeviceType::INTEGRATED_GPU => 1,
-            vk::PhysicalDeviceType::VIRTUAL_GPU => 2,
-            _ => 3,
-        };
-        let sparse = |queue: &vk::QueueFamilyProperties| {
-            queue.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
-        };
-        let (_, physical, family, queue) = devices
-            .into_iter()
-            .filter_map(|physical| {
-                // SAFETY: `physical` is one of the instance's devices.
-                let properties = unsafe { instance.get_physical_device_properties(physical) };
-                if properties.api_version < vk::API_VERSION_1_3 {
-                    return None;
-                }
-                // SAFETY: The instance enumerated this physical device.
-                let families =
-                    unsafe { instance.get_physical_device_queue_family_properties(physical) };
-                let render = vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE;
-                let (family, queue) = families
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, f)| f.queue_flags.contains(render))
-                    .max_by_key(|(_, f)| sparse(f))?;
-                Some((rank(properties.device_type), physical, family as u32, queue))
-            })
-            .min_by_key(|(rank, _, _, queue)| (*rank, !sparse(queue)))
-            .ok_or("No Vulkan 1.3 device renders on this host")?;
+        let instance = Instance::new()?;
+        let (physical, family, queue) = instance.select()?;
         let priorities = [1.0];
         let queues = [vk::DeviceQueueCreateInfo::default()
             .queue_family_index(family)
@@ -432,7 +342,7 @@ impl Context {
                 && capture_properties.max_transform_feedback_streams >= 4,
             // Ordinary resources are backed before use. A physical page
             // can back several virtual addresses at once.
-            spaces: sparse(&queue)
+            spaces: queue.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
                 && host_memory
                 && core.image_cube_array != 0
                 && supported_robustness.null_descriptor != 0
@@ -593,16 +503,27 @@ impl Context {
         let device = unsafe { instance.create_device(physical, &info, None) }
             .map_err(|error| format!("Cannot create a Vulkan device: {error}"))?;
         let host_memory = host_memory.then(|| HostMemory {
-            commands: ash::ext::external_memory_host::Device::new(instance, &device),
+            commands: ash::ext::external_memory_host::Device::new(&instance, &device),
             alignment: host.min_imported_host_pointer_alignment,
             limit: properties11
                 .max_memory_allocation_size
                 .min(properties13.max_buffer_size),
         });
-        Ok(OpenDevice {
+        // SAFETY: The device was created with one queue in this family.
+        let render = unsafe { device.get_device_queue(family, 0) };
+        // SAFETY: The instance selected this physical device.
+        let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
+        let transform_feedback = features
+            .transform_feedback
+            .then(|| ash::ext::transform_feedback::Device::new(&instance, &device));
+        Ok(Self {
+            instance,
             physical,
             device,
             family,
+            queue: render,
+            memory,
+            transform_feedback,
             timestamp_bits: queue.timestamp_valid_bits,
             limits,
             features,
@@ -655,7 +576,6 @@ impl Drop for Context {
         unsafe {
             let _ = self.device.device_wait_idle();
             self.device.destroy_device(None);
-            self.instance.destroy_instance(None);
         }
     }
 }

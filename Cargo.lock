@@ -2790,6 +2790,7 @@ dependencies = [
 name = "thufur-platform"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "getrandom",
  "rustix 1.1.6",
  "uds_windows",
@@ -2835,6 +2836,7 @@ dependencies = [
  "ash",
  "libc",
  "thufur-driver-protocol",
+ "thufur-platform",
  "thufur-shader",
  "thufur-svga",
  "thufur-vmm-protocol",

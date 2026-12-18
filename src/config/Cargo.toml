@@ -6,7 +6,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
-thufur-platform = { path = "../vmm/platform" }
+thufur-platform = { path = "../vmm/platform", features = ["vulkan"] }
 thufur-vmm-protocol = { path = "../vmm/protocol" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +30,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1.1.5", features = ["process"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 ash = "0.38.0"
 
 [lints]

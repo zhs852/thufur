@@ -3,6 +3,8 @@
 mod unix;
 #[cfg(unix)]
 pub use unix::*;
+#[cfg(all(feature = "vulkan", not(target_os = "macos")))]
+pub mod vulkan;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

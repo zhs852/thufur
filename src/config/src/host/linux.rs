@@ -1,6 +1,6 @@
 //! Linux's answers: sysconf, sysfs, procfs and Vulkan.
 use super::battery::State;
-use ash::vk;
+pub use super::vulkan::graphics_memory;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -30,60 +30,6 @@ pub fn memory() -> Result<u64, String> {
         return Err("Unable to read the host's memory capacity.".into());
     }
     Ok(pages as u64 * page as u64)
-}
-
-/// The largest device-local heap of the Vulkan device the render backend
-/// takes, or zero without one.
-pub fn graphics_memory() -> u64 {
-    // SAFETY: Loading runs the Vulkan loader's initialization only.
-    let Ok(entry) = (unsafe { ash::Entry::load() }) else {
-        return 0;
-    };
-    let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
-    let info = vk::InstanceCreateInfo::default().application_info(&application);
-    // SAFETY: The info is valid and names no layers or extensions.
-    let Ok(instance) = (unsafe { entry.create_instance(&info, None) }) else {
-        return 0;
-    };
-    // Ranks devices as the device library's Vulkan backend chooses them.
-    let rank = |kind| match kind {
-        vk::PhysicalDeviceType::DISCRETE_GPU => 0,
-        vk::PhysicalDeviceType::INTEGRATED_GPU => 1,
-        vk::PhysicalDeviceType::VIRTUAL_GPU => 2,
-        _ => 3,
-    };
-    // SAFETY: The instance is live.
-    let devices = unsafe { instance.enumerate_physical_devices() }.unwrap_or_default();
-    let size = devices
-        .into_iter()
-        .filter_map(|physical| {
-            // SAFETY: `physical` is one of the instance's devices.
-            let (properties, families, memory) = unsafe {
-                (
-                    instance.get_physical_device_properties(physical),
-                    instance.get_physical_device_queue_family_properties(physical),
-                    instance.get_physical_device_memory_properties(physical),
-                )
-            };
-            let renders = properties.api_version >= vk::API_VERSION_1_3
-                && families
-                    .iter()
-                    .any(|family| family.queue_flags.contains(vk::QueueFlags::GRAPHICS));
-            renders.then_some((rank(properties.device_type), memory))
-        })
-        .min_by_key(|&(rank, _)| rank)
-        .map_or(0, |(_, memory)| {
-            memory
-                .memory_heaps_as_slice()
-                .iter()
-                .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-                .map(|heap| heap.size)
-                .max()
-                .unwrap_or(0)
-        });
-    // SAFETY: Nothing made from the instance outlives it.
-    unsafe { instance.destroy_instance(None) };
-    size
 }
 
 pub fn cpu_mhz() -> u32 {

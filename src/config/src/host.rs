@@ -8,6 +8,8 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
+#[cfg(target_os = "linux")]
+mod vulkan;
 
 #[cfg(target_os = "linux")]
 use linux as os;
@@ -61,8 +63,13 @@ impl Resources {
         requested: Option<u32>,
         svga3: bool,
     ) -> Result<u32, String> {
+        let bytes = os::graphics_memory();
+        #[cfg(target_os = "linux")]
+        if bytes == 0 {
+            return Err(vulkan::UNAVAILABLE.into());
+        }
         self.graphics_memory_within(
-            os::graphics_memory() / (1024 * 1024),
+            bytes / (1024 * 1024),
             guest,
             occupied_memory,
             occupied_graphics,

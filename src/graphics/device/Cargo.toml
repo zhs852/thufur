@@ -16,9 +16,8 @@ thufur-shader = { path = "../shader", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 ash = "0.38.0"
+thufur-platform = { path = "../../vmm/platform", features = ["vulkan"] }
 thufur-shader = { path = "../shader" }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 thufur-vmm-protocol = { path = "../../vmm/protocol" }
 
 [target.'cfg(windows)'.dependencies]
