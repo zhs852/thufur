@@ -7,17 +7,16 @@
 //! SET_ADDRESS and the test modes never reach the device. The
 //! device keeps nothing of its own to save: a save carries the port empty,
 //! so the guest sees the device leave and arrive again with its next plug.
-use super::{IN, Ports, Reply, Setup, Speed, UsbDevice, Wake};
+use super::{
+    CLEAR_FEATURE, GET_CONFIGURATION, GET_INTERFACE, IN, Ports, Reply, SET_CONFIGURATION,
+    SET_FEATURE, SET_INTERFACE, Setup, Speed, UsbDevice, Wake,
+};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
-const CLEAR_FEATURE: u8 = 0x01;
-const SET_FEATURE: u8 = 0x03;
 const SET_ADDRESS: u8 = 0x05;
-const SET_CONFIGURATION: u8 = 0x09;
-const SET_INTERFACE: u8 = 0x0b;
 const ENDPOINT_HALT: u16 = 0;
 const TEST_MODE: u16 = 2;
 
@@ -76,6 +75,8 @@ enum Transfer {
 
 #[derive(Default)]
 struct State {
+    // The host can keep its own configuration across a guest reset.
+    configuration: u8,
     /// By endpoint address, 0 for the default pipe.
     transfers: BTreeMap<u8, Transfer>,
     next: u64,
@@ -145,6 +146,19 @@ impl Passthrough {
         self.state.lock().unwrap()
     }
 
+    fn reconfigure(&self, value: u8) {
+        let transfers = {
+            let mut state = self.lock();
+            state.configuration = value;
+            std::mem::take(&mut state.transfers)
+        };
+        for (address, transfer) in transfers {
+            if let Transfer::Moving(_) = transfer {
+                self.host.abort(address);
+            }
+        }
+    }
+
     /// Answers a transfer on the endpoint at `address`: the host's answer
     /// once it came, pending while the host moves it, or pending after
     /// `start` gave it to the host with a copy of `data`.
@@ -156,6 +170,9 @@ impl Passthrough {
         start: impl FnOnce(Vec<u8>, Done),
     ) -> Reply {
         let mut state = self.lock();
+        if address != 0 && state.configuration == 0 {
+            return Reply::Stall;
+        }
         let id = match state.transfers.remove(&address) {
             Some(Transfer::Answered(answer)) => return reply(answer, data, input),
             Some(moving @ Transfer::Moving(_)) => {
@@ -223,35 +240,55 @@ impl UsbDevice for Passthrough {
     }
 
     fn control(&self, setup: &Setup, data: &mut [u8]) -> Reply {
-        match (setup.request_type, setup.request, setup.value) {
-            // The host gave the device its address on its own bus, and the
-            // controller keeps the guest's, as QEMU's usb-host does.
-            (0x00, SET_ADDRESS, _) => return Reply::Done(0),
-            // A device in a test mode answers no one until it is powered
-            // off, the host included.
-            (0x00, SET_FEATURE, TEST_MODE) => return Reply::Stall,
-            _ => {}
-        }
-        let setup = *setup;
         let host = &self.host;
-        self.ask(0, data, setup.is_in(), |sent, done| {
-            match (setup.request_type, setup.request) {
-                (0x00, SET_CONFIGURATION) => host.configure(setup.value as u8, done),
-                (0x01, SET_INTERFACE) => {
-                    host.select(setup.index as u8, setup.value as u8, done);
-                }
-                // The default pipe has no pipe of the host's to clear.
-                (0x02, CLEAR_FEATURE)
-                    if setup.value == ENDPOINT_HALT && setup.index & 0x7f != 0 =>
-                {
-                    host.clear_halt(setup.index as u8, done);
-                }
-                _ => host.control(setup, sent, done),
+        let (value, index) = (setup.value, setup.index);
+        let no_data = setup.length == 0 && data.is_empty();
+        match (setup.request_type, setup.request) {
+            // The controller owns the guest address. The host has its own.
+            (0x00, SET_ADDRESS) if value <= 127 && index == 0 && no_data => Reply::Done(0),
+            (IN, GET_CONFIGURATION)
+                if value == 0 && index == 0 && setup.length == 1 && data.len() == 1 =>
+            {
+                data[0] = self.lock().configuration;
+                Reply::Done(1)
             }
-        })
+            (0x00, SET_CONFIGURATION) if value <= 255 && index == 0 && no_data => {
+                let value = value as u8;
+                let reply = self.ask(0, data, false, |_, done| host.configure(value, done));
+                if reply == Reply::Done(0) {
+                    self.reconfigure(value);
+                }
+                reply
+            }
+            (0x00, SET_ADDRESS | SET_CONFIGURATION) | (IN, GET_CONFIGURATION) => Reply::Stall,
+            // Test mode would also make the device stop answering its host.
+            (0x00, SET_FEATURE) if value == TEST_MODE => Reply::Stall,
+            (0x01, SET_INTERFACE) => {
+                if value > 255 || index > 255 || !no_data || self.lock().configuration == 0 {
+                    return Reply::Stall;
+                }
+                self.ask(0, data, false, |_, done| {
+                    host.select(index as u8, value as u8, done)
+                })
+            }
+            (0x81, GET_INTERFACE) if self.lock().configuration == 0 => Reply::Stall,
+            // The default pipe has no pipe of the host's to clear.
+            (0x02, CLEAR_FEATURE) if value == ENDPOINT_HALT && index & 0x7f != 0 => {
+                if index & !0x8f != 0 || !no_data || self.lock().configuration == 0 {
+                    return Reply::Stall;
+                }
+                self.ask(0, data, false, |_, done| host.clear_halt(index as u8, done))
+            }
+            _ => self.ask(0, data, setup.is_in(), |sent, done| {
+                host.control(*setup, sent, done)
+            }),
+        }
     }
 
     fn transfer(&self, address: u8, data: &mut [u8]) -> Reply {
+        if !(1..=15).contains(&(address & !IN)) {
+            return Reply::Stall;
+        }
         self.ask(address, data, address & IN != 0, |sent, done| {
             self.host.transfer(address, sent, done);
         })
@@ -264,15 +301,8 @@ impl UsbDevice for Passthrough {
         }
     }
 
-    /// The host device keeps its configuration, which the guest sets again
-    /// after the reset.
     fn reset(&self) {
-        let transfers = std::mem::take(&mut self.lock().transfers);
-        for (address, transfer) in transfers {
-            if let Transfer::Moving(_) = transfer {
-                self.host.abort(address);
-            }
-        }
+        self.reconfigure(0);
     }
 
     fn set_wake(&self, wake: Wake) {
