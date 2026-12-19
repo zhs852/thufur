@@ -34,12 +34,14 @@ pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
 pub struct SocketFile {
     path: PathBuf,
     id: Option<FileId>,
+    _held: Option<fs::File>,
 }
 
 impl SocketFile {
     pub fn bound(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
+            _held: hold(path),
             id: identity(path),
         }
     }
@@ -73,6 +75,7 @@ pub fn listen_with(
 ) -> io::Result<LocalListener> {
     match bind(path) {
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            let _held = hold(path);
             // A regular file can also refuse a connection.
             let id = identity(path);
             if id.is_none()

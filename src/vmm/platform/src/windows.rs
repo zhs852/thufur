@@ -186,6 +186,10 @@ pub fn identity(path: &Path) -> Option<FileId> {
         .ok()
 }
 
+pub(super) fn hold(_: &Path) -> Option<File> {
+    None
+}
+
 pub(super) fn is_socket(path: &Path) -> bool {
     use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_AF_UNIX;
     let Ok(file) = open_entry(path, FILE_FLAG_OPEN_REPARSE_POINT) else {

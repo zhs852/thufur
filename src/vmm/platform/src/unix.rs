@@ -77,6 +77,22 @@ pub fn identity(path: &Path) -> Option<FileId> {
     Some((metadata.dev(), metadata.ino()))
 }
 
+/// Keeps the identity of the file at `path` from passing to another: Linux
+/// reuses a removed file's inode number unless the file is still open.
+#[cfg(target_os = "linux")]
+pub(super) fn hold(path: &Path) -> Option<File> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    rustix::fs::open(path, flags, Mode::empty())
+        .ok()
+        .map(File::from)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn hold(_: &Path) -> Option<File> {
+    None
+}
+
 /// Whether the client closed its end altogether, as its process's end does,
 /// rather than only stopped writing, after which it still reads answers.
 /// macOS reports HUP with OUT on a half-close. Linux reports HUP only
