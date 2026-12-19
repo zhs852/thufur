@@ -15,45 +15,58 @@ PORTABLE_CRATES = thufur-svga thufur-shader thufur-svga-device thufur-device-hos
     thufur-vmm-protocol thufur-network thufur-guest thufur-guest-protocol \
     thufur-translator thufur-arm64 thufur-x86 thufur-vmm thufur thufur-svga-adapter thufur-mcp thufur-manager
 
-.PHONY: help deps firmware metal thufur app thufur-windows install-linux driver tools-image package-linux sign-linux release upload dmg \
-    format check-format check check-metal check-vulkan check-vmm check-manager check-app check-driver check-targets
+.PHONY: help deps firmware \
+    build-macos build-macos-adhoc build-macos-cli metal release-macos upload-macos package-macos \
+    install-linux package-linux sign-linux build-windows-cli driver tools-image \
+    format check-format check check-metal check-vulkan check-vmm check-manager check-macos check-driver check-targets
 
 help:
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-14s %s\n", $$1, $$2 }' Makefile
+	@awk -F ':.*## ' '/^##@ / { printf "\n%s\n", substr($$0, 5) } \
+	    /^[a-z-]+:.*## / { printf "  make %-17s %s\n", $$1, $$2 }' Makefile
 
+##@ Setup
 deps: ## Fetch the crates and build the pinned native dependencies
 	cargo fetch --locked
 	script/setup-native-deps
 firmware: ## Build the pinned UEFI and BIOS firmware in containers
 	script/build-firmware --jobs "$(JOBS)"
 	script/build-bios --jobs "$(JOBS)"
-metal: ## Build the Metal backend
-	+script/build-metal
-thufur: ## Build the thufur command, signed for the hypervisor
+
+##@ macOS
+build-macos: ## Build the macOS app
+	$(MACOS_BUILD) -configuration Release -allowProvisioningUpdates build
+build-macos-adhoc: ## Build the macOS app with ad hoc signing
+	$(MACOS_BUILD) -configuration Release CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+	    CODE_SIGN_ENTITLEMENTS=Configuration/Testing.entitlements PRODUCT_BUNDLE_IDENTIFIER=moe.zhs.thufur.adhoc build
+build-macos-cli: metal ## Build the thufur command for macOS
 	cargo build --offline --locked --release -p thufur
 	codesign --force --sign - --entitlements src/vmm/hvf.entitlements target/release/thufur
-thufur-windows: ## Build the Windows CLI for ARM64 and x64
-	JOBS="$(JOBS)" script/build-windows-cli
-app: ## Build the macOS app
-	$(MACOS_BUILD) -configuration Release -allowProvisioningUpdates build
+metal:
+	+script/build-metal
+release-macos: ## Archive and export the App Store build
+	script/release export
+upload-macos: ## Send the exported build to App Store Connect
+	script/release upload
+package-macos: ## Notarize the archived app and package it as a disk image
+	script/release dmg
+
+##@ Linux
 install-linux: ## Build and install the Linux app under PREFIX, by default ~/.local
 	script/install-linux
+package-linux: ## Package the Linux app as RPM and Debian packages (LINUX_ARCH=amd64 for x86-64)
+	script/package-linux
+sign-linux: ## Sign the Linux packages with the release key
+	script/sign-linux
+
+##@ Windows
+build-windows-cli: ## Build the thufur command for Windows on ARM64 and x64
+	JOBS="$(JOBS)" script/build-windows-cli
 driver: ## Build the test-signed Windows drivers in a container
 	script/build-driver
 tools-image: ## Make the Thufur Tools image from the driver build
 	script/build-tools-image
 
-package-linux: ## Package the Linux app as RPM and Debian packages (LINUX_ARCH=amd64 for x86-64)
-	script/package-linux
-sign-linux: ## Sign the Linux packages with the release key
-	script/sign-linux
-release: ## Archive and export the App Store build
-	script/release export
-upload: ## Send the exported build to App Store Connect
-	script/release upload
-dmg: ## Notarize the archived app and package it as a disk image
-	script/release dmg
-
+##@ Checks
 format: ## Format the sources
 	$(CLANG_FORMAT) -i $(NATIVE_SOURCES)
 	$(CLANG_FORMAT) --assume-filename=shader.cpp -i $(SHADER_SOURCES)
@@ -87,9 +100,9 @@ check-vulkan: ## Test the device on Vulkan on a Linux host
 	cargo test --locked --tests --release -p thufur-device-host --no-fail-fast -- --include-ignored --test-threads=1 $(CHECK_ARGS)
 check-vmm: ## Test the VMM, booting the firmware
 	cargo test --offline --locked --tests -p thufur-vmm -- --include-ignored
-check-manager: metal thufur ## Test the library, configuration and sessions
+check-manager: build-macos-cli ## Test the library, configuration and sessions
 	cargo test --offline --locked --tests -p thufur-manager -- --include-ignored
-check-app: ## Test the macOS app
+check-macos: ## Test the macOS app
 	$(MACOS_BUILD) -parallel-testing-enabled NO test
 check-driver: ## Check the Windows drivers without packaging them
 	script/build-driver --check-only

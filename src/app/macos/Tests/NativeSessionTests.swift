@@ -95,7 +95,7 @@ final class NativeSessionTests: NativeAppTestCase {
     application.setActivationPolicy(.regular)
     let worker = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/thufur")
     guard FileManager.default.fileExists(atPath: worker.path)
-    else { throw XCTSkip("Build make app first.") }
+    else { throw XCTSkip("Run make build-macos first.") }
     let testDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString)
     let library = testDirectory.appendingPathComponent("Machines")

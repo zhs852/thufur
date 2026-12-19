@@ -21,7 +21,7 @@ fn first_disk(disk: DiskSource) -> Vec<DiskEntry> {
 }
 
 #[test]
-#[ignore = "requires make metal thufur"]
+#[ignore = "requires make build-macos-cli"]
 fn commits_owned_packages_and_preserves_failed_imports() {
     let resources = resources();
     let root = test_directory();

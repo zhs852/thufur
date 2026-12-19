@@ -8,7 +8,7 @@ import XCTest
   func testSaveRestoreAndQuit() async throws {
     let worker = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/thufur")
     guard FileManager.default.fileExists(atPath: worker.path)
-    else { throw XCTSkip("Run make app first.") }
+    else { throw XCTSkip("Run make build-macos first.") }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let library = directory.appendingPathComponent("Machines")
     let model = AppModel()

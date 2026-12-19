@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          brew install shfmt
+          rustup toolchain install --no-self-update
+          cargo fetch --locked
+      - name: Stub libtpms, which these checks never link
+        run: |
+          mkdir -p .build/macos-native/prefix/lib
+          touch .build/macos-native/prefix/lib/libtpms.a
+      - name: Check the formatting and licenses
+        run: make check-format
+      - name: Run Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+      - name: Check the Linux and Windows targets
+        if: ${{ !cancelled() }}
+        run: make check-targets
+      - name: Build the Metal backend
+        if: ${{ !cancelled() }}
+        run: make metal
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext libadwaita-1-dev libgtk-4-dev libtpms-dev pkg-config
+          rustup toolchain install --no-self-update
+          cargo fetch --locked
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+      - name: Allow the ping sockets a network test opens
+        if: ${{ !cancelled() }}
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --tests --offline --locked --no-fail-fast

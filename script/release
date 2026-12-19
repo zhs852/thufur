@@ -84,7 +84,7 @@ export)
     ;;
 upload)
     [ -d "$archive" ] || {
-        echo "Run make release first" >&2
+        echo "Run make release-macos first" >&2
         exit 66
     }
     xcodebuild -exportArchive -archivePath "$archive" -exportPath "$output/upload" \
@@ -92,7 +92,7 @@ upload)
     ;;
 dmg)
     [ -d "$archive" ] || {
-        echo "Run make release first" >&2
+        echo "Run make release-macos first" >&2
         exit 66
     }
     direct=$output/direct
@@ -112,7 +112,7 @@ dmg)
         tries=$((tries + 1))
         [ "$tries" -lt 60 ] || {
             cat "$output/notarized.log" >&2
-            echo "Notarization did not finish in 30 minutes; run make dmg again later" >&2
+            echo "Notarization did not finish in 30 minutes. Run make package-macos again later" >&2
             exit 75
         }
         sleep 30

@@ -111,7 +111,7 @@ fn save_and_restore(manager: &Manager, id: Uuid, display: bool) {
 }
 
 #[test]
-#[ignore = "requires make metal thufur; runs two sessions on the in-house VMM"]
+#[ignore = "requires make build-macos-cli"]
 fn two_native_sessions_run_and_save_independently() {
     let (library, manager) = open_manager();
     let mut ids = Vec::new();
@@ -188,7 +188,7 @@ fn two_native_sessions_run_and_save_independently() {
 }
 
 #[test]
-#[ignore = "requires make metal thufur; boots an authored ACPI S5 sector"]
+#[ignore = "requires make build-macos-cli"]
 fn guest_power_off_stops_a_q35_session() {
     let directory = test_directory();
     fs::create_dir_all(&directory).unwrap();
@@ -284,7 +284,7 @@ fn guest_power_off_stops_a_q35_session() {
 }
 
 #[test]
-#[ignore = "requires make firmware metal thufur; runs the firmware on the in-house VMM"]
+#[ignore = "requires make firmware build-macos-cli"]
 fn arm64_session_saves_and_restores_on_the_vmm() {
     let (library, manager) = open_manager();
     let id = create(&manager, session_config("VMM test", Chipset::Virt));
@@ -444,7 +444,7 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
 }
 
 #[test]
-#[ignore = "requires make firmware metal thufur; runs the BIOS on the in-house VMM"]
+#[ignore = "requires make firmware build-macos-cli"]
 fn pc_session_saves_and_restores_on_the_vmm() {
     let (library, manager) = open_manager();
     for display in [true, false] {

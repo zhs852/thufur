@@ -18,14 +18,21 @@ Run `make` to list the targets. You need Docker, which builds the firmware, and 
 
 You also need an Apple Silicon Mac with Xcode 27 or later, and `shfmt` and [cargo-about](https://github.com/EmbarkStudios/cargo-about) from Homebrew.
 
+Set up:
+
 - `make deps` fetches the crates and builds the pinned native dependencies. Run it first.
-- `make firmware` builds the UEFI and BIOS firmware, which machines, `make check-vmm` and `make check-manager` need.
-- `make check` tests the workspace and the device on Metal. `make check-metal` runs the same checks under Metal's validation, so one of the two is enough.
-- `make check-vmm`, `make check-manager` and `make check-app` test the VMM, the VM library and the app. Only `make app` needs the maintainer's signing team.
+- `make firmware` builds the UEFI and BIOS firmware that virtual machines, `make check-vmm` and `make check-manager` need.
+
+Build:
+
+- `make build-macos-adhoc` builds the app without a developer account, but bridged networking, USB devices and the microphone don't work in it. `make build-macos` needs the maintainer's signing team.
+- `make build-macos-cli` builds the `thufur` command, which runs machines without the app.
+
+Test:
+
+- `make check` tests the workspace and the device on Metal. `make check-metal` does the same under Metal's validation, so run either one.
+- `make check-vmm`, `make check-manager` and `make check-macos` test the VMM, the VM library and the app.
 - `make check-targets` checks the code for Linux and Windows.
-- `make metal thufur` builds the `thufur` command, which runs machines without the app.
-- `make driver` builds the Windows drivers and the [guest test programs](tests/README.md) with files from the Enterprise WDK, which [`src/driver/README.md`](src/driver/README.md) lists.
-- `make thufur-windows` cross-builds the `thufur` command for Windows with the same files.
 
 ### Linux
 
@@ -33,11 +40,18 @@ You also need the packages that [`script/linux/Dockerfile`](script/linux/Dockerf
 
 Run `cargo fetch --locked` and `make firmware`, then `make install-linux` to build the app and install it under `~/.local`. `make check-vulkan` tests the device on Vulkan.
 
+### Windows
+
+The Windows builds run on macOS, with the files from the Enterprise WDK that [`src/driver/README.md`](src/driver/README.md) lists.
+
+- `make build-windows-cli` builds the `thufur` command.
+- `make driver` builds the drivers and the [guest test programs](tests/README.md).
+
 ### Before sending a change
 
 Run `make format`, `make check-format` and `cargo clippy --all-targets`, and fix every warning. The first two use Xcode's formatters, so outside macOS run `cargo fmt --all` in their place.
 
-Add a test only when a change could regress unnoticed and no existing test covers it, and prefer extending an existing test. A change to how a guest behaves also needs a check on a real guest, since compiling alone does not show compatibility.
+Add a test only when a change could regress unnoticed and no existing test covers it, and prefer extending an existing test. A change to guest behavior also needs a check on a real guest, since a passing build doesn't show compatibility.
 
 ## Commits
 

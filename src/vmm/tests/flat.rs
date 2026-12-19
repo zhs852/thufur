@@ -13,7 +13,7 @@ use log::Log;
 use std::{
     path::{Path, PathBuf},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use thufur_vmm::{
     control::Board,
@@ -291,6 +291,14 @@ fn get<T: thufur_vmm::memory::ByteValued>(machine: &Machine, address: u64) -> T 
     machine.ram().read_obj(GuestAddress(address)).unwrap()
 }
 
+/// A slow host takes long to translate the guest's first instructions.
+fn wait_for_count(machine: &Machine, from: u64) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while get::<u64>(machine, COUNTED) <= from && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn two_vcpus_share_memory_and_code() {
     let mut image = entry(LOAD).unwrap();
@@ -431,7 +439,7 @@ fn a_saved_machine_continues_in_a_new_one() {
     let control = saved.control();
     thread::scope(|scope| {
         let running = scope.spawn(|| saved.run().unwrap());
-        thread::sleep(Duration::from_millis(100));
+        wait_for_count(&saved, 0);
         control.pause().unwrap();
         // Devices go on working while the vCPUs are stopped.
         saved.interrupt(VECTOR as u8);
@@ -466,7 +474,7 @@ fn a_format_1_machine_continues() {
     let control = restored.control();
     thread::scope(|scope| {
         let running = scope.spawn(|| restored.run().unwrap());
-        thread::sleep(Duration::from_millis(100));
+        wait_for_count(&restored, SAVED);
         control.quit().unwrap();
         assert_eq!(running.join().unwrap(), Stop::Requested);
     });

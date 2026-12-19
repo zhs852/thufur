@@ -8,7 +8,7 @@ project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"
 app=${1:-.build/release/direct/Thufur.app}
 if [ ! -d "$app/Contents" ]; then
-    echo "No app at $app; run make dmg or name one" >&2
+    echo "No app at $app. Run make package-macos or name one" >&2
     exit 66
 fi
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")
