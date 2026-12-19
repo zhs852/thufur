@@ -3,7 +3,7 @@ import SwiftUI
 
 struct VMPreview: View {
   let image: CGImage
-  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = false
+  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = true
   var body: some View {
     Image(decorative: image, scale: 1)
       .resizable().interpolation(smoothScaling ? .medium : .none)

@@ -277,7 +277,9 @@ final class SeamlessController: NSObject, NSWindowDelegate {
 
   private func reportHostModes() {
     guard let model, let machine = model.machine(id: id) else { return }
-    let physical = UserDefaults.standard.bool(forKey: AppPreference.physicalResolution.rawValue)
+    let physical =
+      UserDefaults.standard.object(forKey: AppPreference.physicalResolution.rawValue) as? Bool
+      ?? true
     let minimum = machine.config.guest.kind.minimumDisplaySize
     let heads = frame?.heads.map(\.id).sorted() ?? [0]
     for head in heads {

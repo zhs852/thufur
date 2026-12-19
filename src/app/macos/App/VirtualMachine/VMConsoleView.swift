@@ -20,7 +20,7 @@ struct VMConsoleView: View {
   /// What the display's signal has been for a while, as a monitor shows it.
   @State private var signal = Signal.on
   @AppStorage(AppPreference.keepAspectRatio.rawValue) private var keepAspectRatio = false
-  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = false
+  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = true
 
   var body: some View {
     Group {
@@ -91,14 +91,8 @@ struct VMConsoleView: View {
       model.frame(id: id).map { CGSize(width: $0.width, height: $0.height) }
       ?? preview.map { CGSize(width: $0.image.width, height: $0.image.height) }
       ?? .zero
-    let minimum = machine.config.guest.kind.minimumDisplaySize
     let autoResize = machine.config.automaticallyAdjustsResolution
     let autoResizeActive = machine.autoResizeDisplayActive
-    // Firmware modes must not shrink a Windows window and feed that size
-    // back to its native driver's preferred monitor mode.
-    let sizingSize =
-      displaySize.width >= minimum.width && displaySize.height >= minimum.height
-      ? displaySize : .zero
     let adjusting = autoResizeActive && adjustingResolution
     let blurRadius: CGFloat = adjusting ? 24 : 0
     let grayscale =
@@ -192,7 +186,7 @@ struct VMConsoleView: View {
       }
       .background(
         DisplayWindowSizing(
-          imageSize: sizingSize,
+          imageSize: displaySize,
           keepAspectRatio: keepAspectRatio && !autoResizeActive,
           physicalResolution: physicalResolution,
           autoFitGuest: !autoResize))

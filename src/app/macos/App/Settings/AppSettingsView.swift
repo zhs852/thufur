@@ -4,8 +4,8 @@ import SwiftUI
 struct AppSettingsView: View {
   @ObservedObject var model: AppModel
   @AppStorage(AppPreference.keepAspectRatio.rawValue) private var keepAspectRatio = false
-  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = false
-  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = false
+  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = true
+  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = true
   @AppStorage(AppPreference.menuBarIcon.rawValue) private var menuBarIcon = MenuBarIcon.seamless
   @State private var navigation = SettingsNavigation()
   @State private var language = AppLanguage.current()

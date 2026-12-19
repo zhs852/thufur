@@ -7,8 +7,8 @@ struct VMDisplay: NSViewRepresentable {
   let machine: Machine
   @Binding var adjustingResolution: Bool
   @Binding var holdingPointer: Bool
-  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = false
-  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = false
+  @AppStorage(AppPreference.smoothScaling.rawValue) private var smoothScaling = true
+  @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = true
 
   func makeNSView(context: Context) -> DisplayView {
     let view = DisplayView()

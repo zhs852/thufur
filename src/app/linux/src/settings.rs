@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
 use thufur_mcp::{access::Access, freedesktop};
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// The guest's screen takes the monitor's pixels rather than its
@@ -12,6 +12,16 @@ pub struct Settings {
     pub use_physical_resolution: bool,
     pub smooth_scaling: bool,
     agent_access: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            use_physical_resolution: true,
+            smooth_scaling: true,
+            agent_access: None,
+        }
+    }
 }
 
 impl Settings {
