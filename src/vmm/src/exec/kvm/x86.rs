@@ -425,8 +425,8 @@ impl Vm for Kvm {
     }
     fn save(&self) -> Result<State> {
         gdb::Target::stopped(self);
-        let clock = self.vm.get_clock().map_err(failed("KVM_GET_CLOCK"))?.clock;
-        *self.paused.lock().unwrap() = Some(clock);
+        let now = self.vm.get_clock().map_err(failed("KVM_GET_CLOCK"))?.clock;
+        let clock = *self.paused.lock().unwrap().get_or_insert(now);
         Ok(State {
             clock,
             routes: *self.routes.lock().unwrap(),

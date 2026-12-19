@@ -129,7 +129,7 @@ impl<V: Vm + Send> Runtime<V> {
     /// Runs every vCPU from the board's entry, or from a restored state,
     /// until the guest powers off or resets, a vCPU fails, or the machine is
     /// quit or reset through its [`Control`]. While paused, the vCPUs wait
-    /// with their states captured, which a save writes.
+    /// stopped; a save captures their states.
     pub fn run(&self) -> Result<Stop> {
         let resume = self.restored.lock().unwrap().take();
         let result = self.run_vcpus(resume);
@@ -149,14 +149,22 @@ impl<V: Vm + Send> Runtime<V> {
     }
 
     /// Writes the stopped machine to `path` and, for a machine snapshot,
-    /// takes the disk's internal snapshot `disk` to go with it.
-    fn write(&self, path: &Path, disk: Option<&str>, resume: &Resume) -> Result<()> {
+    /// takes the disk's internal snapshot `disk` to go with it. The vCPUs are
+    /// captured after the devices, which work on while the vCPUs are stopped:
+    /// an interrupt a device's state counts as sent must be in theirs.
+    fn write(
+        &self,
+        path: &Path,
+        disk: Option<&str>,
+        capture: &dyn Fn() -> Result<Resume>,
+    ) -> Result<()> {
         let parts = &self.parts;
         parts
             .disks
             .flush()
             .map_err(|e| Error::State(format!("flushing the disks: {e}")))?;
         let mut saving = parts.tree.save()?;
+        let resume = capture().map_err(|e| Error::State(format!("capturing the machine: {e}")))?;
         let saved = Saved {
             ram: memory::size(&parts.ram),
             clock: if V::Vcpu::SAVES_NANOSECONDS {
@@ -164,7 +172,7 @@ impl<V: Vm + Send> Runtime<V> {
             } else {
                 parts.clock.now()
             },
-            resume,
+            resume: &resume,
             sections: std::mem::take(&mut saving.sections),
         };
         saved::write(path, &saved, &parts.ram, &saving.memory)?;
@@ -181,17 +189,14 @@ impl<V: Vm + Send> Runtime<V> {
 
     /// Keeps the stopped machine while it is paused, writing the saves asked
     /// of it, and returns the stop that ends the run, if one was asked for.
-    fn hold(&self, resume: Result<Resume>) -> Option<Stop> {
+    fn hold(&self, capture: &dyn Fn() -> Result<Resume>) -> Option<Stop> {
         let mut requests = self.hold.requests.lock().unwrap();
         requests.held = true;
         self.hold.changed.notify_all();
         let end = loop {
             if let Some(save) = requests.save.take() {
                 drop(requests);
-                let result = match &resume {
-                    Ok(resume) => self.write(&save.path, save.snapshot.as_deref(), resume),
-                    Err(error) => Err(Error::State(format!("capturing the machine: {error}"))),
-                };
+                let result = self.write(&save.path, save.snapshot.as_deref(), capture);
                 requests = self.hold.requests.lock().unwrap();
                 if result.is_err() {
                     requests.paused = save.paused;
@@ -237,8 +242,8 @@ impl<V: Vm + Send> Runtime<V> {
     /// Runs every vCPU thread. Each phase waits for all of them and this
     /// thread: the vCPUs exist; the interrupt controller is restored; the
     /// vCPUs are restored; the clock runs. Each time the vCPUs stop: they
-    /// stopped; this thread chose whether to hold them; and, held, they
-    /// captured their states and the hold is over. The vCPUs live through a
+    /// stopped; then, for each capture, this thread asked for it and they
+    /// captured their states; and the hold is over. The vCPUs live through a
     /// hold, so the interrupt controller is captured while they exist and
     /// never loaded into a running VM.
     fn run_vcpus(&self, resume: Option<Resume<V::State>>) -> Result<Stop> {
@@ -263,7 +268,7 @@ impl<V: Vm + Send> Runtime<V> {
                 stopper.request();
             }
         };
-        let (holding, ending) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (capturing, ending) = (AtomicBool::new(false), AtomicBool::new(false));
         let running = AtomicUsize::new(cpus);
         let unsaved = || (0..cpus).map(|_| None).collect::<Vec<_>>();
         let states = Mutex::new(unsaved());
@@ -280,7 +285,7 @@ impl<V: Vm + Send> Runtime<V> {
             }
             for index in 0..parts.cpus {
                 let (phase, fail, running, states) = (&phase, &fail, &running, &states);
-                let (resume, holding, ending) = (&resume, &holding, &ending);
+                let (resume, capturing, ending) = (&resume, &capturing, &ending);
                 scope.spawn(move || {
                     let vcpu = parts.vm.vcpu(index);
                     phase.wait();
@@ -316,15 +321,14 @@ impl<V: Vm + Send> Runtime<V> {
                         }
                         phase.wait();
                         phase.wait();
-                        if !holding.load(Ordering::Acquire) {
-                            break;
+                        while capturing.load(Ordering::Acquire) {
+                            let state = vcpu
+                                .as_mut()
+                                .map(|vcpu| vcpu.save().and_then(|state| snapshot::encode(&state)));
+                            states.lock().unwrap()[index as usize] = state;
+                            phase.wait();
+                            phase.wait();
                         }
-                        let state = vcpu
-                            .as_mut()
-                            .map(|vcpu| vcpu.save().and_then(|state| snapshot::encode(&state)));
-                        states.lock().unwrap()[index as usize] = state;
-                        phase.wait();
-                        phase.wait();
                         if ending.load(Ordering::Acquire) {
                             break;
                         }
@@ -347,16 +351,9 @@ impl<V: Vm + Send> Runtime<V> {
             phase.wait();
             parts.clock.resume();
             phase.wait();
-            loop {
+            let capture = || {
+                capturing.store(true, Ordering::Release);
                 phase.wait();
-                parts.clock.pause();
-                let hold = outcome.lock().unwrap().is_none()
-                    && self.hold.requests.lock().unwrap().capturing();
-                holding.store(hold, Ordering::Release);
-                phase.wait();
-                if !hold {
-                    break;
-                }
                 phase.wait();
                 let vcpus = std::mem::replace(&mut *states.lock().unwrap(), unsaved());
                 let vcpus = vcpus.into_iter().map(|state| {
@@ -365,14 +362,27 @@ impl<V: Vm + Send> Runtime<V> {
                 // The shared clock must pause with the vCPUs even when a
                 // vCPU cannot be saved and the machine will resume in place.
                 let vm = parts.vm.save();
-                let resume = vcpus.collect::<Result<_>>().and_then(|vcpus| {
-                    Ok(Resume {
-                        vcpus,
-                        vm: snapshot::encode(&vm?)?,
-                    })
-                });
-                let stop = self.hold(resume);
-                pending();
+                let vcpus = vcpus.collect::<Result<_>>()?;
+                Ok(Resume {
+                    vcpus,
+                    vm: snapshot::encode(&vm?)?,
+                })
+            };
+            loop {
+                phase.wait();
+                parts.clock.pause();
+                let hold = outcome.lock().unwrap().is_none()
+                    && self.hold.requests.lock().unwrap().capturing();
+                let stop = if hold {
+                    // Stops a backend's own clock, saved or not.
+                    let _ = capture();
+                    let stop = self.hold(&capture);
+                    pending();
+                    stop
+                } else {
+                    Some(Stop::Requested)
+                };
+                capturing.store(false, Ordering::Release);
                 ending.store(stop.is_some(), Ordering::Release);
                 if stop.is_none() {
                     parts.clock.resume();
@@ -399,7 +409,7 @@ struct Requests {
     save: Option<SaveRequest>,
     /// End the run with this stop: a quit or a reset.
     end: Option<Stop>,
-    /// The vCPUs are stopped with their states captured.
+    /// The vCPUs are stopped.
     held: bool,
     /// The run ended.
     finished: bool,

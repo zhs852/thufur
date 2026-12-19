@@ -156,6 +156,17 @@ fn count(a: &mut CodeAssembler, bit: u32) -> Result<(), IcedError> {
     Ok(())
 }
 
+/// Loads the stack segment an interrupt returns to, and the IDT.
+fn load_idt(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    a.mov(rbx, DATA + 0x70)?;
+    a.mov(eax, 0x10)?;
+    a.mov(ss, ax)?;
+    a.mov(word_ptr(rbx), 0x0fff)?;
+    a.mov(rax, IDT)?;
+    a.mov(qword_ptr(rbx + 2), rax)?;
+    a.lidt(qword_ptr(rbx))
+}
+
 fn first() -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let (mut wait, mut seen, mut rang) = (a.create_label(), a.create_label(), a.create_label());
@@ -180,13 +191,7 @@ fn first() -> Result<Vec<u8>, IcedError> {
     a.cmp(rax, 2)?;
     a.jne(seen)?;
     // A doorbell's interrupt through the IDT.
-    a.mov(rbx, DATA + 0x70)?;
-    a.mov(eax, 0x10)?;
-    a.mov(ss, ax)?;
-    a.mov(word_ptr(rbx), 0x0fff)?;
-    a.mov(rax, IDT)?;
-    a.mov(qword_ptr(rbx + 2), rax)?;
-    a.lidt(qword_ptr(rbx))?;
+    load_idt(&mut a)?;
     a.mov(dx, DOORBELL as u32)?;
     a.mov(al, VECTOR)?;
     a.out(dx, al)?;
@@ -391,10 +396,15 @@ fn a_tlb_miss_keeps_an_access_whole() {
     assert_eq!(get::<u64>(&machine, TORN), 0);
 }
 
-/// Counts to `limit` at `COUNTED`, then powers off.
+/// Counts to `limit` at `COUNTED` with interrupts on, then powers off.
 fn counting(limit: u32) -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let mut rounds = a.create_label();
+    a.mov(rsp, STACK)?;
+    a.mov(rbx, APIC)?;
+    a.mov(dword_ptr(rbx + 0xf0), 0x1ff)?;
+    load_idt(&mut a)?;
+    a.sti()?;
     a.mov(ecx, limit)?;
     a.mov(rbx, COUNTED)?;
     a.set_label(&mut rounds)?;
@@ -411,6 +421,8 @@ fn a_saved_machine_continues_in_a_new_one() {
     const LIMIT: u32 = 500_000_000;
     let mut image = entry(LOAD).unwrap();
     image.extend(counting(LIMIT).unwrap());
+    write(&mut image, IDT + 16 * u64::from(VECTOR), &gate(HANDLER));
+    write(&mut image, HANDLER, &handler().unwrap());
     long_mode(&mut image);
     let image = scratch("save", &image);
     let state = scratch("state", &[]);
@@ -420,18 +432,23 @@ fn a_saved_machine_continues_in_a_new_one() {
     thread::scope(|scope| {
         let running = scope.spawn(|| saved.run().unwrap());
         thread::sleep(Duration::from_millis(100));
+        control.pause().unwrap();
+        // Devices go on working while the vCPUs are stopped.
+        saved.interrupt(VECTOR as u8);
         control.save(state.clone()).unwrap();
         control.quit().unwrap();
         assert_eq!(running.join().unwrap(), Stop::Requested);
     });
     let at = get::<u64>(&saved, COUNTED);
     assert!(0 < at && at < u64::from(LIMIT), "saved in mid-run: {at}");
+    assert_eq!(get::<u64>(&saved, RANG), 0);
 
     let restored = machine(&image, 1, &log, None);
     restored.restore(&state).unwrap();
     assert_eq!(get::<u64>(&restored, COUNTED), at);
     assert_eq!(restored.run().unwrap(), Stop::PowerOff);
     assert_eq!(get::<u64>(&restored, COUNTED), u64::from(LIMIT));
+    assert_eq!(get::<u64>(&restored, RANG), 1);
     std::fs::remove_file(image).unwrap();
     std::fs::remove_file(state).unwrap();
 }

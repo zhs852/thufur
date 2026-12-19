@@ -73,15 +73,20 @@ impl Device for Ports {
         if self.stop {
             self.vm.power(Stop::PowerOff);
         } else {
-            self.vm.message(Message {
-                destination: 0,
-                logical: false,
-                mode: FIXED,
-                vector: data[0],
-                level: false,
-            });
+            interrupt(&self.vm, data[0]);
         }
     }
+}
+
+/// Interrupts the boot vCPU with `vector`.
+fn interrupt(vm: &X86Backend, vector: u8) {
+    vm.message(Message {
+        destination: 0,
+        logical: false,
+        mode: FIXED,
+        vector,
+        level: false,
+    });
 }
 
 struct NoDisks;
@@ -152,6 +157,11 @@ impl Machine {
 
     pub fn ram(&self) -> &Memory {
         self.runtime.ram()
+    }
+
+    /// Interrupts the boot vCPU with `vector`, as the [`DOORBELL`] does.
+    pub fn interrupt(&self, vector: u8) {
+        interrupt(self.runtime.vm(), vector);
     }
 }
 

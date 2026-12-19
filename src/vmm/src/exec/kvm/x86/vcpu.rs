@@ -465,10 +465,14 @@ impl Vcpu for KvmVcpu<'_> {
             }
             msrs.extend_from_slice(chunk.as_slice());
         }
-        self.paused_tsc = msrs
-            .iter()
+        // The TSC runs on through a pause; the guest's stands at the first
+        // capture.
+        if let Some(tsc) = msrs
+            .iter_mut()
             .find(|m| u64::from(m.index) == thufur_x86::msr::TIME_STAMP_COUNTER)
-            .copied();
+        {
+            *tsc = *self.paused_tsc.get_or_insert(*tsc);
+        }
         let registers = Registers {
             regs: self.fd.get_regs().map_err(failed("KVM_GET_REGS"))?,
             sregs: self.fd.get_sregs().map_err(failed("KVM_GET_SREGS"))?,
