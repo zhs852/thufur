@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="142 166 740 740">
+  <defs>
+    <linearGradient id="body" x1="300" y1="560" x2="720" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3F9A9C"/>
+      <stop offset="1" stop-color="#2B7A7F"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="330" y1="270" x2="700" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C6EED5"/>
+      <stop offset="1" stop-color="#93D7AE"/>
+    </linearGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="140%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <clipPath id="mound">
+      <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z"/>
+    </clipPath>
+  </defs>
+  <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z" transform="translate(0 12)" fill="#000000" opacity="0.14" filter="url(#drop)"/>
+  <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z" fill="url(#body)"/>
+  <g clip-path="url(#mound)">
+    <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C704 574 630 632 512 632 C394 632 320 574 196 586 Z" transform="translate(0 10)" fill="#12474B" opacity="0.28" filter="url(#soft)"/>
+  </g>
+  <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C704 574 630 632 512 632 C394 632 320 574 196 586 Z" fill="url(#cap)"/>
+  <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z" fill="none" stroke="#0E3C40" stroke-opacity="0.12" stroke-width="4"/>
+</svg>

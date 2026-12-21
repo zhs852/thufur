@@ -48,9 +48,10 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{library}");
         }
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
-        println!("cargo:rerun-if-changed=thufur.ico");
+        const ICON: &str = "../../app/windows/Assets/thufur.ico";
+        println!("cargo:rerun-if-changed={ICON}");
         let mut resources = resource::Resources::default();
-        resources.icons(&fs::read("thufur.ico").expect("reading the icon"));
+        resources.icons(&fs::read(ICON).expect("reading the icon"));
         let version = thufur_guest_protocol::AGENT_VERSION;
         let parts = resource::parts(version).expect("a dotted version");
         let names = localized("productName");

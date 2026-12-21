@@ -51,6 +51,7 @@ sed -e "/^    # Messages\$/r $messages" -e '/^    # Messages$/d' src/guest/agent
 rm "$messages"
 cp src/guest/agent/autorun.sh "$image/"
 chmod 755 "$image/install.sh" "$image/autorun.sh"
+printf '[autorun]\r\nicon=setup.exe\r\n' >"$image/autorun.inf"
 script/generate-licenses --tools "$image/licenses.txt"
 rm -f "$iso"
 hdiutil makehybrid -quiet -iso -joliet -default-volume-name "Thufur Tools" -o "$iso" "$image"

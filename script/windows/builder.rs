@@ -797,13 +797,14 @@ fn main() -> Result {
     }
     let source = PathBuf::from("/source");
     let project = out.join("project");
-    // The guest and VMM crates and the manifests join the driver sources.
+    // The guest and VMM crates, the agent's icon and the manifests join the
+    // driver sources.
     copy_tree(
         &source.join("src/driver"),
         &project,
-        &["guest", "vmm", "Cargo.toml", "Cargo.lock"],
+        &["app", "guest", "vmm", "Cargo.toml", "Cargo.lock"],
     )?;
-    for tree in ["guest", "vmm/platform", "vmm/protocol"] {
+    for tree in ["app/windows/Assets", "guest", "vmm/platform", "vmm/protocol"] {
         copy_tree(&source.join("src").join(tree), &project.join(tree), &[])?;
     }
     let root = fs::read_to_string(source.join("Cargo.toml")).map_err(|e| e.to_string())?;

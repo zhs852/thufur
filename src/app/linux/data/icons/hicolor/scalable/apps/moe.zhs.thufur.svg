@@ -1,7 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="base" x1="184" x2="840" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2C5559"/>
+      <stop offset="0.18" stop-color="#3B6B6F"/>
+      <stop offset="0.82" stop-color="#3B6B6F"/>
+      <stop offset="1" stop-color="#2C5559"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" x2="0" y1="560" y2="813" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#649FA3"/>
+      <stop offset="1" stop-color="#5A9195"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" x2="0" y1="250" y2="632" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C9EFD8"/>
+      <stop offset="1" stop-color="#ADDFC2"/>
+    </linearGradient>
+  </defs>
   <g transform="translate(-20.29 -17.55) scale(0.1646)">
-    <path d="M196 610 C236 417 365 274 512 274 C659 274 788 417 828 610 C835 640 840 671 840 697 C840 787 697 837 512 837 C327 837 184 787 184 697 C184 671 189 640 196 610 Z" fill="#3D6F73"/>
-    <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z" fill="#60999D"/>
-    <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C704 574 630 632 512 632 C394 632 320 574 196 586 Z" fill="#BFE8D0"/>
+    <path d="M196 610 C236 417 365 274 512 274 C659 274 788 417 828 610 C835 640 840 671 840 697 C840 787 697 837 512 837 C327 837 184 787 184 697 C184 671 189 640 196 610 Z" fill="url(#base)"/>
+    <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C835 616 840 647 840 673 C840 763 697 813 512 813 C327 813 184 763 184 673 C184 647 189 616 196 586 Z" fill="url(#face)"/>
+    <path d="M196 586 C320 574 394 632 512 632 C630 632 704 574 828 586" fill="none" stroke="#3F7377" stroke-opacity="0.35" stroke-width="12"/>
+    <path d="M196 586 C236 393 365 250 512 250 C659 250 788 393 828 586 C704 574 630 632 512 632 C394 632 320 574 196 586 Z" fill="url(#cap)"/>
   </g>
 </svg>
