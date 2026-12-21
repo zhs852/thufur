@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [build-dependencies]
 serde_json = "1"
+thufur-guest-protocol = { path = "../protocol" }
 
 [dependencies]
 png = "0.18"

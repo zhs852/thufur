@@ -71,6 +71,15 @@ export)
         exit 65
     }
     printf 'Build %s\n' "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")"
+    target/release/thufur --version
+    tools="$app/Contents/Resources/Thufur Tools.iso"
+    if [ -f "$tools" ]; then
+        for inf in $(bsdtar -tf "$tools" | grep '\.inf$'); do
+            printf '%s: %s\n' "$inf" "$(bsdtar -xOf "$tools" "$inf" | sed -n 's/^DriverVer=//p')"
+        done
+    else
+        echo "warning: the exported app holds no Thufur Tools image" >&2
+    fi
     printf '\nProvisioning profile\n'
     security cms -D -i "$app/Contents/embedded.provisionprofile" >"$output/profile.plist"
     plutil -extract Entitlements xml1 -o - "$output/profile.plist" | plutil -p -

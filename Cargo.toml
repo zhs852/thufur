@@ -3,8 +3,7 @@ members = ["src/driver/dxil", "src/graphics/shader", "src/graphics/svga", "src/g
 resolver = "3"
 
 [workspace.package]
-# The app's version. The crates that report it inherit it, and the others
-# keep 0.1.0.
+# The app's version. The crates that report it inherit it.
 version = "0.2.0"
 edition = "2024"
 publish = false
@@ -15,8 +14,8 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-# The translator runs guests' code in debug builds and their tests too; a
-# little optimization makes its suites several times faster.
+# The translator runs guests' code in tests; a little optimization makes its
+# suites several times faster.
 [profile.dev.package.thufur-translator]
 opt-level = 1
 

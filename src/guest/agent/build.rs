@@ -1,30 +1,23 @@
-//! Turns `Localizable.xcstrings`, the agent's strings in the app's languages,
-//! into the `Text` table that `text.rs` includes: one variant per key, its
-//! strings in `LANGUAGES` order. A string missing a language fails the build.
-//! A Windows agent also carries a manifest that runs it as its caller, since
+//! A Windows agent carries a manifest that runs it as its caller, since
 //! Windows otherwise elevates an x86 program named `setup.exe` before it can
-//! ask its question, and loads Common Controls 6; Thufur's icon, which
-//! Explorer shows beside the shared folder; and version information naming
-//! Thufur Tools' version. Its Cloud Files, Direct3D 11 and driver
-//! installation libraries load when first called, since Windows before 10
-//! lacks some of their functions, which the agent then does not call.
+//! ask its question; Thufur's icon, which Explorer shows beside the shared
+//! folder; and version information naming Thufur Tools' version. Its Cloud
+//! Files, Direct3D 11 and driver installation libraries load when first
+//! called, since Windows before 10 lacks some of their functions, which the
+//! agent then does not call.
 use std::{env, fmt::Write, fs, path::Path};
 
 // The drivers' kinds are the driver builder's.
 #[allow(dead_code)]
 mod resource;
 
-/// The app's languages, in the order of `text::Language`, with their
-/// Windows language ids.
+/// The app's languages, in the order of `text::Language`.
 const LANGUAGES: [(&str, u16); 4] = [
     ("en", 0x0409),
     ("zh-Hans", 0x0804),
     ("zh-Hant", 0x0404),
     ("ja", 0x0411),
 ];
-
-/// The source that holds Thufur Tools' version as `AGENT_VERSION`.
-const PROTOCOL: &str = "../protocol/src/lib.rs";
 
 fn main() {
     let source = "Localizable.xcstrings";
@@ -56,22 +49,21 @@ fn main() {
         }
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
         println!("cargo:rerun-if-changed=thufur.ico");
-        println!("cargo:rerun-if-changed={PROTOCOL}");
         let mut resources = resource::Resources::default();
         resources.icons(&fs::read("thufur.ico").expect("reading the icon"));
-        let version = agent_version();
-        let parts = resource::parts(&version).expect("a dotted version");
+        let version = thufur_guest_protocol::AGENT_VERSION;
+        let parts = resource::parts(version).expect("a dotted version");
         let names = localized("productName");
         let tables: Vec<Vec<(&str, &str)>> = names
             .iter()
             .map(|name| {
                 vec![
                     ("FileDescription", *name),
-                    ("FileVersion", version.as_str()),
+                    ("FileVersion", version),
                     ("LegalCopyright", "Copyright (c) 2026 Akarin."),
                     ("OriginalFilename", "thufur-agent.exe"),
                     ("ProductName", *name),
-                    ("ProductVersion", version.as_str()),
+                    ("ProductVersion", version),
                 ]
             })
             .collect();
@@ -110,14 +102,4 @@ fn main() {
     );
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("text.rs");
     fs::write(out, code).expect("writing the table");
-}
-
-/// Thufur Tools' version, as the guest protocol's `AGENT_VERSION` names it.
-fn agent_version() -> String {
-    let source = fs::read_to_string(PROTOCOL).expect("reading the guest protocol");
-    let line = source
-        .lines()
-        .find_map(|line| line.strip_prefix("pub const AGENT_VERSION: &str = \""))
-        .expect("the guest protocol names AGENT_VERSION");
-    line.trim_end_matches("\";").to_string()
 }

@@ -25,6 +25,26 @@ fn main() {
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("bindings.rs"),
     )
     .unwrap();
+    if kind == "net" {
+        let inf = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("thufur-net.inf");
+        println!("cargo:rerun-if-changed={}", inf.display());
+        let text = fs::read_to_string(&inf).unwrap();
+        let version = text
+            .lines()
+            .find_map(|line| line.strip_prefix("DriverVer="))
+            .and_then(|value| value.split(',').nth(1))
+            .expect("the INF names a DriverVer");
+        let mut parts = version
+            .trim()
+            .split('.')
+            .map(|part| part.parse::<u8>().unwrap());
+        let (major, minor) = (parts.next().unwrap(), parts.next().unwrap());
+        fs::write(
+            PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("version.rs"),
+            format!("const DRIVER_MAJOR: u8 = {major};\nconst DRIVER_MINOR: u8 = {minor};\n"),
+        )
+        .unwrap();
+    }
     if kind == "umd" {
         println!("cargo:rustc-link-arg=/DEBUG:NONE");
         // The version information `script/windows/builder.rs` writes for a

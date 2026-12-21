@@ -25,6 +25,8 @@ use core::{
 };
 use raw::*;
 
+include!(concat!(env!("OUT_DIR"), "/version.rs"));
+
 const TAG: u32 = u32::from_le_bytes(*b"ThNt");
 /// Transmit bounce buffers, each holding the largest packet.
 const TX_BUFFERS: usize = 16;
@@ -243,7 +245,6 @@ fn allocate<T>(value: T) -> Option<*mut T> {
     Some(pointer)
 }
 
-/// A nonpaged allocation for `T`, which pool allocation zeroes.
 fn zeroed_pool<T>() -> Option<*mut T> {
     // SAFETY: ExAllocatePool2 returns zeroed memory of the size asked or
     // null.
@@ -965,8 +966,8 @@ pub unsafe extern "C" fn DriverEntry(
         );
         characteristics.MajorNdisVersion = THUFUR_MAJOR;
         characteristics.MinorNdisVersion = THUFUR_MINOR;
-        characteristics.MajorDriverVersion = 0;
-        characteristics.MinorDriverVersion = 1;
+        characteristics.MajorDriverVersion = DRIVER_MAJOR;
+        characteristics.MinorDriverVersion = DRIVER_MINOR;
         characteristics.InitializeHandlerEx = Some(initialize);
         characteristics.HaltHandlerEx = Some(halt);
         characteristics.UnloadHandler = Some(unload);
