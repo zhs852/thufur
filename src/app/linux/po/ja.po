@@ -13,7 +13,7 @@ msgid "Unable to Open Library"
 msgstr "ライブラリを開けません"
 
 msgid "_Quit"
-msgstr "終了する"
+msgstr "終了する(_Q)"
 
 msgid "The data folder is unknown."
 msgstr "データフォルダーが見つかりません。"
@@ -29,7 +29,7 @@ msgid "No Virtual Machines"
 msgstr "仮想マシンがありません"
 
 msgid "_Open…"
-msgstr "開く…"
+msgstr "開く(_O)…"
 
 msgid "Stopped"
 msgstr "停止"
@@ -50,7 +50,7 @@ msgid "Saved"
 msgstr "保存済み"
 
 msgid "Shutting Down…"
-msgstr "終了中…"
+msgstr "シャットダウン中…"
 
 msgid "Open Virtual Machine"
 msgstr "仮想マシンを開く"
@@ -149,31 +149,31 @@ msgid "Main Menu"
 msgstr "メインメニュー"
 
 msgid "_About Thufur"
-msgstr "Thufur について"
+msgstr "Thufur について(_A)"
 
 msgid "Unable to Complete the Action"
 msgstr "操作を完了できません"
 
 msgid "_Close"
-msgstr "閉じる"
+msgstr "閉じる(_C)"
 
 msgid "_Cancel"
-msgstr "キャンセル"
+msgstr "キャンセル(_C)"
 
 msgid "Force Shut Down “{name}”?"
-msgstr "“{name}”を強制終了しますか?"
+msgstr "“{name}”を強制シャットダウンしますか?"
 
 msgid "Unsaved changes may be lost."
 msgstr "保存されていない変更は失われる可能性があります。"
 
 msgid "_Force Shut Down"
-msgstr "強制終了"
+msgstr "強制シャットダウン(_F)"
 
 msgid "Reset “{name}”?"
 msgstr "“{name}”をリセットしますか?"
 
 msgid "_Reset"
-msgstr "リセット"
+msgstr "リセット(_R)"
 
 msgid "Discard the Saved State of “{name}”?"
 msgstr "“{name}”の保存した状態を破棄しますか?"
@@ -182,7 +182,7 @@ msgid "The virtual machine will start from its disk next time."
 msgstr "仮想マシンは次回ディスクから起動します。"
 
 msgid "_Discard"
-msgstr "破棄"
+msgstr "破棄(_D)"
 
 msgid "Move “{name}” to Trash?"
 msgstr "“{name}”をゴミ箱へ移動しますか?"
@@ -191,7 +191,7 @@ msgid "The virtual machine and its files will be moved to the trash."
 msgstr "仮想マシンとそのファイルがゴミ箱へ移動されます。"
 
 msgid "_Move to Trash"
-msgstr "ゴミ箱へ移動する"
+msgstr "ゴミ箱へ移動する(_M)"
 
 msgid "“{name}” Matches an Unavailable Virtual Machine"
 msgstr "“{name}”は使用できない仮想マシンと同じです"
@@ -200,13 +200,13 @@ msgid "If you moved the virtual machine here, replace the unavailable one. If th
 msgstr "仮想マシンをここに移動した場合は、使用できない方を置き換えてください。コピーの場合は両方とも残してください。コピーには独自の識別情報が割り当てられます。"
 
 msgid "_Keep Both"
-msgstr "両方とも残す"
+msgstr "両方とも残す(_K)"
 
 msgid "_Replace"
-msgstr "置き換える"
+msgstr "置き換える(_R)"
 
 msgid "_Move"
-msgstr "移動"
+msgstr "移動(_M)"
 
 msgid "{name} (copy)"
 msgstr "{name}（コピー）"
@@ -217,8 +217,14 @@ msgstr "Thufur"
 msgid "Run other operating systems in virtual machines"
 msgstr "仮想マシンでほかのオペレーティングシステムを実行します"
 
-msgid "virtual machine;vm;emulator;windows;linux;"
-msgstr "virtual machine;vm;emulator;windows;linux;仮想マシン;エミュレーター;"
+msgid "Create and run virtual machines"
+msgstr "仮想マシンを作成して実行します"
+
+msgid "Virtual Machine Manager"
+msgstr "仮想マシンマネージャー"
+
+msgid "virtual machine;vm;virtualization;emulator;windows;linux;"
+msgstr "virtual machine;vm;virtualization;emulator;windows;linux;仮想マシン;仮想化;エミュレーター;"
 
 msgid "Thufur runs other operating systems, old and new, each in a window beside your apps."
 msgstr "Thufur は新旧さまざまなオペレーティングシステムを、アプリの隣のウィンドウでそれぞれ実行します。"
@@ -239,13 +245,13 @@ msgid "Settings"
 msgstr "設定"
 
 msgid "_New Virtual Machine…"
-msgstr "新規仮想マシン…"
+msgstr "新規仮想マシン(_N)…"
 
 msgid "_Create"
-msgstr "作成"
+msgstr "作成(_C)"
 
 msgid "_Save"
-msgstr "保存"
+msgstr "保存(_S)"
 
 msgid "Quick Setup"
 msgstr "クイックセットアップ"
@@ -398,10 +404,10 @@ msgid "Remove “{name}”?"
 msgstr "“{name}”を削除しますか?"
 
 msgid "It will be moved to the trash when you save."
-msgstr "保存するとゴミ箱に移動されます。"
+msgstr "保存するとゴミ箱へ移動されます。"
 
 msgid "_Remove"
-msgstr "削除"
+msgstr "削除(_R)"
 
 msgid "Size (GiB)"
 msgstr "サイズ（GiB）"
@@ -422,7 +428,7 @@ msgid "Import"
 msgstr "インポート"
 
 msgid "_Import"
-msgstr "インポート"
+msgstr "インポート(_I)"
 
 msgid "Import “{name}” as a floppy disk or as a disk?"
 msgstr "“{name}”をフロッピーディスクとディスクのどちらとしてインポートしますか?"
@@ -431,10 +437,10 @@ msgid "Its size is that of a floppy disk, so it may be either."
 msgstr "フロッピーディスクと同じサイズのため、どちらの可能性もあります。"
 
 msgid "_Disk"
-msgstr "ディスク"
+msgstr "ディスク(_D)"
 
 msgid "_Floppy Disk"
-msgstr "フロッピーディスク"
+msgstr "フロッピーディスク(_F)"
 
 msgid "This chipset supports up to {count} disks."
 msgstr "このチップセットは最大 {count} 台のディスクに対応しています。"
@@ -467,7 +473,7 @@ msgid "Virtual Machine Port"
 msgstr "仮想マシンのポート"
 
 msgid "_Add"
-msgstr "追加"
+msgstr "追加(_A)"
 
 msgid "Edit Port"
 msgstr "ポートを編集"
@@ -509,66 +515,63 @@ msgid "Read & Write"
 msgstr "読み書き"
 
 msgid "_Start"
-msgstr "起動"
+msgstr "起動(_S)"
 
 msgid "_Restore"
-msgstr "復元"
+msgstr "復元(_R)"
 
 msgid "_Discard Saved State…"
-msgstr "保存した状態を破棄…"
+msgstr "保存した状態を破棄(_D)…"
 
 msgid "_Open"
-msgstr "開く"
+msgstr "開く(_O)"
 
 msgid "_Pause"
-msgstr "一時停止"
+msgstr "一時停止(_P)"
 
 msgid "Res_ume"
-msgstr "再開"
+msgstr "再開(_U)"
 
 msgid "_Save State"
-msgstr "状態を保存"
+msgstr "状態を保存(_S)"
 
 msgid "Shut _Down"
-msgstr "終了"
+msgstr "シャットダウン(_D)"
 
 
 
 msgid "Settin_gs"
-msgstr "設定"
+msgstr "設定(_G)"
 
 msgid "Show in _Files"
-msgstr "ファイルマネージャーで表示"
+msgstr "ファイルマネージャーで表示(_F)"
 
 msgid "Dupl_icate"
-msgstr "複製"
+msgstr "複製(_I)"
 
 msgid "_Move to…"
-msgstr "指定先へ移動…"
-
-msgid "Move to _Trash"
-msgstr "ゴミ箱へ移動する"
+msgstr "指定先へ移動(_M)…"
 
 msgid "Move to _Library"
-msgstr "ライブラリに移動"
+msgstr "ライブラリに移動(_L)"
 
 msgid "Remove from Li_brary"
-msgstr "ライブラリから削除"
+msgstr "ライブラリから削除(_B)"
 
 msgid "_New Disk…"
-msgstr "新規ディスク…"
+msgstr "新規ディスク(_N)…"
 
 msgid "_Import…"
-msgstr "インポート…"
+msgstr "インポート(_I)…"
 
 msgid "Change _Size…"
-msgstr "サイズを変更…"
+msgstr "サイズを変更(_S)…"
 
 msgid "Move _Up"
-msgstr "上へ移動"
+msgstr "上へ移動(_U)"
 
 msgid "Move _Down"
-msgstr "下へ移動"
+msgstr "下へ移動(_D)"
 
 msgid "New Disk ({size})"
 msgstr "新規ディスク（{size}）"
@@ -594,10 +597,10 @@ msgid "Save the state or shut down running virtual machines."
 msgstr "実行中の仮想マシンの状態を保存するか、シャットダウンしてください。"
 
 msgid "Shut _Down and Quit"
-msgstr "シャットダウンして終了"
+msgstr "シャットダウンして終了(_D)"
 
 msgid "_Save State and Quit"
-msgstr "状態を保存して終了"
+msgstr "状態を保存して終了(_S)"
 
 msgid "Floppy Images"
 msgstr "フロッピーディスクイメージ"
@@ -612,22 +615,22 @@ msgid "Insert Disc Image"
 msgstr "ディスクイメージを挿入"
 
 msgid "_Insert"
-msgstr "挿入"
+msgstr "挿入(_I)"
 
 msgid "_Insert Floppy Image…"
-msgstr "フロッピーディスクイメージを挿入…"
+msgstr "フロッピーディスクイメージを挿入(_I)…"
 
 msgid "_Insert Disc Image…"
-msgstr "ディスクイメージを挿入…"
+msgstr "ディスクイメージを挿入(_I)…"
 
 msgid "_Eject"
-msgstr "取り出す"
+msgstr "取り出す(_E)"
 
 msgid "_Floppy Drive"
-msgstr "フロッピーディスクドライブ"
+msgstr "フロッピーディスクドライブ(_F)"
 
 msgid "_Optical Drive"
-msgstr "光学式ドライブ"
+msgstr "光学式ドライブ(_O)"
 
 msgid "Press Ctrl+Alt+R to release the pointer"
 msgstr "Ctrl+Alt+R を押してポインターを解放"
@@ -636,10 +639,10 @@ msgid "Search logs…"
 msgstr "ログを検索…"
 
 msgid "_Export…"
-msgstr "エクスポート…"
+msgstr "エクスポート(_E)…"
 
 msgid "_Clear…"
-msgstr "消去…"
+msgstr "消去(_C)…"
 
 msgid "Logs"
 msgstr "ログ"
@@ -660,7 +663,7 @@ msgid "Export Logs"
 msgstr "ログをエクスポート"
 
 msgid "_Export"
-msgstr "エクスポート"
+msgstr "エクスポート(_E)"
 
 msgid "Clear Logs?"
 msgstr "ログを消去しますか?"
@@ -669,13 +672,13 @@ msgid "The records can’t be recovered."
 msgstr "消去したログは復元できません。"
 
 msgid "_Clear"
-msgstr "消去"
+msgstr "消去(_C)"
 
 msgid "_Logs"
-msgstr "ログ"
+msgstr "ログ(_L)"
 
 msgid "Show _Logs"
-msgstr "ログを表示"
+msgstr "ログを表示(_L)"
 
 msgid "Start"
 msgstr "起動"
@@ -737,8 +740,8 @@ msgstr "外部エージェントが MCP 経由で Thufur を使用できるか�
 msgid "Connected Agents"
 msgstr "接続済みのエージェント"
 
-msgid "_Copy Setup Prompt"
-msgstr "設定プロンプトをコピー"
+msgid "_Copy"
+msgstr "コピー(_C)"
 
 msgid "Connect an Agent"
 msgstr "エージェントを接続"
@@ -753,28 +756,25 @@ msgid "Intelligence"
 msgstr "インテリジェンス"
 
 msgid "_Disconnect"
-msgstr "切断"
+msgstr "切断(_D)"
 
 msgid "_Preferences"
-msgstr "設定"
+msgstr "設定(_P)"
 
 msgid "_Enable"
-msgstr "有効にする"
+msgstr "有効にする(_E)"
 
 msgid "_Edit…"
-msgstr "編集…"
+msgstr "編集(_E)…"
 
 msgid "_File Sharing"
-msgstr "ファイル共有"
+msgstr "ファイル共有(_F)"
 
 msgid "This feature isn’t supported by the virtual machine’s operating system."
 msgstr "この機能は仮想マシンのオペレーティングシステムでサポートされていません。"
 
-msgid "Install Thufur _Tools"
-msgstr "Thufur ツールをインストール"
-
 msgid "Update Thufur _Tools"
-msgstr "Thufur ツールをアップデート"
+msgstr "Thufur ツールをアップデート(_T)"
 
 msgid "Install Thufur Tools?"
 msgstr "Thufur ツールをインストールしますか?"
@@ -782,26 +782,23 @@ msgstr "Thufur ツールをインストールしますか?"
 msgid "Thufur Tools work in Windows 8.1 or later and in Linux."
 msgstr "Thufur ツールは Windows 8.1 以降と Linux で動作します。"
 
-msgid "_Continue"
-msgstr "続ける"
-
 msgid "Thufur Tools need to be updated"
 msgstr "Thufur ツールのアップデートが必要です"
 
 msgid "_Power"
-msgstr "電源"
+msgstr "電源(_P)"
 
 msgid "_Fullscreen"
-msgstr "全画面"
+msgstr "全画面(_F)"
 
 msgid "_View"
-msgstr "表示"
+msgstr "表示(_V)"
 
 msgid "_Simulate"
-msgstr "シミュレート"
+msgstr "シミュレート(_S)"
 
 msgid "_Sensors…"
-msgstr "センサー…"
+msgstr "センサー(_S)…"
 
 msgid "Sensors"
 msgstr "センサー"
@@ -841,7 +838,7 @@ msgstr "ヨー"
 
 msgctxt "sensors"
 msgid "_Reset"
-msgstr "リセット"
+msgstr "リセット(_R)"
 
 msgid "Volume Down"
 msgstr "音量を下げる"
@@ -862,16 +859,32 @@ msgid "Menu"
 msgstr "メニュー"
 
 msgid "_Disks"
-msgstr "ディスク"
+msgstr "ディスク(_D)"
 
 msgid "Licenses"
 msgstr "ライセンス"
 
 msgid "_USB Devices"
-msgstr "USB デバイス"
+msgstr "USB デバイス(_U)"
 
 msgid "No USB Devices"
 msgstr "USB デバイスがありません"
 
 msgid "USB Device {vendor}:{product}"
 msgstr "USB デバイス {vendor}:{product}"
+
+
+msgid "_Force Shut Down…"
+msgstr "強制シャットダウン(_F)…"
+
+msgid "_Reset…"
+msgstr "リセット(_R)…"
+
+msgid "Move to _Trash…"
+msgstr "ゴミ箱へ移動(_T)…"
+
+msgid "Install Thufur _Tools…"
+msgstr "Thufur ツールをインストール(_T)…"
+
+msgid "_Install"
+msgstr "インストール(_I)"

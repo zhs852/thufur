@@ -4,7 +4,7 @@
 # installs under /usr in a staging tree, which rpmbuild and dpkg-deb wrap.
 # The binaries need the build system's glibc or a later one, so a release is
 # packaged from macOS, which builds in a container of the oldest distribution
-# the packages support.
+# the packages support, for arm64 or, with LINUX_ARCH=amd64, x86-64.
 set -eu
 out=${OUT:-.build/packages}
 if [ "$(uname -s)" = Darwin ]; then

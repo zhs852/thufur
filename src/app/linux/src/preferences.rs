@@ -88,7 +88,7 @@ impl Preferences {
             .title(gettext("Connected Agents"))
             .build();
         let copy = gtk::Button::builder()
-            .label(gettext("_Copy Setup Prompt"))
+            .label(gettext("_Copy"))
             .use_underline(true)
             .valign(gtk::Align::Center)
             .build();

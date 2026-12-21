@@ -1,8 +1,9 @@
 [Desktop Entry]
 Name=Thufur
-Comment=Run other operating systems in virtual machines
+GenericName=Virtual Machine Manager
+Comment=Create and run virtual machines
 # Translators: Search terms for the app, separated and ended by semicolons.
-Keywords=virtual machine;vm;emulator;windows;linux;
+Keywords=virtual machine;vm;virtualization;emulator;windows;linux;
 Exec=thufur-app
 Icon=moe.zhs.thufur
 Terminal=false

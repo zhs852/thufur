@@ -47,7 +47,7 @@ enum Architecture: String, Codable, Sendable {
     switch self {
     case .x86: "x86"
     case .x64: "x86-64"
-    case .arm64: L10n.arm64.text
+    case .arm64: "Arm64"
     }
   }
   /// The Mac's own architecture, whatever the app runs as: Apple silicon's even under Rosetta.

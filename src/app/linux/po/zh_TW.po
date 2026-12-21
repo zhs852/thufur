@@ -13,7 +13,7 @@ msgid "Unable to Open Library"
 msgstr "無法開啟資料庫"
 
 msgid "_Quit"
-msgstr "退出"
+msgstr "結束(_Q)"
 
 msgid "The data folder is unknown."
 msgstr "找不到資料的資料夾。"
@@ -29,7 +29,7 @@ msgid "No Virtual Machines"
 msgstr "沒有虛擬機"
 
 msgid "_Open…"
-msgstr "開啟…"
+msgstr "開啟(_O)…"
 
 msgid "Stopped"
 msgstr "已關機"
@@ -149,16 +149,16 @@ msgid "Main Menu"
 msgstr "主選單"
 
 msgid "_About Thufur"
-msgstr "關於 Thufur"
+msgstr "關於 Thufur(_A)"
 
 msgid "Unable to Complete the Action"
 msgstr "無法完成動作"
 
 msgid "_Close"
-msgstr "關閉"
+msgstr "關閉(_C)"
 
 msgid "_Cancel"
-msgstr "取消"
+msgstr "取消(_C)"
 
 msgid "Force Shut Down “{name}”?"
 msgstr "要將「{name}」強迫關機嗎？"
@@ -167,13 +167,13 @@ msgid "Unsaved changes may be lost."
 msgstr "未儲存的變更可能會遺失。"
 
 msgid "_Force Shut Down"
-msgstr "強制關機"
+msgstr "強迫關機(_F)"
 
 msgid "Reset “{name}”?"
 msgstr "要重設「{name}」嗎？"
 
 msgid "_Reset"
-msgstr "重設"
+msgstr "重設(_R)"
 
 msgid "Discard the Saved State of “{name}”?"
 msgstr "要捨棄「{name}」已儲存的狀態嗎？"
@@ -182,7 +182,7 @@ msgid "The virtual machine will start from its disk next time."
 msgstr "虛擬機下次將從磁碟啟動。"
 
 msgid "_Discard"
-msgstr "捨棄"
+msgstr "捨棄(_D)"
 
 msgid "Move “{name}” to Trash?"
 msgstr "要將「{name}」丟進垃圾桶嗎？"
@@ -191,7 +191,7 @@ msgid "The virtual machine and its files will be moved to the trash."
 msgstr "虛擬機及其檔案將被丟進垃圾桶。"
 
 msgid "_Move to Trash"
-msgstr "丟進垃圾桶"
+msgstr "丟進垃圾桶(_M)"
 
 msgid "“{name}” Matches an Unavailable Virtual Machine"
 msgstr "「{name}」與一台無法使用的虛擬機相同"
@@ -200,13 +200,13 @@ msgid "If you moved the virtual machine here, replace the unavailable one. If th
 msgstr "如果虛擬機是移到這裡的，請取代無法使用的那一台。如果這是副本，請保留兩者，副本會取得自己的身分。"
 
 msgid "_Keep Both"
-msgstr "兩者皆保留"
+msgstr "兩者皆保留(_K)"
 
 msgid "_Replace"
-msgstr "取代"
+msgstr "取代(_R)"
 
 msgid "_Move"
-msgstr "移動"
+msgstr "移動(_M)"
 
 msgid "{name} (copy)"
 msgstr "{name}（副本）"
@@ -217,8 +217,14 @@ msgstr "Thufur"
 msgid "Run other operating systems in virtual machines"
 msgstr "在虛擬機中執行其他作業系統"
 
-msgid "virtual machine;vm;emulator;windows;linux;"
-msgstr "virtual machine;vm;emulator;windows;linux;虛擬機;模擬器;"
+msgid "Create and run virtual machines"
+msgstr "建立並執行虛擬機"
+
+msgid "Virtual Machine Manager"
+msgstr "虛擬機管理員"
+
+msgid "virtual machine;vm;virtualization;emulator;windows;linux;"
+msgstr "virtual machine;vm;virtualization;emulator;windows;linux;虛擬機;虛擬化;模擬器;"
 
 msgid "Thufur runs other operating systems, old and new, each in a window beside your apps."
 msgstr "Thufur 可執行新舊各種作業系統，每個都在你的應用程式旁的視窗中執行。"
@@ -239,13 +245,13 @@ msgid "Settings"
 msgstr "設定"
 
 msgid "_New Virtual Machine…"
-msgstr "新增虛擬機…"
+msgstr "新增虛擬機(_N)…"
 
 msgid "_Create"
-msgstr "建立"
+msgstr "建立(_C)"
 
 msgid "_Save"
-msgstr "儲存"
+msgstr "儲存(_S)"
 
 msgid "Quick Setup"
 msgstr "快速設定"
@@ -401,7 +407,7 @@ msgid "It will be moved to the trash when you save."
 msgstr "儲存後，它將被丟進垃圾桶。"
 
 msgid "_Remove"
-msgstr "移除"
+msgstr "移除(_R)"
 
 msgid "Size (GiB)"
 msgstr "大小（GiB）"
@@ -422,7 +428,7 @@ msgid "Import"
 msgstr "匯入"
 
 msgid "_Import"
-msgstr "匯入"
+msgstr "匯入(_I)"
 
 msgid "Import “{name}” as a floppy disk or as a disk?"
 msgstr "要將「{name}」作為軟碟還是磁碟匯入？"
@@ -431,10 +437,10 @@ msgid "Its size is that of a floppy disk, so it may be either."
 msgstr "它的大小與軟碟相同，因此可能是軟碟，也可能是磁碟。"
 
 msgid "_Disk"
-msgstr "磁碟"
+msgstr "磁碟(_D)"
 
 msgid "_Floppy Disk"
-msgstr "軟碟"
+msgstr "軟碟(_F)"
 
 msgid "This chipset supports up to {count} disks."
 msgstr "此晶片組最多支援 {count} 個磁碟。"
@@ -467,7 +473,7 @@ msgid "Virtual Machine Port"
 msgstr "虛擬機連接埠"
 
 msgid "_Add"
-msgstr "加入"
+msgstr "加入(_A)"
 
 msgid "Edit Port"
 msgstr "編輯連接埠"
@@ -500,7 +506,7 @@ msgid "Allow Commands"
 msgstr "允許執行指令"
 
 msgid "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
-msgstr "允許命令列和連接到 Thufur 的代理程式以虛擬機中已登入使用者的身分執行程式。"
+msgstr "允許命令列和連接到 Thufur 的 AI 代理以虛擬機中已登入使用者的身分執行程式。"
 
 msgid "Read Only"
 msgstr "唯讀"
@@ -509,66 +515,63 @@ msgid "Read & Write"
 msgstr "讀寫"
 
 msgid "_Start"
-msgstr "啟動"
+msgstr "啟動(_S)"
 
 msgid "_Restore"
-msgstr "還原"
+msgstr "還原(_R)"
 
 msgid "_Discard Saved State…"
-msgstr "捨棄已儲存的狀態…"
+msgstr "捨棄已儲存的狀態(_D)…"
 
 msgid "_Open"
-msgstr "開啟"
+msgstr "開啟(_O)"
 
 msgid "_Pause"
-msgstr "暫停"
+msgstr "暫停(_P)"
 
 msgid "Res_ume"
-msgstr "繼續"
+msgstr "繼續(_U)"
 
 msgid "_Save State"
-msgstr "儲存狀態"
+msgstr "儲存狀態(_S)"
 
 msgid "Shut _Down"
-msgstr "關機"
+msgstr "關機(_D)"
 
 
 
 msgid "Settin_gs"
-msgstr "設定"
+msgstr "設定(_G)"
 
 msgid "Show in _Files"
-msgstr "在檔案管理員中顯示"
+msgstr "在檔案管理員中顯示(_F)"
 
 msgid "Dupl_icate"
-msgstr "製作副本"
+msgstr "製作副本(_I)"
 
 msgid "_Move to…"
-msgstr "移動至…"
-
-msgid "Move to _Trash"
-msgstr "丟進垃圾桶"
+msgstr "移動至(_M)…"
 
 msgid "Move to _Library"
-msgstr "移至資料庫"
+msgstr "移至資料庫(_L)"
 
 msgid "Remove from Li_brary"
-msgstr "從資料庫中移除"
+msgstr "從資料庫中移除(_B)"
 
 msgid "_New Disk…"
-msgstr "新增磁碟…"
+msgstr "新增磁碟(_N)…"
 
 msgid "_Import…"
-msgstr "匯入…"
+msgstr "匯入(_I)…"
 
 msgid "Change _Size…"
-msgstr "變更大小…"
+msgstr "變更大小(_S)…"
 
 msgid "Move _Up"
-msgstr "上移"
+msgstr "上移(_U)"
 
 msgid "Move _Down"
-msgstr "下移"
+msgstr "下移(_D)"
 
 msgid "New Disk ({size})"
 msgstr "新磁碟（{size}）"
@@ -594,10 +597,10 @@ msgid "Save the state or shut down running virtual machines."
 msgstr "請儲存執行中虛擬機的狀態，或將其關機。"
 
 msgid "Shut _Down and Quit"
-msgstr "關機並結束"
+msgstr "關機並結束(_D)"
 
 msgid "_Save State and Quit"
-msgstr "儲存狀態並結束"
+msgstr "儲存狀態並結束(_S)"
 
 msgid "Floppy Images"
 msgstr "磁碟片映像檔"
@@ -612,22 +615,22 @@ msgid "Insert Disc Image"
 msgstr "插入光碟映像檔"
 
 msgid "_Insert"
-msgstr "插入"
+msgstr "插入(_I)"
 
 msgid "_Insert Floppy Image…"
-msgstr "插入磁碟片映像檔…"
+msgstr "插入磁碟片映像檔(_I)…"
 
 msgid "_Insert Disc Image…"
-msgstr "插入光碟映像檔…"
+msgstr "插入光碟映像檔(_I)…"
 
 msgid "_Eject"
-msgstr "退出"
+msgstr "退出(_E)"
 
 msgid "_Floppy Drive"
-msgstr "軟碟機"
+msgstr "軟碟機(_F)"
 
 msgid "_Optical Drive"
-msgstr "光碟機"
+msgstr "光碟機(_O)"
 
 msgid "Press Ctrl+Alt+R to release the pointer"
 msgstr "按下 Ctrl+Alt+R 來釋放指標"
@@ -636,10 +639,10 @@ msgid "Search logs…"
 msgstr "搜尋紀錄…"
 
 msgid "_Export…"
-msgstr "匯出…"
+msgstr "匯出(_E)…"
 
 msgid "_Clear…"
-msgstr "清除…"
+msgstr "清除(_C)…"
 
 msgid "Logs"
 msgstr "紀錄檔"
@@ -660,7 +663,7 @@ msgid "Export Logs"
 msgstr "匯出紀錄檔"
 
 msgid "_Export"
-msgstr "匯出"
+msgstr "匯出(_E)"
 
 msgid "Clear Logs?"
 msgstr "要清除紀錄檔嗎？"
@@ -669,13 +672,13 @@ msgid "The records can’t be recovered."
 msgstr "紀錄清除後無法復原。"
 
 msgid "_Clear"
-msgstr "清除"
+msgstr "清除(_C)"
 
 msgid "_Logs"
-msgstr "紀錄檔"
+msgstr "紀錄檔(_L)"
 
 msgid "Show _Logs"
-msgstr "顯示紀錄檔"
+msgstr "顯示紀錄檔(_L)"
 
 msgid "Start"
 msgstr "啟動"
@@ -737,8 +740,8 @@ msgstr "控制外部 AI 代理是否可以透過 MCP 使用 Thufur。"
 msgid "Connected Agents"
 msgstr "已連接的 AI 代理"
 
-msgid "_Copy Setup Prompt"
-msgstr "拷貝設定提示詞"
+msgid "_Copy"
+msgstr "複製(_C)"
 
 msgid "Connect an Agent"
 msgstr "連接 AI 代理"
@@ -747,34 +750,31 @@ msgid "Paste the setup prompt into your agent to connect it."
 msgstr "將設定提示詞貼到 AI 代理中即可完成連接。"
 
 msgid "Copied"
-msgstr "已拷貝"
+msgstr "已複製"
 
 msgid "Intelligence"
 msgstr "智慧功能"
 
 msgid "_Disconnect"
-msgstr "中斷連接"
+msgstr "中斷連接(_D)"
 
 msgid "_Preferences"
-msgstr "偏好設定"
+msgstr "偏好設定(_P)"
 
 msgid "_Enable"
-msgstr "啟用"
+msgstr "啟用(_E)"
 
 msgid "_Edit…"
-msgstr "編輯…"
+msgstr "編輯(_E)…"
 
 msgid "_File Sharing"
-msgstr "檔案共享"
+msgstr "檔案共享(_F)"
 
 msgid "This feature isn’t supported by the virtual machine’s operating system."
 msgstr "虛擬機的作業系統不支援此功能。"
 
-msgid "Install Thufur _Tools"
-msgstr "安裝 Thufur 工具"
-
 msgid "Update Thufur _Tools"
-msgstr "更新 Thufur 工具"
+msgstr "更新 Thufur 工具(_T)"
 
 msgid "Install Thufur Tools?"
 msgstr "要安裝 Thufur 工具嗎？"
@@ -782,26 +782,23 @@ msgstr "要安裝 Thufur 工具嗎？"
 msgid "Thufur Tools work in Windows 8.1 or later and in Linux."
 msgstr "Thufur 工具適用於 Windows 8.1 或以上版本以及 Linux。"
 
-msgid "_Continue"
-msgstr "繼續"
-
 msgid "Thufur Tools need to be updated"
 msgstr "Thufur 工具需要更新"
 
 msgid "_Power"
-msgstr "電源"
+msgstr "電源(_P)"
 
 msgid "_Fullscreen"
-msgstr "全螢幕"
+msgstr "全螢幕(_F)"
 
 msgid "_View"
-msgstr "檢視"
+msgstr "檢視(_V)"
 
 msgid "_Simulate"
-msgstr "模擬"
+msgstr "模擬(_S)"
 
 msgid "_Sensors…"
-msgstr "感測器…"
+msgstr "感測器(_S)…"
 
 msgid "Sensors"
 msgstr "感測器"
@@ -841,7 +838,7 @@ msgstr "旋轉"
 
 msgctxt "sensors"
 msgid "_Reset"
-msgstr "重置"
+msgstr "重置(_R)"
 
 msgid "Volume Down"
 msgstr "調低音量"
@@ -862,16 +859,32 @@ msgid "Menu"
 msgstr "選單"
 
 msgid "_Disks"
-msgstr "磁碟"
+msgstr "磁碟(_D)"
 
 msgid "Licenses"
 msgstr "授權"
 
 msgid "_USB Devices"
-msgstr "USB 裝置"
+msgstr "USB 裝置(_U)"
 
 msgid "No USB Devices"
 msgstr "沒有 USB 裝置"
 
 msgid "USB Device {vendor}:{product}"
 msgstr "USB 裝置 {vendor}:{product}"
+
+
+msgid "_Force Shut Down…"
+msgstr "強迫關機(_F)…"
+
+msgid "_Reset…"
+msgstr "重置(_R)…"
+
+msgid "Move to _Trash…"
+msgstr "丟進垃圾桶(_T)…"
+
+msgid "Install Thufur _Tools…"
+msgstr "安裝 Thufur 工具(_T)…"
+
+msgid "_Install"
+msgstr "安裝(_I)"

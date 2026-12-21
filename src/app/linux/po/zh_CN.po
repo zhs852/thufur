@@ -13,7 +13,7 @@ msgid "Unable to Open Library"
 msgstr "无法打开资源库"
 
 msgid "_Quit"
-msgstr "退出"
+msgstr "退出(_Q)"
 
 msgid "The data folder is unknown."
 msgstr "找不到数据文件夹。"
@@ -29,7 +29,7 @@ msgid "No Virtual Machines"
 msgstr "没有虚拟机"
 
 msgid "_Open…"
-msgstr "打开…"
+msgstr "打开(_O)…"
 
 msgid "Stopped"
 msgstr "已关机"
@@ -149,16 +149,16 @@ msgid "Main Menu"
 msgstr "主菜单"
 
 msgid "_About Thufur"
-msgstr "关于 Thufur"
+msgstr "关于 Thufur(_A)"
 
 msgid "Unable to Complete the Action"
 msgstr "无法完成操作"
 
 msgid "_Close"
-msgstr "关闭"
+msgstr "关闭(_C)"
 
 msgid "_Cancel"
-msgstr "取消"
+msgstr "取消(_C)"
 
 msgid "Force Shut Down “{name}”?"
 msgstr "要将“{name}”强制关机吗？"
@@ -167,13 +167,13 @@ msgid "Unsaved changes may be lost."
 msgstr "未保存的更改可能会丢失。"
 
 msgid "_Force Shut Down"
-msgstr "强制关机"
+msgstr "强制关机(_F)"
 
 msgid "Reset “{name}”?"
 msgstr "要复位“{name}”吗？"
 
 msgid "_Reset"
-msgstr "复位"
+msgstr "复位(_R)"
 
 msgid "Discard the Saved State of “{name}”?"
 msgstr "要丢弃“{name}”保存的状态吗？"
@@ -182,7 +182,7 @@ msgid "The virtual machine will start from its disk next time."
 msgstr "虚拟机下次将从磁盘启动。"
 
 msgid "_Discard"
-msgstr "丢弃"
+msgstr "丢弃(_D)"
 
 msgid "Move “{name}” to Trash?"
 msgstr "要将“{name}”移至回收站吗？"
@@ -191,7 +191,7 @@ msgid "The virtual machine and its files will be moved to the trash."
 msgstr "虚拟机及其文件将被移至回收站。"
 
 msgid "_Move to Trash"
-msgstr "移至回收站"
+msgstr "移至回收站(_M)"
 
 msgid "“{name}” Matches an Unavailable Virtual Machine"
 msgstr "“{name}”与一台不可用的虚拟机相同"
@@ -200,13 +200,13 @@ msgid "If you moved the virtual machine here, replace the unavailable one. If th
 msgstr "如果虚拟机是移到这里的，请替换不可用的那台。如果这是副本，请保留两者，副本会获得自己的身份。"
 
 msgid "_Keep Both"
-msgstr "保留两者"
+msgstr "保留两者(_K)"
 
 msgid "_Replace"
-msgstr "替换"
+msgstr "替换(_R)"
 
 msgid "_Move"
-msgstr "移动"
+msgstr "移动(_M)"
 
 msgid "{name} (copy)"
 msgstr "{name}（副本）"
@@ -217,8 +217,14 @@ msgstr "Thufur"
 msgid "Run other operating systems in virtual machines"
 msgstr "在虚拟机中运行其他操作系统"
 
-msgid "virtual machine;vm;emulator;windows;linux;"
-msgstr "virtual machine;vm;emulator;windows;linux;虚拟机;模拟器;"
+msgid "Create and run virtual machines"
+msgstr "创建并运行虚拟机"
+
+msgid "Virtual Machine Manager"
+msgstr "虚拟机管理器"
+
+msgid "virtual machine;vm;virtualization;emulator;windows;linux;"
+msgstr "virtual machine;vm;virtualization;emulator;windows;linux;虚拟机;虚拟化;模拟器;"
 
 msgid "Thufur runs other operating systems, old and new, each in a window beside your apps."
 msgstr "Thufur 可运行新旧各种操作系统，每个都在你的应用旁的窗口中运行。"
@@ -239,13 +245,13 @@ msgid "Settings"
 msgstr "设置"
 
 msgid "_New Virtual Machine…"
-msgstr "新建虚拟机…"
+msgstr "新建虚拟机(_N)…"
 
 msgid "_Create"
-msgstr "创建"
+msgstr "创建(_C)"
 
 msgid "_Save"
-msgstr "保存"
+msgstr "保存(_S)"
 
 msgid "Quick Setup"
 msgstr "快速设置"
@@ -395,13 +401,13 @@ msgid "Remove"
 msgstr "移除"
 
 msgid "Remove “{name}”?"
-msgstr "要移除“{name}”吗？"
+msgstr "移除“{name}”？"
 
 msgid "It will be moved to the trash when you save."
-msgstr "保存后，它将被移到回收站。"
+msgstr "保存后，它将被移至回收站。"
 
 msgid "_Remove"
-msgstr "移除"
+msgstr "移除(_R)"
 
 msgid "Size (GiB)"
 msgstr "大小（GiB）"
@@ -422,7 +428,7 @@ msgid "Import"
 msgstr "导入"
 
 msgid "_Import"
-msgstr "导入"
+msgstr "导入(_I)"
 
 msgid "Import “{name}” as a floppy disk or as a disk?"
 msgstr "将“{name}”作为软盘还是磁盘导入？"
@@ -431,10 +437,10 @@ msgid "Its size is that of a floppy disk, so it may be either."
 msgstr "它的大小与软盘相同，可能是软盘，也可能是磁盘。"
 
 msgid "_Disk"
-msgstr "磁盘"
+msgstr "磁盘(_D)"
 
 msgid "_Floppy Disk"
-msgstr "软盘"
+msgstr "软盘(_F)"
 
 msgid "This chipset supports up to {count} disks."
 msgstr "此芯片组最多支持 {count} 块磁盘。"
@@ -467,7 +473,7 @@ msgid "Virtual Machine Port"
 msgstr "虚拟机端口"
 
 msgid "_Add"
-msgstr "添加"
+msgstr "添加(_A)"
 
 msgid "Edit Port"
 msgstr "编辑端口"
@@ -500,7 +506,7 @@ msgid "Allow Commands"
 msgstr "允许运行命令"
 
 msgid "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
-msgstr "允许命令行和连接到 Thufur 的代理以虚拟机中已登录用户的身份运行程序。"
+msgstr "允许命令行和连接到 Thufur 的智能体以虚拟机中已登录用户的身份运行程序。"
 
 msgid "Read Only"
 msgstr "只读"
@@ -509,66 +515,63 @@ msgid "Read & Write"
 msgstr "读写"
 
 msgid "_Start"
-msgstr "启动"
+msgstr "启动(_S)"
 
 msgid "_Restore"
-msgstr "恢复"
+msgstr "恢复(_R)"
 
 msgid "_Discard Saved State…"
-msgstr "丢弃保存的状态…"
+msgstr "丢弃保存的状态(_D)…"
 
 msgid "_Open"
-msgstr "打开"
+msgstr "打开(_O)"
 
 msgid "_Pause"
-msgstr "暂停"
+msgstr "暂停(_P)"
 
 msgid "Res_ume"
-msgstr "继续"
+msgstr "继续(_U)"
 
 msgid "_Save State"
-msgstr "保存状态"
+msgstr "保存状态(_S)"
 
 msgid "Shut _Down"
-msgstr "关机"
+msgstr "关机(_D)"
 
 
 
 msgid "Settin_gs"
-msgstr "设置"
+msgstr "设置(_G)"
 
 msgid "Show in _Files"
-msgstr "在文件管理器中显示"
+msgstr "在文件管理器中显示(_F)"
 
 msgid "Dupl_icate"
-msgstr "创建副本"
+msgstr "创建副本(_I)"
 
 msgid "_Move to…"
-msgstr "移动到…"
-
-msgid "Move to _Trash"
-msgstr "移至回收站"
+msgstr "移动到(_M)…"
 
 msgid "Move to _Library"
-msgstr "移到资源库"
+msgstr "移到资源库(_L)"
 
 msgid "Remove from Li_brary"
-msgstr "从资源库中移除"
+msgstr "从资源库中移除(_B)"
 
 msgid "_New Disk…"
-msgstr "新建磁盘…"
+msgstr "新建磁盘(_N)…"
 
 msgid "_Import…"
-msgstr "导入…"
+msgstr "导入(_I)…"
 
 msgid "Change _Size…"
-msgstr "更改大小…"
+msgstr "更改大小(_S)…"
 
 msgid "Move _Up"
-msgstr "上移"
+msgstr "上移(_U)"
 
 msgid "Move _Down"
-msgstr "下移"
+msgstr "下移(_D)"
 
 msgid "New Disk ({size})"
 msgstr "新磁盘（{size}）"
@@ -594,10 +597,10 @@ msgid "Save the state or shut down running virtual machines."
 msgstr "保存状态或关闭正在运行的虚拟机。"
 
 msgid "Shut _Down and Quit"
-msgstr "关机并退出"
+msgstr "关机并退出(_D)"
 
 msgid "_Save State and Quit"
-msgstr "保存状态并退出"
+msgstr "保存状态并退出(_S)"
 
 msgid "Floppy Images"
 msgstr "软盘映像"
@@ -612,22 +615,22 @@ msgid "Insert Disc Image"
 msgstr "插入光盘映像"
 
 msgid "_Insert"
-msgstr "插入"
+msgstr "插入(_I)"
 
 msgid "_Insert Floppy Image…"
-msgstr "插入软盘映像…"
+msgstr "插入软盘映像(_I)…"
 
 msgid "_Insert Disc Image…"
-msgstr "插入光盘映像…"
+msgstr "插入光盘映像(_I)…"
 
 msgid "_Eject"
-msgstr "弹出"
+msgstr "弹出(_E)"
 
 msgid "_Floppy Drive"
-msgstr "软盘驱动器"
+msgstr "软盘驱动器(_F)"
 
 msgid "_Optical Drive"
-msgstr "光盘驱动器"
+msgstr "光盘驱动器(_O)"
 
 msgid "Press Ctrl+Alt+R to release the pointer"
 msgstr "按下 Ctrl+Alt+R 键释放指针"
@@ -636,10 +639,10 @@ msgid "Search logs…"
 msgstr "搜索日志…"
 
 msgid "_Export…"
-msgstr "导出…"
+msgstr "导出(_E)…"
 
 msgid "_Clear…"
-msgstr "清除…"
+msgstr "清除(_C)…"
 
 msgid "Logs"
 msgstr "日志"
@@ -660,7 +663,7 @@ msgid "Export Logs"
 msgstr "导出日志"
 
 msgid "_Export"
-msgstr "导出"
+msgstr "导出(_E)"
 
 msgid "Clear Logs?"
 msgstr "要清除日志吗？"
@@ -669,13 +672,13 @@ msgid "The records can’t be recovered."
 msgstr "日志清除后无法恢复。"
 
 msgid "_Clear"
-msgstr "清除"
+msgstr "清除(_C)"
 
 msgid "_Logs"
-msgstr "日志"
+msgstr "日志(_L)"
 
 msgid "Show _Logs"
-msgstr "显示日志"
+msgstr "显示日志(_L)"
 
 msgid "Start"
 msgstr "启动"
@@ -737,8 +740,8 @@ msgstr "控制是否允许外部智能体通过 MCP 使用 Thufur。"
 msgid "Connected Agents"
 msgstr "已连接的智能体"
 
-msgid "_Copy Setup Prompt"
-msgstr "拷贝设置提示"
+msgid "_Copy"
+msgstr "复制(_C)"
 
 msgid "Connect an Agent"
 msgstr "连接智能体"
@@ -747,34 +750,31 @@ msgid "Paste the setup prompt into your agent to connect it."
 msgstr "将设置提示粘贴到智能体中即可完成连接。"
 
 msgid "Copied"
-msgstr "已拷贝"
+msgstr "已复制"
 
 msgid "Intelligence"
 msgstr "智能"
 
 msgid "_Disconnect"
-msgstr "断开连接"
+msgstr "断开连接(_D)"
 
 msgid "_Preferences"
-msgstr "首选项"
+msgstr "首选项(_P)"
 
 msgid "_Enable"
-msgstr "启用"
+msgstr "启用(_E)"
 
 msgid "_Edit…"
-msgstr "编辑…"
+msgstr "编辑(_E)…"
 
 msgid "_File Sharing"
-msgstr "文件共享"
+msgstr "文件共享(_F)"
 
 msgid "This feature isn’t supported by the virtual machine’s operating system."
 msgstr "虚拟机的操作系统不支持此功能。"
 
-msgid "Install Thufur _Tools"
-msgstr "安装 Thufur 工具"
-
 msgid "Update Thufur _Tools"
-msgstr "更新 Thufur 工具"
+msgstr "更新 Thufur 工具(_T)"
 
 msgid "Install Thufur Tools?"
 msgstr "要安装 Thufur 工具吗？"
@@ -782,26 +782,23 @@ msgstr "要安装 Thufur 工具吗？"
 msgid "Thufur Tools work in Windows 8.1 or later and in Linux."
 msgstr "Thufur 工具适用于 Windows 8.1 或更高版本以及 Linux。"
 
-msgid "_Continue"
-msgstr "继续"
-
 msgid "Thufur Tools need to be updated"
 msgstr "Thufur 工具需要更新"
 
 msgid "_Power"
-msgstr "电源"
+msgstr "电源(_P)"
 
 msgid "_Fullscreen"
-msgstr "全屏"
+msgstr "全屏(_F)"
 
 msgid "_View"
-msgstr "视图"
+msgstr "视图(_V)"
 
 msgid "_Simulate"
-msgstr "模拟"
+msgstr "模拟(_S)"
 
 msgid "_Sensors…"
-msgstr "传感器…"
+msgstr "传感器(_S)…"
 
 msgid "Sensors"
 msgstr "传感器"
@@ -841,7 +838,7 @@ msgstr "旋转"
 
 msgctxt "sensors"
 msgid "_Reset"
-msgstr "还原"
+msgstr "还原(_R)"
 
 msgid "Volume Down"
 msgstr "调低音量"
@@ -862,16 +859,32 @@ msgid "Menu"
 msgstr "菜单"
 
 msgid "_Disks"
-msgstr "磁盘"
+msgstr "磁盘(_D)"
 
 msgid "Licenses"
 msgstr "许可证"
 
 msgid "_USB Devices"
-msgstr "USB 设备"
+msgstr "USB 设备(_U)"
 
 msgid "No USB Devices"
 msgstr "没有 USB 设备"
 
 msgid "USB Device {vendor}:{product}"
 msgstr "USB 设备 {vendor}:{product}"
+
+
+msgid "_Force Shut Down…"
+msgstr "强制关机(_F)…"
+
+msgid "_Reset…"
+msgstr "复位(_R)…"
+
+msgid "Move to _Trash…"
+msgstr "移至回收站(_T)…"
+
+msgid "Install Thufur _Tools…"
+msgstr "安装 Thufur 工具(_T)…"
+
+msgid "_Install"
+msgstr "安装(_I)"

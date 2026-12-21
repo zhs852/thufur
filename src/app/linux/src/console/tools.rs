@@ -61,7 +61,7 @@ impl Tools {
         }
         if view.state.tools.is_none() {
             self.menu.append(
-                Some(gettext("Install Thufur _Tools")),
+                Some(gettext("Install Thufur _Tools…")),
                 Some("tools.install"),
             );
         } else if model::tools_need_update(view) {
@@ -70,8 +70,6 @@ impl Tools {
         }
     }
 
-    /// Inserts the image once the user, told which systems the Tools work
-    /// in, continues.
     fn ask(self: &Rc<Self>) {
         let alert = adw::AlertDialog::new(
             Some(gettext("Install Thufur Tools?")),
@@ -80,12 +78,12 @@ impl Tools {
             )),
         );
         alert.add_response("cancel", gettext("_Cancel"));
-        alert.add_response("continue", gettext("_Continue"));
-        alert.set_response_appearance("continue", adw::ResponseAppearance::Suggested);
-        alert.set_default_response(Some("continue"));
+        alert.add_response("install", gettext("_Install"));
+        alert.set_response_appearance("install", adw::ResponseAppearance::Suggested);
+        alert.set_default_response(Some("install"));
         alert.set_close_response("cancel");
         let this = Rc::downgrade(self);
-        alert.connect_response(Some("continue"), move |_, _| {
+        alert.connect_response(Some("install"), move |_, _| {
             if let Some(this) = this.upgrade() {
                 this.insert();
             }

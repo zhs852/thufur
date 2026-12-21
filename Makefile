@@ -25,10 +25,10 @@ help:
 	    /^[a-z-]+:.*## / { printf "  make %-17s %s\n", $$1, $$2 }' Makefile
 
 ##@ Setup
-deps: ## Fetch the crates and build the pinned native dependencies
+deps: ## Fetch the crates and build the native dependencies
 	cargo fetch --locked
 	script/setup-native-deps
-firmware: ## Build the pinned UEFI and BIOS firmware in containers
+firmware: ## Build the firmware
 	script/build-firmware --jobs "$(JOBS)"
 	script/build-bios --jobs "$(JOBS)"
 
@@ -51,17 +51,17 @@ package-macos: ## Notarize the archived app and package it as a disk image
 	script/release dmg
 
 ##@ Linux
-install-linux: ## Build and install the Linux app under PREFIX, by default ~/.local
+install-linux: ## Build and install the Linux app
 	script/install-linux
-package-linux: ## Package the Linux app as RPM and Debian packages (LINUX_ARCH=amd64 for x86-64)
+package-linux: ## Package the Linux app as RPM and Debian packages
 	script/package-linux
 sign-linux: ## Sign the Linux packages with the release key
 	script/sign-linux
 
 ##@ Windows
-build-windows-cli: ## Build the thufur command for Windows on ARM64 and x64
+build-windows-cli: ## Build the thufur command for Windows
 	JOBS="$(JOBS)" script/build-windows-cli
-driver: ## Build the test-signed Windows drivers in a container
+driver: ## Build the test-signed Windows drivers
 	script/build-driver
 tools-image: ## Make the Thufur Tools image from the driver build
 	script/build-tools-image
@@ -86,7 +86,7 @@ check-format: ## Check the formatting and licenses
 check: export THUFUR_BACKEND = $(BACKEND)
 check: export THUFUR_METAL_CACHE_DIR = $(CURDIR)/.build/graphics-tests/pipeline-cache
 check: export THUFUR_METAL_SYNC_PIPELINES = 1
-check: metal ## Test the workspace and the device on Metal (CHECK_ARGS=--large-memory for full pools)
+check: metal ## Test the workspace and the device on Metal
 	cargo test --offline --locked --tests --workspace
 	cargo test --offline --locked --tests --release -p thufur-device-host -- --include-ignored
 	mkdir -p $(dir $(MEMORY_TEST))
@@ -98,7 +98,7 @@ check-metal: export MTL_DEBUG_LAYER = 1
 check-metal: check ## Run make check under Metal validation
 check-vulkan: ## Test the device on Vulkan on a Linux host
 	cargo test --locked --tests --release -p thufur-device-host --no-fail-fast -- --include-ignored --test-threads=1 $(CHECK_ARGS)
-check-vmm: ## Test the VMM, booting the firmware
+check-vmm: ## Test the VMM
 	cargo test --offline --locked --tests -p thufur-vmm -- --include-ignored
 check-manager: build-macos-cli ## Test the library, configuration and sessions
 	cargo test --offline --locked --tests -p thufur-manager -- --include-ignored

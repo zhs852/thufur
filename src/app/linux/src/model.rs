@@ -113,7 +113,7 @@ pub fn architecture(architecture: Architecture) -> &'static str {
     match architecture {
         Architecture::X86 => "x86",
         Architecture::X86_64 => "x86-64",
-        Architecture::Aarch64 => "ARM64",
+        Architecture::Aarch64 => "Arm64",
     }
 }
 
