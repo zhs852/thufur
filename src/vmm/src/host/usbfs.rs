@@ -7,8 +7,8 @@
 //! calls that wait, and another reaps their completions, so the guest waits
 //! on neither.
 use crate::device::usb::{
-    Setup, Speed,
-    passthrough::{Answer, Done, Failure, Gone, Host},
+    Packet, RUN, Run, Setup, Speed,
+    passthrough::{Answer, Done, Failure, Gone, Host, Moved},
 };
 use std::{
     collections::HashMap,
@@ -28,7 +28,7 @@ use std::{
     time::Duration,
 };
 
-/// `struct usbdevfs_urb` without its isochronous packets.
+/// `struct usbdevfs_urb` with room for the packets of an isochronous one.
 #[repr(C)]
 struct Urb {
     kind: u8,
@@ -43,9 +43,19 @@ struct Urb {
     error_count: i32,
     signal: u32,
     context: *mut c_void,
+    frames: [Frame; RUN],
 }
 
-const _: () = assert!(size_of::<Urb>() == 56);
+const _: () = assert!(mem::offset_of!(Urb, frames) == 56);
+
+/// `struct usbdevfs_iso_packet_desc`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    length: u32,
+    actual_length: u32,
+    status: u32,
+}
 
 /// `struct usbdevfs_ioctl`, which passes an ioctl to an interface's driver.
 #[repr(C)]
@@ -74,16 +84,22 @@ const CLEAR_HALT: libc::c_ulong = 0x8004_5515;
 const CONNECT: i32 = 0x5517;
 const DISCONNECT_CLAIM: libc::c_ulong = 0x8108_551b;
 const GET_SPEED: libc::c_ulong = 0x0000_551f;
+/// An isochronous URB right after the endpoint's last.
+const ISO_ASAP: u32 = 2;
+const ISOCHRONOUS: u8 = 0;
 const CONTROL: u8 = 2;
 const BULK: u8 = 3;
 /// How often the reaping thread looks for its stop.
 const STOP_POLL: Duration = Duration::from_millis(200);
 
+/// Takes a URB back with the bytes its transfer moved.
+type Finished = Box<dyn FnOnce(&Urb, Answer) + Send>;
+
 /// A URB the kernel has, with its buffer and whom to tell.
 struct Moving {
     urb: Urb,
     buffer: Vec<u8>,
-    done: Option<Done>,
+    done: Finished,
 }
 
 // SAFETY: the URB's pointers name its own buffer, which moves with it.
@@ -289,37 +305,48 @@ impl Shared {
         Ok(Vec::new())
     }
 
-    /// Gives the kernel a transfer of `buffer` on `endpoint`, telling `done`
-    /// from the reaping thread.
-    fn submit(&self, kind: u8, endpoint: u8, buffer: Vec<u8>, done: Done) {
+    /// Gives the kernel a transfer of `buffer` on `endpoint`, in `packets` if
+    /// it is isochronous, telling `done` from the reaping thread.
+    fn submit(&self, kind: u8, endpoint: u8, buffer: Vec<u8>, packets: &[Packet], done: Finished) {
+        let mut frames = [Frame::default(); RUN];
+        for (frame, packet) in frames.iter_mut().zip(packets) {
+            frame.length = packet.length as u32;
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut moving = Box::new(Moving {
             urb: Urb {
                 kind,
                 endpoint,
                 status: 0,
-                flags: 0,
+                flags: if kind == ISOCHRONOUS { ISO_ASAP } else { 0 },
                 buffer: ptr::null_mut(),
                 buffer_length: buffer.len() as i32,
                 actual_length: 0,
                 start_frame: 0,
-                packets: 0,
+                packets: packets.len() as i32,
                 error_count: 0,
                 signal: 0,
                 context: ptr::without_provenance_mut(id as usize),
+                frames,
             },
             buffer,
-            done: Some(done),
+            done,
         });
         moving.urb.buffer = moving.buffer.as_mut_ptr().cast();
         let urb: *mut Urb = &mut moving.urb;
         // The URB stays in the map, at its place on the heap, until reaped.
         self.moving.lock().unwrap().insert(id, moving);
-        if let Err(error) = ioctl(self, SUBMIT, urb)
-            && let Some(mut moving) = self.moving.lock().unwrap().remove(&id)
-            && let Some(done) = moving.done.take()
-        {
-            done(Err(failure(&error)));
+        if let Err(error) = ioctl(self, SUBMIT, urb) {
+            if kind == ISOCHRONOUS {
+                crate::report::warning(
+                    crate::report::Source::Vmm,
+                    format!("A USB device's isochronous transfer: {error}"),
+                );
+            }
+            let refused = self.moving.lock().unwrap().remove(&id);
+            if let Some(Moving { urb, done, .. }) = refused.map(|moving| *moving) {
+                done(&urb, Err(failure(&error)));
+            }
         }
     }
 
@@ -358,22 +385,23 @@ impl Shared {
         // SAFETY: the kernel returns a URB this process submitted, which the
         // map still holds.
         let id = unsafe { (*urb).context }.addr() as u64;
-        let Some(mut moving) = self.moving.lock().unwrap().remove(&id) else {
+        let Some(moving) = self.moving.lock().unwrap().remove(&id) else {
             return;
         };
-        let (status, length) = (moving.urb.status, moving.urb.actual_length.max(0) as usize);
-        let answer = match -status {
+        let Moving { urb, buffer, done } = *moving;
+        let length = urb.actual_length.max(0) as usize;
+        let answer = match -urb.status {
+            // The packets keep their places in the buffer.
+            0 if urb.kind == ISOCHRONOUS => Ok(buffer),
             0 => {
                 // A control transfer's buffer starts with its setup packet.
-                let start = if moving.urb.kind == CONTROL { 8 } else { 0 };
-                let end = (start + length).min(moving.buffer.len());
-                Ok(moving.buffer[start.min(end)..end].to_vec())
+                let start = if urb.kind == CONTROL { 8 } else { 0 };
+                let end = (start + length).min(buffer.len());
+                Ok(buffer[start.min(end)..end].to_vec())
             }
             errno => Err(failure(&io::Error::from_raw_os_error(errno))),
         };
-        if let Some(done) = moving.done.take() {
-            done(answer);
-        }
+        done(&urb, answer);
     }
 
     /// Tells the watcher the device left and fails the transfers left.
@@ -387,10 +415,9 @@ impl Shared {
             gone();
         }
         let moving = mem::take(&mut *self.moving.lock().unwrap());
-        for (_, mut moving) in moving {
-            if let Some(done) = moving.done.take() {
-                done(Err(Failure::Gone));
-            }
+        for (_, moving) in moving {
+            let Moving { urb, done, .. } = *moving;
+            done(&urb, Err(Failure::Gone));
         }
     }
 }
@@ -412,13 +439,33 @@ impl Host for Accessory {
             let mut data = data;
             data.resize(usize::from(setup.length), 0);
             buffer.extend_from_slice(&data);
-            shared.submit(CONTROL, 0, buffer, done);
+            shared.submit(CONTROL, 0, buffer, &[], Box::new(|_, answer| done(answer)));
         });
     }
 
     /// usbfs turns a bulk URB on an interrupt endpoint into an interrupt one.
     fn transfer(&self, address: u8, data: Vec<u8>, done: Done) {
-        self.run(move |shared| shared.submit(BULK, address, data, done));
+        self.run(move |shared| {
+            shared.submit(BULK, address, data, &[], Box::new(|_, answer| done(answer)));
+        });
+    }
+
+    fn queue(&self, address: u8, run: Run, moved: Moved) {
+        self.run(move |shared| {
+            let Run { data, mut packets } = run;
+            let sent = packets.clone();
+            let done = Box::new(move |urb: &Urb, answer: Answer| {
+                let Ok(data) = answer else {
+                    return;
+                };
+                for (packet, frame) in packets.iter_mut().zip(&urb.frames) {
+                    let length = (frame.actual_length as usize).min(packet.length);
+                    packet.moved = (frame.status == 0).then_some(length);
+                }
+                moved(Run { data, packets });
+            });
+            shared.submit(ISOCHRONOUS, address, data, &sent, done);
+        });
     }
 
     fn configure(&self, value: u8, done: Done) {

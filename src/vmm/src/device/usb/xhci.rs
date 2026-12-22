@@ -1,19 +1,19 @@
-//! The xHCI 1.0 controller: four USB 2.0 ports and
-//! four USB 3.0 ports, 32 device slots, 32-byte contexts, one interrupter
-//! on INTx and no streams or isochronous transfers. Doorbells run their
-//! ring on the ringing thread as far as the device answers at once. A TD
-//! the device leaves pending stays at the head of its ring until the device
-//! wakes the controller, which runs the device's rings again, or, for bulk
-//! IN, until a bulk OUT transfer to the device completes; stopping the
-//! endpoint gives the TD back and cancels it at the device. While events
-//! wait for room in the event ring, no command or TD runs, until the
-//! driver moves its dequeue pointer.
+//! The xHCI 1.0 controller: four USB 2.0 ports and four USB 3.0 ports, 32
+//! device slots, 32-byte contexts, one interrupter on INTx and no streams.
+//! Doorbells run their ring on the ringing thread as far as the device
+//! answers at once. A TD the device leaves pending stays at the head of its
+//! ring until the device wakes the controller, which runs the device's rings
+//! again, or, for bulk IN, until a bulk OUT transfer to the device completes;
+//! stopping the endpoint gives the TD back and cancels it at the device. An
+//! isochronous endpoint's device instead takes every TD the driver queued, a
+//! packet each, and sets their pace. While events wait for room in the event
+//! ring, no command or TD runs, until the driver moves its dequeue pointer.
 mod ring;
 
 use crate::device::{
     pci::{self, Bar, Context, Dma, Identity, Link, PciDevice},
     reply,
-    usb::{IN, Reply, Setup, Speed, UsbDevice},
+    usb::{IN, Packet, RUN, Reply, Run, Setup, Speed, UsbDevice},
     value,
 };
 use crate::{
@@ -24,10 +24,11 @@ use crate::{
     snapshot::Snapshot,
     tree::{Section, Snap},
 };
-use ring::{EventRing, Ring, Trb};
+use ring::{EventRing, Ring, Td, Trb};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
+    mem,
     sync::{Arc, Mutex, Weak},
 };
 
@@ -48,6 +49,10 @@ const ENDPOINTS: usize = 31;
 /// queues, so only a ring that links back into itself reaches these.
 const COMMAND_LIMIT: usize = 256;
 const TRANSFER_LIMIT: usize = 256;
+/// The most isochronous TDs a device takes ahead on one endpoint.
+const PACKET_LIMIT: usize = 1024;
+/// The most bytes a service interval moves, at SuperSpeed.
+const PACKET_SIZE: usize = 48 * 1024;
 
 const OPERATIONAL: u64 = 0x40;
 const PORT_REGISTERS: u64 = OPERATIONAL + 0x400;
@@ -150,6 +155,10 @@ struct Slot {
     /// The root hub port, 1-based. Zero until addressed or after unplug.
     port: u8,
     endpoints: [Endpoint; ENDPOINTS],
+    /// The TDs the device took on isochronous endpoints, by context index,
+    /// each with the ring after it. A restored endpoint gives them again.
+    #[serde(skip)]
+    taken: BTreeMap<usize, VecDeque<(Td, Ring)>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -244,6 +253,12 @@ fn endpoint_address(dci: usize) -> u8 {
         _ if dci % 2 == 1 => IN | number,
         _ => number,
     }
+}
+
+/// The room of a TD's data TRBs.
+fn data_length(td: &[(u64, Trb)]) -> usize {
+    let data = td.iter().filter(|(_, trb)| trb.has_data());
+    data.map(|(_, trb)| trb.length()).sum()
 }
 
 impl Xhci {
@@ -452,7 +467,7 @@ impl Xhci {
             }
             _ if !slot_ok => SLOT_NOT_ENABLED,
             ring::DISABLE_SLOT => {
-                self.cancel(&state.slots[id], 1..=ENDPOINTS);
+                self.cancel(&mut state.slots[id], 1..=ENDPOINTS);
                 state.slots[id] = Slot::default();
                 SUCCESS
             }
@@ -467,6 +482,7 @@ impl Xhci {
                 for endpoint in &mut slot.endpoints[1..] {
                     *endpoint = Endpoint::default();
                 }
+                slot.taken.clear();
                 let slot = slot.clone();
                 for dci in 2..=ENDPOINTS {
                     self.store_endpoint(&slot, dci);
@@ -563,8 +579,8 @@ impl Xhci {
                 None => return TRB_ERROR,
             }
         };
-        let dropped = (2..=ENDPOINTS).filter(|dci| control[0] & 1 << dci != 0);
-        self.cancel(slot, dropped);
+        let named = control[0] | control[1];
+        self.cancel(slot, (2..=ENDPOINTS).filter(|dci| named & 1 << dci != 0));
         for dci in 2..=ENDPOINTS {
             if control[0] & 1 << dci != 0 {
                 slot.endpoints[dci - 1] = Endpoint::default();
@@ -647,7 +663,7 @@ impl Xhci {
             (ring::STOP_ENDPOINT, EndpointState::Running) => {
                 // A TD the device has not answered is given back untouched.
                 if let Some((td, _)) = self.next_td(&endpoint) {
-                    self.cancel(&state.slots[id], [dci]);
+                    self.cancel(&mut state.slots[id], [dci]);
                     self.transfer_event(state, id, dci, td[0].0, STOPPED_LENGTH_INVALID, 0, false);
                 }
                 endpoint.ring
@@ -667,7 +683,7 @@ impl Xhci {
 
     /// The TD at the head of an endpoint's ring, a whole control transfer
     /// on a control endpoint, and the ring after it.
-    fn next_td(&self, endpoint: &Endpoint) -> Option<(Vec<(u64, Trb)>, Ring)> {
+    fn next_td(&self, endpoint: &Endpoint) -> Option<(Td, Ring)> {
         if endpoint.kind == 4 {
             endpoint.ring.transfer(&self.memory)
         } else {
@@ -677,11 +693,12 @@ impl Xhci {
 
     /// Cancels at the slot's device whatever its running endpoints `dcis`
     /// left pending.
-    fn cancel(&self, slot: &Slot, dcis: impl IntoIterator<Item = usize>) {
+    fn cancel(&self, slot: &mut Slot, dcis: impl IntoIterator<Item = usize>) {
         let Some(device) = self.device(slot) else {
             return;
         };
         for dci in dcis {
+            slot.taken.remove(&dci);
             if slot.endpoints[dci - 1].state == EndpointState::Running {
                 device.cancel(endpoint_address(dci));
             }
@@ -707,36 +724,42 @@ impl Xhci {
         );
     }
 
-    /// Reports a finished TD that moved `moved` bytes through its data TRBs.
+    /// Reports a finished TD that moved `moved` bytes through its data TRBs,
+    /// or whose packet the bus lost.
     fn complete(
         &self,
         state: &mut State,
         slot: usize,
         dci: usize,
         td: &[(u64, Trb)],
-        moved: usize,
+        moved: Option<usize>,
     ) {
-        let (mut left, mut accumulated) = (moved, 0);
+        let code = |short| match moved {
+            None => TRANSACTION_ERROR,
+            Some(_) if short => SHORT_PACKET,
+            Some(_) => SUCCESS,
+        };
+        let (mut left, mut accumulated) = (moved.unwrap_or(0), 0);
         let (mut short, mut reported) = (false, false);
         for &(address, trb) in td {
             match trb.kind() {
-                ring::NORMAL | ring::DATA => {
+                _ if trb.has_data() => {
                     let chunk = trb.length().min(left);
                     left -= chunk;
                     accumulated += chunk;
                     let residual = trb.length() - chunk;
-                    let first_short = residual > 0 && !short;
+                    let first_short = residual > 0 && !short && moved.is_some();
                     short |= residual > 0;
                     let wanted = trb.flag(ring::IOC) || first_short && trb.flag(ring::ISP);
                     if wanted && !reported {
-                        let code = if short { SHORT_PACKET } else { SUCCESS };
+                        let code = code(short);
                         self.transfer_event(state, slot, dci, address, code, residual, false);
                         reported |= short;
                     }
                 }
                 ring::EVENT_DATA => {
                     if trb.flag(ring::IOC) {
-                        let code = if short { SHORT_PACKET } else { SUCCESS };
+                        let code = code(short);
                         self.transfer_event(
                             state,
                             slot,
@@ -762,7 +785,7 @@ impl Xhci {
     fn move_data(&self, td: &[(u64, Trb)], data: &mut [u8], to_guest: bool) -> bool {
         let mut at = 0;
         for (_, trb) in td {
-            if !matches!(trb.kind(), ring::NORMAL | ring::DATA) || at == data.len() {
+            if !trb.has_data() || at == data.len() {
                 continue;
             }
             let count = trb.length().min(data.len() - at);
@@ -834,6 +857,10 @@ impl Xhci {
         let Some(device) = self.device(&state.slots[id]) else {
             return;
         };
+        if matches!(state.slots[id].endpoints[dci - 1].kind, 1 | 5) {
+            self.run_isochronous(state, id, dci, &*device);
+            return;
+        }
         for _ in 0..TRANSFER_LIMIT {
             if state.command & CMD_RUN == 0 || !state.interrupter.waiting.is_empty() {
                 return;
@@ -845,12 +872,9 @@ impl Xhci {
             let Some((td, next)) = self.next_td(&endpoint) else {
                 return;
             };
-            let total: usize = td
-                .iter()
-                .filter(|(_, trb)| matches!(trb.kind(), ring::NORMAL | ring::DATA))
-                .map(|(_, trb)| trb.length())
-                .sum();
+            let total = data_length(&td);
             let moved = match endpoint.kind {
+                _ if td[0].1.kind() == ring::NO_OP => 0,
                 4 => {
                     let (address, setup) = td[0];
                     if setup.kind() != ring::SETUP || !setup.flag(ring::IDT) {
@@ -897,12 +921,10 @@ impl Xhci {
                     }
                     moved
                 }
-                // No controller here carries isochronous transfers; their
-                // TDs wait.
                 _ => return,
             };
             state.slots[id].endpoints[dci - 1].ring = next;
-            self.complete(state, id, dci, &td, moved);
+            self.complete(state, id, dci, &td, Some(moved));
             // What the device took may give its waiting bulk IN TDs data.
             if endpoint.kind == 2 {
                 for other in 2..=ENDPOINTS {
@@ -913,6 +935,76 @@ impl Xhci {
                 }
             }
         }
+    }
+
+    /// Reports the packets the device of an isochronous endpoint is done with
+    /// and gives it the TDs the driver queued since.
+    fn run_isochronous(&self, state: &mut State, id: usize, dci: usize, device: &dyn UsbDevice) {
+        if state.command & CMD_RUN == 0
+            || state.slots[id].endpoints[dci - 1].state != EndpointState::Running
+        {
+            return;
+        }
+        let address = endpoint_address(dci);
+        let input = address & IN != 0;
+        let mut taken = state.slots[id].taken.remove(&dci).unwrap_or_default();
+        while state.interrupter.waiting.is_empty()
+            && let Some(mut run) = device.finished(address)
+        {
+            let mut rooms = run.data.as_mut_slice();
+            for packet in run.packets {
+                let Some((td, next)) = taken.pop_front() else {
+                    break;
+                };
+                let (room, rest) = rooms.split_at_mut(packet.length);
+                rooms = rest;
+                let moved = packet
+                    .moved
+                    .filter(|&moved| !input || self.move_data(&td, &mut room[..moved], true));
+                state.slots[id].endpoints[dci - 1].ring = next;
+                self.complete(state, id, dci, &td, moved);
+            }
+        }
+        let mut run = Run::default();
+        for _ in taken.len()..PACKET_LIMIT {
+            let endpoint = &mut state.slots[id].endpoints[dci - 1];
+            let ring = taken.back().map_or(endpoint.ring, |&(_, ring)| ring);
+            let Some((td, next)) = ring.td(&self.memory) else {
+                break;
+            };
+            let (start, length) = (run.data.len(), data_length(&td));
+            let valid = td[0].1.kind() == ring::ISOCH && length <= PACKET_SIZE;
+            if valid {
+                run.data.resize(start + length, 0);
+            }
+            if valid && (input || self.move_data(&td, &mut run.data[start..], false)) {
+                run.packets.push(Packet {
+                    length,
+                    moved: None,
+                });
+                taken.push_back((td, next));
+                if run.packets.len() == RUN {
+                    device.queue(address, mem::take(&mut run));
+                }
+                continue;
+            }
+            run.data.truncate(start);
+            // Any other TD waits for its turn at the head of the ring.
+            if !taken.is_empty() {
+                break;
+            }
+            let (at, trb) = td[0];
+            if trb.kind() != ring::NO_OP {
+                self.halt(state, id, dci, at, TRB_ERROR);
+                return;
+            }
+            endpoint.ring = next;
+            self.complete(state, id, dci, &td, Some(0));
+        }
+        if !run.packets.is_empty() {
+            device.queue(address, run);
+        }
+        state.slots[id].taken.insert(dci, taken);
     }
 
     /// Runs the rings of the device on `port` (0-based) again, for the
@@ -930,9 +1022,7 @@ impl Xhci {
             }
             for dci in 1..=ENDPOINTS {
                 let endpoint = &state.slots[id].endpoints[dci - 1];
-                if matches!(endpoint.kind, 2..=4 | 6 | 7)
-                    && endpoint.state == EndpointState::Running
-                {
+                if endpoint.state == EndpointState::Running {
                     self.run_endpoint(state, id, dci);
                 }
             }

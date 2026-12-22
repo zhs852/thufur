@@ -14,15 +14,16 @@ use std::{
 };
 use thufur_platform::LocalListener;
 use thufur_vmm::{
+    bus::Bus,
     clock::Clock,
     device::{
         pci::PciDevice,
         usb::{
-            IN, Ports, Reply, Setup, Speed, UsbDevice, Wake,
+            IN, Ports, Reply, Run, Setup, Speed, UsbDevice, Wake,
             carrier::{self, Carrier},
             ehci::{self, Ehci},
             hid::Tablet,
-            passthrough::{self, Done, Failure, Gone, Host, Hub, Passthrough},
+            passthrough::{self, Done, Failure, Gone, Host, Hub, Moved, Passthrough},
             uhci::{self, Uhci},
             xhci::{self, Xhci},
         },
@@ -362,6 +363,13 @@ fn trb(ram: &Memory, at: u64, parameter: u64, status: u32, control: u32) {
     ram.write_obj(control | 1, GuestAddress(at + 12)).unwrap();
 }
 
+/// Writes an xHCI register, a pointer whole.
+fn xhci_write(mmio: &Arc<Bus>, offset: u64, value: u64) {
+    let wide = matches!(offset, 0x58 | 0x70 | 0x1030 | 0x1038);
+    let bytes = &value.to_le_bytes()[..if wide { 8 } else { 4 }];
+    assert!(mmio.view().write(MMIO + offset, bytes));
+}
+
 /// The tablet answering control requests only once released, as a host
 /// device does.
 #[derive(Default)]
@@ -436,14 +444,7 @@ fn xhci_runs_freebsd_control_transfers_again() {
         endpoint: _endpoint,
         ..
     } = attach::<Xhci>(&ram, &clock, devices);
-    let write = |offset: u64, value: u64| {
-        let wide = matches!(offset, 0x58 | 0x70 | 0x1030 | 0x1038);
-        let bytes = value.to_le_bytes();
-        assert!(
-            mmio.view()
-                .write(MMIO + offset, &bytes[..if wide { 8 } else { 4 }])
-        );
-    };
+    let write = |offset, value| xhci_write(&mmio, offset, value);
     // Transfer events: completion code, then endpoint.
     let transfers = || {
         (0..64)
@@ -563,14 +564,7 @@ fn xhci_commands_wait_for_room_in_the_event_ring() {
     let ram = memory::new(&[(0, 0x10000)]).unwrap();
     let clock = Arc::new(Clock::paused_at(0));
     let Attached { mmio, .. } = attach::<Xhci>(&ram, &clock, Default::default());
-    let write = |offset: u64, value: u64| {
-        let wide = matches!(offset, 0x58 | 0x1030 | 0x1038);
-        let bytes = value.to_le_bytes();
-        assert!(
-            mmio.view()
-                .write(MMIO + offset, &bytes[..if wide { 8 } else { 4 }])
-        );
-    };
+    let write = |offset, value| xhci_write(&mmio, offset, value);
     // Each slot of the four-entry event ring: its cycle bit and command.
     let events = || {
         (0..4)
@@ -620,14 +614,7 @@ fn xhci_runs_a_bounded_number_of_commands_a_doorbell() {
     let ram = memory::new(&[(0, 0x10000)]).unwrap();
     let clock = Arc::new(Clock::paused_at(0));
     let Attached { mmio, .. } = attach::<Xhci>(&ram, &clock, Default::default());
-    let write = |offset: u64, value: u64| {
-        let wide = matches!(offset, 0x58 | 0x1030 | 0x1038);
-        let bytes = value.to_le_bytes();
-        assert!(
-            mmio.view()
-                .write(MMIO + offset, &bytes[..if wide { 8 } else { 4 }])
-        );
-    };
+    let write = |offset, value| xhci_write(&mmio, offset, value);
     let completions = || {
         (0..SIZE)
             .filter(|index| {
@@ -799,6 +786,7 @@ fn the_carrier_moves_bytes_and_returns_on_each_connection() {
 struct FakeHost {
     speed: Speed,
     started: Mutex<Vec<(String, Done)>>,
+    runs: Mutex<Vec<(u8, Run, Moved)>>,
     aborted: Mutex<Vec<u8>>,
     watched: Mutex<Option<Gone>>,
 }
@@ -808,6 +796,7 @@ impl FakeHost {
         Self {
             speed,
             started: Mutex::default(),
+            runs: Mutex::default(),
             aborted: Mutex::default(),
             watched: Mutex::default(),
         }
@@ -852,6 +841,10 @@ impl Host for FakeHost {
 
     fn transfer(&self, address: u8, data: Vec<u8>, done: Done) {
         self.start(format!("transfer {address:#x} {}", data.len()), done);
+    }
+
+    fn queue(&self, address: u8, run: Run, moved: Moved) {
+        self.runs.lock().unwrap().push((address, run, moved));
     }
 
     fn configure(&self, value: u8, done: Done) {
@@ -977,6 +970,132 @@ fn a_host_device_passes_through_and_leaves() {
     let portsc = u32::from_le_bytes(portsc);
     // Not connected, connect status changed.
     assert_eq!((portsc & 1, portsc >> 17 & 1), (0, 1));
+}
+
+/// The host gets an isochronous endpoint's packets as the driver queues
+/// them, before it answered the ones before, and the driver sees each packet
+/// complete in order: whole, short, or lost without halting the endpoint. A
+/// stopped endpoint takes its packets back.
+#[test]
+fn isochronous_packets_run_ahead_and_complete_in_order() {
+    const DCBAA: u64 = 0x1000;
+    const OUTPUT: u64 = 0x2000;
+    const INPUT: u64 = 0x3000;
+    const COMMANDS: u64 = 0x4000;
+    const SEGMENTS: u64 = 0x5000;
+    const EVENTS: u64 = 0x6000;
+    const RINGS: [u64; 2] = [0x7000, 0x8000];
+    const DATA: u64 = 0x9000;
+    const ISOCH: u32 = 5 << 10 | 1 << 31;
+    const IOC: u32 = 1 << 5;
+    let ram = memory::new(&[(0, 0x20000)]).unwrap();
+    let clock = Arc::new(Clock::paused_at(0));
+    let (host, device, _) = host_device(Speed::High);
+    let mut devices: [Option<Arc<dyn UsbDevice>>; xhci::PORTS] = Default::default();
+    devices[0] = Some(Arc::clone(&device) as _);
+    let Attached {
+        device: _xhci,
+        mmio,
+        endpoint: _endpoint,
+        ..
+    } = attach::<Xhci>(&ram, &clock, devices);
+    let write = |offset, value| xhci_write(&mmio, offset, value);
+    let events = |from: usize| {
+        (from..64)
+            .map(|index| GuestAddress(EVENTS + 16 * index as u64))
+            .map(|at| ram.read_obj::<[u32; 4]>(at).unwrap())
+            .take_while(|event| event[3] & 1 != 0)
+            // TRB address, completion code, bytes left, endpoint.
+            .map(|[address, _, status, control]| {
+                let left = status & 0xff_ffff;
+                (u64::from(address), status >> 24, left, control >> 16 & 0x1f)
+            })
+            .collect::<Vec<_>>()
+    };
+    write(0x78, 1);
+    write(0x70, DCBAA);
+    write(0x58, COMMANDS | 1);
+    ram.write_obj([EVENTS, 64], GuestAddress(SEGMENTS)).unwrap();
+    write(0x1028, 1);
+    write(0x1030, SEGMENTS);
+    write(0x1038, EVENTS);
+    ram.write_obj(OUTPUT, GuestAddress(DCBAA + 8)).unwrap();
+    // The default pipe, then the isochronous endpoints 1 OUT and 1 IN.
+    ram.write_obj(1u32 << 16, GuestAddress(INPUT + 0x24))
+        .unwrap();
+    for (index, kind, ring) in [(1, 4, 0xa000), (2, 1, RINGS[0]), (3, 5, RINGS[1])] {
+        let context = [0, kind << 3, ring as u32 | 1, 0];
+        ram.write_obj(context, GuestAddress(INPUT + 0x20 * (index + 1)))
+            .unwrap();
+    }
+    let command = |index: u64, parameter: u64, control: u32| {
+        trb(&ram, COMMANDS + 16 * index, parameter, 0, control);
+        write(0x2000, 0);
+    };
+    let contexts = |added: u32| ram.write_obj([0, added], GuestAddress(INPUT)).unwrap();
+    write(0x40, 1);
+    write(0x440, 1 << 4 | 1 << 9);
+    let configure = Setup::from_bytes(SET_CONFIGURATION);
+    device.control(&configure, &mut []);
+    host.answer("configure 1", Ok(Vec::new()));
+    assert_eq!(device.control(&configure, &mut []), Reply::Done(0));
+    command(0, 0, 9 << 10);
+    contexts(0b11);
+    command(1, INPUT, 11 << 10 | 1 << 24);
+    contexts(0b1100);
+    command(2, INPUT, 12 << 10 | 1 << 24);
+    let seen = events(0).len();
+
+    // An OUT packet in two parts, then one more, reach the host at once.
+    ram.write_slice(b"abcdef", GuestAddress(DATA)).unwrap();
+    let [out, input] = RINGS;
+    trb(&ram, out, DATA, 2, ISOCH | 1 << 4);
+    trb(&ram, out + 0x10, DATA + 2, 1, 1 << 10 | IOC);
+    trb(&ram, out + 0x20, DATA + 3, 3, ISOCH | IOC);
+    write(0x2004, 2);
+    let (address, mut run, moved) = host.runs.lock().unwrap().pop().unwrap();
+    let lengths: Vec<_> = run.packets.iter().map(|packet| packet.length).collect();
+    assert_eq!(
+        (address, &run.data[..], &lengths[..]),
+        (1, &b"abcdef"[..], &[3, 3][..])
+    );
+    for packet in &mut run.packets {
+        packet.moved = Some(3);
+    }
+    moved(run);
+    let done = [(out + 0x10, 1, 0, 2), (out + 0x20, 1, 0, 2)];
+    assert_eq!(events(seen), done);
+
+    // The second IN run starts while the host has the first.
+    trb(&ram, input, DATA, 8, ISOCH | IOC);
+    trb(&ram, input + 0x10, DATA + 8, 8, ISOCH | IOC);
+    write(0x2004, 3);
+    trb(&ram, input + 0x20, DATA + 16, 8, ISOCH | IOC);
+    write(0x2004, 3);
+    let mut runs = std::mem::take(&mut *host.runs.lock().unwrap());
+    assert_eq!(runs.len(), 2);
+    let (_, last, last_moved) = runs.pop().unwrap();
+    let (address, mut run, moved) = runs.pop().unwrap();
+    assert_eq!(
+        (address, run.packets.len(), last.packets.len()),
+        (IN | 1, 2, 1)
+    );
+    run.data[8..11].copy_from_slice(b"xyz");
+    run.packets[1].moved = Some(3);
+    moved(run);
+    let done = [(input, 4, 8, 3), (input + 0x10, 13, 5, 3)];
+    assert_eq!(events(seen + 2), done);
+    let mut data = [0; 11];
+    ram.read_slice(&mut data, GuestAddress(DATA)).unwrap();
+    assert_eq!(&data, b"abcdef\0\0xyz");
+
+    // Stopping the endpoint gives the last one back; its late answer goes
+    // nowhere.
+    command(3, 0, 15 << 10 | 1 << 24 | 3 << 16);
+    assert_eq!(*host.aborted.lock().unwrap(), [IN | 1]);
+    last_moved(last);
+    let events = events(seen + 4);
+    assert_eq!((events.len(), events[0]), (2, (input + 0x20, 27, 0, 3)));
 }
 
 /// A passthrough device on its own fake host, and whether it said it left.

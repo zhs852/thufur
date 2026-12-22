@@ -10,8 +10,10 @@ pub const NORMAL: u32 = 1;
 pub const SETUP: u32 = 2;
 pub const DATA: u32 = 3;
 const STATUS: u32 = 4;
+pub const ISOCH: u32 = 5;
 const LINK: u32 = 6;
 pub const EVENT_DATA: u32 = 7;
+pub const NO_OP: u32 = 8;
 pub const ENABLE_SLOT: u32 = 9;
 pub const DISABLE_SLOT: u32 = 10;
 pub const ADDRESS_DEVICE: u32 = 11;
@@ -47,6 +49,9 @@ pub struct Trb {
     pub control: u32,
 }
 
+/// A TD's TRBs with their addresses.
+pub type Td = Vec<(u64, Trb)>;
+
 impl Trb {
     pub fn new(kind: u32, parameter: u64, status: u32, control: u32) -> Self {
         Self {
@@ -66,6 +71,11 @@ impl Trb {
 
     pub fn length(&self) -> usize {
         (self.status & 0x1_ffff) as usize
+    }
+
+    /// Whether it names a buffer of its TD's data.
+    pub fn has_data(&self) -> bool {
+        matches!(self.kind(), NORMAL | DATA | ISOCH)
     }
 
     fn read(memory: &Dma, address: u64) -> Option<Self> {
@@ -142,7 +152,7 @@ impl Ring {
     /// controller leaves them behind on finishing it: FreeBSD ends each
     /// transfer with a Link TRB back to its ring, which it points elsewhere
     /// when it queues the same transfer again.
-    pub fn td(&self, memory: &Dma) -> Option<(Vec<(u64, Trb)>, Ring)> {
+    pub fn td(&self, memory: &Dma) -> Option<(Td, Ring)> {
         let mut ring = *self;
         let mut trbs = Vec::new();
         while trbs.len() < LIMIT {
@@ -158,7 +168,7 @@ impl Ring {
 
     /// The next whole control transfer: its Setup, Data and Status stage
     /// TDs, which the chain flag does not join.
-    pub fn transfer(&self, memory: &Dma) -> Option<(Vec<(u64, Trb)>, Ring)> {
+    pub fn transfer(&self, memory: &Dma) -> Option<(Td, Ring)> {
         let (mut trbs, mut ring) = self.td(memory)?;
         while trbs.len() < LIMIT {
             if trbs[0].1.kind() != SETUP || trbs.iter().any(|(_, trb)| trb.kind() == STATUS) {

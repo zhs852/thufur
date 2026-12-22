@@ -3,15 +3,15 @@
 //! the rest of the device sees interfaces by number and endpoints by
 //! address. Only the device's run-loop thread uses them.
 use super::{
-    SUCCESS, UNDERRUN, failure,
+    NOT_READY, SUCCESS, UNDERRUN, failure,
     iokit::{
         IOCreatePlugInInterfaceForService, IOIteratorNext, IOObjectConformsTo, IOObjectRelease,
         IORegistryEntryGetChildIterator, IOReturn, IoObject,
     },
 };
 use crate::device::usb::{
-    IN,
-    passthrough::{Answer, Done, Failure},
+    IN, Packet, Run,
+    passthrough::{Answer, Done, Failure, Moved},
 };
 use objc2_core_foundation::{
     CFRetained, CFRunLoop, CFRunLoopSource, CFUUID, CFUUIDBytes, kCFRunLoopDefaultMode,
@@ -48,6 +48,26 @@ pub(super) struct PlugInVtbl {
 }
 
 type Completion = unsafe extern "C" fn(*mut c_void, IOReturn, *mut c_void);
+
+/// Starts packets on a pipe from a bus frame, or 0 for the next free one.
+type StartIsochronous = unsafe extern "C" fn(
+    *mut c_void,
+    u8,
+    *mut c_void,
+    u64,
+    u32,
+    *mut Frame,
+    Completion,
+    *mut c_void,
+) -> IOReturn;
+
+/// `IOUSBIsocFrame`.
+#[repr(C)]
+struct Frame {
+    status: IOReturn,
+    requested: u16,
+    moved: u16,
+}
 
 /// `IOUSBInterfaceInterface942` up to the last call used, other entries
 /// kept as their pointers.
@@ -97,7 +117,9 @@ struct InterfaceVtbl {
         Completion,
         *mut c_void,
     ) -> IOReturn,
-    _isochronous_to_seize: [usize; 10],
+    read_isochronous: StartIsochronous,
+    write_isochronous: StartIsochronous,
+    _control_timeout_to_seize: [usize; 8],
     clear_pipe_stall_both_ends: unsafe extern "C" fn(*mut c_void, u8) -> IOReturn,
 }
 
@@ -280,6 +302,47 @@ impl Interface {
         }
     }
 
+    /// Starts `run` on the isochronous `pipe`, right after the runs before it.
+    fn queue(&self, pipe: u8, address: u8, run: Run, done: Moved) {
+        let vtable = self.vtable();
+        let start = if address & IN != 0 {
+            vtable.read_isochronous
+        } else {
+            vtable.write_isochronous
+        };
+        let frames = run.packets.iter().map(|packet| Frame {
+            status: NOT_READY,
+            requested: packet.length as u16,
+            moved: 0,
+        });
+        let frames: Vec<_> = frames.collect();
+        let count = frames.len() as u32;
+        let moving = Box::into_raw(Box::new(MovingRun { run, frames, done }));
+        // SAFETY: the buffer and the frames live in `moving` until its
+        // completion takes it back; a refused run gives it back now.
+        unsafe {
+            let buffer = (*moving).run.data.as_mut_ptr().cast();
+            let frames = (*moving).frames.as_mut_ptr();
+            let status = start(
+                self.this(),
+                pipe,
+                buffer,
+                0,
+                count,
+                frames,
+                run_moved,
+                moving.cast(),
+            );
+            if status != SUCCESS {
+                drop(Box::from_raw(moving));
+                crate::report::warning(
+                    crate::report::Source::Vmm,
+                    format!("A USB device's isochronous transfer: {status:#x}"),
+                );
+            }
+        }
+    }
+
     /// Clears the halt of `pipe` at both ends.
     fn clear_halt(&self, pipe: u8) -> Answer {
         // SAFETY: a call on the live interface.
@@ -326,6 +389,28 @@ unsafe extern "C" fn moved(refcon: *mut c_void, status: IOReturn, length: *mut c
         }
         status => Err(failure(status)),
     });
+}
+
+/// An isochronous run IOUSBLib moves, as [`Moving`].
+struct MovingRun {
+    run: Run,
+    frames: Vec<Frame>,
+    done: Moved,
+}
+
+unsafe extern "C" fn run_moved(refcon: *mut c_void, _: IOReturn, _: *mut c_void) {
+    // SAFETY: `refcon` is the `MovingRun` the run started with, which
+    // IOUSBLib hands back once.
+    let MovingRun {
+        mut run,
+        frames,
+        done,
+    } = *unsafe { Box::from_raw(refcon.cast::<MovingRun>()) };
+    for (Packet { length, moved }, frame) in run.packets.iter_mut().zip(frames) {
+        let whole = matches!(frame.status, SUCCESS | UNDERRUN);
+        *moved = whole.then_some(usize::from(frame.moved).min(*length));
+    }
+    done(run);
 }
 
 /// The interface services of `device`'s configuration, once there are
@@ -411,6 +496,12 @@ impl Interfaces {
         match self.pipe(address) {
             Some((interface, pipe)) => interface.start(pipe, address, data, done),
             None => done(Err(Failure::Stall)),
+        }
+    }
+
+    pub(super) fn queue(&self, address: u8, run: Run, done: Moved) {
+        if let Some((interface, pipe)) = self.pipe(address) {
+            interface.queue(pipe, address, run, done);
         }
     }
 

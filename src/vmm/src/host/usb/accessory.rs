@@ -9,8 +9,8 @@ use super::{
     worker::Worker,
 };
 use crate::device::usb::{
-    Setup, Speed,
-    passthrough::{Answer, Done, Failure, Gone, Host},
+    Run, Setup, Speed,
+    passthrough::{Answer, Done, Failure, Gone, Host, Moved},
 };
 use block2::RcBlock;
 use objc2::{
@@ -432,6 +432,12 @@ impl Host for Accessory {
         let interfaces = Arc::clone(&self.interfaces);
         self.worker
             .run(move || interfaces.lock().unwrap().transfer(address, data, done));
+    }
+
+    fn queue(&self, address: u8, run: Run, moved: Moved) {
+        let interfaces = Arc::clone(&self.interfaces);
+        self.worker
+            .run(move || interfaces.lock().unwrap().queue(address, run, moved));
     }
 
     fn configure(&self, value: u8, done: Done) {

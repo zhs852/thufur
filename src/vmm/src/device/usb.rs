@@ -1,7 +1,8 @@
 //! USB function models shared by every host controller: a device answers
 //! control requests on its default pipe, polls of its interrupt endpoints
-//! and transfers on its bulk endpoints. Controllers own addressing and the
-//! wire protocol; devices see only requests and payloads.
+//! and transfers on its bulk endpoints, and moves the packets of its
+//! isochronous ones. Controllers own addressing and the wire protocol;
+//! devices see only requests and payloads.
 pub mod carrier;
 pub mod ehci;
 pub mod hid;
@@ -86,6 +87,26 @@ pub enum Reply {
     Pending,
 }
 
+/// The most packets of one [`Run`].
+pub const RUN: usize = 128;
+
+/// Consecutive packets of an isochronous endpoint, one for each of its
+/// service intervals.
+#[derive(Clone, Debug, Default)]
+pub struct Run {
+    /// The packets' rooms one after another, whatever each moved.
+    pub data: Vec<u8>,
+    pub packets: Vec<Packet>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Packet {
+    /// Its room in the data.
+    pub length: usize,
+    /// The bytes it moved, or `None` before that and for one the bus lost.
+    pub moved: Option<usize>,
+}
+
 /// A request a device answers at once: the bytes moved, or `None` to stall.
 impl From<Option<usize>> for Reply {
     fn from(moved: Option<usize>) -> Self {
@@ -111,7 +132,17 @@ pub trait UsbDevice: Send + Sync {
     /// IN transfer fills `data` and an OUT transfer reads it.
     fn transfer(&self, address: u8, data: &mut [u8]) -> Reply;
 
-    /// Forgets the pending transfer on the endpoint at `address`, 0 for the
+    /// Takes packets for the isochronous endpoint at `address`, to move after
+    /// those it still has. A device without such endpoints never answers.
+    fn queue(&self, _address: u8, _run: Run) {}
+
+    /// Gives back the oldest run it took on the endpoint at `address` once it
+    /// moved, for which it wakes the controller.
+    fn finished(&self, _address: u8) -> Option<Run> {
+        None
+    }
+
+    /// Forgets what is pending on the endpoint at `address`, 0 for the
     /// default pipe, which the controller gave up.
     fn cancel(&self, _address: u8) {}
 

@@ -1,18 +1,19 @@
 //! A host's USB device on a guest port. Each transfer the guest starts goes
 //! to the host device and stays pending until the host answers, so no
 //! doorbell or vCPU waits for the device; the answer wakes the controller,
-//! which asks for it again. The standard requests that change what the
-//! host has opened, the configuration, an interface's alternate setting
-//! and an endpoint's halt, go through the host's own calls for them;
-//! SET_ADDRESS and the test modes never reach the device. The
+//! which asks for it again. An isochronous endpoint's packets go to the host
+//! as the guest queues them, several runs at a time. The standard requests
+//! that change what the host has opened, the configuration, an interface's
+//! alternate setting and an endpoint's halt, go through the host's own calls
+//! for them; SET_ADDRESS and the test modes never reach the device. The
 //! device keeps nothing of its own to save: a save carries the port empty,
 //! so the guest sees the device leave and arrive again with its next plug.
 use super::{
-    CLEAR_FEATURE, GET_CONFIGURATION, GET_INTERFACE, IN, Ports, Reply, SET_CONFIGURATION,
+    CLEAR_FEATURE, GET_CONFIGURATION, GET_INTERFACE, IN, Ports, Reply, Run, SET_CONFIGURATION,
     SET_FEATURE, SET_INTERFACE, Setup, Speed, UsbDevice, Wake,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
@@ -38,6 +39,9 @@ pub type Answer = Result<Vec<u8>, Failure>;
 /// never inside the call that starts the transfer.
 pub type Done = Box<dyn FnOnce(Answer) + Send>;
 
+/// Takes a run back with what its packets moved, as [`Done`] takes an answer.
+pub type Moved = Box<dyn FnOnce(Run) + Send>;
+
 /// A USB device of the host's, as the passthrough device drives it.
 pub trait Host: Send + Sync {
     fn speed(&self) -> Speed;
@@ -48,6 +52,11 @@ pub trait Host: Send + Sync {
 
     /// Starts a transfer on the interrupt or bulk endpoint at `address`.
     fn transfer(&self, address: u8, data: Vec<u8>, done: Done);
+
+    /// Moves `run` on the isochronous endpoint at `address` right after the
+    /// runs before it. A run the host cannot start stays unanswered: such an
+    /// endpoint never halts, and the guest would send the next one at once.
+    fn queue(&self, _address: u8, _run: Run, _moved: Moved) {}
 
     /// Selects configuration `value`, or none for 0.
     fn configure(&self, value: u8, done: Done);
@@ -79,7 +88,20 @@ struct State {
     configuration: u8,
     /// By endpoint address, 0 for the default pipe.
     transfers: BTreeMap<u8, Transfer>,
+    /// By isochronous endpoint address, the runs the guest queued, oldest
+    /// first, each under its number and given once the host moved it.
+    runs: BTreeMap<u8, VecDeque<(u64, Option<Run>)>>,
     next: u64,
+}
+
+impl State {
+    /// Forgets what the guest started on the endpoint at `address`; true if
+    /// the host still moves some of it.
+    fn forget(&mut self, address: u8) -> bool {
+        let transfer = self.transfers.remove(&address);
+        let runs = self.runs.remove(&address).unwrap_or_default();
+        matches!(transfer, Some(Transfer::Moving(_))) || runs.iter().any(|(_, run)| run.is_none())
+    }
 }
 
 /// Called once when the device left the host.
@@ -147,15 +169,18 @@ impl Passthrough {
     }
 
     fn reconfigure(&self, value: u8) {
-        let transfers = {
-            let mut state = self.lock();
-            state.configuration = value;
-            std::mem::take(&mut state.transfers)
-        };
-        for (address, transfer) in transfers {
-            if let Transfer::Moving(_) = transfer {
-                self.host.abort(address);
-            }
+        let mut state = self.lock();
+        state.configuration = value;
+        let mut moving: Vec<u8> = state
+            .transfers
+            .keys()
+            .chain(state.runs.keys())
+            .copied()
+            .collect();
+        moving.retain(|&address| state.forget(address));
+        drop(state);
+        for address in moving {
+            self.host.abort(address);
         }
     }
 
@@ -213,6 +238,23 @@ impl Passthrough {
         }
         state.transfers.insert(address, Transfer::Answered(answer));
         drop(state);
+        self.wake();
+    }
+
+    /// Keeps what run `id` moved, unless the guest gave it up, and wakes the
+    /// controller.
+    fn moved(&self, address: u8, id: u64, run: Run) {
+        let mut state = self.lock();
+        let mut runs = state.runs.get_mut(&address).into_iter().flatten();
+        let Some((_, moving)) = runs.find(|(queued, _)| *queued == id) else {
+            return;
+        };
+        *moving = Some(run);
+        drop(state);
+        self.wake();
+    }
+
+    fn wake(&self) {
         let wake = self.wake.lock().unwrap().clone();
         if let Some(wake) = wake {
             wake();
@@ -294,9 +336,38 @@ impl UsbDevice for Passthrough {
         })
     }
 
+    fn queue(&self, address: u8, run: Run) {
+        let mut state = self.lock();
+        if state.configuration == 0 {
+            return;
+        }
+        state.next += 1;
+        let id = state.next;
+        state.runs.entry(address).or_default().push_back((id, None));
+        drop(state);
+        let this = self.this.clone();
+        self.host.queue(
+            address,
+            run,
+            Box::new(move |run| {
+                if let Some(this) = this.upgrade() {
+                    this.moved(address, id, run);
+                }
+            }),
+        );
+    }
+
+    fn finished(&self, address: u8) -> Option<Run> {
+        let mut state = self.lock();
+        let runs = state.runs.get_mut(&address)?;
+        let run = runs.front_mut()?.1.take()?;
+        runs.pop_front();
+        Some(run)
+    }
+
     fn cancel(&self, address: u8) {
-        let removed = self.lock().transfers.remove(&address);
-        if let Some(Transfer::Moving(_)) = removed {
+        let moving = self.lock().forget(address);
+        if moving {
             self.host.abort(address);
         }
     }
