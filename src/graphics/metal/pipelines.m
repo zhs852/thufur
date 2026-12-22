@@ -314,10 +314,6 @@ static void preparation_add(MetalContext *r, NSData *key,
     }
 }
 
-/* The source bytes of a pipeline's two shaders below which its draws
- * wait for its build. */
-enum { SMALL_PIPELINE_BYTES = 160000 };
-
 MetalPipeline *pipeline_recipe(MetalContext *r, MetalShader *vs,
                                MetalShader *ps,
                                const MetalPipelineRecipe *recipe)
@@ -436,13 +432,16 @@ MetalPipeline *pipeline_recipe(MetalContext *r, MetalShader *vs,
     }
     MetalPipeline *made = [MetalPipeline new];
     made->built = dispatch_group_create();
-    /* A desktop's shaders build in milliseconds and a toolkit draws a cached
-     * texture once and never repairs it, so work that waits off the
-     * adapter's thread waits for them; a game's large ones are waited for
-     * only briefly before draws leave them out. */
-    BOOL small = vs.source.length + ps.source.length < SMALL_PIPELINE_BYTES;
-    made->patience =
-        dispatch_time(DISPATCH_TIME_NOW, (small ? 300 : 30) * NSEC_PER_MSEC);
+    /* A toolkit draws a cached texture once and never repairs it, so work off
+     * the adapter's thread waits for a desktop's light shaders. A cold cache
+     * takes up to most of a second over them, and Windows resets an engine
+     * after two. A game's large ones are waited for only briefly, and longer
+     * waits for its lighter ones while those build would slow its load. */
+    BOOL loading = r->pipelineQueue.operationCount != 0;
+    BOOL small =
+        vs.source.length + ps.source.length < (loading ? 160000 : 200000);
+    int64_t patience = !small ? 30 : loading ? 300 : 1000;
+    made->patience = dispatch_time(DISPATCH_TIME_NOW, patience * NSEC_PER_MSEC);
     made.vertexShader = vs;
     made.pixelShader = ps;
     made.recipe = [NSData dataWithBytes:recipe length:sizeof(*recipe)];
