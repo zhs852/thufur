@@ -627,6 +627,7 @@ impl<F: Frontend> Translator<F> {
             devices: NO_DEVICES,
             fpcr: codegen::control(Environment::default()),
             fpsr: 0,
+            counter: 0,
             spill: [0; SPILLS],
         };
         // The TLBs and the jump cache take most of a megabyte, more than a

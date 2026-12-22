@@ -790,8 +790,15 @@ impl Asm {
         self.mov(RESULT, AX);
     }
     pub fn counter(&mut self, d: Reg) {
+        let last = offset_of!(Head, counter) as u32;
+        let again = self.label();
+        self.bind(again);
         self.call_leaf(counter as *const () as usize as u64, |_| {});
         self.mov(d, AX);
+        self.load_context(Type::I64, AX, last);
+        self.compare(Condition::Ule, Type::I64, None, d, Operand::Reg(AX));
+        self.jcc(Condition::Ule, again);
+        self.store_context(Type::I64, Operand::Reg(d), last);
     }
     fn call_leaf(&mut self, helper: u64, prepare: impl FnOnce(&mut Self)) {
         for r in TEMPS {

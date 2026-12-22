@@ -44,6 +44,8 @@ pub struct Head {
     /// environment, and the status word generated code left.
     pub(crate) fpcr: u64,
     pub(crate) fpsr: u64,
+    /// The last counter value generated code read.
+    pub(crate) counter: u64,
     /// Where generated code keeps values it has no register for.
     pub(crate) spill: [u64; SPILLS],
 }

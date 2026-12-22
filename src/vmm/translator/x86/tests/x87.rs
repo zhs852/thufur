@@ -334,6 +334,20 @@ fn environment(c: &mut Checks) {
     c.a.setb(ah).unwrap();
     c.a.movzx(eax, ax).unwrap();
     c.gpr(rax, 0x0101, "RDTSC counts the machine's clock forward");
+    let mut again = c.a.create_label();
+    c.a.xor(ecx, ecx).unwrap();
+    c.a.xor(edi, edi).unwrap();
+    c.a.mov(esi, 1000).unwrap();
+    c.a.set_label(&mut again).unwrap();
+    c.a.rdtsc().unwrap();
+    c.a.shl(rdx, 32).unwrap();
+    c.a.or(rdx, rax).unwrap();
+    c.a.cmp(rcx, rdx).unwrap();
+    c.a.adc(edi, 0).unwrap();
+    c.a.mov(rcx, rdx).unwrap();
+    c.a.dec(esi).unwrap();
+    c.a.jnz(again).unwrap();
+    c.gpr(rdi, 1000, "and never repeats");
 }
 
 fn program() -> Result<(Vec<u8>, Checks), IcedError> {

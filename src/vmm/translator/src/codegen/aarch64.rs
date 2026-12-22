@@ -619,9 +619,17 @@ impl Asm {
         }
     }
 
-    /// The virtual counter, CNTVCT_EL0.
+    /// The virtual counter, CNTVCT_EL0, once past the last value read.
     pub fn counter(&mut self, rd: Reg) {
+        let last = offset_of!(Head, counter) as u32;
+        self.memory(false, 3, S0, CONTEXT, last);
+        let again = self.label();
+        self.bind(again);
         self.emit(0xd53b_e040 | r(rd));
+        // CMP, then B.LS.
+        self.emit(0xeb00_001f | r(S0) << 16 | r(rd) << 5);
+        self.branch_short(0x5400_0009, again);
+        self.memory(true, 3, rd, CONTEXT, last);
     }
 
     /// CRC32C of `data`'s `size` bytes into the 32-bit `crc`.

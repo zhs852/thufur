@@ -655,7 +655,10 @@ pub enum Inst {
     /// offset, keeping the bytes after it.
     IntToFloat(u32, Precision, Value),
     /// The host's monotonic counter, an `I64` that counts at
-    /// [`counter_frequency`](crate::codegen::counter_frequency).
+    /// [`counter_frequency`](crate::codegen::counter_frequency) and never
+    /// repeats on a vCPU, though the host's stands still for tens of
+    /// nanoseconds at a time. Intel guarantees as much of RDTSC, and Windows
+    /// hangs without it: its processors wait for each other's stamps to change.
     Counter,
     /// The `I32` CRC-32C of the first value continued over the second,
     /// whose type is its size, without inversion.
