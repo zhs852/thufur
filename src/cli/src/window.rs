@@ -58,7 +58,7 @@ impl Input {
         }
     }
 
-    fn send(&self, request: Request) {
+    pub(crate) fn send(&self, request: Request) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let _ = self.requests.lock().unwrap().send(Envelope { id, request });
     }

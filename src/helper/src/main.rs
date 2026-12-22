@@ -1,7 +1,5 @@
-//! `thufur-helper usb NODE` or `thufur-helper tap BRIDGE`, run as root by
-//! pkexec: opens the USB device's node, or makes a TAP device on the
-//! bridge, and sends the descriptor, with the TAP device's name, to its
-//! standard output, which must be a socket. It opens nothing else.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
@@ -33,8 +31,16 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn main() -> ExitCode {
-    eprintln!("thufur-helper serves Linux hosts only");
+    match thufur_helper::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn main() -> ExitCode {
+    eprintln!("This host does not use thufur-helper.");
     ExitCode::FAILURE
 }

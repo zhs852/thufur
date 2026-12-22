@@ -2,7 +2,7 @@
 //! `thufur-vmm-protocol`, turns the session's actions into requests and
 //! follows the machine's events.
 use super::{
-    Action, AssignedPort, Status, Usb,
+    Action, Status, Usb,
     queue::Commands,
     state::{SessionState, UsbDevice},
 };
@@ -58,28 +58,12 @@ fn wait_exit(child: &mut Child, timeout: Duration) -> Result<(), String> {
     Ok(())
 }
 
-/// The machine `config` and `hardware` describe, on the files given, its
-/// network on `bridge` if any, else on the user network with `ports`.
 pub(super) fn machine(
     config: &Config,
     hardware: &profile::Hardware,
-    ports: &[AssignedPort],
     bridge: Option<protocol::NetworkBackend>,
     files: thufur_config::machine::Files,
 ) -> protocol::Machine {
-    let backend = bridge.unwrap_or_else(|| protocol::NetworkBackend::User {
-        forwards: ports
-            .iter()
-            .map(|port| protocol::Forward {
-                protocol: match port.protocol {
-                    Protocol::Tcp => protocol::Protocol::Tcp,
-                    Protocol::Udp => protocol::Protocol::Udp,
-                },
-                host: port.host_port,
-                guest: port.guest_port,
-            })
-            .collect(),
-    });
     thufur_config::machine::machine(
         config,
         hardware.graphics.as_ref().map(|graphics| graphics.memory),
@@ -90,7 +74,7 @@ pub(super) fn machine(
             protocol::Identity::Vmware
         },
         hardware.battery,
-        backend,
+        bridge.unwrap_or_else(|| config.network.user_backend()),
         files,
     )
 }

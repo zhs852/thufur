@@ -1,4 +1,4 @@
-use super::AssignedPort;
+use crate::config::PortMapping;
 use serde::Serialize;
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -63,7 +63,7 @@ pub struct State {
     /// Whether the guest reads the tablet's positions; without, the console
     /// captures the pointer on a click and sends motion.
     pub absolute_pointer: bool,
-    pub ports: Vec<AssignedPort>,
+    pub ports: Vec<PortMapping>,
     pub pid: Option<u32>,
     pub save_ready: bool,
     pub save_generation: u64,

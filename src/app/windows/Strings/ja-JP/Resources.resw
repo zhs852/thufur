@@ -538,10 +538,7 @@
     <value>ブリッジ</value>
   </data>
   <data name="NetworkBridgedDescription" xml:space="preserve">
-    <value>仮想マシンは独立したデバイスとして、この PC のネットワークに参加します。</value>
-  </data>
-  <data name="NetworkInterface" xml:space="preserve">
-    <value>ネットワーク インターフェイス</value>
+    <value>仮想マシンは Hyper-V の外部仮想スイッチを通じて、独立したデバイスとしてこの PC のネットワークに参加します。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>ネットワーク モード</value>
@@ -785,6 +782,9 @@
   </data>
   <data name="VersionValue" xml:space="preserve">
     <value>バージョン {version}</value>
+  </data>
+  <data name="VirtualSwitch" xml:space="preserve">
+    <value>仮想スイッチ</value>
   </data>
   <data name="VolumeDown" xml:space="preserve">
     <value>音量を下げる</value>

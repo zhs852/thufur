@@ -27,9 +27,8 @@ const INSTRUCTIONS: &str = "This server runs Thufur virtual machine bundles with
 
 struct Machine {
     child: Child,
-    runtime: PathBuf,
-    reader: BufReader<LocalStream>,
-    writer: LocalStream,
+    monitor: BufReader<LocalStream>,
+    runtime: thufur_config::bundle::RuntimeDirectory,
     /// The size of its last screenshot, which clicks are given in.
     size: (u32, u32),
 }
@@ -43,11 +42,12 @@ impl Machine {
 
     /// Sends one monitor line and waits for its answer, skipping events.
     fn request(&mut self, line: &str) -> Result<Value, String> {
-        writeln!(self.writer, "{line}").map_err(|e| format!("the machine stopped: {e}"))?;
+        writeln!(self.monitor.get_mut(), "{line}")
+            .map_err(|e| format!("the machine stopped: {e}"))?;
         loop {
             let mut text = String::new();
             if self
-                .reader
+                .monitor
                 .read_line(&mut text)
                 .map_err(|e| e.to_string())?
                 == 0
@@ -66,14 +66,13 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        let _ = writeln!(self.writer, "quit");
+        let _ = writeln!(self.monitor.get_mut(), "quit");
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline && matches!(self.child.try_wait(), Ok(None)) {
             thread::sleep(Duration::from_millis(100));
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = fs::remove_dir_all(&self.runtime);
     }
 }
 
@@ -88,27 +87,26 @@ fn app_socket() -> Option<PathBuf> {
 enum App {
     #[default]
     Unopened,
-    Open(BufReader<LocalStream>, LocalStream),
+    Open(BufReader<LocalStream>),
     Ended,
 }
 
 impl App {
     fn connect(path: &Path, client_info: &Value) -> Option<Self> {
-        let mut writer = thufur_mcp::socket::connect(path).ok()?;
-        let mut reader = BufReader::new(writer.try_clone().ok()?);
+        let mut stream = BufReader::new(thufur_mcp::socket::connect(path).ok()?);
         let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": thufur_mcp::PROTOCOL, "capabilities": {},
                        "clientInfo": client_info}});
-        writeln!(writer, "{hello}").ok()?;
+        writeln!(stream.get_mut(), "{hello}").ok()?;
         let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
+        stream.read_line(&mut line).ok()?;
         let reply: Value = serde_json::from_str(&line).ok()?;
         if reply["id"] != 1 || reply["result"]["protocolVersion"] != thufur_mcp::PROTOCOL {
             return None;
         }
         let initialized = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        writeln!(writer, "{initialized}").ok()?;
-        Some(Self::Open(reader, writer))
+        writeln!(stream.get_mut(), "{initialized}").ok()?;
+        Some(Self::Open(stream))
     }
 }
 
@@ -125,14 +123,14 @@ impl Server {
         if let App::Unopened = self.app {
             self.app = App::connect(&app_socket()?, &self.client_info)?;
         }
-        let App::Open(reader, writer) = &mut self.app else {
+        let App::Open(stream) = &mut self.app else {
             return None;
         };
         let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": arguments}});
         let mut line = String::new();
-        if writeln!(writer, "{call}").is_err()
-            || matches!(reader.read_line(&mut line), Ok(0) | Err(_))
+        if writeln!(stream.get_mut(), "{call}").is_err()
+            || matches!(stream.read_line(&mut line), Ok(0) | Err(_))
         {
             self.app = App::Ended;
             return None;
@@ -550,7 +548,10 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
 /// Runs the bundle at `path` in a child process and connects to its
 /// monitor.
 fn start(path: &Path, restore: bool) -> Result<Machine, String> {
-    let runtime = thufur_config::bundle::runtime_directory()?;
+    // Consent to bridge comes before the monitor.
+    let consent = cfg!(windows) && thufur_config::bundle::read_config(path)?.network.bridged();
+    let timeout = Duration::from_secs(if consent { 300 } else { 30 });
+    let runtime = thufur_config::bundle::runtime_directory("monitor")?;
     let socket = runtime.join("monitor");
     let log = fs::File::create(runtime.join("log")).map_err(|e| e.to_string())?;
     let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
@@ -568,31 +569,34 @@ fn start(path: &Path, restore: bool) -> Result<Machine, String> {
         .stderr(log)
         .spawn()
         .map_err(|e| e.to_string())?;
-    let failed = |runtime: &Path| {
-        let log = fs::read_to_string(runtime.join("log")).unwrap_or_default();
-        let _ = fs::remove_dir_all(runtime);
-        let last = log.lines().rev().find(|line| line.starts_with("thufur: "));
-        last.unwrap_or("thufur: the machine did not start")
-            .to_string()
-    };
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + timeout;
     let stream = loop {
         if let Ok(stream) = LocalStream::connect(&socket) {
             break stream;
         }
-        if !matches!(child.try_wait(), Ok(None)) || Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(failed(&runtime));
-        }
-        thread::sleep(Duration::from_millis(50));
+        let error = match child.try_wait() {
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            Ok(Some(_)) => {
+                let log = fs::read_to_string(runtime.join("log")).unwrap_or_default();
+                let last = log.lines().rev().find(|line| line.starts_with("thufur: "));
+                return Err(last
+                    .unwrap_or("thufur: the machine did not start")
+                    .to_string());
+            }
+            Ok(None) => "Timed out waiting for the machine's monitor.".into(),
+            Err(error) => error.to_string(),
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
     };
-    let writer = stream.try_clone().map_err(|e| e.to_string())?;
     Ok(Machine {
         child,
         runtime,
-        reader: BufReader::new(stream),
-        writer,
+        monitor: BufReader::new(stream),
         // The size a headless machine starts at, until a screenshot tells.
         size: thufur_vmm_protocol::VIEWPORT,
     })

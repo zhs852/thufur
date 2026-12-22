@@ -5,7 +5,7 @@ pub mod capture;
 mod dns;
 mod names;
 pub mod packet;
-#[cfg(unix)]
+#[cfg_attr(windows, path = "windows/socket.rs")]
 pub mod socket;
 pub mod user;
 

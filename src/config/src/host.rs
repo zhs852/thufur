@@ -41,17 +41,18 @@ impl Resources {
             cpus: cpus.get().min(u32::MAX as usize) as u32,
         })
     }
-    /// Largest graphics memory one VM may request on this host.
-    pub fn graphics_ceiling(&self, svga3: bool) -> u32 {
+    /// The SVGA II and SVGA3 limits from the same device query.
+    pub fn graphics_ceilings(&self) -> [u32; 2] {
         let memory = u64::from(self.memory_mb);
         let staging = u64::from(crate::graphics::STAGING);
         let shareable = os::graphics_memory() / (1024 * 1024);
         let available = memory
             .saturating_sub((memory / 4).max(2048) + staging)
             .min(shareable.saturating_sub(staging));
-        (available.min(u64::from(crate::graphics::ceiling(svga3)))
-            / u64::from(crate::graphics::STEP)
-            * u64::from(crate::graphics::STEP)) as u32
+        let step = u64::from(crate::graphics::STEP);
+        [false, true].map(|svga3| {
+            (available.min(u64::from(crate::graphics::ceiling(svga3))) / step * step) as u32
+        })
     }
 
     /// The graphics memory a VM starts with. A request stands, and automatic

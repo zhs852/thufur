@@ -10,12 +10,13 @@ use std::{
     io,
     os::windows::{
         fs::OpenOptionsExt,
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        io::{AsRawHandle, OwnedHandle},
     },
     ptr,
     sync::{Arc, mpsc},
     thread::{self, JoinHandle},
 };
+use thufur_platform::event;
 use windows_sys::Win32::{
     Devices::{
         DeviceAndDriverInstallation::{
@@ -34,7 +35,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::FILE_FLAG_OVERLAPPED,
     System::{
         IO::{CancelIoEx, OVERLAPPED},
-        Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
+        Threading::{INFINITE, SetEvent, WaitForMultipleObjects},
     },
 };
 
@@ -63,16 +64,6 @@ struct Transfer {
     io: Box<UnsafeCell<OVERLAPPED>>,
     data: Vec<u8>,
     done: Done,
-}
-
-fn event(manual: bool) -> io::Result<OwnedHandle> {
-    // SAFETY: A successful call returns a fresh unnamed event.
-    let raw = unsafe { CreateEventW(ptr::null(), manual.into(), 0, ptr::null()) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: Only this handle closes the event.
-    Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
 // A device can reconnect at the same path before a poll notices it left.

@@ -15,8 +15,8 @@ pub fn plain_path(path: &Path) -> PathBuf {
     path.to_owned()
 }
 
-pub fn socket_directory() -> io::Result<PathBuf> {
-    Ok(std::env::temp_dir())
+pub fn socket_path(relative: &str) -> io::Result<PathBuf> {
+    Ok(std::env::temp_dir().join(relative))
 }
 
 pub type DirectoryLock = File;

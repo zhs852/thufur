@@ -43,7 +43,7 @@ pub fn interfaces() -> Vec<String> {
 }
 
 /// The bridge the default IPv4 route leaves through, or else the first.
-pub fn automatic() -> Option<String> {
+fn automatic() -> Option<String> {
     let bridges = interfaces();
     let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
     let default = routes.lines().skip(1).find_map(|line| {
@@ -92,7 +92,6 @@ impl Bridged for Bridge {
         socket
             .set_read_timeout(Some(STOP_POLL))
             .map_err(|e| e.to_string())?;
-        let id = id.as_bytes();
         let stop = Arc::new(AtomicBool::new(false));
         let report: Arc<Mutex<Option<Report>>> = Arc::default();
         let outward = {
@@ -112,7 +111,7 @@ impl Bridged for Bridge {
                 .map_err(|e| e.to_string())?
         };
         Ok(Self {
-            mac: [0x52, 0x54, 0, id[13], id[14], id[15]],
+            mac: thufur_platform::guest_mac(id.as_bytes()),
             bridge,
             stop,
             report,

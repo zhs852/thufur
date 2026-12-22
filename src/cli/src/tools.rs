@@ -412,8 +412,8 @@ impl Session for Tools {
 }
 
 pub fn socket(name: &str) -> Result<PathBuf, String> {
-    let directory = thufur_platform::socket_directory().map_err(|e| e.to_string())?;
-    Ok(directory.join(format!("thufur-{name}-{}.sock", std::process::id())))
+    thufur_platform::socket_path(&format!("thufur-{name}-{}.sock", std::process::id()))
+        .map_err(|e| e.to_string())
 }
 
 pub fn vmware_tools(tools: &GuestTools) -> serde_json::Value {

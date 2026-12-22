@@ -3,9 +3,7 @@
 //! may copy or convert disks for minutes, while listing, other VMs and its
 //! running session's controls stay available.
 use crate::{
-    MachineView, Request, Resources,
-    config::Config,
-    display,
+    MachineView, Request, Resources, display,
     links::Links,
     logs,
     session::{self, Action, Session},
@@ -25,10 +23,6 @@ use thufur_config::bundle;
 use thufur_guest::protocol::message::FirmwareSetting;
 use thufur_vmm_protocol::Severity;
 use uuid::Uuid;
-
-/// The most cores and memory a new machine starts with.
-const DEFAULT_CPUS: u32 = 2;
-const DEFAULT_MEMORY_MB: u32 = 4096;
 
 /// A package of the library's, or one opened elsewhere, that could not be
 /// read, and why.
@@ -561,33 +555,7 @@ impl Manager {
                 config.drop_unrecommended();
                 return serde_json::to_value(config).map_err(|e| e.to_string());
             }
-            Request::Preset { guest } => {
-                let (memory_min, memory_max, cpu_max) = guest.limits()?;
-                let host = crate::host::Resources::read()?;
-                // Half the host, up to 2 cores and 4 GiB, which a desktop
-                // guest is at home in; the user raises them if need be.
-                let config = Config::preset(guest).map(|mut config| {
-                    config.hardware.memory = (host.memory_mb / 2 / 256 * 256)
-                        .min(DEFAULT_MEMORY_MB)
-                        .clamp(memory_min, memory_max);
-                    config.hardware.cpus = (host.cpus / 2).min(DEFAULT_CPUS).clamp(1, cpu_max);
-                    config
-                });
-                return Ok(json!({
-                    "capabilities": crate::config::Capabilities::for_guest(guest), "config": config,
-                    "memory_min": memory_min, "memory_max": memory_max, "cpu_max": cpu_max,
-                    "disk_min_mib": crate::config::DISK_SIZE_MIB.start(),
-                    "disk_max_mib": crate::config::DISK_SIZE_MIB.end(),
-                    "disk_default_mib": (guest != crate::config::Guest::Other).then_some(20 << 10),
-                    "graphics_max": {
-                        "svga2": host.graphics_ceiling(false),
-                        "svga3": host.graphics_ceiling(guest == crate::config::Guest::Windows),
-                    },
-                    "graphics_step": crate::graphics::STEP,
-                    "port_mapping_max": crate::config::PORT_MAPPING_MAX,
-                    "bridge_interfaces": thufur_network::interfaces()
-                }));
-            }
+            Request::Preset { guest } => return crate::presets::answer(guest),
             Request::InspectMedia {
                 paths,
                 images,

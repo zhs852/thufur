@@ -538,10 +538,7 @@
     <value>桥接</value>
   </data>
   <data name="NetworkBridgedDescription" xml:space="preserve">
-    <value>虚拟机作为独立设备加入此电脑所在的网络。</value>
-  </data>
-  <data name="NetworkInterface" xml:space="preserve">
-    <value>网络接口</value>
+    <value>虚拟机通过 Hyper-V 的外部虚拟交换机，作为独立设备加入此电脑所在的网络。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>网络模式</value>
@@ -785,6 +782,9 @@
   </data>
   <data name="VersionValue" xml:space="preserve">
     <value>版本 {version}</value>
+  </data>
+  <data name="VirtualSwitch" xml:space="preserve">
+    <value>虚拟交换机</value>
   </data>
   <data name="VolumeDown" xml:space="preserve">
     <value>调低音量</value>

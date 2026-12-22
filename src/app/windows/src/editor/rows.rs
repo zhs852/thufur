@@ -65,7 +65,7 @@ impl Editor {
         self.row(title, description, switch)
     }
 
-    pub fn choice<T: Copy + PartialEq + Send + Sync + 'static>(
+    pub fn choice<T: Clone + PartialEq + Send + Sync + 'static>(
         &self,
         context: &ViewContext<Self>,
         (title, description): (&str, &str),
@@ -74,18 +74,18 @@ impl Editor {
         chosen: T,
         change: impl Fn(&mut Self, T) + Send + Sync + 'static,
     ) -> Row {
-        let labels: Vec<String> = choices.iter().map(|&choice| label(choice)).collect();
-        let selected = choices.iter().position(|&choice| choice == chosen);
+        let labels: Vec<String> = choices.iter().cloned().map(label).collect();
+        let selected = choices.iter().position(|choice| *choice == chosen);
         let control = ComboBox::new()
             .items_source(labels)
             .selected_index(selected)
             .min_width(FIELD)
             .automation_name(title)
             .on_selection_changed(hook(context, move |editor, index: Option<usize>| {
-                if let Some(&choice) = index.and_then(|index| choices.get(index))
-                    && choice != chosen
+                if let Some(choice) = index.and_then(|index| choices.get(index))
+                    && *choice != chosen
                 {
-                    change(editor, choice);
+                    change(editor, choice.clone());
                 }
             }));
         self.row(title, description, control)

@@ -142,16 +142,19 @@ build() {
     export CC_aarch64_pc_windows_msvc=clang-cl CC_x86_64_pc_windows_msvc=clang-cl
     export AR_aarch64_pc_windows_msvc=llvm-lib AR_x86_64_pc_windows_msvc=llvm-lib
     export RUSTFLAGS="-C target-feature=+crt-static -C linker=lld-link -C link-arg=/ignore:4099 -L native=$libs/crt -L native=$libs/um"
-    cargo build --offline --locked --release --jobs "$jobs" --target "$target" -p thufur -p thufur-mcp -p thufur-windows
+    cargo build --offline --locked --release --jobs "$jobs" --target "$target" \
+        -p thufur -p thufur-helper -p thufur-mcp -p thufur-windows
     mkdir -p "$dest/bin" "$dest/share/thufur"
     rsync -a "${CARGO_TARGET_DIR:-target}/$target/release/thufur.exe" \
         "${CARGO_TARGET_DIR:-target}/$target/release/thufur-app.exe" \
+        "${CARGO_TARGET_DIR:-target}/$target/release/thufur-helper.exe" \
         "${CARGO_TARGET_DIR:-target}/$target/release/thufur-mcp.exe" "$dest/bin/"
     rsync -aL --delete "$stage/share/" "$dest/share/thufur/"
     if "$tests"; then
         manifest=$stage/tests.json
         cargo test --offline --locked --release --jobs "$jobs" --target "$target" --tests --no-run \
             -p thufur-vmm -p thufur-platform -p thufur-config -p thufur-manager -p thufur-mcp -p thufur-device-host \
+            -p thufur-helper -p thufur-network \
             --message-format json-render-diagnostics >"$manifest"
         suites=$stage/$2
         mkdir -p "$suites/formats/1"

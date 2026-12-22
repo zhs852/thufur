@@ -21,7 +21,10 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 thufur-helper = { path = "../helper" }
+thufur-platform = { path = "../vmm/platform" }
 
 [lints]
 workspace = true

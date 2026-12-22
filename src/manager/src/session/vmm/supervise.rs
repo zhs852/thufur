@@ -105,7 +105,6 @@ pub(in crate::session) struct Session {
 pub(in crate::session) fn supervise(
     session: Session,
     logging: (Archive, Tail),
-    runtime: PathBuf,
     state: Arc<SessionState>,
     display_worker: (Arc<Display>, JoinHandle<()>),
     receiver: Arc<Commands>,
@@ -172,7 +171,6 @@ pub(in crate::session) fn supervise(
     if let Err(error) = &result {
         let _ = log.record(Severity::Error, error, stderr);
     }
-    let _ = fs::remove_dir_all(&runtime);
     state.update(|state| {
         state.pid = None;
         state.save_ready = false;
@@ -180,6 +178,7 @@ pub(in crate::session) fn supervise(
         state.native_display_active = false;
         state.asleep = false;
         state.absolute_pointer = true;
+        state.ports.clear();
         state.usb.clear();
         // What the guest's tools said held only while it ran.
         state.tools = None;

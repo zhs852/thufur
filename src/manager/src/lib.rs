@@ -11,6 +11,7 @@ pub mod logs;
 #[path = "../../../tests/paths.rs"]
 pub mod paths;
 pub mod peripherals;
+pub mod presets;
 mod profile;
 pub mod session;
 pub mod sharing;

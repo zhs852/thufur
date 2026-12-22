@@ -1,5 +1,6 @@
 mod file;
 mod mapping;
+pub mod packet;
 pub use file::*;
 pub use mapping::Mapping;
 pub use rename as move_path;
@@ -10,7 +11,7 @@ use std::{
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::{FileExt as _, OpenOptionsExt},
-        io::{AsRawHandle, AsRawSocket},
+        io::{AsRawHandle, AsRawSocket, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
 };
@@ -78,27 +79,42 @@ pub fn package_family() -> Option<String> {
     (answer == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
 }
 
-pub fn socket_directory() -> io::Result<PathBuf> {
-    // Winsock counts UTF-8 bytes, including the separator and trailing NUL.
-    const LIMIT: usize = 108 - 2 - "thufur-vmport-4294967295.sock".len();
-    let local = std::env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Temp"));
-    for path in std::iter::once(std::env::temp_dir()).chain(local) {
+pub fn socket_path(relative: &str) -> io::Result<PathBuf> {
+    // Winsock counts the complete UTF-8 path including the trailing NUL.
+    const CAPACITY: usize = 108;
+    let candidate = |dir: &Path| {
+        let path = dir.join(relative);
+        path.to_str()
+            .is_some_and(|s| s.len() < CAPACITY)
+            .then_some(path)
+    };
+    // MSIX can redirect a socket in AppData away from the elevated helper.
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let package = local.as_ref().zip(package_family());
+    let package =
+        package.map(|(root, family)| root.join("Packages").join(family).join("TempState"));
+    let temp = local.map(|root| root.join("Temp"));
+    for path in package
+        .into_iter()
+        .chain([std::env::temp_dir()])
+        .chain(temp)
+    {
         if !path.is_dir() {
             continue;
         }
-        if path.to_str().is_some_and(|s| s.len() <= LIMIT) {
-            return Ok(path);
+        if let Some(socket) = candidate(&path) {
+            return Ok(socket);
         }
-        let mut short = [0u16; LIMIT + 1];
+        let mut short = [0u16; CAPACITY];
         let name = wide(&path)?;
         // SAFETY: The input is terminated and the output holds the stated number of words.
         let len =
             unsafe { GetShortPathNameW(name.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
                 as usize;
-        if (1..=LIMIT).contains(&len) {
+        if (1..CAPACITY).contains(&len) {
             let path = PathBuf::from(std::ffi::OsString::from_wide(&short[..len]));
-            if path.to_str().is_some_and(|s| s.len() <= LIMIT) {
-                return Ok(path);
+            if let Some(socket) = candidate(&path) {
+                return Ok(socket);
             }
         }
     }
@@ -108,11 +124,22 @@ pub fn socket_directory() -> io::Result<PathBuf> {
     ))
 }
 
-pub type DirectoryLock = std::os::windows::io::OwnedHandle;
+pub fn event(manual_reset: bool) -> io::Result<OwnedHandle> {
+    use windows_sys::Win32::System::Threading::CreateEventW;
+    // SAFETY: A successful call returns a new unnamed event, owned by the caller.
+    unsafe {
+        let handle = CreateEventW(std::ptr::null(), manual_reset.into(), 0, std::ptr::null());
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(OwnedHandle::from_raw_handle(handle))
+    }
+}
+
+pub type DirectoryLock = OwnedHandle;
 pub type FileId = (u64, u128);
 
 pub fn lock_directory(path: &Path) -> io::Result<DirectoryLock> {
-    use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
         System::Threading::CreateMutexW,
@@ -257,10 +284,33 @@ fn file_id(file: File) -> io::Result<FileId> {
     Ok((u64::from(info.dwVolumeSerialNumber), index))
 }
 
+pub fn peer_pid(stream: &LocalStream) -> io::Result<u32> {
+    use windows_sys::Win32::Networking::WinSock::{SIO_AF_UNIX_GETPEERPID, WSAIoctl};
+    let mut pid = 0u32;
+    // SAFETY: Winsock fills the PID before this synchronous call returns.
+    unsafe {
+        if WSAIoctl(
+            stream.as_raw_socket() as _,
+            SIO_AF_UNIX_GETPEERPID,
+            std::ptr::null(),
+            0,
+            (&raw mut pid).cast(),
+            size_of_val(&pid) as u32,
+            &mut 0,
+            std::ptr::null_mut(),
+            None,
+        ) != 0
+        {
+            return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+        }
+    }
+    Ok(pid)
+}
+
 pub fn peer_gone(stream: &LocalStream) -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0},
-        Networking::WinSock::{POLLERR, POLLHUP, POLLWRNORM, SIO_AF_UNIX_GETPEERPID, WSAIoctl},
+        Networking::WinSock::{POLLERR, POLLHUP, POLLWRNORM},
         System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
     };
     let mut poll = WSAPOLLFD {
@@ -277,22 +327,12 @@ pub fn peer_gone(stream: &LocalStream) -> bool {
         if poll.revents & POLLERR != 0 {
             return true;
         }
-        let mut pid = 0u32;
-        if poll.revents & POLLHUP == 0
-            || WSAIoctl(
-                poll.fd,
-                SIO_AF_UNIX_GETPEERPID,
-                std::ptr::null(),
-                0,
-                (&raw mut pid).cast(),
-                size_of_val(&pid) as u32,
-                &mut 0,
-                std::ptr::null_mut(),
-                None,
-            ) != 0
-        {
+        if poll.revents & POLLHUP == 0 {
             return false;
         }
+        let Ok(pid) = peer_pid(stream) else {
+            return false;
+        };
         let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if process.is_null() {
             return GetLastError() == ERROR_INVALID_PARAMETER;

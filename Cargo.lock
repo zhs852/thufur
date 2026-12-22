@@ -2717,7 +2717,12 @@ name = "thufur-helper"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "libloading",
  "rustix 1.1.6",
+ "thufur-platform",
+ "uuid",
+ "windows",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2796,6 +2801,7 @@ dependencies = [
  "objc2-core-foundation",
  "rustix 1.1.6",
  "thufur-helper",
+ "thufur-platform",
  "uuid",
 ]
 

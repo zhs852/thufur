@@ -246,6 +246,8 @@ fn run_once(
     let serial = serial.map(|at| serial::open(&at, &monitor)).transpose()?;
     let port = serial.as_ref().map(|serial| Arc::clone(&serial.port));
     let input = Arc::new(window::Input::new(sender.clone()));
+    let cable = Arc::clone(&input);
+    opened.on_link(move |plugged| cable.send(protocol::Request::NetworkCable(plugged)));
     let display = opened.start.machine.devices.iter().any(|device| {
         matches!(
             device,

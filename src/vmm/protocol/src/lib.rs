@@ -428,9 +428,8 @@ pub struct Network {
 pub enum NetworkBackend {
     /// The user network, with its port forwards from the host's loopback.
     User { forwards: Vec<Forward> },
-    /// The app's bridge, exchanging frames as datagrams: the VMM binds
-    /// `socket` and sends to the bridge's `peer`. The adapter takes the
-    /// bridge's `mac`, the only address it lets through.
+    /// The adapter must use the bridge's address. A stream connects to
+    /// `peer` directly, while datagrams also need a return `socket`.
     Bridge {
         socket: PathBuf,
         peer: PathBuf,

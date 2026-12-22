@@ -3,12 +3,8 @@
 use crate::discard;
 use clap::Args;
 use serde_json::json;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use thufur_config::{Architecture, Capabilities, Config, Guest, bundle, host, machine};
-#[cfg(target_os = "macos")]
 use thufur_network::Bridged as _;
 use thufur_vmm::block::qcow2::{Layout, Qcow2};
 use thufur_vmm::{control::Launch, machine::saved::Image};
@@ -100,33 +96,27 @@ pub struct Opened {
     pub capabilities: Capabilities,
     pub clones: Option<discard::Clones>,
     _lock: Option<thufur_platform::DirectoryLock>,
-    _bridge: Option<Bridged>,
+    bridge: Option<Bridged>,
 }
 
 /// The bridge the command line starts for a machine, and the directory of
 /// its sockets, removed once it stops.
 struct Bridged {
-    #[cfg(target_os = "macos")]
-    bridge: Option<thufur_network::Bridge>,
-    runtime: PathBuf,
+    link: thufur_network::Bridge,
+    sockets: bundle::RuntimeDirectory,
 }
 
+#[cfg(any(target_os = "macos", windows))]
 impl Bridged {
-    /// The address vmnet gave the machine.
-    fn mac(&self) -> [u8; 6] {
-        #[cfg(target_os = "macos")]
-        if let Some(bridge) = &self.bridge {
-            return bridge.mac();
-        }
-        [0; 6]
-    }
-}
-
-impl Drop for Bridged {
-    fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
-        drop(self.bridge.take());
-        let _ = fs::remove_dir_all(&self.runtime);
+    fn start(config: &Config, interface: Option<&str>) -> Result<Self, String> {
+        let sockets = bundle::runtime_directory("net.vm")?;
+        let link = thufur_network::Bridge::start(
+            interface,
+            &config.id,
+            &sockets.join("net"),
+            &sockets.join("net.vm"),
+        )?;
+        Ok(Self { link, sockets })
     }
 }
 
@@ -135,7 +125,7 @@ impl Drop for Bridged {
 /// who ran sudo again before it touches the bundle, whose files stay theirs.
 #[cfg(target_os = "macos")]
 fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
-    if !prepare {
+    if !prepare || !config.network.bridged() {
         return Ok(None);
     }
     if !rustix::process::geteuid().is_root() {
@@ -145,12 +135,6 @@ fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
                 .into(),
         );
     }
-    let runtime = thufur_config::bundle::runtime_directory()?;
-    let mut bridged = Bridged {
-        bridge: None,
-        runtime,
-    };
-    let (local, peer) = (bridged.runtime.join("net"), bridged.runtime.join("net.vm"));
     // Root goes once the bridge starts, and with it the moving to another
     // interface: an automatic bridge stays on the one it starts on.
     let interface = match &config.network.interface {
@@ -159,14 +143,10 @@ fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
             thufur_network::automatic().ok_or("This host has no network interface to bridge to.")?
         }
     };
-    bridged.bridge = Some(thufur_network::Bridge::start(
-        Some(&interface),
-        &config.id,
-        &local,
-        &peer,
-    )?);
+    let bridged = Bridged::start(config, Some(&interface))?;
     if let Some((user, group)) = invoker() {
-        for path in [&bridged.runtime, &local] {
+        let runtime: &Path = &bridged.sockets;
+        for path in [runtime, &runtime.join("net")] {
             std::os::unix::fs::chown(path, Some(user), Some(group)).map_err(|e| e.to_string())?;
         }
         // SAFETY: These change only this process's credentials, groups first
@@ -183,9 +163,22 @@ fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
     Ok(Some(bridged))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn bridge(_: &Config, _: bool) -> Result<Option<Bridged>, String> {
-    Err("Bridged networking is unavailable here. Set network.mode = \"nat\" in config.toml.".into())
+#[cfg(windows)]
+fn bridge(config: &Config, prepare: bool) -> Result<Option<Bridged>, String> {
+    (prepare && config.network.bridged())
+        .then(|| Bridged::start(config, config.network.interface.as_deref()))
+        .transpose()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn bridge(config: &Config, _: bool) -> Result<Option<Bridged>, String> {
+    if config.network.bridged() {
+        return Err(
+            "Bridged networking is unavailable here. Set network.mode = \"nat\" in config.toml."
+                .into(),
+        );
+    }
+    Ok(None)
 }
 
 /// The user and group that ran sudo.
@@ -196,6 +189,12 @@ fn invoker() -> Option<(u32, u32)> {
 }
 
 impl Opened {
+    pub fn on_link(&self, report: impl Fn(bool) + Send + 'static) {
+        if let Some(bridge) = &self.bridge {
+            bridge.link.on_link(report);
+        }
+    }
+
     pub fn description(&self, json: bool) -> Result<String, String> {
         let (backend, fallback) = self
             .start
@@ -266,14 +265,9 @@ pub fn open(
         );
     }
     let architecture = config.hardware.architecture;
-    let bridged =
-        config.network.enabled && config.network.mode == thufur_config::NetworkMode::Bridged;
     // First, so that nothing in the bundle is made as root.
-    let bridge = if bridged {
-        bridge(&config, prepare)?
-    } else {
-        None
-    };
+    #[cfg(not(windows))]
+    let bridge = bridge(&config, prepare)?;
     let lock = prepare.then(|| bundle::lock(path)).transpose()?;
     let disks = bundle::disks(path, &config)?;
     let removable = bundle::removable(path, &config)?;
@@ -305,19 +299,9 @@ pub fn open(
         .transpose()?;
     let floppy = bundle::floppy_drive_of(path, &config)?;
     let graphics = graphics_memory(&config, saved.as_ref())?;
-    let forwards = config
-        .network
-        .port_mappings
-        .iter()
-        .map(|mapping| protocol::Forward {
-            protocol: match mapping.protocol {
-                thufur_config::Protocol::Tcp => protocol::Protocol::Tcp,
-                thufur_config::Protocol::Udp => protocol::Protocol::Udp,
-            },
-            host: mapping.host_port,
-            guest: mapping.guest_port,
-        })
-        .collect();
+    // After the checks, since this asks the user for consent.
+    #[cfg(windows)]
+    let bridge = bridge(&config, prepare)?;
     let mut machine = machine::machine(
         &config,
         graphics,
@@ -325,17 +309,21 @@ pub fn open(
         host::battery::read()?,
         match &bridge {
             Some(bridge) => protocol::NetworkBackend::Bridge {
-                socket: bridge.runtime.join("net.vm"),
-                peer: bridge.runtime.join("net"),
-                mac: bridge.mac(),
+                socket: bridge.sockets.join("net.vm"),
+                peer: bridge.sockets.join("net"),
+                mac: bridge.link.mac(),
             },
-            // A check describes the bridge; vmnet gives the address at the start.
-            None if bridged => protocol::NetworkBackend::Bridge {
+            // Only a host-assigned address needs a placeholder during a check.
+            None if config.network.bridged() => protocol::NetworkBackend::Bridge {
                 socket: "net.vm".into(),
                 peer: "net".into(),
-                mac: [0; 6],
+                mac: if cfg!(windows) {
+                    thufur_platform::guest_mac(config.id.as_bytes())
+                } else {
+                    [0; 6]
+                },
             },
-            None => protocol::NetworkBackend::User { forwards },
+            None => config.network.user_backend(),
         },
         machine::Files {
             bundle: path,
@@ -374,7 +362,7 @@ pub fn open(
         accelerated: config.hardware.accelerated,
         clones,
         _lock: lock,
-        _bridge: bridge,
+        bridge,
     })
 }
 

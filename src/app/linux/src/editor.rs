@@ -15,7 +15,6 @@ use gtk::{gio, glib};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
-    sync::Arc,
     time::Duration,
 };
 use thufur_manager::{
@@ -81,8 +80,7 @@ impl Editor {
     ) {
         let app = Rc::clone(app);
         glib::spawn_future_local(async move {
-            let manager = Arc::clone(&app.manager);
-            let loaded = gio::spawn_blocking(move || Presets::load(&manager))
+            let loaded = gio::spawn_blocking(Presets::load)
                 .await
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             match loaded {

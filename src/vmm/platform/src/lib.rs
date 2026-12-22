@@ -16,6 +16,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub fn guest_mac(id: &[u8; 16]) -> [u8; 6] {
+    [0x52, 0x54, 0, id[13], id[14], id[15]]
+}
+
 /// Flushes a complete new file before it replaces the old one. The temporary
 /// file is always new, since an existing one could link to an unrelated file.
 pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -94,9 +98,7 @@ pub fn listen_with(
 
 #[test]
 fn only_a_stale_socket_can_be_replaced() {
-    let path = socket_directory()
-        .unwrap()
-        .join(format!("thufur-{}.sock", std::process::id()));
+    let path = socket_path(&format!("thufur-{}.sock", std::process::id())).unwrap();
     fs::File::create_new(&path).unwrap();
     assert!(listen(&path).is_err());
     fs::remove_file(&path).unwrap();

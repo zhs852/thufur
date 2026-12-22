@@ -5,7 +5,7 @@
 mod quick;
 
 use crate::{
-    Manager, Request,
+    Request,
     config::{self, Architecture, Config, Firmware, Guest},
     storage::{
         DiskEntry, DiskSource, ImageSource,
@@ -13,79 +13,10 @@ use crate::{
         setup::{Setup, valid_account, valid_password},
     },
 };
-use serde::Deserialize;
 use std::{collections::BTreeSet, path::PathBuf};
 
+pub use crate::presets::{GUESTS, Preset, Presets};
 pub use quick::{INSTALLERS, Quick};
-
-pub const GUESTS: [Guest; 4] = [
-    Guest::Windows,
-    Guest::Linux,
-    Guest::BlackBerry10,
-    Guest::Other,
-];
-
-/// What the manager allows a new machine of one operating system, and the
-/// machine it starts from, which Other has none of.
-#[derive(Clone, Deserialize)]
-pub struct Preset {
-    pub config: Option<Config>,
-    pub memory_min: u32,
-    pub memory_max: u32,
-    pub cpu_max: u32,
-    pub disk_min_mib: u32,
-    pub disk_max_mib: u32,
-    pub disk_default_mib: Option<u32>,
-    graphics_max: GraphicsMax,
-    pub graphics_step: u32,
-    pub port_mapping_max: usize,
-    pub bridge_interfaces: Vec<String>,
-}
-
-#[derive(Clone, Deserialize)]
-struct GraphicsMax {
-    svga2: u32,
-    svga3: u32,
-}
-
-impl Preset {
-    pub fn graphics_max(&self, svga3: bool) -> u32 {
-        if svga3 {
-            self.graphics_max.svga3
-        } else {
-            self.graphics_max.svga2
-        }
-    }
-}
-
-/// Each operating system's preset, in the order of [`GUESTS`].
-#[derive(Clone)]
-pub struct Presets(Vec<Preset>);
-
-impl Presets {
-    pub fn load(manager: &Manager) -> Result<Self, String> {
-        let mut presets = Vec::new();
-        for guest in GUESTS {
-            let answer = manager.request(Request::Preset { guest })?;
-            presets.push(serde_json::from_value(answer).map_err(|e| e.to_string())?);
-        }
-        Ok(Self(presets))
-    }
-
-    pub fn get(&self, guest: Guest) -> &Preset {
-        &self.0[GUESTS.iter().position(|&each| each == guest).unwrap()]
-    }
-
-    /// The machine a new one of `guest` starts from: Other, which has no
-    /// preset machine, starts from Windows's.
-    pub fn config(&self, guest: Guest) -> Config {
-        let mut config = (self.get(guest).config.clone())
-            .or_else(|| self.get(Guest::Windows).config.clone())
-            .expect("Windows has a preset machine");
-        config.guest.kind = guest;
-        config
-    }
-}
 
 #[derive(Clone)]
 pub enum Source {

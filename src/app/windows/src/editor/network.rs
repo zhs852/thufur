@@ -21,14 +21,7 @@ impl Editor {
             (tr("FactNetwork"), ""),
             network.enabled,
             true,
-            |editor, enabled| {
-                editor.configure(|config| {
-                    config.network.enabled = enabled;
-                    if !enabled {
-                        config.network.port_mappings.clear();
-                    }
-                });
-            },
+            |editor, enabled| editor.configure(|config| config.network.set_enabled(enabled)),
         )];
         if !network.enabled {
             return rows;
@@ -56,36 +49,16 @@ impl Editor {
             vec![NetworkMode::Nat, NetworkMode::Bridged],
             |mode| model::network(mode).to_owned(),
             network.mode,
-            |editor, mode| {
-                editor.configure(|config| {
-                    config.network.mode = mode;
-                    match mode {
-                        NetworkMode::Nat => config.network.interface = None,
-                        NetworkMode::Bridged => config.network.port_mappings.clear(),
-                    }
-                });
-            },
+            |editor, mode| editor.configure(|config| config.network.set_mode(mode)),
         ));
         if bridged {
-            let mut interfaces: Vec<Option<String>> = vec![None];
-            interfaces.extend(preset.bridge_interfaces.iter().cloned().map(Some));
-            if !interfaces.contains(&network.interface) {
-                interfaces.push(network.interface.clone());
-            }
-            let chosen = (interfaces.iter())
-                .position(|interface| *interface == network.interface)
-                .unwrap_or_default();
-            let names = interfaces.clone();
             rows.push(self.choice(
                 context,
-                (tr("NetworkInterface"), ""),
-                (0..interfaces.len()).collect(),
-                |index| names[index].clone().unwrap_or(tr("Automatic").into()),
-                chosen,
-                move |editor, index| {
-                    let interface = interfaces[index].clone();
-                    editor.configure(|config| config.network.interface = interface);
-                },
+                (tr("VirtualSwitch"), ""),
+                editing.presets.interfaces(&network.interface),
+                |name| name.unwrap_or_else(|| tr("Automatic").into()),
+                network.interface.clone(),
+                |editor, interface| editor.configure(|config| config.network.interface = interface),
             ));
             return rows;
         }

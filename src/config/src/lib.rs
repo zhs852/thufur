@@ -25,8 +25,6 @@ use uuid::Uuid;
 /// the nearest MiB, to 2 TiB.
 pub const DISK_SIZE_MIB: RangeInclusive<u32> = 102..=2048 << 10;
 pub const PORT_MAPPING_MAX: usize = 32;
-/// The longest BSD interface name.
-const INTERFACE_NAME_MAX: usize = 15;
 
 pub fn image_name(name: &str) -> bool {
     (!cfg!(windows) || sharing::valid_name(name))
@@ -130,7 +128,7 @@ impl Protocol {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PortMapping {
     pub protocol: Protocol,
     pub host_port: u16,
@@ -275,11 +273,31 @@ pub struct NetworkConfig {
     /// The adapter, when not the default of the guest on its architecture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<NetworkModel>,
-    /// The interface a bridged network uses; when absent, the first with a
-    /// link in the host's service order, followed as that changes.
+    /// The host chooses a bridge interface when this is absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
     pub port_mappings: Vec<PortMapping>,
+}
+
+impl NetworkConfig {
+    pub fn bridged(&self) -> bool {
+        self.enabled && self.mode == NetworkMode::Bridged
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.port_mappings.clear();
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: NetworkMode) {
+        self.mode = mode;
+        match mode {
+            NetworkMode::Nat => self.interface = None,
+            NetworkMode::Bridged => self.port_mappings.clear(),
+        }
+    }
 }
 
 impl Default for NetworkConfig {
@@ -622,9 +640,8 @@ impl Config {
         }
         if self.network.interface.as_ref().is_some_and(|name| {
             self.network.mode != NetworkMode::Bridged
-                || name.is_empty()
-                || name.len() > INTERFACE_NAME_MAX
-                || !name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                || name.trim().is_empty()
+                || name.contains(char::is_control)
         }) {
             return Err("Choose a network interface only for a bridged network.".into());
         }
@@ -651,7 +668,7 @@ impl Config {
 }
 
 impl HostResources {
-    fn limits(&self, guest: Guest) -> Result<(u32, u32, u32), String> {
+    pub fn limits(&self, guest: Guest) -> Result<(u32, u32, u32), String> {
         let (minimum, guest_cpus) = match guest {
             Guest::Windows | Guest::Other => (256, 32),
             Guest::Linux => (512, 32),

@@ -538,10 +538,7 @@
     <value>橋接</value>
   </data>
   <data name="NetworkBridgedDescription" xml:space="preserve">
-    <value>虛擬機器會以獨立裝置的身分加入此電腦所在的網路。</value>
-  </data>
-  <data name="NetworkInterface" xml:space="preserve">
-    <value>網路介面</value>
+    <value>虛擬機器透過 Hyper-V 的外部虛擬交換器，以獨立裝置的身分加入此電腦所在的網路。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>網路模式</value>
@@ -785,6 +782,9 @@
   </data>
   <data name="VersionValue" xml:space="preserve">
     <value>版本 {version}</value>
+  </data>
+  <data name="VirtualSwitch" xml:space="preserve">
+    <value>虛擬交換器</value>
   </data>
   <data name="VolumeDown" xml:space="preserve">
     <value>調低音量</value>

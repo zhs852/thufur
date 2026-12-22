@@ -1,4 +1,3 @@
-mod ports;
 mod queue;
 mod state;
 mod tools;
@@ -6,7 +5,7 @@ mod vmm;
 
 use crate::{
     Resources,
-    config::{BlackBerryDevice, Protocol},
+    config::{BlackBerryDevice, PortMapping, Protocol},
     display::Display,
     input::{self, Event},
     logs::{self, Archive},
@@ -14,14 +13,13 @@ use crate::{
     storage::{self, Machine},
     ves,
 };
-pub use ports::AssignedPort;
-use ports::allocate;
 use queue::Commands;
 use state::SessionState;
 pub use state::{Desktop, State, Status, UsbDevice};
 use std::{
     collections::BTreeSet,
     fs,
+    net::{TcpListener, UdpSocket},
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -112,6 +110,33 @@ pub(crate) struct Reservations {
     pub graphics: u64,
 }
 
+impl Reservations {
+    // The configuration already rules out zero and duplicate host ports.
+    fn reserve_ports(
+        &self,
+        mappings: &[PortMapping],
+    ) -> Result<(Vec<TcpListener>, Vec<UdpSocket>), String> {
+        let (mut tcp, mut udp) = (Vec::new(), Vec::new());
+        for mapping in mappings {
+            let port = mapping.host_port;
+            let protocol = mapping.protocol;
+            if self.ports.contains(&(protocol, port)) {
+                return Err(format!(
+                    "{} port {port} is already assigned to another running VM.",
+                    protocol.name()
+                ));
+            }
+            let address = ("127.0.0.1", port);
+            match protocol {
+                Protocol::Tcp => TcpListener::bind(address).map(|listener| tcp.push(listener)),
+                Protocol::Udp => UdpSocket::bind(address).map(|socket| udp.push(socket)),
+            }
+            .map_err(|e| format!("Cannot allocate {} host port {port}: {e}", protocol.name()))?;
+        }
+        Ok((tcp, udp))
+    }
+}
+
 impl Session {
     pub(crate) fn graphics_reservation(&self) -> u64 {
         u64::from(self.graphics_reservation) + self.display.pool_bytes().div_ceil(1024 * 1024)
@@ -147,8 +172,8 @@ impl Session {
         let floppy_drive = (!floppies.is_empty())
             .then(|| thufur_config::bundle::floppy_drive(&floppies))
             .transpose()?;
-        let (ports, reservations) = allocate(machine, &occupied.ports)?;
-        let runtime = thufur_config::bundle::runtime_directory()?;
+        let reservations = occupied.reserve_ports(&machine.config.network.port_mappings)?;
+        let runtime = thufur_config::bundle::runtime_directory("display")?;
         let archive = logs.archive(&machine.config.name);
         for key in storage::unknown_keys(&machine.path).unwrap_or_default() {
             let message = format!("config.toml has no key {key}; it stays as written.");
@@ -156,21 +181,15 @@ impl Session {
         }
         // The Thufur Tools session reports its agent once the state exists.
         let reported = Arc::new(tools::Reported::default());
-        if !restore && let Err(error) = storage::write_config(&machine.path, &machine.config) {
-            let _ = fs::remove_dir_all(&runtime);
-            return Err(format!("Cannot save VM configuration: {error}"));
+        if !restore {
+            storage::write_config(&machine.path, &machine.config)
+                .map_err(|error| format!("Cannot save VM configuration: {error}"))?;
         }
         let display = Arc::new(Display::new(
             Arc::clone(&updates.frames),
             Arc::clone(&updates.state),
         ));
-        let (display_worker, service) = match display.listen(&runtime) {
-            Ok(worker) => worker,
-            Err(error) => {
-                let _ = fs::remove_dir_all(&runtime);
-                return Err(error);
-            }
-        };
+        let (display_worker, service) = display.listen(&runtime)?;
         let setup = (|| {
             fs::create_dir(runtime.join("tmp")).map_err(|e| e.to_string())?;
             let images = machine
@@ -232,8 +251,10 @@ impl Session {
                     .map(|image| machine.path.join(image)),
                 false => floppies.first().cloned(),
             };
-            let bridge = (machine.config.network.enabled
-                && machine.config.network.mode == crate::config::NetworkMode::Bridged)
+            let bridge = machine
+                .config
+                .network
+                .bridged()
                 .then(|| {
                     Bridge::start(
                         machine.config.network.interface.as_deref(),
@@ -247,7 +268,6 @@ impl Session {
                 machine: vmm::machine(
                     &machine.config,
                     &hardware,
-                    &ports,
                     bridge
                         .as_ref()
                         .map(|bridge| thufur_vmm_protocol::NetworkBackend::Bridge {
@@ -308,7 +328,6 @@ impl Session {
             Err(error) => {
                 display.close();
                 let _ = display_worker.join();
-                let _ = fs::remove_dir_all(runtime);
                 return Err(error);
             }
         };
@@ -321,7 +340,7 @@ impl Session {
         let state = Arc::new(SessionState {
             value: Mutex::new(State {
                 status: Status::Starting,
-                ports,
+                ports: machine.config.network.port_mappings.clone(),
                 pid: Some(child.id()),
                 ..State::default()
             }),
@@ -349,8 +368,8 @@ impl Session {
         let asked_firmware = Arc::clone(&reported.firmware);
         let worker = thread::spawn(move || {
             let _lock = lock;
-            // The session outlives its machine, but the bridge's device and
-            // relay end with it.
+            // Close the bridge before removing its sockets.
+            let _runtime = runtime;
             let _bridge = bridge;
             vmm::supervise(
                 vmm::Session {
@@ -368,7 +387,6 @@ impl Session {
                     relaunch,
                 },
                 (session_archive, stderr),
-                runtime,
                 shared_state,
                 (shared_display, display_worker),
                 receiver,

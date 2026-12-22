@@ -236,9 +236,6 @@ fn adapter<D: PciDevice + NetworkAdapter + 'static>(
     }
     let mut backend: Arc<dyn Backend> = match nic.network {
         Network::User(config) => User::start(config, weak).map(|user| user as _),
-        #[cfg(windows)]
-        Network::Socket { .. } => Err(std::io::ErrorKind::Unsupported.into()),
-        #[cfg(unix)]
         Network::Socket { local, peer } => {
             crate::host::net::socket::Socket::start(&local, &peer, weak).map(|socket| socket as _)
         }

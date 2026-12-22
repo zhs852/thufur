@@ -386,22 +386,36 @@ pub fn to_toml(config: &Config) -> Result<String, String> {
     Ok(text)
 }
 
-/// A private directory for a running machine's sockets and temporary files,
-/// short enough for Unix socket paths when TMPDIR is containerized.
-pub fn runtime_directory() -> Result<PathBuf, String> {
+pub struct RuntimeDirectory(PathBuf);
+
+impl std::ops::Deref for RuntimeDirectory {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for RuntimeDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn runtime_directory(longest_socket: &str) -> Result<RuntimeDirectory, String> {
     #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-    let runtime = thufur_platform::socket_directory()
-        .map_err(|e| e.to_string())?
-        .join(format!("{:016x}", Uuid::new_v4().as_u128() as u64));
-    fs::create_dir(&runtime).map_err(|e| e.to_string())?;
+    use std::os::unix::fs::DirBuilderExt;
+    let id = Uuid::new_v4().as_u128() as u64;
+    let mut runtime = thufur_platform::socket_path(&format!("{id:016x}/{longest_socket}"))
+        .map_err(|e| e.to_string())?;
+    runtime.pop();
     // Limit local passwordless sockets and temporary files to this user.
     #[cfg(unix)]
-    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).map_err(|e| {
-        let _ = fs::remove_dir(&runtime);
-        e.to_string()
-    })?;
-    Ok(runtime)
+    let created = fs::DirBuilder::new().mode(0o700).create(&runtime);
+    #[cfg(not(unix))]
+    let created = fs::create_dir(&runtime);
+    created.map_err(|e| e.to_string())?;
+    Ok(RuntimeDirectory(runtime))
 }
 
 #[cfg(test)]

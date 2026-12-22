@@ -332,34 +332,50 @@ fn loopback_is_refused() {
 
 /// The socket backend carries a whole frame each way, and stops when dropped
 /// even after its directory is gone, as the session's end removes it.
-#[cfg(unix)]
 #[test]
 fn socket_exchanges_frames() {
     use thufur_vmm::host::net::socket::Socket;
-    let directory = std::env::temp_dir().join(format!("thufur-net-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let (local, peer) = (directory.join("vm"), directory.join("bridge"));
+    let peer =
+        thufur_platform::socket_path(&format!("thufur-net-{}/bridge", std::process::id())).unwrap();
+    let directory = peer.parent().unwrap();
+    std::fs::create_dir_all(directory).unwrap();
+    let local = directory.join("vm");
+    #[cfg(unix)]
     let bridge = std::os::unix::net::UnixDatagram::bind(&peer).unwrap();
-    bridge
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    #[cfg(windows)]
+    let listener = thufur_platform::listen(&peer).unwrap();
     let (sender, received) = std::sync::mpsc::channel();
     let adapter: Arc<dyn Adapter> = Arc::new(Received(sender));
     let socket = Socket::start(&local, &peer, Arc::downgrade(&adapter)).unwrap();
+    #[cfg(windows)]
+    let bridge = listener.accept().unwrap().0;
+    bridge
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
 
     let frame: Vec<u8> = (0..1514).map(|byte| byte as u8).collect();
     socket.send(frame.clone());
-    let mut buffer = [0; 2048];
-    let size = bridge.recv(&mut buffer).unwrap();
-    assert_eq!(&buffer[..size], frame);
-
-    bridge.send_to(&frame, &local).unwrap();
+    #[cfg(unix)]
+    {
+        let mut buffer = [0; 2048];
+        let size = bridge.recv(&mut buffer).unwrap();
+        assert_eq!(&buffer[..size], frame);
+        bridge.send_to(&frame, &local).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        use thufur_platform::packet;
+        let mut buffer = [0; packet::MAX_FRAME];
+        assert_eq!(packet::receive(&bridge, &mut buffer).unwrap(), frame);
+        packet::send(&bridge, &frame).unwrap();
+        drop(listener);
+    }
     assert_eq!(
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
         frame
     );
 
-    std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
     drop(socket);
 }
 

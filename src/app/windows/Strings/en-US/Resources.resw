@@ -538,10 +538,7 @@
     <value>Bridged</value>
   </data>
   <data name="NetworkBridgedDescription" xml:space="preserve">
-    <value>The virtual machine joins this PC’s network as a separate device.</value>
-  </data>
-  <data name="NetworkInterface" xml:space="preserve">
-    <value>Network interface</value>
+    <value>The virtual machine joins this PC’s network as a separate device, through an external virtual switch in Hyper-V.</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>Network mode</value>
@@ -785,6 +782,9 @@
   </data>
   <data name="VersionValue" xml:space="preserve">
     <value>Version {version}</value>
+  </data>
+  <data name="VirtualSwitch" xml:space="preserve">
+    <value>Virtual switch</value>
   </data>
   <data name="VolumeDown" xml:space="preserve">
     <value>Volume down</value>

@@ -1,7 +1,25 @@
 //! The machine description the VMM runs for a configuration.
-use crate::{Architecture, Chipset, Config, Guest, Medium, host::battery};
+use crate::{Architecture, Chipset, Config, Guest, Medium, NetworkConfig, Protocol, host::battery};
 use std::path::{Path, PathBuf};
 use thufur_vmm_protocol as protocol;
+
+impl NetworkConfig {
+    pub fn user_backend(&self) -> protocol::NetworkBackend {
+        let forwards = self
+            .port_mappings
+            .iter()
+            .map(|mapping| protocol::Forward {
+                protocol: match mapping.protocol {
+                    Protocol::Tcp => protocol::Protocol::Tcp,
+                    Protocol::Udp => protocol::Protocol::Udp,
+                },
+                host: mapping.host_port,
+                guest: mapping.guest_port,
+            })
+            .collect();
+        protocol::NetworkBackend::User { forwards }
+    }
+}
 
 /// The files and services a machine description names.
 pub struct Files<'a> {
@@ -45,7 +63,6 @@ pub fn machine(
         // Nothing in a machine is Linux's alone.
         Guest::Linux | Guest::Other => protocol::Guest::Other,
     };
-    let id = config.id.as_bytes();
     let arm64 = config.hardware.architecture == Architecture::Aarch64;
     let display = graphics_memory.map(|memory| {
         let options = protocol::Display {
@@ -63,7 +80,9 @@ pub fn machine(
     let network = config.network.enabled.then(|| {
         let mac = match backend {
             protocol::NetworkBackend::Bridge { mac, .. } => mac,
-            protocol::NetworkBackend::User { .. } => [0x52, 0x54, 0, id[13], id[14], id[15]],
+            protocol::NetworkBackend::User { .. } => {
+                thufur_platform::guest_mac(config.id.as_bytes())
+            }
         };
         let network = protocol::Network {
             mac,

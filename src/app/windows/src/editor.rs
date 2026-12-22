@@ -363,7 +363,7 @@ impl Component for Editor {
     fn create(input: &Input, context: &ComponentContext<Self>) -> Self {
         let editing = input.kept.0.take();
         if editing.is_none() {
-            let _ = context.spawn_background(|_| Message::Loaded(Presets::load(&shared().manager)));
+            let _ = context.spawn_background(|_| Message::Loaded(Presets::load()));
         }
         Self {
             input: input.clone(),

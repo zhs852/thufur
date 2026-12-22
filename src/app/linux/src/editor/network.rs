@@ -26,12 +26,7 @@ impl Editor {
         let group = adw::PreferencesGroup::new();
         let row = expander(gettext("Network"), network.enabled);
         self.expansion(&row, |this, enabled| {
-            this.configure(|config| {
-                config.network.enabled = enabled;
-                if !enabled {
-                    config.network.port_mappings.clear();
-                }
-            });
+            this.configure(|config| config.network.set_enabled(enabled));
         });
         let adapters = capabilities.network_choices(config.hardware.architecture);
         let labels: Vec<_> = (adapters.iter())
@@ -50,27 +45,13 @@ impl Editor {
         let position = MODES.iter().position(|&mode| mode == network.mode);
         let mode = combo(gettext("Network Mode"), &labels, position.unwrap_or(0));
         self.selected(&mode, true, |this, index| {
-            this.configure(|config| {
-                let network = &mut config.network;
-                network.mode = MODES[index];
-                match network.mode {
-                    NetworkMode::Nat => network.interface = None,
-                    NetworkMode::Bridged => network.port_mappings.clear(),
-                }
-            });
+            this.configure(|config| config.network.set_mode(MODES[index]));
         });
         row.add_row(&mode);
         if network.mode == NetworkMode::Bridged {
-            let mut interfaces: Vec<Option<String>> = vec![None];
-            let available = &self.preset().bridge_interfaces;
-            interfaces.extend(available.iter().cloned().map(Some));
-            if let Some(chosen) = &network.interface
-                && !available.contains(chosen)
-            {
-                interfaces.push(Some(chosen.clone()));
-            }
+            let interfaces = self.presets.interfaces(&network.interface);
             let labels: Vec<_> = (interfaces.iter())
-                .map(|name| name.clone().unwrap_or(gettext("Automatic").into()))
+                .map(|name| name.clone().unwrap_or_else(|| gettext("Automatic").into()))
                 .collect();
             let position = interfaces
                 .iter()

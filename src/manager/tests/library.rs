@@ -351,7 +351,7 @@ fn bridged_network_is_validated() {
     assert!(config.validate().is_err());
     config.network.mode = NetworkMode::Bridged;
     config.validate().unwrap();
-    config.network.interface = Some("en0; rm".into());
+    config.network.interface = Some("en0\n".into());
     assert!(config.validate().is_err());
     config.network.interface = None;
     config.network.port_mappings = vec![PortMapping {
