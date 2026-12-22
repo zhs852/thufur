@@ -5,8 +5,8 @@
 //! compute with UAV atomics, wave operations, and Metal-to-Metal restore with
 //! a query still counting.
 use thufur_device_host::{
-    Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, W, bytes, command3d, floats, sm4,
-    solid, words,
+    Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, W, bytes, command3d, floats,
+    fullscreen, sm4, solid, words,
 };
 
 const INVALID: u32 = u32::MAX;
@@ -187,21 +187,11 @@ const FIRST_LOOP_PIXEL: &str = "
     ret
 ";
 /// A full-screen triangle with one additional system value.
-const VIEWPORT_VERTEX: &str = "
-    vs_4_0
-    dcl_input_sgv v0.x, vertex_id
-    dcl_output_siv o0.xyzw, position
-    dcl_output_siv o1.x, viewport_array_index
-    dcl_temps 1
-    ishl r0.x, v0.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v0.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    mov o1.x, l(1)
-    ret
-";
+const VIEWPORT_VERTEX: &str = fullscreen!(
+    "v0",
+    "dcl_output_siv o1.x, viewport_array_index",
+    "mov o1.x, l(1)"
+);
 /// A quad operation in a vertex shader, which HLSL has only in pixel and
 /// compute shaders.
 const QUAD_VERTEX: &str = "
@@ -363,38 +353,14 @@ const RETURNS: &str = "
 ";
 const SENTINEL: u32 = 0xdead_beef;
 /// The full-screen triangle, carrying half of green in register 1.
-const CARRIED: &str = "
-    vs_4_0
-    dcl_input_sgv v0.x, vertex_id
-    dcl_output_siv o0.xyzw, position
-    dcl_output o1.xyzw
-    dcl_temps 1
-    ishl r0.x, v0.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v0.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    mov o1.xyzw, l(0, 0.5, 0, 0.5)
-    ret
-";
+const CARRIED: &str = fullscreen!("v0", "dcl_output o1.xyzw", "mov o1.xyzw, l(0, 0.5, 0, 0.5)");
 /// A triangle over the target, green for instance 0 and red for any other.
-const IDENTIFIED: &str = "
-    vs_4_0
-    dcl_input_sgv v0.x, vertex_id
-    dcl_input_sgv v1.x, instance_id
-    dcl_output_siv o0.xyzw, position
-    dcl_output o1.xyzw
-    dcl_temps 1
-    ishl r0.x, v0.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v0.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    movc o1.xyzw, v1.xxxx, l(1.0, 0, 0, 1.0), l(0, 1.0, 0, 1.0)
-    ret
-";
+const IDENTIFIED: &str = fullscreen!(
+    "v0",
+    "dcl_input_sgv v1.x, instance_id
+    dcl_output o1.xyzw",
+    "movc o1.xyzw, v1.xxxx, l(1.0, 0, 0, 1.0), l(0, 1.0, 0, 1.0)"
+);
 
 /// Two instances re-emit the triangle, reading its vertices through a
 /// relative index: the first in red, the second, drawn over it, in twice

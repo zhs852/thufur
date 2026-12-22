@@ -10,37 +10,41 @@ pub const INVALID: u32 = u32::MAX;
 const TABLES: [u32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10];
 /// R32G32B32A32_FLOAT.
 const TARGET_FORMAT: u32 = 25;
-const FULLSCREEN: &str = "
-    vs_4_0
-    dcl_input_sgv v0.x, vertex_id
-    dcl_output_siv o0.xyzw, position
-    dcl_temps 1
-    ishl r0.x, v0.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v0.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    ret
-";
-/// Covers the target and passes the vertex buffer's element to the pixel
-/// stage.
-pub const FETCHED: &str = "
-    vs_4_0
-    dcl_input v0.xyzw
-    dcl_input_sgv v1.x, vertex_id
-    dcl_output_siv o0.xyzw, position
-    dcl_output o1.xyzw
-    dcl_temps 1
-    ishl r0.x, v1.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v1.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    mov o1.xyzw, v0.xyzw
-    ret
-";
+/// A vertex shader whose vertex IDs, in `$vertex`, make a triangle over the
+/// whole target, with more declarations and instructions of its own.
+#[macro_export]
+macro_rules! fullscreen {
+    ($vertex:literal, $declarations:literal, $instructions:literal) => {
+        concat!(
+            "vs_4_0\ndcl_input_sgv ",
+            $vertex,
+            ".x, vertex_id\ndcl_output_siv o0.xyzw, position\n",
+            $declarations,
+            "
+            dcl_temps 1
+            ishl r0.x, ",
+            $vertex,
+            ".x, l(1)
+            and r0.x, r0.x, l(2)
+            and r0.y, ",
+            $vertex,
+            ".x, l(2)
+            utof r0.xy, r0.xyxx
+            mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
+            mov o0.zw, l(0, 0, 0.5, 1.0)\n",
+            $instructions,
+            "\nret"
+        )
+    };
+}
+const FULLSCREEN: &str = fullscreen!("v0", "", "");
+/// Passes the vertex buffer's element to the pixel stage.
+pub const FETCHED: &str = fullscreen!(
+    "v1",
+    "dcl_input v0.xyzw
+    dcl_output o1.xyzw",
+    "mov o1.xyzw, v0.xyzw"
+);
 pub const PASSED: &str = "
     ps_4_0
     dcl_input_ps constant v1.xyzw

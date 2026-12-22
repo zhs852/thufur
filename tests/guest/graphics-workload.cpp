@@ -163,6 +163,7 @@ static void wait_external_event(HANDLE event)
 #include "graphics-subresources.h"
 #include "graphics-d3d10.h"
 #include "graphics-sm41.h"
+#include "graphics-sm5.h"
 #include "graphics-fl11-1.h"
 #include "graphics-removal.h"
 static LRESULT CALLBACK window(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
