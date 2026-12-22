@@ -192,18 +192,20 @@ fn run(requests: &mpsc::Receiver<Request>, rounded: bool) {
         };
         let mut windows = list(rounded);
         let alone = windows.as_deref().and_then(full_screen);
-        // What the user works in takes the heads before what passes the
-        // pointer through.
-        let (overlays, working): (Vec<&Window>, Vec<&Window>) = windows
+        let mut wanted: Vec<&Window> = windows
             .iter()
             .flatten()
             .filter(|window| !window.minimized && Some(window.id) != alone)
-            .partition(|window| window.kind == WindowKind::Overlay);
-        let wanted: Vec<Target> = working
-            .into_iter()
-            .chain(overlays)
-            .map(|window| Target::of(window.id))
             .collect();
+        // Heads go first to windows that may be transparent, whose crops would
+        // show the desktop behind them, and last to those that pass the
+        // pointer through, which the user does not work in.
+        wanted.sort_by_key(|window| match window.kind {
+            WindowKind::Overlay => 2,
+            _ if window.resizable || window.maximized => 1,
+            _ => 0,
+        });
+        let wanted: Vec<Target> = wanted.iter().map(|w| Target::of(w.id)).collect();
         if wanted != targets {
             capture::want(wanted.clone());
             targets = wanted;

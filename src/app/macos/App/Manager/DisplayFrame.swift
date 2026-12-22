@@ -13,6 +13,26 @@ struct DisplayHead {
   /// The guest turned the head off: its black picture is no signal.
   let off: Bool
   let sequence: UInt64
+
+  /// Whether the picture shows anything at `point`, in the unit square from
+  /// its top-left corner.
+  func covers(_ point: CGPoint) -> Bool {
+    alpha(column: Int(point.x * Double(width)), row: Int(point.y * Double(height))) != 0
+  }
+
+  /// Whether the picture reaches its lower edge, rather than leaving a margin
+  /// for a shadow of its own.
+  var fillsFrame: Bool { alpha(column: width / 2, row: height - 3) > 127 }
+
+  private func alpha(column: Int, row: Int) -> UInt8 {
+    guard width > 0, height > 0, IOSurfaceLock(surface, .readOnly, nil) == kIOReturnSuccess
+    else { return .max }
+    defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+    let offset =
+      row.clamped(to: 0...height - 1) * IOSurfaceGetBytesPerRow(surface)
+      + column.clamped(to: 0...width - 1) * 4 + 3
+    return IOSurfaceGetBaseAddress(surface).load(fromByteOffset: offset, as: UInt8.self)
+  }
 }
 
 /// The guest's pointer: its premultiplied image, its hot spot in the image's

@@ -46,7 +46,8 @@ use windows::Win32::UI::{
     WindowsAndMessaging::SetProcessDPIAware,
 };
 
-/// How often the agent looks for the carrier while it is absent.
+/// How often the agent looks for the carrier, or the driver's displays, while
+/// absent.
 const ABSENT: Duration = Duration::from_millis(500);
 
 pub fn main() -> ExitCode {
@@ -137,6 +138,15 @@ fn run() -> Result<(), String> {
     let driver = resolution::supported();
     if driver {
         features.push(Feature::RESOLUTION);
+    } else {
+        // The displays can come after the agent, as Windows starts or the
+        // driver is updated. The service then starts it again to offer them.
+        thread::spawn(|| {
+            while !resolution::supported() {
+                thread::sleep(ABSENT);
+            }
+            std::process::exit(0);
+        });
     }
     let capture = driver && capture::supported();
     if media::start() {

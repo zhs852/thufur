@@ -31,13 +31,10 @@ final class SeamlessWindow: NSWindow {
   /// Takes on what the guest says of the window now, which for a window that
   /// lets the pointer through only while it is not over its picture changes
   /// as the pointer moves.
-  func follow(_ guest: GuestWindow, captured: Bool, trayMenu: Bool) {
+  func follow(_ guest: GuestWindow, trayMenu: Bool) {
     self.guest = guest
     isTrayMenu = trayMenu
     title = guest.title
-    // A cropped popup's frame holds margin that matches what lies under it,
-    // which a shadow would outline.
-    hasShadow = guest.kind == .normal || (captured && guest.kind != .overlay)
     // A menu, popup or tooltip stays over the windows as a Mac menu does and
     // goes while the app is in the background, and an always-on-top window
     // stays in front of the others as in the guest: a click never puts one
@@ -48,7 +45,6 @@ final class SeamlessWindow: NSWindow {
     let level: NSWindow.Level = transient ? .popUpMenu : guest.topmost ? .floating : .normal
     if self.level != level { self.level = level }
     hidesOnDeactivate = transient && !trayMenu
-    ignoresMouseEvents = guest.kind == .overlay
     isExcludedFromWindowsMenu = guest.kind != .normal
     collectionBehavior = guest.kind == .normal ? [.managed] : [.transient, .ignoresCycle]
     let style: NSWindow.StyleMask = guest.kind == .normal && guest.resizable ? .resizable : []
@@ -119,14 +115,15 @@ final class SeamlessView: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   /// Shows a head's new frame, unless the layer already shows it, so one
-  /// window's picture costs the others nothing.
-  func show(_ head: DisplayHead) {
-    guard shown?.id != head.id || shown?.sequence != head.sequence else { return }
+  /// window's picture costs the others nothing, and says whether it did.
+  func show(_ head: DisplayHead) -> Bool {
+    guard shown?.id != head.id || shown?.sequence != head.sequence else { return false }
     shown = (head.id, head.sequence)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     picture.show(head)
     CATransaction.commit()
+    return true
   }
 
   func show(crop: CGRect, radius: CGFloat, inset: CGFloat) {
@@ -162,7 +159,7 @@ final class SeamlessView: NSView {
   }
 
   private func pointer(_ event: NSEvent, press button: UInt8 = 0, down: Bool = false) {
-    guard let controller, let window else { return }
+    guard let controller, let window = window as? SeamlessWindow else { return }
     controller.pointer(event, in: window, press: button, down: down)
   }
 

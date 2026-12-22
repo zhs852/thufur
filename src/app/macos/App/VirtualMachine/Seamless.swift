@@ -19,9 +19,9 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   private var updates: AnyCancellable?
   private var observers: [NSObjectProtocol] = []
   private var keyUpMonitor: Any?
-  /// Tells the guest where the Mac's pointer is while no window of the app
-  /// takes it, for as long as a guest window lets the pointer through.
-  private var pointerMonitor: Any?
+  /// Follow the Mac's pointer where no guest window takes it, for as long as
+  /// one lets the pointer through.
+  private var pointerMonitors: [Any] = []
   private var buttons: UInt8 = 0
   private var keys = GuestKeys()
   private var cursor = NSCursor.arrow
@@ -317,6 +317,11 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       let (size, scale) = scale(head: guest.head, on: screen)
     else { return }
     guard !awaitsSurface(guest) else { return }
+    // A popup's margin, which holds a shadow of its own or as a crop what lies
+    // under it, would show as an outline in macOS's shadow.
+    let shadow =
+      guest.kind == .normal || guest.kind != .overlay && own(guest)?.fillsFrame == true
+    if window.hasShadow != shadow { window.hasShadow = shadow }
     let box = guest.frame
     let rim: CGFloat = guest.radius > 0 && box.width > 2 && box.height > 2 ? 1 : 0
     let surface = own(guest).map { CGSize(width: $0.width, height: $0.height) } ?? size
@@ -337,10 +342,8 @@ final class SeamlessController: NSObject, NSWindowDelegate {
 
   private func place() {
     let ids = Set(listed.map(\.id))
-    for (id, window) in windows where !ids.contains(id) {
-      close(window)
-      windows[id] = nil
-    }
+    let gone = windows.filter { !ids.contains($0.key) }
+    for id in gone.keys { windows[id] = nil }
     let arrived = listed.filter {
       windows[$0.id] == nil && $0.kind == .normal && $0.id != trayMenu?.window
     }
@@ -353,7 +356,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       }
       let window = windows[guest.id] ?? makeWindow(guest)
       let wasMaximized = window.guest?.maximized
-      window.follow(guest, captured: own(guest) != nil, trayMenu: guest.id == trayMenu?.window)
+      window.follow(guest, trayMenu: guest.id == trayMenu?.window)
       if window.frame != rect && drag?.id != guest.id && dropped?.id != guest.id
         && !window.inLiveResize && !zooming.contains(guest.id)
       {
@@ -368,33 +371,47 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     restack()
     present()
     follow(arrived: arrived.filter { windows[$0.id] != nil })
-    watchPointer(listed.contains { $0.kind == .overlay })
+    watchPointer(listed.contains(where: mayBeClear))
     // The launcher keeps the keyboard while it is open, whatever the guest
     // focuses then, as when its tray menu closes.
-    if NSApp.isActive, !GuestLauncher.shared.isOpen,
-      let front = listed.first(where: { $0.focused && $0.kind == .normal }),
-      let window = windows[front.id], !window.isKeyWindow, !window.isTrayMenu
+    let normal = listed.filter { $0.kind == .normal && windows[$0.id]?.isTrayMenu == false }
+    let front =
+      normal.first(where: \.focused)
+      ?? (gone.values.contains(where: \.isKeyWindow) ? normal.first : nil)
+    if NSApp.isActive, !GuestLauncher.shared.isOpen, let front, let window = windows[front.id],
+      !window.isKeyWindow
     {
       window.makeKey()
     }
+    // As the key window closes, AppKit brings the app's next window over the
+    // other apps' windows, unless another is key already.
+    for window in gone.values { close(window) }
   }
 
   /// A window that lets the pointer through until it is over the window's
   /// picture, as a desktop pet's does, only learns that from the guest's
   /// pointer, which the Mac's moves only over the app's windows.
   private func watchPointer(_ on: Bool) {
-    guard on != (pointerMonitor != nil) else { return }
-    if let pointerMonitor {
-      NSEvent.removeMonitor(pointerMonitor)
-      self.pointerMonitor = nil
+    guard on == pointerMonitors.isEmpty else { return }
+    guard on else {
+      pointerMonitors.forEach(NSEvent.removeMonitor)
+      pointerMonitors.removeAll()
       return
     }
-    pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+    let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let self, let (x, y) = self.position(NSEvent.mouseLocation) else { return }
+        guard let self else { return }
+        self.letPointerThrough()
+        let point = NSEvent.mouseLocation
+        guard self.reachesGuest(point), let (x, y) = self.position(point) else { return }
         self.model?.pointer(id: self.id, x: x, y: y, buttons: self.buttons)
       }
     }
+    let inApp = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+      MainActor.assumeIsolated { self?.letPointerThrough() }
+      return event
+    }
+    pointerMonitors = [elsewhere, inApp].compactMap { $0 }
   }
 
   /// Whether a window has a picture to show. As a crop, one the pointer passes
@@ -534,9 +551,9 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       guard let guest = window.guest, !awaitsSurface(guest),
         let surface = own(guest) ?? next.heads.first(where: { $0.id == guest.head })
       else { continue }
-      window.view.show(surface)
-      showPicture(guest, in: window)
+      if window.view.show(surface) { showPicture(guest, in: window) }
     }
+    letPointerThrough()
     let pictured = listed.contains { windows[$0.id] == nil && own($0) != nil }
     if changed || pictured {
       reportHostModes()
@@ -696,20 +713,22 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     return nil
   }
 
-  func pointer(_ event: NSEvent, in window: NSWindow, press button: UInt8 = 0, down: Bool = false) {
+  func pointer(
+    _ event: NSEvent, in window: SeamlessWindow, press button: UInt8 = 0, down: Bool = false
+  ) {
+    let point = window.convertPoint(toScreen: event.locationInWindow)
+    // A press can come before the window lets the pointer through.
+    if down, holder == nil, !covers(window, point) { return }
     let held = buttons & 1 != 0
     buttons = down ? buttons | button : buttons & ~button
     // A release the app missed, as when it landed outside its windows, still
     // releases: the Mac's buttons are the truth.
     buttons &= Self.pressedButtons | (down ? button : 0)
-    shownCursor.set()
-    let point = window.convertPoint(toScreen: event.locationInWindow)
+    if buttons != 0 || overWindow(point) { shownCursor.set() }
     if down, declined { declined = false }
     // The pointer changes between the tablet and the mouse only with no
     // button held, since a press does not carry over from one to the other.
-    if holder == nil, buttons == 0, let window = window as? SeamlessWindow, holds(window),
-      let guest = window.guest
-    {
+    if holder == nil, buttons == 0, holds(window), let guest = window.guest {
       holder = guest.id
       CGAssociateMouseAndMouseCursorPosition(0)
       NSCursor.hide()
@@ -721,7 +740,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       checkHold()
       return
     }
-    if button == 1, down, let guest = (window as? SeamlessWindow)?.guest {
+    if button == 1, down, let guest = window.guest {
       let origin = window.frame.origin
       press = (guest.id, guest.frame, NSPoint(x: point.x - origin.x, y: point.y - origin.y))
       if dropped?.id == guest.id { dropped = nil }
@@ -748,17 +767,64 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       moving.setFrameOrigin(NSPoint(x: point.x - drag.grab.x, y: point.y - drag.grab.y))
       placing = false
     }
-    // While a program holds the guest's pointer, the Mac's away from the
-    // guest's windows is the Mac's alone: the key window still receives its
-    // moves, which would turn a game's camera.
-    if hold != nil, buttons == 0, !held, !overWindow(point) { return }
+    // The key window receives the pointer's moves wherever it is.
+    if buttons == 0, !held, !reachesGuest(point) { return }
     guard let (x, y) = position(point) else { return }
     model?.pointer(id: id, x: x, y: y, buttons: buttons)
   }
 
   private func overWindow(_ point: NSPoint) -> Bool {
     let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-    return windows.values.contains { $0.windowNumber == number }
+    return windows.values.contains { $0.windowNumber == number && covers($0, point) }
+  }
+
+  /// Whether the guest is to know of the Mac's pointer at `point`: over a
+  /// guest window that nothing of the Mac's covers there, or away from them
+  /// all, where the last one it was over learns that it left. While a program
+  /// holds the guest's pointer, the Mac's away from the guest's windows is the
+  /// Mac's alone, as its moves would turn a game's camera.
+  private func reachesGuest(_ point: NSPoint) -> Bool {
+    if overWindow(point) { return true }
+    guard hold == nil else { return false }
+    let front = listed.lazy.compactMap { self.windows[$0.id] }
+      .first { $0.isVisible && self.covers($0, point) }
+    guard let front else { return true }
+    guard front.guest?.kind == .overlay else { return false }
+    let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+    return NSWindow.windowNumbers(options: .allApplications)?
+      .prefix { $0.intValue != number }
+      .contains { $0.intValue == front.windowNumber } ?? false
+  }
+
+  /// Whether a window may be transparent in places: one with its own picture
+  /// and no frame to resize it by.
+  private func mayBeClear(_ guest: GuestWindow) -> Bool {
+    own(guest) != nil && (guest.kind == .overlay || !guest.resizable && !guest.maximized)
+  }
+
+  /// Whether `window` shows anything at `point`.
+  private func covers(_ window: SeamlessWindow, _ point: NSPoint) -> Bool {
+    let frame = window.frame
+    guard let guest = window.guest, NSMouseInRect(point, frame, false) else { return false }
+    guard mayBeClear(guest), let picture = own(guest) else { return true }
+    return picture.covers(
+      CGPoint(
+        x: (point.x - frame.minX) / frame.width, y: (frame.maxY - point.y) / frame.height))
+  }
+
+  /// Lets the pointer through each window that is transparent under it, as
+  /// Windows does: macOS gives a window its layers' transparent parts too. A
+  /// held button stays with the window it was pressed in.
+  private func letPointerThrough() {
+    let point = NSEvent.mouseLocation
+    let held = NSEvent.pressedMouseButtons != 0
+    for window in windows.values {
+      let overlay = window.guest?.kind == .overlay
+      let through = overlay || (NSMouseInRect(point, window.frame, false) && !covers(window, point))
+      if window.ignoresMouseEvents != through, overlay || !held {
+        window.ignoresMouseEvents = through
+      }
+    }
   }
 
   // MARK: Held pointer
@@ -830,7 +896,9 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     for (code, down) in keys.flagsChanged(event) { model?.key(code, down: down, id: id) }
   }
 
-  func pointerOver() { shownCursor.set() }
+  func pointerOver() {
+    if overWindow(NSEvent.mouseLocation) { shownCursor.set() }
+  }
 
   /// The Mac's pointer over the guest's windows: the guest's shape, but the
   /// arrow once the user let go of a held pointer, since the program that
@@ -841,8 +909,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     let next = shape.cursor
     guard next !== cursor else { return }
     cursor = next
-    let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
-    if windows.values.contains(where: { $0.windowNumber == number }) { shownCursor.set() }
+    pointerOver()
   }
 
   private func releaseInput() {
