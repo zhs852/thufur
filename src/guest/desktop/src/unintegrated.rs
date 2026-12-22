@@ -1,6 +1,6 @@
 //! Hosts whose desktop this crate does not reach itself: the pasteboard and
-//! Now Playing are what the front end supplies, empty without, and shared
-//! folders are not watched, so the guest learns of host changes only as it
+//! Now Playing are what the front end supplies, empty without. Where shared
+//! folders are not watched, the guest learns of host changes only as it
 //! reads.
 #[cfg(not(windows))]
 use std::{fs::File, io, path::Path};
@@ -90,6 +90,9 @@ pub mod now_playing {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) mod watch;
+#[cfg(not(target_os = "linux"))]
 pub(crate) mod watch {
     use std::path::PathBuf;
 

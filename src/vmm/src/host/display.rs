@@ -196,10 +196,6 @@ impl Surface {
     fn name(&self) -> Ref {
         (&raw const *self.image).cast()
     }
-
-    fn locked<R>(&self, _lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
-        access(self.image.pixels, self.image.stride as usize)
-    }
 }
 
 // SAFETY: Local windows share read-only frames. Both CPU writers and new
@@ -214,7 +210,7 @@ impl Shown {
         // SAFETY: Every row holds width BGRA pixels. The lease prevents reuse.
         unsafe {
             std::slice::from_raw_parts(
-                image.pixels.add(row * image.stride as usize).cast(),
+                image.pixels().add(row * image.stride as usize).cast(),
                 image.width as usize,
             )
         }
@@ -775,6 +771,8 @@ impl Sender {
         if let Some(head) = state.heads.get_mut(index as usize)
             && let Some(at) = head.slot(lease)
         {
+            // The GPU may have written it.
+            head.slots[at].damage = Damage::ALL;
             head.slots[at].busy = false;
         }
     }

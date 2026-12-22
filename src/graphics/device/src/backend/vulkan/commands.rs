@@ -157,7 +157,7 @@ unsafe impl Send for Staging {}
 pub struct Staging {
     pub buffer: vk::Buffer,
     /// Null for a buffer placed in memory it does not own.
-    memory: vk::DeviceMemory,
+    pub memory: vk::DeviceMemory,
     pub data: *mut u8,
     pub bytes: usize,
 }

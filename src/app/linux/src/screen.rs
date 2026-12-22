@@ -2,9 +2,12 @@
 //! desktop, the desktop fitted into the widget and centered, and the guest's
 //! pointer as the widget's cursor. A frame's texture wraps the lease's own
 //! memory, so the lease goes back to the machine once GTK lets the texture go.
+mod pointer;
+
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
 use std::{
     cell::{Cell, RefCell},
+    os::fd::AsRawFd,
     sync::Arc,
 };
 use thufur_manager::display::{Frame, Pointer, Snapshot};
@@ -17,16 +20,12 @@ impl AsRef<[u8]> for FrameLease {
     }
 }
 
-struct PointerImage(Arc<Pointer>);
-
-impl AsRef<[u8]> for PointerImage {
-    fn as_ref(&self) -> &[u8] {
-        self.0.pixels()
-    }
-}
-
-/// A frame's picture, which reads the lease's own memory.
+/// A frame's picture, which reads the lease's own memory: on the GPU where
+/// both ends share it.
 pub fn texture(frame: &Arc<Frame>) -> gdk::Texture {
+    if let Some(texture) = gpu_texture(frame) {
+        return texture;
+    }
     gdk::MemoryTexture::new(
         frame.width() as i32,
         frame.height() as i32,
@@ -35,6 +34,30 @@ pub fn texture(frame: &Arc<Frame>) -> gdk::Texture {
         frame.stride() as usize,
     )
     .upcast()
+}
+
+fn gpu_texture(frame: &Arc<Frame>) -> Option<gdk::Texture> {
+    /// DRM's `XR24`, whose fourth byte means nothing, in plain rows.
+    const FORMAT: (u32, u64) = (u32::from_le_bytes(*b"XR24"), 0);
+    let memory = frame.surface()?.dmabuf()?;
+    let display = gdk::Display::default()?;
+    if !display.dmabuf_formats().contains(FORMAT.0, FORMAT.1) {
+        return None;
+    }
+    let texture = gdk::DmabufTextureBuilder::new()
+        .set_display(&display)
+        .set_width(frame.width())
+        .set_height(frame.height())
+        .set_fourcc(FORMAT.0)
+        .set_modifier(FORMAT.1)
+        .set_n_planes(1)
+        .set_offset(0, 0)
+        .set_stride(0, frame.stride());
+    // SAFETY: The texture keeps the frame, and so its file, until it goes.
+    let texture = unsafe { texture.set_fd(0, memory.as_raw_fd()).build() }.ok()?;
+    let frame = Arc::clone(frame);
+    texture.add_weak_ref_notify(move || drop(frame));
+    Some(texture)
 }
 
 type Resized = Box<dyn Fn(i32, i32)>;
@@ -96,9 +119,10 @@ mod imp {
     pub struct Screen {
         pub(super) heads: RefCell<Vec<Head>>,
         pub(super) desktop: Cell<[i64; 4]>,
-        /// The pointer the cursor shows: its sequence and whether the
-        /// guest shows it.
-        pub(super) pointer: Cell<Option<(u64, bool)>>,
+        pub(super) pointer: RefCell<Option<Arc<Pointer>>>,
+        /// The pointer the cursor shows: its sequence, whether the guest
+        /// shows it, and the points each of its pixels takes.
+        pub(super) pointed: Cell<Option<(u64, bool, f64)>>,
         pub(super) cursor: Cell<Cursor>,
         pub(super) smooth: Cell<bool>,
         pub(super) resized: RefCell<Option<Resized>>,
@@ -124,6 +148,7 @@ mod imp {
     impl WidgetImpl for Screen {
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
+            self.obj().point();
             if let Some(resized) = self.resized.borrow().as_ref() {
                 resized(width, height);
             }
@@ -188,9 +213,10 @@ impl Screen {
             snapshot.width as i64,
             snapshot.height as i64,
         ]);
-        if let Some(pointer) = &snapshot.pointer {
-            self.point(pointer);
+        if snapshot.pointer.is_some() {
+            imp.pointer.replace(snapshot.pointer.clone());
         }
+        self.point();
         self.queue_draw();
     }
 
@@ -205,32 +231,29 @@ impl Screen {
     pub fn show_cursor(&self, cursor: Cursor) {
         let imp = self.imp();
         if imp.cursor.replace(cursor) != cursor {
-            imp.pointer.set(None);
+            imp.pointed.set(None);
             self.set_cursor_from_name((cursor == Cursor::Hidden).then_some("none"));
         }
     }
 
-    fn point(&self, pointer: &Arc<Pointer>) {
-        if self.imp().cursor.get() != Cursor::Guest {
+    /// Shows the guest's pointer at the picture's scale.
+    fn point(&self) {
+        let imp = self.imp();
+        let pointer = imp.pointer.borrow();
+        let (Some(pointer), Some(viewport), Cursor::Guest) =
+            (pointer.as_ref(), self.viewport(), imp.cursor.get())
+        else {
+            return;
+        };
+        let pointed = Some((pointer.sequence(), pointer.visible(), viewport.scale));
+        if viewport.scale <= 0.0 || imp.pointed.replace(pointed) == pointed {
             return;
         }
-        let shown = Some((pointer.sequence(), pointer.visible()));
-        if self.imp().pointer.replace(shown) == shown {
-            return;
-        }
-        if !pointer.visible() {
+        if pointer.visible() {
+            self.set_cursor(Some(&pointer::cursor(self, pointer, viewport.scale)));
+        } else {
             self.set_cursor_from_name(Some("none"));
-            return;
         }
-        let image = gdk::MemoryTexture::new(
-            pointer.width() as i32,
-            pointer.height() as i32,
-            gdk::MemoryFormat::B8g8r8a8Premultiplied,
-            &glib::Bytes::from_owned(PointerImage(Arc::clone(pointer))),
-            pointer.stride() as usize,
-        );
-        let [x, y] = pointer.hot().map(|hot| hot as i32);
-        self.set_cursor(Some(&gdk::Cursor::from_texture(&image, x, y, None)));
     }
 
     /// The guest's heads, each with its size and whether it is off.

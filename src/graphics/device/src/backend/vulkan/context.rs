@@ -17,16 +17,27 @@ pub struct Context {
     pub transform_feedback: Option<ash::ext::transform_feedback::Device>,
     /// Imports of host memory, if the device takes them.
     pub host_memory: Option<HostMemory>,
+    /// Whether other processes can take the device's memory as dma-bufs.
+    #[cfg(target_os = "linux")]
+    pub dmabufs: bool,
+    /// The largest memory a buffer covers whole that the host and the GPU
+    /// can share, zero for none.
+    pub shared_limit: u64,
 }
 
-/// What importing host memory takes: the device's commands, the alignment
-/// of an import's address and size, and the largest import a buffer can
-/// cover whole.
+/// What importing host memory takes: the device's commands and the
+/// alignment of an import's address and size.
 pub struct HostMemory {
     pub commands: ash::ext::external_memory_host::Device,
     pub alignment: u64,
-    pub limit: u64,
 }
+
+/// Memory that the host and the GPU share as the host maps its own.
+pub const SHARED: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::from_raw(
+    vk::MemoryPropertyFlags::HOST_VISIBLE.as_raw()
+        | vk::MemoryPropertyFlags::HOST_COHERENT.as_raw()
+        | vk::MemoryPropertyFlags::HOST_CACHED.as_raw(),
+);
 
 /// The optional features the device has and the backend enabled.
 #[derive(Clone, Copy, Default)]
@@ -140,6 +151,8 @@ impl Context {
         let lines = has(ash::ext::line_rasterization::NAME);
         let capture = has(ash::ext::transform_feedback::NAME);
         let host_memory = has(ash::ext::external_memory_host::NAME);
+        let dmabufs =
+            has(ash::khr::external_memory_fd::NAME) && has(ash::ext::external_memory_dma_buf::NAME);
         let robustness = has(ash::ext::robustness2::NAME);
         let mutable_views = has(ash::ext::mutable_descriptor_type::NAME);
         let image_atomics = has(ash::ext::shader_image_atomic_int64::NAME);
@@ -344,7 +357,6 @@ impl Context {
             // Ordinary resources are backed before use. A physical page
             // can back several virtual addresses at once.
             spaces: queue.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
-                && host_memory
                 && core.image_cube_array != 0
                 && supported_robustness.null_descriptor != 0
                 && core.sparse_binding != 0
@@ -486,6 +498,10 @@ impl Context {
         if host_memory {
             names.push(ash::ext::external_memory_host::NAME.as_ptr());
         }
+        if dmabufs {
+            names.push(ash::khr::external_memory_fd::NAME.as_ptr());
+            names.push(ash::ext::external_memory_dma_buf::NAME.as_ptr());
+        }
         if features.spaces || robust_indices {
             names.push(ash::ext::robustness2::NAME.as_ptr());
             info = info.push_next(&mut robustness);
@@ -509,14 +525,20 @@ impl Context {
         let host_memory = host_memory.then(|| HostMemory {
             commands: ash::ext::external_memory_host::Device::new(&instance, &device),
             alignment: host.min_imported_host_pointer_alignment,
-            limit: properties11
-                .max_memory_allocation_size
-                .min(properties13.max_buffer_size),
         });
         // SAFETY: The device was created with one queue in this family.
         let render = unsafe { device.get_device_queue(family, 0) };
         // SAFETY: The instance selected this physical device.
         let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
+        let types = &memory.memory_types[..memory.memory_type_count as usize];
+        let shares = types
+            .iter()
+            .any(|kind| kind.property_flags.contains(SHARED));
+        let shared_limit = if host_memory.is_some() || shares {
+            (properties11.max_memory_allocation_size).min(properties13.max_buffer_size)
+        } else {
+            0
+        };
         let transform_feedback = features
             .transform_feedback
             .then(|| ash::ext::transform_feedback::Device::new(&instance, &device));
@@ -532,11 +554,33 @@ impl Context {
             limits,
             features,
             host_memory,
+            #[cfg(target_os = "linux")]
+            dmabufs,
+            shared_limit,
         })
     }
 }
 
 impl Context {
+    /// The first type of memory an object with `requirements` takes that has
+    /// `properties`.
+    pub fn memory_type(
+        &self,
+        requirements: vk::MemoryRequirements,
+        properties: vk::MemoryPropertyFlags,
+    ) -> Result<u32, vk::Result> {
+        let types = &self.memory.memory_types[..self.memory.memory_type_count as usize];
+        types
+            .iter()
+            .enumerate()
+            .position(|(index, kind)| {
+                requirements.memory_type_bits & 1 << index != 0
+                    && kind.property_flags.contains(properties)
+            })
+            .map(|index| index as u32)
+            .ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)
+    }
+
     /// New memory for an object with `requirements`, of a type with
     /// `properties`.
     pub fn bind(
@@ -554,19 +598,11 @@ impl Context {
         properties: vk::MemoryPropertyFlags,
         flags: vk::MemoryAllocateFlags,
     ) -> Result<vk::DeviceMemory, vk::Result> {
-        let types = &self.memory.memory_types[..self.memory.memory_type_count as usize];
-        let index = types
-            .iter()
-            .enumerate()
-            .position(|(index, kind)| {
-                requirements.memory_type_bits & 1 << index != 0
-                    && kind.property_flags.contains(properties)
-            })
-            .ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
+        let index = self.memory_type(requirements, properties)?;
         let mut allocate = vk::MemoryAllocateFlagsInfo::default().flags(flags);
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(requirements.size)
-            .memory_type_index(index as u32)
+            .memory_type_index(index)
             .push_next(&mut allocate);
         // SAFETY: The device and the allocate info are live.
         unsafe { self.device.allocate_memory(&info, None) }

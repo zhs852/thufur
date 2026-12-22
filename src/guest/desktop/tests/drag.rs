@@ -1,4 +1,5 @@
-//! Folder drags over a real host session and a socket-connected test agent.
+//! Folder drags and the shared folder's changes over a real host session and a
+//! socket-connected test agent.
 use std::{
     fs,
     io::{Cursor, Read, Write},
@@ -17,7 +18,7 @@ use thufur_agent::{
     },
 };
 use thufur_desktop::{DragEvent, Event, Tools};
-use thufur_guest::Policy;
+use thufur_guest::{Policy, folders};
 
 /// What the guest saw, and the files it offers by place.
 #[derive(Default)]
@@ -26,6 +27,7 @@ struct Guest {
     drags: Vec<Drag>,
     fetched: Vec<(StreamId, Outcome)>,
     files: Vec<Vec<u8>>,
+    changed: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -48,6 +50,9 @@ impl Desktop for Shared {
     fn fetched(&mut self, stream: StreamId, outcome: Outcome) {
         self.0.lock().unwrap().fetched.push((stream, outcome));
     }
+    fn changed(&mut self, paths: &[String]) {
+        self.0.lock().unwrap().changed.extend_from_slice(paths);
+    }
 }
 
 /// Bytes a fetch fills.
@@ -68,11 +73,11 @@ type Connected = Arc<Mutex<Agent<Shared>>>;
 
 /// Connects an agent to the session at `socket` and carries bytes both ways.
 fn connect(socket: &Path, guest: Shared) -> Connected {
-    let drag = Capability {
-        feature: Feature::DRAG,
+    let features = [Feature::DRAG, Feature::FOLDERS].map(|feature| Capability {
+        feature,
         version: 1,
-    };
-    let agent = Arc::new(Mutex::new(Agent::new(guest, "Test", "1", vec![drag])));
+    });
+    let agent = Arc::new(Mutex::new(Agent::new(guest, "Test", "1", features.into())));
     agent.lock().unwrap().restart();
     let stream = UnixStream::connect(socket).unwrap();
     let mut reader = stream.try_clone().unwrap();
@@ -247,5 +252,50 @@ fn folders_cross_the_view_each_way() {
     wait(|| (held.strong_count() == 0 && connected.strong_count() == 0).then_some(()));
     assert_eq!(vmport.read(&mut [0]).unwrap(), 0);
     assert!(!root.join("g.sock").exists() && !root.join("v.sock").exists());
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn changes_on_the_host_reach_the_guest() {
+    let root = std::env::temp_dir().join(format!("thufur-share-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let share = root.join("Shared");
+    fs::create_dir_all(share.join("inner")).unwrap();
+    let policy = Policy {
+        folders: true,
+        ..Policy::default()
+    };
+    let tools = Tools::start(&root.join("g.sock"), policy, None).unwrap();
+    tools.share(vec![folders::Item::new(&share, true).unwrap()]);
+    let guest = Shared::default();
+    let _agent = connect(&root.join("g.sock"), guest.clone());
+    wait(|| tools.agent());
+
+    let reported = |change: &dyn Fn(), folder: &str| {
+        guest.0.lock().unwrap().changed.clear();
+        wait(|| {
+            // The watch may still be starting.
+            change();
+            let changed = guest.0.lock().unwrap().changed.clone();
+            changed.iter().any(|path| path == folder).then_some(())
+        });
+    };
+    reported(
+        &|| fs::write(share.join("inner/a"), b"a").unwrap(),
+        "Shared/inner",
+    );
+    fs::create_dir_all(share.join("new/deep")).unwrap();
+    reported(
+        &|| fs::write(share.join("new/deep/b"), b"b").unwrap(),
+        "Shared/new/deep",
+    );
+    fs::rename(share.join("new"), share.join("moved")).unwrap();
+    reported(
+        &|| {
+            let _ = fs::remove_file(share.join("moved/deep/b"));
+        },
+        "Shared/moved/deep",
+    );
+    drop(tools);
     fs::remove_dir_all(&root).unwrap();
 }

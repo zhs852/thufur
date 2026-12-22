@@ -4,10 +4,11 @@
 //! the positions GTK reports. That motion carries the host's acceleration,
 //! which GTK gives no way around under X11. GTK links Xlib and Xi only when
 //! built for X11, so their functions are looked up at run time.
+use crate::symbol::symbol;
 use gtk::{gdk, glib, graphene, prelude::*};
 use std::{
     cell::{Cell, RefCell},
-    ffi::{CStr, c_int, c_uint, c_ulong, c_void},
+    ffi::{c_int, c_uint, c_ulong, c_void},
     rc::Rc,
 };
 
@@ -63,16 +64,6 @@ struct Xlib {
 
 impl Xlib {
     fn load() -> Option<Self> {
-        /// # Safety
-        /// `name` must be a C function of type `T`.
-        unsafe fn symbol<T: Copy>(name: &CStr) -> Option<T> {
-            const { assert!(size_of::<T>() == size_of::<*mut c_void>()) };
-            // SAFETY: dlsym only reads the loaded objects' symbol tables.
-            let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
-            // SAFETY: the caller names a function of type `T`, a function
-            // pointer as wide as the address.
-            (!address.is_null()).then(|| unsafe { std::mem::transmute_copy(&address) })
-        }
         // SAFETY: each type is the function's in GDK's, Xlib's and Xi's
         // headers.
         unsafe {

@@ -23,6 +23,8 @@ mod formats;
 mod geometry;
 mod images;
 mod indirect;
+#[cfg(target_os = "linux")]
+mod leases;
 mod multisample;
 mod pipelines;
 mod pool;
@@ -86,6 +88,8 @@ pub struct Vulkan {
     display_pixels: RefCell<Vec<u8>>,
     reading: RefCell<reads::Display>,
     passes: scanout::Passes,
+    #[cfg(target_os = "linux")]
+    leases: RefCell<leases::Leases>,
     context: Context,
 }
 
@@ -149,6 +153,8 @@ impl Vulkan {
             display_pixels: RefCell::default(),
             reading: RefCell::default(),
             passes: scanout::Passes::default(),
+            #[cfg(target_os = "linux")]
+            leases: RefCell::default(),
             context,
         })
     }
@@ -338,6 +344,8 @@ impl Drop for Vulkan {
         self.empty.borrow_mut().destroy(device);
         self.commands.borrow_mut().destroy(&self.context);
         self.passes.destroy(device);
+        #[cfg(target_os = "linux")]
+        self.leases.borrow_mut().destroy(device);
         // Last: retired buffers may be placed in a segment.
         self.spaces.borrow_mut().destroy(device);
         self.segments.borrow_mut().destroy(device);

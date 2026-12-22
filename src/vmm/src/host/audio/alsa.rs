@@ -17,6 +17,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 type Pcm = *mut c_void;
@@ -29,6 +30,7 @@ const PERIOD: usize = RATE as usize / 100;
 /// The device's buffer in microseconds, four periods, as long as the rings'
 /// prebuffer and more.
 const LATENCY: c_uint = 40_000;
+const REOPEN: Duration = Duration::from_secs(1);
 
 struct Library {
     open: unsafe extern "C" fn(*mut Pcm, *const c_char, c_int, c_int) -> c_int,
@@ -164,7 +166,8 @@ impl Drop for Device {
     }
 }
 
-/// A stream's thread, stopped and joined when dropped.
+/// A stream's thread, stopped and joined when dropped. A device that fails
+/// later, as when the sound server restarts, is opened again once it can be.
 struct Stream {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -173,18 +176,26 @@ struct Stream {
 impl Stream {
     fn spawn(
         name: &str,
-        device: Device,
+        stream: c_int,
         mut period: impl FnMut(&Device) -> Option<()> + Send + 'static,
     ) -> Result<Self> {
+        let mut device = Some(Device::open(stream)?);
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let thread = thread::Builder::new()
             .name(name.into())
-            .spawn(
-                move || {
-                    while !stopped.load(Ordering::Relaxed) && period(&device).is_some() {}
-                },
-            )
+            .spawn(move || {
+                while !stopped.load(Ordering::Relaxed) {
+                    match &device {
+                        Some(open) if period(open).is_some() => {}
+                        Some(_) => device = None,
+                        None => {
+                            thread::park_timeout(REOPEN);
+                            device = Device::open(stream).ok();
+                        }
+                    }
+                }
+            })
             .map_err(|error| Error::Config(format!("no audio thread: {error}")))?;
         Ok(Self {
             stop,
@@ -197,6 +208,7 @@ impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -209,9 +221,8 @@ pub struct Output {
 
 impl super::Output for Output {
     fn start(rings: Vec<Arc<Ring>>) -> Result<Self> {
-        let device = Device::open(PLAYBACK)?;
         let mut frames = vec![[0.0; 2]; PERIOD];
-        Stream::spawn("audio-out", device, move |device| {
+        Stream::spawn("audio-out", PLAYBACK, move |device| {
             frames.fill([0.0; 2]);
             for ring in &rings {
                 ring.mix(&mut frames);
@@ -233,9 +244,8 @@ pub struct Input {
 
 impl super::Input for Input {
     fn start(ring: Arc<Ring>) -> Result<Self> {
-        let device = Device::open(CAPTURE)?;
         let mut frames = vec![[0.0; 2]; PERIOD];
-        Stream::spawn("audio-in", device, move |device| {
+        Stream::spawn("audio-in", CAPTURE, move |device| {
             let read = device.read(&mut frames)?;
             for &frame in &frames[..read] {
                 ring.push(frame);

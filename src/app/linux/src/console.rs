@@ -487,7 +487,7 @@ impl Console {
         let keys = {
             let window = self.window.downgrade();
             let screen = self.screen.downgrade();
-            let takeover = Rc::clone(&self.takeover);
+            let takeover = Rc::downgrade(&self.takeover);
             move || {
                 // A dialog over the console and the launcher take the keys
                 // themselves.
@@ -497,13 +497,44 @@ impl Console {
                 let picture = screen.upgrade().is_some_and(|screen| screen.is_mapped());
                 if dialog || !picture {
                     KeysTo::Host
-                } else if takeover.driving() {
+                } else if takeover
+                    .upgrade()
+                    .is_some_and(|takeover| takeover.driving())
+                {
                     KeysTo::Guest
                 } else {
                     KeysTo::Nobody
                 }
             }
         };
+        let keys = Rc::new(keys);
+        // In full screen the guest gets the desktop's own shortcuts too,
+        // such as Alt+Tab.
+        let capture = {
+            let (window, keys) = (self.window.downgrade(), Rc::clone(&keys));
+            move || {
+                let Some(window) = window.upgrade() else {
+                    return;
+                };
+                let Some(surface) = window.surface().and_downcast::<gdk::Toplevel>() else {
+                    return;
+                };
+                let full = window.is_fullscreen() && window.is_active();
+                if full && matches!(keys(), KeysTo::Guest) {
+                    surface.inhibit_system_shortcuts(None::<gdk::Event>);
+                } else {
+                    surface.restore_system_shortcuts();
+                }
+            }
+        };
+        let captures = || {
+            let capture = capture.clone();
+            move |_: &adw::ApplicationWindow| capture()
+        };
+        self.window.connect_fullscreened_notify(captures());
+        self.window.connect_is_active_notify(captures());
+        self.window.connect_visible_dialog_notify(captures());
+        self.takeover.on_change(capture);
         let (hold, takeover) = (Rc::downgrade(&self.hold), Rc::clone(&self.takeover));
         keyboard(&self.window, self.id, Rc::new(send), keys, move || {
             if let Some(hold) = hold.upgrade() {
@@ -685,10 +716,9 @@ fn keyboard(
     window: &impl IsA<gtk::Widget>,
     id: Uuid,
     send: Rc<dyn Fn(Request)>,
-    keys: impl Fn() -> KeysTo + 'static,
+    keys: Rc<impl Fn() -> KeysTo + 'static>,
     release: impl Fn() + 'static,
 ) {
-    let keys = Rc::new(keys);
     // Captured before the window's own shortcuts, which the guest's keys
     // must not trigger.
     let controller = gtk::EventControllerKey::builder()

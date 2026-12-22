@@ -122,6 +122,14 @@ impl Copies {
         Some(copies)
     }
 
+    /// Puts the rows `texels` apart in the buffer.
+    pub(super) fn spaced(mut self, texels: u32) -> Self {
+        for region in &mut self.regions {
+            region.buffer_row_length = texels;
+        }
+        self
+    }
+
     pub(super) fn copy(&self, vk: &Vulkan, buffer: vk::Buffer, upload: bool) {
         if let Some(uv) = self.chroma {
             vk.copy_buffer_image(buffer, self.image, &self.regions[..1], upload);

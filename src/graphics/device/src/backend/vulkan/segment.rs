@@ -6,6 +6,7 @@
 use super::{
     INVALID, Vulkan,
     commands::Staging,
+    context::SHARED,
     error,
     images::{Image, Shape, block},
 };
@@ -71,24 +72,26 @@ impl Vulkan {
 
     /// The handle type objects bound to segment memory declare.
     pub(super) fn segment_handles(&self) -> Option<vk::ExternalMemoryHandleTypeFlags> {
-        (!self.segments.borrow().mapped)
-            .then_some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT)
+        (!self.maps_segments()).then_some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT)
+    }
+
+    fn maps_segments(&self) -> bool {
+        self.segments.borrow().mapped || self.context.host_memory.is_none()
     }
 
     /// `bytes` of new memory the host and the GPU see coherently, page
     /// aligned, as segments take it.
     pub(super) fn segment(&self, bytes: u64) -> Option<Segment> {
-        if self.segments.borrow().mapped {
+        if self.maps_segments() {
             self.allocate(bytes)
         } else {
             self.import(bytes)
         }
     }
 
-    /// Device memory the host maps.
+    /// Device memory the host maps, cached as the guest's mapping is.
     fn allocate(&self, bytes: u64) -> Option<Segment> {
-        let host = self.context.host_memory.as_ref()?;
-        if bytes == 0 || !bytes.is_multiple_of(PAGE) || bytes > host.limit {
+        if bytes == 0 || !bytes.is_multiple_of(PAGE) || bytes > self.context.shared_limit {
             return None;
         }
         let device = self.device();
@@ -98,20 +101,14 @@ impl Vulkan {
         let buffer = unsafe { device.create_buffer(&info, None) }.ok()?;
         // SAFETY: The buffer is live.
         let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
-        let coherent =
-            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
         let flags = if self.context.features.spaces {
             vk::MemoryAllocateFlags::DEVICE_ADDRESS
         } else {
             vk::MemoryAllocateFlags::empty()
         };
-        let types =
-            &self.context.memory.memory_types[..self.context.memory.memory_type_count as usize];
-        let index = types.iter().enumerate().position(|(index, t)| {
-            requirements.memory_type_bits & 1 << index != 0 && t.property_flags.contains(coherent)
-        });
-        let made = index.and_then(|index| {
-            let memory = self.context.bind_with(requirements, coherent, flags).ok()?;
+        let index = self.context.memory_type(requirements, SHARED);
+        let made = index.ok().and_then(|index| {
+            let memory = self.context.bind_with(requirements, SHARED, flags).ok()?;
             // SAFETY: The memory is new, host visible and fits the buffer.
             let data = unsafe {
                 device
@@ -123,7 +120,7 @@ impl Vulkan {
             let page = host_page();
             match data {
                 Ok(data) if (data as usize).is_multiple_of(page) => {
-                    Some((memory, index as u32, data.cast::<u8>()))
+                    Some((memory, index, data.cast::<u8>()))
                 }
                 _ => {
                     // SAFETY: Nothing uses the memory.
@@ -149,7 +146,7 @@ impl Vulkan {
     fn import(&self, bytes: u64) -> Option<Segment> {
         let host = self.context.host_memory.as_ref()?;
         let alignment = host.alignment.max(PAGE);
-        if bytes == 0 || !bytes.is_multiple_of(alignment) || bytes > host.limit {
+        if bytes == 0 || !bytes.is_multiple_of(alignment) || bytes > self.context.shared_limit {
             return None;
         }
         let layout = Layout::from_size_align(bytes.try_into().ok()?, alignment as usize).ok()?;
@@ -239,10 +236,7 @@ impl Vulkan {
 
 impl Segments for Vulkan {
     fn limit(&self) -> u64 {
-        self.context
-            .host_memory
-            .as_ref()
-            .map_or(0, |host| host.limit)
+        self.context.shared_limit
     }
 
     fn destroy(&self, segment: Handle) {

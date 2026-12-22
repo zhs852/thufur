@@ -27,8 +27,9 @@ pub struct Image {
     pub stride: u32,
     pub width: u32,
     pub height: u32,
+    /// The memory the GPU gave the lease, which then holds its pixels.
     #[cfg(target_os = "linux")]
-    pub fd: i32,
+    pub gpu: std::sync::OnceLock<std::sync::Arc<thufur_platform::Mapping>>,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -36,5 +37,13 @@ impl Image {
     /// BGRA rows use the alignment Vulkan buffer copies favor.
     pub fn stride(width: u32) -> u32 {
         (width * 4).next_multiple_of(256)
+    }
+
+    pub fn pixels(&self) -> *mut u8 {
+        #[cfg(target_os = "linux")]
+        if let Some(memory) = self.gpu.get() {
+            return memory.pixels();
+        }
+        self.pixels
     }
 }

@@ -1,12 +1,12 @@
-//! Linux: each lease is a memfd mapped shared, named to the graphics device
-//! by its [`Image`], and it travels to the manager in a `SOCK_SEQPACKET`
-//! message's `SCM_RIGHTS`. A thread returns frames as the manager sends
-//! their sequences back, and hears of the manager's end.
-use super::{Lease, Shared, Transport};
+//! Linux: each lease is shared memory, a memfd until the graphics device,
+//! which knows it by its [`Image`], gives it memory of the GPU's. It travels
+//! to the manager in a `SOCK_SEQPACKET` message's `SCM_RIGHTS`. A thread
+//! returns frames as the manager sends their sequences back, and hears of the
+//! manager's end.
+use super::{Lease, Lock, Shared, Transport};
 use crate::report::{self, Source};
 use crate::{Error, Result};
 use rustix::{
-    fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create},
     io::Errno,
     net::{
         AddressFamily, RecvFlags, SendFlags, Shutdown, SocketAddrUnix, SocketFlags, SocketType,
@@ -14,14 +14,14 @@ use rustix::{
     },
 };
 use std::{
-    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
-    ptr,
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
 };
+use thufur_platform::Mapping;
 use thufur_vmm_protocol::display::{
     Image,
     shared::{FRAME_MESSAGE, HEAD_REMOVED, Message, POINTER_MESSAGE},
@@ -30,67 +30,40 @@ use thufur_vmm_protocol::display::{
 pub(super) struct Surface {
     /// Boxed, so the address the device holds stays put.
     pub(super) image: Box<Image>,
-    memory: OwnedFd,
-    bytes: usize,
+    memory: Mapping,
     pub(super) width: u32,
     pub(super) height: u32,
 }
 
-// SAFETY: The mapping and its descriptor are usable from any thread; the
-// lease protocol keeps one writer at a time.
+// SAFETY: The mapping is usable from any thread; the lease protocol keeps one
+// writer at a time.
 unsafe impl Send for Surface {}
 
 impl Surface {
     pub(super) fn new(width: u32, height: u32) -> Option<Self> {
         let stride = Image::stride(width);
-        let bytes = stride as usize * height as usize;
-        let memory = memfd_create(
-            c"thufur-display",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )
-        .ok()?;
-        ftruncate(&memory, bytes as u64).ok()?;
-        // The manager maps the memfd only if it can never shrink under it.
-        fcntl_add_seals(
-            &memory,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL,
-        )
-        .ok()?;
-        // SAFETY: A new shared mapping of the whole memfd, which stays open
-        // until the mapping is removed in `drop`.
-        let pixels = unsafe {
-            libc::mmap(
-                ptr::null_mut(),
-                bytes,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                memory.as_raw_fd(),
-                0,
-            )
-        };
-        if pixels == libc::MAP_FAILED {
-            return None;
-        }
+        let memory = Mapping::create(stride as usize * height as usize)?;
         Some(Self {
             image: Box::new(Image {
-                pixels: pixels.cast(),
+                pixels: memory.pixels(),
                 stride,
                 width,
                 height,
-                fd: memory.as_raw_fd(),
+                gpu: OnceLock::new(),
             }),
             memory,
-            bytes,
             width,
             height,
         })
     }
-}
 
-impl Drop for Surface {
-    fn drop(&mut self) {
-        // SAFETY: The mapping is this surface's, made in `new`.
-        unsafe { libc::munmap(self.image.pixels.cast(), self.bytes) };
+    fn memory(&self) -> &Mapping {
+        self.image.gpu.get().map_or(&self.memory, |memory| memory)
+    }
+
+    pub(super) fn locked<R>(&self, _lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
+        let memory = self.memory();
+        memory.access(|| access(memory.pixels(), self.image.stride as usize))
     }
 }
 
@@ -165,13 +138,13 @@ impl Transport for Socket {
     }
 
     fn frame(&self, surface: &Surface, lease: &Lease) -> bool {
-        self.send(&lease.message(FRAME_MESSAGE), Some(surface.memory.as_fd()))
+        self.send(&lease.message(FRAME_MESSAGE), Some(surface.memory().file()))
     }
 
     fn pointer(&self, surface: &Surface, lease: &Lease) -> bool {
         self.send(
             &lease.message(POINTER_MESSAGE),
-            Some(surface.memory.as_fd()),
+            Some(surface.memory().file()),
         )
     }
 

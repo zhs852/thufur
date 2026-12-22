@@ -1,5 +1,9 @@
 //! Host operations shared by the VMM and its front ends.
 pub mod hypervisor;
+#[cfg(target_os = "linux")]
+mod mapping;
+#[cfg(target_os = "linux")]
+pub use mapping::Mapping;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]

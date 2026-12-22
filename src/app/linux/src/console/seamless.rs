@@ -807,7 +807,7 @@ impl Seamless {
             window,
             self.id,
             Rc::clone(&self.send),
-            || KeysTo::Guest,
+            Rc::new(|| KeysTo::Guest),
             move || {
                 if let Some(hold) = release.upgrade() {
                     hold.release();

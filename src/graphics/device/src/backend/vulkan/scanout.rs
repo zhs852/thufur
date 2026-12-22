@@ -1,5 +1,6 @@
-//! Scanout: the GPU copies the surface into staging behind the work before
-//! it, and the waiter's thread writes the staging into the lease.
+//! Scanout: the GPU copies the surface into the lease behind the work before
+//! it, or into staging where it cannot reach the lease, which the waiter's
+//! thread then writes.
 use super::{ALLOCATION, INVALID, RENDERER, Vulkan, commands::Staging};
 use ash::vk;
 use std::{
@@ -32,10 +33,10 @@ impl Passes {
     }
 }
 
-/// A pass in flight: tight rows of `row` bytes that go to the lease's
-/// pixels, `stride` apart.
+/// A pass in flight: tight rows of `row` bytes in staging, if the GPU did not
+/// fill the lease, that go to the lease's pixels, `stride` apart.
 struct Pass {
-    staging: Staging,
+    staging: Option<Staging>,
     pixels: *mut u8,
     row: usize,
     stride: usize,
@@ -51,8 +52,8 @@ unsafe impl Send for Pass {}
 
 impl Pass {
     fn finish(self, ran: bool, device: &ash::Device, passes: &Passes) {
-        if ran {
-            for (y, source) in self.staging.bytes().chunks_exact(self.row).enumerate() {
+        if ran && let Some(staging) = &self.staging {
+            for (y, source) in staging.bytes().chunks_exact(self.row).enumerate() {
                 // SAFETY: Row `y` of the lease's mapping, which only the pass
                 // that holds the lease writes.
                 let line = unsafe {
@@ -71,7 +72,9 @@ impl Pass {
                 }
             }
         }
-        passes.keep(Some(self.staging), device);
+        if self.staging.is_some() {
+            passes.keep(self.staging, device);
+        }
         (self.done)(self.data, ran);
     }
 }
@@ -89,9 +92,14 @@ unsafe fn rows<'a>(lease: *const c_void) -> Option<(&'a Image, usize)> {
 }
 
 impl Vulkan {
+    #[cfg(not(target_os = "linux"))]
+    fn lease_buffer(&self, _lease: &Image) -> Option<vk::Buffer> {
+        None
+    }
+
     /// Starts copying the 2D BGRA or RGBA image in `slot` into the lease,
-    /// its alpha kept with `alpha` and opaque otherwise, and calls `done`
-    /// with `data` once the lease shows it.
+    /// its alpha kept with `alpha` and of no meaning otherwise, and calls
+    /// `done` with `data` once the lease shows it.
     pub(super) fn scanout(
         &self,
         slot: u32,
@@ -119,18 +127,30 @@ impl Vulkan {
             }
         };
         let copy = self.level_copy(slot, 0, 0, false).ok_or(INVALID)?;
-        let staging = match self.passes.take(copy.bytes()) {
-            Some(staging) => staging,
-            None => self.staging(copy.bytes()).ok_or(ALLOCATION)?,
+        // The copy cannot swap, but the window still reads the lease in place.
+        let staging = match self.lease_buffer(target).filter(|_| !swap) {
+            Some(lease) => {
+                copy.spaced(target.stride / 4).copy(self, lease, false);
+                None
+            }
+            None => {
+                let staging = match self.passes.take(copy.bytes()) {
+                    Some(staging) => staging,
+                    None => self.staging(copy.bytes()).ok_or(ALLOCATION)?,
+                };
+                copy.copy(self, staging.buffer, false);
+                Some(staging)
+            }
         };
-        copy.copy(self, staging.buffer, false);
         if !self.submit() {
-            self.commands.borrow_mut().retire(staging);
+            if let Some(staging) = staging {
+                self.commands.borrow_mut().retire(staging);
+            }
             return Err(RENDERER);
         }
         let pass = Pass {
             staging,
-            pixels: target.pixels,
+            pixels: target.pixels(),
             row,
             stride: target.stride as usize,
             swap,
@@ -158,7 +178,7 @@ impl Vulkan {
         for (y, line) in pixels.chunks_exact_mut(row).enumerate() {
             // SAFETY: Row `y` of the lease's mapping.
             let source = unsafe {
-                std::slice::from_raw_parts(image.pixels.add(y * image.stride as usize), row)
+                std::slice::from_raw_parts(image.pixels().add(y * image.stride as usize), row)
             };
             line.copy_from_slice(source);
         }

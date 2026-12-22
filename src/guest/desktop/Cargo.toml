@@ -11,6 +11,9 @@ thufur-guest = { path = "../session" }
 [lints]
 workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["event", "fs"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }
 objc2 = "0.6.5"

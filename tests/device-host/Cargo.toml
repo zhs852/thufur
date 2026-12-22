@@ -24,6 +24,9 @@ objc2-io-surface = { version = "0.3.2", default-features = false, features = [
     "IOSurfaceTypes",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+thufur-platform = { path = "../../src/vmm/platform" }
+
 [lints]
 workspace = true
 

@@ -4,7 +4,7 @@
 use super::hold::Hold;
 use crate::screen::{Cursor, Screen};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::{Rc, Weak},
 };
 use thufur_manager::Request;
@@ -19,6 +19,7 @@ pub struct Takeover {
     /// Whether the user drives a machine that an agent uses.
     user: Cell<bool>,
     inside: Cell<bool>,
+    changed: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl Takeover {
@@ -31,7 +32,13 @@ impl Takeover {
             agent: Cell::default(),
             user: Cell::default(),
             inside: Cell::default(),
+            changed: RefCell::default(),
         })
+    }
+
+    /// Calls `changed` whenever who drives the guest changes.
+    pub fn on_change(&self, changed: impl Fn() + 'static) {
+        self.changed.replace(Some(Box::new(changed)));
     }
 
     /// Whether the user's input goes to the guest.
@@ -85,6 +92,9 @@ impl Takeover {
             id: self.id,
             on: driving,
         });
+        if let Some(changed) = self.changed.borrow().as_ref() {
+            changed();
+        }
     }
 
     fn update_hold(&self) {

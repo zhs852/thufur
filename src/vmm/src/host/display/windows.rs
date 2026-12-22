@@ -1,4 +1,4 @@
-use super::{Lease, Shared, Transport};
+use super::{Lease, Lock, Shared, Transport};
 use crate::{Error, Result};
 use std::{
     collections::HashMap,
@@ -40,6 +40,10 @@ impl Surface {
             height,
             memory: Arc::new(memory),
         })
+    }
+
+    pub(super) fn locked<R>(&self, _lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
+        access(self.image.pixels, self.image.stride as usize)
     }
 }
 

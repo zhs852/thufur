@@ -2666,6 +2666,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-media-player",
  "objc2-uniform-type-identifiers 0.3.2",
+ "rustix 1.1.6",
  "thufur-agent",
  "thufur-guest",
 ]
@@ -2678,6 +2679,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-surface",
  "thufur-driver-protocol",
+ "thufur-platform",
  "thufur-svga-device",
  "thufur-vmm-protocol",
  "zstd",
@@ -2926,6 +2928,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "postcard",
  "serde",
+ "thufur-platform",
 ]
 
 [[package]]
