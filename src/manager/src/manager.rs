@@ -114,6 +114,7 @@ impl Vm {
             state.status = session::Status::Saved;
         }
         MachineView {
+            obstacle: machine.config.obstacle(),
             machine,
             state,
             linked,

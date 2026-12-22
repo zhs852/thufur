@@ -1,4 +1,5 @@
 //! Host operations shared by the VMM and its front ends.
+pub mod hypervisor;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]

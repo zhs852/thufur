@@ -7,9 +7,9 @@
 mod gic;
 mod vcpu;
 
-use super::{Cpus, absent, failed, open, set_slot, track};
+use super::{Cpus, failed, open, set_slot, track};
 use crate::exec::{
-    Access, ArmTranslator, Log, Sleep, Stopper,
+    Access, Log, Sleep, Stopper,
     arm::{ArmVm, Config, Granule, Host, Interrupts},
 };
 use crate::{
@@ -30,6 +30,7 @@ use std::{
     os::fd::AsRawFd,
     sync::{Arc, Condvar, Mutex, RwLock},
 };
+use thufur_platform::hypervisor;
 pub use vcpu::{KvmVcpu, VcpuState};
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
@@ -180,9 +181,11 @@ impl Kvm {
 
 impl ArmVm for Kvm {
     fn host() -> Host {
+        if let Some(reason) = hypervisor::obstacle() {
+            return Host::fallback(reason);
+        }
         match System::new() {
             Ok(system) => Self::capabilities(&system),
-            Err(error) if absent(error.errno()) => ArmTranslator::host(),
             // Let open() report permissions and other errors at machine creation.
             Err(_) => Host {
                 kernel_gic: true,

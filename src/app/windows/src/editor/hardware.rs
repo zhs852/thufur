@@ -187,9 +187,7 @@ impl Editor {
 }
 
 pub fn emulated(architecture: Architecture) -> &'static str {
-    if architecture == Architecture::HOST
-        || (architecture == Architecture::X86 && Architecture::HOST == Architecture::X86_64)
-    {
+    if architecture.native() {
         return "";
     }
     tr("EmulatedArchitecture")

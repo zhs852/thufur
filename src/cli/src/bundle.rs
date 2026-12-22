@@ -205,7 +205,7 @@ impl Opened {
                 "machine": self.start.machine,
                 "capabilities": self.capabilities,
                 "backend": backend,
-                "fallback": fallback,
+                "fallback": fallback.map(|reason| reason.to_string()),
             });
             return serde_json::to_string_pretty(&description).map_err(|e| e.to_string());
         }

@@ -7696,6 +7696,35 @@
         }
       }
     },
+    "noVirtualization" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac has no hardware virtualization, so this virtual machine runs more slowly."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacではハードウェア仮想化を利用できないため、この仮想マシンの動作は遅くなります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 的硬件虚拟化不可用，因此该虚拟机运行较慢。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 的硬體虛擬化無法使用，因此這部虛擬機器執行較慢。"
+          }
+        }
+      }
+    },
     "accountNameRules" : {
       "extractionState" : "manual",
       "localizations" : {

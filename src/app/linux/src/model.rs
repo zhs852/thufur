@@ -3,7 +3,7 @@
 use crate::i18n::{gettext, gettext_f};
 use std::path::PathBuf;
 use thufur_manager::{
-    Request,
+    Obstacle, Request,
     config::{
         Architecture, BlackBerryDevice, Guest, NetworkMode, clipboard::Clipboard,
         graphics::Identity,
@@ -114,6 +114,21 @@ pub fn architecture(architecture: Architecture) -> &'static str {
         Architecture::X86 => "x86",
         Architecture::X86_64 => "x86-64",
         Architecture::Aarch64 => "Arm64",
+    }
+}
+
+/// Why a machine that could run on KVM is translated, and what helps.
+pub fn obstacle(obstacle: Obstacle) -> &'static str {
+    match obstacle {
+        Obstacle::Absent | Obstacle::Off => gettext(
+            "Hardware virtualization is unavailable, so this virtual machine runs more slowly. Check the computer’s firmware settings.",
+        ),
+        Obstacle::Denied => gettext(
+            "You don’t have permission to use KVM, so this virtual machine runs more slowly. Add your user to the kvm group, then log in again.",
+        ),
+        Obstacle::Incomplete => gettext(
+            "This computer’s KVM lacks features that Thufur needs, so this virtual machine runs more slowly. Updating the system may help.",
+        ),
     }
 }
 

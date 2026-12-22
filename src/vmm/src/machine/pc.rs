@@ -80,6 +80,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+use thufur_platform::hypervisor::Obstacle;
 use thufur_vmm_protocol::Kernel;
 
 /// The VGA BIOS, beside the BIOS.
@@ -610,6 +611,7 @@ pub struct Pc<V: X86Vm> {
 
 pub(crate) struct Backend {
     pub hypervisor: Option<&'static str>,
+    pub fallback: Option<Obstacle>,
     pub build: fn(Config) -> Result<Box<dyn Board>>,
 }
 
@@ -617,6 +619,7 @@ impl Backend {
     fn for_vm<V: X86Vm + 'static>() -> Self {
         Self {
             hypervisor: V::HYPERVISOR,
+            fallback: None,
             build: |config| Ok(Box::new(Pc::<V>::new(config)?)),
         }
     }
@@ -627,7 +630,7 @@ impl Backend {
         saved: Option<&super::saved::Image>,
     ) -> Result<Self> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        {
+        let fallback = {
             use crate::exec::X86Accelerator;
             let debug = matches!(
                 machine.platform,
@@ -637,18 +640,28 @@ impl Backend {
                 || !translate && machine.guest != thufur_vmm_protocol::Guest::BlackBerry10,
                 |image| !image.translated(),
             );
-            if requested && X86Accelerator::available(debug) {
+            let fallback = requested
+                .then(thufur_platform::hypervisor::obstacle)
+                .flatten();
+            if requested && fallback.is_none() && (!debug || X86Accelerator::debuggable()) {
                 return Ok(Self::for_vm::<X86Accelerator>());
             }
-        }
+            fallback
+        };
         #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-        let _ = (machine, translate);
+        let fallback = {
+            let _ = (machine, translate);
+            None
+        };
         if saved.is_some_and(|image| !image.translated()) {
             return Err(Error::State(
                 "the saved machine requires x86 hardware virtualization".into(),
             ));
         }
-        Ok(Self::for_vm::<X86Backend>())
+        Ok(Self {
+            fallback,
+            ..Self::for_vm::<X86Backend>()
+        })
     }
 }
 

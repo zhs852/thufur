@@ -4,7 +4,7 @@ mod ffi;
 mod vcpu;
 
 use super::{
-    Access, ArmTranslator, Log, Sleep, Stopper, Vm,
+    Access, Log, Sleep, Stopper, Vm,
     arm::{ArmVm, Config, Granule, Host, Interrupts},
 };
 use crate::{
@@ -20,6 +20,7 @@ use std::{
     ptr,
     sync::{Arc, Mutex},
 };
+use thufur_platform::hypervisor::{self, Obstacle};
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
 fn check(call: &'static str, code: i32) -> Result<()> {
@@ -68,47 +69,16 @@ pub struct Whp {
     sleep: Sleep,
 }
 
-fn capabilities() -> std::result::Result<(), &'static str> {
-    let api = ffi::api().ok_or("Windows Hypervisor Platform is unavailable")?;
-    let get = |id| {
-        let size = if id == ffi::PRESENT { 4 } else { 8 };
-        let mut value = 0u64;
-        // SAFETY: Each output is a BOOL or a 64-bit mask.
-        let status =
-            unsafe { (api.WHvGetCapability)(id, (&raw mut value).cast(), size, ptr::null_mut()) };
-        if status != 0 {
-            return Err("WHP capability query failed");
-        }
-        Ok(value)
-    };
-    if get(ffi::PRESENT)? == 0 {
-        return Err("turn on Windows Hypervisor Platform in Windows Features");
-    }
-    let features = get(ffi::FEATURES)?;
-    if features & ffi::ARM64_SUPPORT == 0 {
-        return Err("WHP lacks ARM64 support");
-    }
-    if features & ffi::DIRTY_TRACKING == 0 {
-        return Err("WHP lacks dirty page tracking");
-    }
-    if get(ffi::EXTENDED_EXITS)? & ffi::HYPERCALL_EXIT == 0 {
-        return Err("WHP lacks hypercall exits");
-    }
-    Ok(())
-}
-
 impl ArmVm for Whp {
     fn host() -> Host {
-        match capabilities() {
-            Ok(()) => Host {
+        let missing = || ffi::api().is_none().then_some(Obstacle::Incomplete);
+        match hypervisor::obstacle().or_else(missing) {
+            None => Host {
                 kernel_gic: true,
                 granule_4k: true,
                 ..Host::default()
             },
-            Err(reason) => Host {
-                fallback: Some(reason),
-                ..ArmTranslator::host()
-            },
+            Some(reason) => Host::fallback(reason),
         }
     }
 

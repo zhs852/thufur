@@ -5,7 +5,7 @@ use crate::{
     i18n::{tr, tr_f},
 };
 use thufur_manager::{
-    MachineView, Request,
+    MachineView, Obstacle, Request,
     config::{
         Architecture, BlackBerryDevice, Guest, NetworkMode, clipboard::Clipboard,
         graphics::Identity,
@@ -186,6 +186,14 @@ pub fn architecture(architecture: Architecture) -> &'static str {
         Architecture::X86 => "x86",
         Architecture::X86_64 => "x64",
         Architecture::Aarch64 => "Arm64",
+    }
+}
+
+/// What helps a machine that Windows' hypervisor could run but does not.
+pub fn obstacle(obstacle: Obstacle) -> String {
+    match obstacle {
+        Obstacle::Off | Obstacle::Absent | Obstacle::Denied => tr("ObstacleOff").into(),
+        Obstacle::Incomplete => tr_f("ObstacleIncomplete", &[]),
     }
 }
 

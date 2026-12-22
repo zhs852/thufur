@@ -6,6 +6,8 @@ struct Machine: Decodable, Identifiable, Sendable {
   var state: VMState
   /// Whether the package is outside the library, opened where it is.
   var linked: Bool
+  /// Why it runs on the translator, more slowly than it could.
+  var obstacle: String?
   var id: String { config.id }
   /// Whether the guest follows the window's size now: Thufur Tools setting
   /// the size Thufur's display driver offers, or VMware Tools serving

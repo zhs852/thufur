@@ -28,7 +28,6 @@ macro_rules! imports {
 }
 
 imports! {
-    WHvGetCapability(u32, *mut c_void, u32, *mut u32),
     WHvCreatePartition(*mut Handle),
     WHvDeletePartition(Handle),
     WHvSetPartitionProperty(Handle, u32, *const c_void, u32),
@@ -53,13 +52,8 @@ pub fn api() -> Option<&'static Api> {
     API.get_or_init(Api::load).as_ref()
 }
 
-pub const PRESENT: u32 = 0;
-pub const FEATURES: u32 = 1;
-pub const EXTENDED_EXITS: u32 = 2;
 pub const EXIT_PROPERTY: u32 = 1;
 pub const HYPERCALL_EXIT: u64 = 1 << 5;
-pub const DIRTY_TRACKING: u64 = 1 << 3;
-pub const ARM64_SUPPORT: u64 = 1 << 11;
 pub const PROCESSORS: u32 = 0x1fff;
 pub const INTERRUPT_CONTROLLER: u32 = 0x1012;
 pub const READ: u32 = 1;

@@ -242,6 +242,13 @@ impl Library {
                 .is_open(failure.is_some())
                 .on_closed(context.message(Message::Dismiss(id)))
                 .into(),
+            InfoBar::new()
+                .title(tr("ObstacleTitle"))
+                .message(view.obstacle.map_or_else(String::new, model::obstacle))
+                .severity(InfoBarSeverity::Warning)
+                .is_closable(false)
+                .is_open(view.obstacle.is_some())
+                .into(),
         ];
         children.extend(self.copy_view(view, context));
         children.extend(self.still_view(view.state.status));

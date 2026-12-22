@@ -873,9 +873,7 @@ fn mark(row: &impl IsA<gtk::Widget>, valid: bool) {
 }
 
 fn emulated(architecture: Architecture) -> Option<&'static str> {
-    if architecture == Architecture::HOST
-        || (architecture == Architecture::X86 && Architecture::HOST == Architecture::X86_64)
-    {
+    if architecture.native() {
         return None;
     }
     Some(gettext(

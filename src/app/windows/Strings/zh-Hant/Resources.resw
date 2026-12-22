@@ -579,6 +579,15 @@
   <data name="ObjectNearby" xml:space="preserve">
     <value>物體靠近</value>
   </data>
+  <data name="ObstacleIncomplete" xml:space="preserve">
+    <value>此版本的 Windows 缺少 {app} 所需的硬體虛擬化功能，因此此虛擬機器的執行速度較慢。更新 Windows 可能會有幫助。</value>
+  </data>
+  <data name="ObstacleOff" xml:space="preserve">
+    <value>此虛擬機器的執行速度較慢。請在 [Windows 功能] 中開啟 [Windows Hypervisor 平台]，然後重新啟動電腦。</value>
+  </data>
+  <data name="ObstacleTitle" xml:space="preserve">
+    <value>硬體虛擬化無法使用</value>
+  </data>
   <data name="Ok" xml:space="preserve">
     <value>確定</value>
   </data>

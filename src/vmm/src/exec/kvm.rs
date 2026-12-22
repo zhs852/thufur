@@ -16,6 +16,7 @@ use std::{
     ptr,
     sync::{Arc, Mutex, OnceLock},
 };
+use thufur_platform::hypervisor::Obstacle;
 
 fn failed(call: &'static str) -> impl Fn(kvm_ioctls::Error) -> Error {
     move |error| Error::Hypervisor {
@@ -24,19 +25,11 @@ fn failed(call: &'static str) -> impl Fn(kvm_ioctls::Error) -> Error {
     }
 }
 
-fn absent(errno: i32) -> bool {
-    matches!(errno, libc::ENOENT | libc::ENXIO | libc::ENODEV)
-}
-
 /// Opens KVM, saying what a user can do about a host that refuses.
 fn open() -> Result<System> {
     System::new().map_err(|error| match error.errno() {
-        code if absent(code) => Error::Config("this host has no KVM (/dev/kvm)".into()),
-        libc::EACCES | libc::EPERM => Error::Config(
-            "no permission to open /dev/kvm; add your user to the group that owns it, \
-             usually kvm, and sign in again"
-                .into(),
-        ),
+        libc::ENOENT | libc::ENXIO | libc::ENODEV => Error::Config(Obstacle::Absent.to_string()),
+        libc::EACCES | libc::EPERM => Error::Config(Obstacle::Denied.to_string()),
         _ => failed("open /dev/kvm")(error),
     })
 }

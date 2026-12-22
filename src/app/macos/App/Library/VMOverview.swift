@@ -30,6 +30,16 @@ struct VMOverview: View {
           .background(PreviewVisibility(model: model))
           Divider()
           Form {
+            if machine.obstacle != nil {
+              Section {
+                Label {
+                  Text(L10n.noVirtualization.text)
+                } icon: {
+                  Image(systemName: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                }
+              }
+            }
             guest
             Section(L10n.hardware.text) {
               LabeledContent {

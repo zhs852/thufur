@@ -1,9 +1,8 @@
 //! The library's content page, for the chosen item: for a machine, its name
-//! and state in the header with its menu, a banner for its failure or copy,
-//! its screen, which starts, restores, resumes or opens it, and what it is
-//! made of; for a package that could not be
-//! read, why, and a way to try again; for an empty library, a way to make a
-//! machine.
+//! and state in the header with its menu, a banner for its failure, its copy
+//! or what slows it, its screen, which starts, restores, resumes or opens it,
+//! and what it is made of; for a package that could not be read, why, and a
+//! way to try again; for an empty library, a way to make a machine.
 use crate::{
     actions,
     app::{App, ID},
@@ -30,8 +29,8 @@ use thufur_manager::{
 const STILL: Duration = Duration::from_secs(60);
 /// How soon to look again when a started machine has no picture yet.
 const FIRST_STILL: Duration = Duration::from_secs(2);
-/// The placeholder's shape, a common screen's.
-const SCREEN: f32 = 16.0 / 10.0;
+/// The placeholder's size, a common screen's.
+const SCREEN: (i32, i32) = (1280, 800);
 
 pub struct Details {
     pub page: adw::NavigationPage,
@@ -136,7 +135,7 @@ impl Details {
         overlay.add_overlay(&scrim);
         overlay.add_overlay(&play);
         let screen = gtk::AspectFrame::builder()
-            .ratio(SCREEN)
+            .ratio(ratio(SCREEN))
             .obey_child(false)
             .child(&overlay)
             .build();
@@ -438,15 +437,19 @@ impl Details {
     fn show_still(&self, texture: &impl IsA<gdk::Texture>) {
         let texture = texture.as_ref();
         self.screen
-            .set_ratio(texture.width() as f32 / texture.height() as f32);
+            .set_ratio(ratio((texture.width(), texture.height())));
         self.still.set_paintable(Some(texture));
         self.shown.set_visible_child_name("still");
         self.arrange();
     }
 
     fn show_placeholder(&self) {
-        self.screen.set_ratio(SCREEN);
-        self.still.set_paintable(gdk::Paintable::NONE);
+        self.screen.set_ratio(ratio(SCREEN));
+        // The stack is as tall as its tallest page, and only a picture asks
+        // for the height its width calls for.
+        let (width, height) = SCREEN;
+        self.still
+            .set_paintable(Some(&gdk::Paintable::new_empty(width, height)));
         self.shown.set_visible_child_name("placeholder");
         self.arrange();
     }
@@ -462,8 +465,8 @@ impl Details {
         self.scrim.set_visible(button && still);
     }
 
-    /// A failure, which a button dismisses when it is the app's own, or a
-    /// copy's progress, which a button stops.
+    /// A copy's progress, which a button stops, a failure, which a button
+    /// dismisses when it is the app's own, or why the machine runs slowly.
     fn banner(&self, app: &App, view: &MachineView) {
         let id = view.machine.config.id;
         let copying = app.operation(id).filter(|operation| operation.transfers());
@@ -483,7 +486,8 @@ impl Details {
             let own = app.dismissible(id);
             (Some(failure), own.then(|| gettext("_Close")), "dismiss")
         } else {
-            (None, None, "dismiss")
+            let obstacle = view.obstacle.map(|o| model::obstacle(o).to_owned());
+            (obstacle, None, "dismiss")
         };
         self.banner
             .set_title(&glib::markup_escape_text(title.as_deref().unwrap_or("")));
@@ -635,6 +639,10 @@ fn play_button() -> gtk::Button {
         .valign(gtk::Align::Center)
         .css_classes(["osd", "circular", "play"])
         .build()
+}
+
+fn ratio((width, height): (i32, i32)) -> f32 {
+    width as f32 / height as f32
 }
 
 /// A page's content in the width GNOME's boxed lists take, scrolling.

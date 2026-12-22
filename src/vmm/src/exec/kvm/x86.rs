@@ -83,22 +83,8 @@ pub struct Kvm {
 }
 
 impl Kvm {
-    pub fn available(debug: bool) -> bool {
-        System::new().is_ok_and(|k| {
-            [
-                Cap::SplitIrqchip,
-                Cap::SignalMsi,
-                Cap::ReadonlyMem,
-                Cap::ImmediateExit,
-                Cap::Xsave,
-                Cap::Xcrs,
-                Cap::GetTscKhz,
-                Cap::AdjustClock,
-            ]
-            .into_iter()
-            .all(|cap| k.check_extension(cap))
-                && (!debug || k.check_extension(Cap::SetGuestDebug))
-        })
+    pub fn debuggable() -> bool {
+        System::new().is_ok_and(|k| k.check_extension(Cap::SetGuestDebug))
     }
 
     // The brand is cosmetic. All CPUs otherwise share this template

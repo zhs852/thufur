@@ -340,6 +340,15 @@ msgstr "无法创建虚拟机"
 msgid "Unable to Save the Settings"
 msgstr "无法保存设置"
 
+msgid "Hardware virtualization is unavailable, so this virtual machine runs more slowly. Check the computer’s firmware settings."
+msgstr "硬件虚拟化不可用，因此虚拟机运行较慢。请检查计算机的固件设置。"
+
+msgid "You don’t have permission to use KVM, so this virtual machine runs more slowly. Add your user to the kvm group, then log in again."
+msgstr "您没有使用 KVM 的权限，因此虚拟机运行较慢。请将您的用户添加到 kvm 组，然后重新登录。"
+
+msgid "This computer’s KVM lacks features that Thufur needs, so this virtual machine runs more slowly. Updating the system may help."
+msgstr "这台计算机的 KVM 缺少 Thufur 需要的功能，因此虚拟机运行较慢。更新系统可能会有帮助。"
+
 msgid "This virtual machine’s architecture differs from this computer’s, so it is emulated and runs more slowly."
 msgstr "虚拟机的架构与这台计算机不同，将通过模拟运行，速度较慢。"
 

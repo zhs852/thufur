@@ -5,6 +5,7 @@
 use super::Vm;
 use crate::{Result, clock::Clock, device::system::gic::Gic, irq::Line};
 use std::sync::Arc;
+use thufur_platform::hypervisor::Obstacle;
 
 /// The VMware backdoor's HVC immediate, and x7 for its MRS of MDCCSR_EL0.
 pub(crate) const BACKDOOR_HVC: u16 = 0x86;
@@ -15,7 +16,7 @@ pub(crate) const BACKDOOR_X7: u64 = 0x86_0000_000e;
 pub struct Host {
     /// Run the A64 translator even on a host with an ARM64 hardware backend.
     pub translated: bool,
-    pub fallback: Option<&'static str>,
+    pub fallback: Option<Obstacle>,
     /// An in-kernel GICv3.
     pub kernel_gic: bool,
     /// A 4 KiB stage-2 granule.
@@ -27,6 +28,14 @@ pub struct Host {
 impl Host {
     pub fn probe() -> Self {
         super::ArmBackend::host()
+    }
+
+    /// The translator in place of a hardware backend.
+    pub fn fallback(reason: Obstacle) -> Self {
+        Self {
+            fallback: Some(reason),
+            ..super::ArmTranslator::host()
+        }
     }
 }
 

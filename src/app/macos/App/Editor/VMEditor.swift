@@ -251,6 +251,8 @@ struct VMEditor: View {
           Picker(L10n.chipset.text, selection: $config.hardware.chipset) {
             ForEach(board?.chipsets ?? [], id: \.self) { Text($0.name).tag($0) }
           }
+        } footer: {
+          if config.hardware.architecture != .host { Text(L10n.emulatedArchitecture.text) }
         }
       }
       Section {

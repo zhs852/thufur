@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, process::Command};
+use thufur_platform::hypervisor::Obstacle;
 use uuid::Uuid;
 
 #[derive(Clone, Deserialize)]
@@ -46,6 +47,8 @@ pub struct MachineView {
     pub state: State,
     /// Whether the package is outside the library, opened where it is.
     pub linked: bool,
+    /// Why it runs on the translator, more slowly than it could.
+    pub obstacle: Option<Obstacle>,
 }
 
 impl MachineView {

@@ -20,6 +20,11 @@ impl Architecture {
     /// The host's own architecture, which runs without emulation.
     pub const HOST: Self = Self::RUNNABLE[0];
 
+    /// Whether the host's processor runs the architecture itself.
+    pub fn native(self) -> bool {
+        self == Self::HOST || (self == Self::X86 && Self::HOST == Self::X86_64)
+    }
+
     pub fn firmware(self) -> &'static str {
         match self {
             Self::Aarch64 => "uefi-arm64-code.fd",

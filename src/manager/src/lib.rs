@@ -36,4 +36,5 @@ pub use api::{
 pub use manager::{Library, Manager, Resolution, UnavailableMachine};
 /// What the guest's Tools report and take, as seamless mode shows it.
 pub use thufur_guest::protocol::message as guest;
+pub use thufur_platform::hypervisor::Obstacle;
 pub use updates::{Channels, Updates};

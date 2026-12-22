@@ -579,6 +579,15 @@
   <data name="ObjectNearby" xml:space="preserve">
     <value>物体の接近</value>
   </data>
+  <data name="ObstacleIncomplete" xml:space="preserve">
+    <value>このバージョンの Windows には {app} に必要なハードウェア仮想化の機能がないため、この仮想マシンの動作は遅くなります。Windows を更新すると改善する場合があります。</value>
+  </data>
+  <data name="ObstacleOff" xml:space="preserve">
+    <value>この仮想マシンの動作は遅くなります。[Windows の機能] で [Windows ハイパーバイザー プラットフォーム] を有効にしてから、PC を再起動してください。</value>
+  </data>
+  <data name="ObstacleTitle" xml:space="preserve">
+    <value>ハードウェア仮想化を利用できません</value>
+  </data>
   <data name="Ok" xml:space="preserve">
     <value>OK</value>
   </data>

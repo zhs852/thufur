@@ -36,6 +36,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     thread,
 };
+use thufur_platform::hypervisor::Obstacle;
 use thufur_vmm_protocol::{self as protocol, Envelope, Event, Exit, Platform, Request, Start};
 
 pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
@@ -449,11 +450,11 @@ impl Launch {
     }
 
     /// The backend a launch would use and why it fell back to translation.
-    pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<&'static str>)> {
+    pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<Obstacle>)> {
         let (hypervisor, fallback) = match self.execution(Host::probe(), translate)? {
             Execution::Arm(host, _) if host.translated => (None, host.fallback),
             Execution::Arm(..) => (ArmBackend::HYPERVISOR, None),
-            Execution::Pc(backend) => (backend.hypervisor, None),
+            Execution::Pc(backend) => (backend.hypervisor, backend.fallback),
             Execution::Flat(_) => (None, None),
         };
         if let Some(name) = hypervisor {

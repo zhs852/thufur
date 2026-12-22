@@ -27,6 +27,7 @@ use std::{
     },
     time::Duration,
 };
+use thufur_platform::hypervisor;
 pub use vcpu::{HvfVcpu, VcpuState};
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
@@ -256,6 +257,9 @@ fn create_gic(distributor: u64, redistributors: u64) -> Result<Range<u32>> {
 
 impl ArmVm for Hvf {
     fn host() -> Host {
+        if let Some(reason) = hypervisor::obstacle() {
+            return Host::fallback(reason);
+        }
         let optional = ffi::optional();
         Host {
             translated: false,

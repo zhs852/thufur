@@ -19,6 +19,7 @@ pub use hardware::{
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, ops::RangeInclusive, str::FromStr, sync::OnceLock};
+use thufur_platform::hypervisor::{self, Obstacle};
 use uuid::Uuid;
 
 /// The sizes of a disk the app makes or grows, in MiB: 0.1 GiB, rounded to
@@ -416,6 +417,15 @@ impl Config {
         self.hardware.architecture == Architecture::Aarch64
             || self.supports_adapter_identity()
                 && self.graphics.identity == graphics::Identity::Thufur
+    }
+
+    /// Why a cold boot runs on the translator although the host's processor
+    /// has the machine's architecture, as the VMM chooses.
+    pub fn obstacle(&self) -> Option<Obstacle> {
+        let wanted = self.hardware.accelerated
+            && self.hardware.architecture.native()
+            && self.guest.kind != Guest::BlackBerry10;
+        wanted.then(hypervisor::obstacle).flatten()
     }
 
     pub fn firmware(&self) -> &'static str {

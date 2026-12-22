@@ -340,6 +340,15 @@ msgstr "仮想マシンを作成できません"
 msgid "Unable to Save the Settings"
 msgstr "設定を保存できません"
 
+msgid "Hardware virtualization is unavailable, so this virtual machine runs more slowly. Check the computer’s firmware settings."
+msgstr "ハードウェア仮想化を利用できないため、仮想マシンの動作が遅くなります。コンピューターのファームウェア設定を確認してください。"
+
+msgid "You don’t have permission to use KVM, so this virtual machine runs more slowly. Add your user to the kvm group, then log in again."
+msgstr "KVM を使用する権限がないため、仮想マシンの動作が遅くなります。ユーザーを kvm グループに追加してから、もう一度ログインしてください。"
+
+msgid "This computer’s KVM lacks features that Thufur needs, so this virtual machine runs more slowly. Updating the system may help."
+msgstr "このコンピューターの KVM には Thufur に必要な機能がないため、仮想マシンの動作が遅くなります。システムを更新すると改善する場合があります。"
+
 msgid "This virtual machine’s architecture differs from this computer’s, so it is emulated and runs more slowly."
 msgstr "この仮想マシンのアーキテクチャはこのコンピューターと異なるため、エミュレートされ、動作が遅くなります。"
 
