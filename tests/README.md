@@ -37,7 +37,7 @@ Run `firmware.exe` and `pc.exe` with `--ignored` to boot the bundled firmware an
 
 ## Guest programs
 
-`make driver` builds [graphics-workload](guest/graphics-workload.cpp), [d3d12-workload](guest/d3d12-workload.cpp) and the driver-level programs below for ARM64 and x64 (`-x64`). The graphics and sharing programs also run under WoW64 (`-x86`). Each graphics mode compares against expected values, and most have a twin on WARP, Microsoft's software adapter, named with `-warp` or as the second of a letter pair. Run the machine with `THUFUR_METAL_SYNC_PIPELINES=1`, since the Metal backend otherwise leaves out draws whose pipelines are still compiling.
+`make driver` builds [graphics-workload](guest/graphics-workload.cpp), [d3d12-workload](guest/d3d12-workload.cpp) and the driver-level programs below for ARM64 and x64 (`-x64`). The graphics and sharing programs also run under WoW64 (`-x86`). Each graphics mode compares against expected values, and most have a twin on WARP, Microsoft's software adapter, named with `-warp` or as the second of a letter pair. Run the machine with `THUFUR_METAL_SYNC_PIPELINES=1`, or `THUFUR_VULKAN_SYNC_PIPELINES=1` on other hosts, since the backends otherwise leave out draws whose pipelines are still compiling.
 
 | Mode | Coverage |
 | --- | --- |

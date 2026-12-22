@@ -388,6 +388,7 @@ impl Vulkan {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
         let shared = vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
+            | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING
             | vk::DescriptorBindingFlags::PARTIALLY_BOUND;
         let growing = shared | vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT;
         let layout = self.spaces.borrow().layout;
@@ -641,27 +642,19 @@ impl Vulkan {
         let buffers = [vk::SparseBufferMemoryBindInfo::default()
             .buffer(buffer)
             .binds(&binds)];
-        self.bind_sparse(&vk::BindSparseInfo::default().buffer_binds(&buffers))
+        self.bind_sparse(vk::BindSparseInfo::default().buffer_binds(&buffers))
     }
 
-    /// Runs a sparse binding once the work before is done, and waits for it.
-    pub(super) fn bind_sparse(&self, info: &vk::BindSparseInfo) -> R {
-        if !self.flush() {
+    /// Queues a sparse binding between the work recorded before and all
+    /// after.
+    pub(super) fn bind_sparse(&self, info: vk::BindSparseInfo) -> R {
+        if !self.submit() {
             return Err(c"the GPU failed");
         }
-        let device = self.device();
-        // SAFETY: The device is live; the fence is new and waited before it
-        // goes, and the queue is idle after the flush.
-        unsafe {
-            let fence = device
-                .create_fence(&vk::FenceCreateInfo::default(), None)
-                .map_err(|_| c"no fence")?;
-            let bound = device
-                .queue_bind_sparse(self.context.queue, std::slice::from_ref(info), fence)
-                .and_then(|()| device.wait_for_fences(&[fence], true, u64::MAX));
-            device.destroy_fence(fence, None);
-            bound.map_err(|_| c"sparse binding failed")
-        }
+        self.commands
+            .borrow_mut()
+            .bind_sparse(&self.context, info)
+            .map_err(|_| c"sparse binding failed")
     }
 
     /// Grows a space's view table to hold `index`, keeping its entries.
@@ -1320,7 +1313,7 @@ impl Spaces for Vulkan {
     }
 
     fn barrier(&self) -> R {
-        self.commands.borrow_mut().barrier(self.device());
+        self.commands.borrow_mut().close(self.device());
         Ok(())
     }
 

@@ -100,8 +100,7 @@ impl Vulkan {
         let view = match unsafe { self.device().create_image_view(&info, None) } {
             Ok(view) => view,
             Err(failure) => {
-                self.flush();
-                image.free(self.device());
+                self.commands.borrow_mut().retire(image);
                 return Err(error(failure));
             }
         };

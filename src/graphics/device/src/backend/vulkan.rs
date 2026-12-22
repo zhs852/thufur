@@ -11,6 +11,7 @@ use std::{
 mod bindings;
 mod blits;
 mod buffers;
+mod builds;
 mod capture;
 mod clears;
 mod commands;
@@ -24,7 +25,9 @@ mod images;
 mod indirect;
 mod multisample;
 mod pipelines;
+mod pool;
 mod queries;
+mod reads;
 mod recording;
 mod regions;
 mod residency;
@@ -40,7 +43,7 @@ mod spaces;
 mod submission;
 mod surfaces;
 mod tiles;
-mod unsupported;
+mod waiter;
 
 use commands::{Commands, Staging};
 use context::Context;
@@ -62,6 +65,7 @@ pub struct Vulkan {
     failed: Cell<bool>,
     programs: RefCell<shaders::Programs>,
     pipelines: RefCell<pipelines::Pipelines>,
+    builds: builds::Builds,
     /// A pipeline lease is open: its draw prepares and records nothing.
     preparing: Cell<bool>,
     samplers: RefCell<HashMap<samplers::SamplerKey, vk::Sampler>>,
@@ -80,6 +84,8 @@ pub struct Vulkan {
     released: commands::Released,
     workspace: regions::Workspace,
     display_pixels: RefCell<Vec<u8>>,
+    reading: RefCell<reads::Display>,
+    passes: scanout::Passes,
     context: Context,
 }
 
@@ -104,8 +110,12 @@ impl Vulkan {
                 return Err(failed(error));
             }
         };
-        let commands = match Commands::new(&context) {
-            Ok(commands) => commands,
+        let made = Commands::new(&context).and_then(|mut commands| {
+            let builds = builds::Builds::new(device).inspect_err(|_| commands.destroy(&context))?;
+            Ok((commands, builds))
+        });
+        let (commands, builds) = match made {
+            Ok(made) => made,
             Err(error) => {
                 pipelines.destroy(device);
                 queries.destroy(device);
@@ -120,6 +130,7 @@ impl Vulkan {
             failed: Cell::new(false),
             programs: RefCell::default(),
             pipelines: RefCell::new(pipelines),
+            builds,
             preparing: Cell::new(false),
             samplers: RefCell::default(),
             placeholders: RefCell::default(),
@@ -136,6 +147,8 @@ impl Vulkan {
             released: commands::Released::default(),
             workspace: regions::Workspace::default(),
             display_pixels: RefCell::default(),
+            reading: RefCell::default(),
+            passes: scanout::Passes::default(),
             context,
         })
     }
@@ -144,22 +157,106 @@ impl Vulkan {
         &self.context.device
     }
 
-    /// Runs what was recorded and waits for it; false if the GPU failed.
-    fn flush(&self) -> bool {
-        let ran = self.commands.borrow_mut().flush(&self.context);
-        self.queries
-            .borrow_mut()
-            .collect(self.device(), ran.is_ok());
-        self.captures
-            .borrow_mut()
-            .collect(self.device(), ran.is_ok());
-        if let Err(error) = ran {
+    /// Submits what was recorded, without waiting for it; false if the GPU
+    /// failed.
+    fn submit(&self) -> bool {
+        let mut commands = self.commands.borrow_mut();
+        let value = commands.recorded();
+        let submitted = commands.submit(&self.context);
+        let crowded = commands.crowded();
+        drop(commands);
+        match submitted {
+            Ok(false) => return !self.failed.get(),
+            Ok(true) => self.seal(value),
+            Err(error) => {
+                self.reclaim();
+                self.seal(value);
+                self.collect(value, false);
+                self.fail(error);
+                return false;
+            }
+        }
+        match crowded {
+            Some(oldest) => self.wait(oldest),
+            None => self.reclaim(),
+        }
+    }
+
+    fn seal(&self, value: u64) {
+        self.queries.borrow_mut().seal(value);
+        self.captures.borrow_mut().seal(value);
+    }
+
+    /// Takes the queries' results up to `reached`.
+    fn collect(&self, reached: u64, ran: bool) {
+        let device = self.device();
+        self.queries.borrow_mut().collect(device, reached, ran);
+        self.captures.borrow_mut().collect(device, reached, ran);
+    }
+
+    /// Takes the results of what the GPU finished and frees what that used;
+    /// false if the GPU failed.
+    fn reclaim(&self) -> bool {
+        let reached = self.commands.borrow().reached(self.device());
+        let reached = reached.map_err(|error| self.fail(error)).ok();
+        // A lost device runs nothing more.
+        self.collect(reached.unwrap_or(u64::MAX), reached.is_some());
+        self.commands.borrow_mut().reclaim(self.device(), reached);
+        !self.failed.get()
+    }
+
+    /// Waits until the GPU reaches `value`; false if it failed.
+    fn wait(&self, value: u64) -> bool {
+        let waited = self.commands.borrow().wait(self.device(), value);
+        if let Err(error) = waited {
+            self.fail(error);
+        }
+        self.reclaim()
+    }
+
+    /// Whether submitted work ran up to `value`: zero, one while it runs, or
+    /// the backend's error if it never will.
+    fn progress(&self, value: u64) -> i32 {
+        self.reclaim();
+        let commands = self.commands.borrow();
+        if commands.ran(value) {
+            0
+        } else if commands.quiet() {
+            RENDERER
+        } else {
+            1
+        }
+    }
+
+    /// Latches a GPU failure until recovery.
+    fn fail(&self, error: vk::Result) {
+        if !self.failed.replace(true) {
             report::backend(
                 Severity::Error,
                 format!("Vulkan submission failed: {error}"),
             );
         }
-        ran.is_ok()
+    }
+
+    /// Runs what was recorded and waits for it; false if the GPU failed.
+    fn flush(&self) -> bool {
+        let submitted = self.submit();
+        let last = self.commands.borrow().submitted();
+        self.wait(last) && submitted
+    }
+
+    /// Makes room for one draw's queries. A draw calls it before anything
+    /// that its commands use, since it may submit.
+    fn reserve_queries(&self) {
+        let room = || self.queries.borrow().room() && self.captures.borrow().room();
+        while !room() {
+            self.submit();
+            let oldest = self.commands.borrow().oldest();
+            match oldest {
+                Some(oldest) if !room() => _ = self.wait(oldest),
+                _ => {}
+            }
+        }
     }
 
     /// Retires what the device released since the last call.
@@ -173,12 +270,23 @@ impl Vulkan {
         }
     }
 
-    /// Records into the command buffer, after and before barriers.
+    /// Records commands that run after all before them.
     fn record(&self, commands: impl FnOnce(&ash::Device, vk::CommandBuffer)) {
         let mut recorder = self.commands.borrow_mut();
-        recorder.barrier(self.device());
         commands(self.device(), recorder.record(self.device()));
-        recorder.barrier(self.device());
+    }
+
+    /// Records a draw into a rendering of `shared`, which it may share with
+    /// the draws before it.
+    fn render(
+        &self,
+        shared: commands::Shared,
+        rendering: &vk::RenderingInfo,
+        draw: impl FnOnce(&ash::Device, vk::CommandBuffer),
+    ) {
+        let mut recorder = self.commands.borrow_mut();
+        let buffer = recorder.render(self.device(), shared, rendering);
+        draw(self.device(), buffer);
     }
 
     fn staging(&self, bytes: usize) -> Option<Staging> {
@@ -195,9 +303,8 @@ impl Vulkan {
     }
 
     fn release(&self, image: Image) {
-        self.flush();
         self.allocated.set(self.allocated.get() - image.bytes);
-        image.free(self.device());
+        self.commands.borrow_mut().retire(image);
     }
 }
 
@@ -208,7 +315,8 @@ impl Drop for Vulkan {
         for image in (self.images.take().into_values()).chain(self.rows.take().into_values()) {
             image.free(self.device());
         }
-        let device = self.device();
+        self.builds.stop();
+        let device = &self.context.device.clone();
         self.pipelines.borrow_mut().destroy(device);
         for (_, sampler) in self.samplers.take() {
             // SAFETY: The GPU is idle.
@@ -229,6 +337,7 @@ impl Drop for Vulkan {
         self.captures.borrow_mut().destroy(device);
         self.empty.borrow_mut().destroy(device);
         self.commands.borrow_mut().destroy(&self.context);
+        self.passes.destroy(device);
         // Last: retired buffers may be placed in a segment.
         self.spaces.borrow_mut().destroy(device);
         self.segments.borrow_mut().destroy(device);

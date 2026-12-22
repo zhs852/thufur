@@ -447,8 +447,9 @@ impl Segments for Vulkan {
         0
     }
 
-    /// Full barriers around every recording order each buffer's GPU
-    /// writes before its readers, tracked or not.
+    /// Every recording follows those before it, and draws share a rendering
+    /// only when they write no buffer the device tracks, so each buffer's
+    /// GPU writes come before its readers, tracked or not.
     fn buffer(&self, segment: Handle, offset: u64, bytes: u32, _tracked: bool) -> Option<Buffer> {
         let segments = self.segments.borrow();
         let segment = segments.held.get(&(segment as usize))?;

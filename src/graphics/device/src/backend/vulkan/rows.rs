@@ -147,8 +147,8 @@ impl Vulkan {
     }
 }
 
-/// Copies buffer targets' elements into their rows, or `back` out of them,
-/// then orders the copies against what follows.
+/// Copies buffer targets' elements into their rows before a draw, or `back`
+/// out of them after it, ordered against the draw.
 ///
 /// # Safety
 ///
@@ -160,6 +160,10 @@ pub(super) unsafe fn copy_rows(
     rows: &[Row],
     back: bool,
 ) {
+    if back && !rows.is_empty() {
+        // SAFETY: The caller's command buffer is recording.
+        unsafe { commands::order(device, commands) };
+    }
     for row in rows {
         let region = vk::BufferImageCopy::default()
             .buffer_offset(row.offset)
@@ -195,7 +199,7 @@ pub(super) unsafe fn copy_rows(
             }
         }
     }
-    if !rows.is_empty() {
+    if !back && !rows.is_empty() {
         // SAFETY: The caller's command buffer is still recording.
         unsafe { commands::order(device, commands) };
     }

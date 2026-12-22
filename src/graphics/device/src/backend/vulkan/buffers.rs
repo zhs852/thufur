@@ -165,26 +165,26 @@ impl Stream for Vulkan {
         // A capture recorded before moves the counter when it runs.
         let counted = (self.buffers.borrow().held.get(&(buffer as usize)))
             .is_some_and(|native| native.counter.is_some());
-        if counted && !self.flush() {
+        if counted && !write && !self.flush() {
             return false;
         }
         let mut buffers = self.buffers.borrow_mut();
         let Some(native) = buffers.held.get_mut(&(buffer as usize)) else {
             return false;
         };
-        if let Some(counter) = &mut native.counter {
-            let words = counter.bytes_mut();
-            if write {
-                words.copy_from_slice(&((*bytes).min(u32::MAX.into()) as u32).to_le_bytes());
-            } else {
-                native.filled = u32::from_le_bytes(words[..4].try_into().unwrap()).into();
-            }
-        }
         if write {
+            // Later captures start from a counter of their own.
             native.filled = *bytes;
-        } else {
-            *bytes = native.filled;
+            if let Some(counter) = native.counter.take() {
+                self.commands.borrow_mut().retire(counter);
+            }
+            return true;
         }
+        if let Some(counter) = &native.counter {
+            let filled = counter.bytes()[..4].try_into().unwrap();
+            native.filled = u32::from_le_bytes(filled).into();
+        }
+        *bytes = native.filled;
         true
     }
 
@@ -217,8 +217,23 @@ impl Stream for Vulkan {
         self.flush()
     }
 
-    fn replace_buffer(&self, _buffer: Handle, _handle: &mut Handle, _data: &mut Handle) -> bool {
-        unsupported("buffer renaming", false)
+    /// The handle stays and names the new storage from here on.
+    fn replace_buffer(&self, buffer: Handle, handle: &mut Handle, data: &mut Handle) -> bool {
+        let mut buffers = self.buffers.borrow_mut();
+        let Some(native) = buffers.held.get_mut(&(buffer as usize)) else {
+            return false;
+        };
+        let Some(old) = &mut native.staging else {
+            return false;
+        };
+        let Ok(staging) = Staging::with_usage(&self.context, old.bytes, self.native_usage()) else {
+            return false;
+        };
+        native.buffer = staging.buffer;
+        (*handle, *data) = (buffer, staging.data.cast());
+        let old = std::mem::replace(old, staging);
+        self.commands.borrow_mut().retire(old);
+        true
     }
 
     /// Copies a typed range of a buffer into the texel buffer of the view

@@ -6,16 +6,18 @@
 use super::{
     INVALID, Vulkan,
     bindings::Stage,
+    builds::{BUILDING, Build, Layout, Source},
     commands::{Released, Retired, Staging},
     draws, error, formats,
     pipelines::{self, stage_bindings},
+    reads::Wakeup,
     samplers::Comparison,
     shaders::Compiled,
     unsupported,
 };
 use crate::backend::*;
 use ash::vk;
-use std::{ffi::c_void, rc::Rc, slice};
+use std::{ffi::c_void, rc::Rc, slice, sync::Arc};
 use thufur_shader::spirv::{
     self,
     dx::{self, Numeric},
@@ -36,16 +38,18 @@ struct Compute {
     program: Compiled,
     /// The set of its uniform block, then of its resources.
     sets: [vk::DescriptorSetLayout; 2],
-    layout: vk::PipelineLayout,
-    pipeline: vk::Pipeline,
+    /// The layout and the pipeline, none until made.
+    pipeline: Option<(Arc<Layout>, Arc<Build>)>,
     released: Released,
 }
 
 impl Drop for Compute {
     fn drop(&mut self) {
         let mut released = self.released.borrow_mut();
-        released.push(self.pipeline.into());
-        released.push(self.layout.into());
+        if let Some((layout, build)) = self.pipeline.take() {
+            released.push(build.into());
+            released.push(layout.into());
+        }
         released.extend(self.sets.map(Retired::from));
     }
 }
@@ -292,21 +296,14 @@ impl Vulkan {
         unsafe { self.device().create_descriptor_set_layout(&info, None) }.map_err(error)
     }
 
-    /// The pipeline of a compute program.
-    fn compute(&self, program: Compiled) -> Result<Compute, i32> {
-        let alone = spirv::Linkage::default();
-        let interface = dx::Interface {
-            mutable_views: self.mutable_views(),
-            ..Default::default()
-        };
-        let words = dx::translate(&program.program, &alone, &interface).map_err(|_| INVALID)?;
+    /// The pipeline of a compute program with its SPIR-V.
+    fn compute(&self, program: Compiled, words: Vec<u32>) -> Result<Compute, i32> {
         let stage = vk::ShaderStageFlags::COMPUTE;
         let resources = stage_bindings(&program, stage);
         let mut compute = Compute {
             program,
             sets: [vk::DescriptorSetLayout::null(); 2],
-            layout: vk::PipelineLayout::null(),
-            pipeline: vk::Pipeline::null(),
+            pipeline: None,
             released: self.released.clone(),
         };
         let block = vk::DescriptorSetLayoutBinding::default()
@@ -334,13 +331,33 @@ impl Vulkan {
             .push_constant_ranges(&push);
         let device = self.device();
         // SAFETY: The device, the set layouts and the create info are live.
-        compute.layout = unsafe { device.create_pipeline_layout(&info, None) }.map_err(error)?;
+        let layout = unsafe { device.create_pipeline_layout(&info, None) }.map_err(error)?;
+        let layout = self.builds.layout(layout);
         let require_wave_size =
             pipelines::waves(&compute.program) && self.context.features.wave_stages.contains(stage);
-        compute.pipeline =
-            pipelines::compute_pipeline(device, compute.layout, &words, require_wave_size)
-                .map_err(error)?;
+        let code = compute.program.bytes;
+        let sources: Vec<Source> = vec![(stage, Box::new(|| Ok(words)))];
+        let held = layout.clone();
+        let build = self
+            .builds
+            .start(code, sources, true, false, move |device, modules| {
+                let (_, module) = modules.stages[0];
+                pipelines::compute_pipeline(device, held.handle, module, require_wave_size)
+            });
+        compute.pipeline = Some((layout, build));
         Ok(compute)
+    }
+
+    /// Has a scan wait for a compute shader's pipeline.
+    pub(super) fn prepare_compute(&self, shader: Handle) -> i32 {
+        // SAFETY: The shader is a `Compute` this backend made, which the
+        // device holds through the call.
+        let compute = unsafe { shader.cast::<Compute>().as_ref() };
+        let Some((_, build)) = compute.and_then(|compute| compute.pipeline.as_ref()) else {
+            return INVALID;
+        };
+        let needed = self.builds.need(build).and_then(|_| self.admit(true));
+        needed.err().unwrap_or(0)
     }
 
     fn run_dispatch(&self, d: &ThufurSM5Dispatch) -> Result<(), i32> {
@@ -354,9 +371,14 @@ impl Vulkan {
                 Err(INVALID)
             };
         }
+        let (layout, build) = compute.pipeline.as_ref().ok_or(INVALID)?;
+        let pipeline = self.builds.need(build)?;
+        self.admit(true)?;
+        self.reserve_queries();
         self.retire_released();
         // SAFETY: The device lends the root block through the call.
         let root = unsafe { d.root.as_ref() }
+            .filter(|_| pipelines::rooted(&compute.program))
             .map(|block| self.root_copy(block))
             .transpose()?;
         let indirect = (!d.arguments.is_null())
@@ -416,16 +438,11 @@ impl Vulkan {
             // SAFETY: The buffer is recording; the pipeline, layout and sets
             // live until it ran.
             unsafe {
-                counted.reset(device, commands);
-                device.cmd_bind_pipeline(
-                    commands,
-                    vk::PipelineBindPoint::COMPUTE,
-                    compute.pipeline,
-                );
+                device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::COMPUTE, pipeline);
                 device.cmd_bind_descriptor_sets(
                     commands,
                     vk::PipelineBindPoint::COMPUTE,
-                    compute.layout,
+                    layout.handle,
                     0,
                     &[shared, set],
                     &[],
@@ -434,14 +451,14 @@ impl Vulkan {
                     device.cmd_bind_descriptor_sets(
                         commands,
                         vk::PipelineBindPoint::COMPUTE,
-                        compute.layout,
+                        layout.handle,
                         dx::HEAP_SETS[0],
                         &heap,
                         &[],
                     );
                     device.cmd_push_constants(
                         commands,
-                        compute.layout,
+                        layout.handle,
                         vk::ShaderStageFlags::COMPUTE,
                         dx::ROOT_ADDRESS,
                         &address.to_ne_bytes(),
@@ -459,13 +476,13 @@ impl Vulkan {
         });
         Ok(())
     }
+}
 
-    fn counter_word(&self, counter: &Owned) -> Result<*mut u32, i32> {
-        // SAFETY: A counter handle is a `Counter` this backend made, which
-        // the device holds through the call.
-        let counter = unsafe { counter.handle().cast::<Counter>().as_ref() }.ok_or(INVALID)?;
-        Ok(counter.word().data.cast())
-    }
+fn counter_word(counter: &Owned) -> Result<&Staging, i32> {
+    // SAFETY: A counter handle is a `Counter` this backend made, which the
+    // device holds through the borrow.
+    let counter = unsafe { counter.handle().cast::<Counter>().as_ref() }.ok_or(INVALID)?;
+    Ok(counter.word())
 }
 
 impl ShaderModel5 for Vulkan {
@@ -503,26 +520,25 @@ impl ShaderModel5 for Vulkan {
         &self,
         stage: u32,
         tokens: &[u8],
-        _wake: Option<Wake>,
-        _data: *mut c_void,
+        wake: Option<Wake>,
+        data: *mut c_void,
     ) -> Io<Owned> {
         self.retire_released();
-        if stage == 5 {
-            let program = self.native_program(stage, tokens)?;
-            return Ok(owned(self.compute(program)?));
-        }
         // Each stage's resources take a set of their own.
         let sets = dx::SETS.len() as u32 + 1;
-        if !(3..5).contains(&stage)
-            || !self.context.features.tessellation
-            || self.context.limits.max_bound_descriptor_sets < sets
+        if stage != 5
+            && (!(3..5).contains(&stage)
+                || !self.context.features.tessellation
+                || self.context.limits.max_bound_descriptor_sets < sets)
         {
             return unsupported("tessellation", Err(FAILED));
         }
-        let program = self.native_program(stage, tokens)?;
-        // A program the emitter cannot translate fails here, not at a draw.
-        let alone = spirv::Linkage::default();
-        dx::translate(&program.program, &alone, &dx::Interface::default()).map_err(|_| INVALID)?;
+        let wake = wake.map(|wake| Wakeup(wake, data));
+        let checked = (self.await_checked(stage, tokens, wake)).unwrap_or(Err(BUILDING))?;
+        let program = self.native_program(&checked, tokens.len())?;
+        if stage == 5 {
+            return Ok(owned(self.compute(program, checked.words.clone())?));
+        }
         Ok(owned(Patch {
             program: Rc::new(program),
             released: self.released.clone(),
@@ -541,7 +557,9 @@ impl ShaderModel5 for Vulkan {
 
     fn counter(&self, count: u32) -> Io<Owned> {
         self.retire_released();
-        let usage = vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC;
+        let usage = vk::BufferUsageFlags::STORAGE_BUFFER
+            | vk::BufferUsageFlags::TRANSFER_SRC
+            | vk::BufferUsageFlags::TRANSFER_DST;
         let mut word = Staging::with_usage(&self.context, 4, usage).map_err(error)?;
         word.bytes_mut().copy_from_slice(&count.to_ne_bytes());
         Ok(owned(Counter {
@@ -551,29 +569,25 @@ impl ShaderModel5 for Vulkan {
     }
 
     fn reset_counter(&self, counter: &Owned, value: u32) -> Io {
-        let word = self.counter_word(counter)?;
-        if !self.flush() {
-            return Err(FAILED);
-        }
-        // SAFETY: The word is mapped and the GPU is done with it.
-        unsafe { word.write(value) };
+        let word = counter_word(counter)?.buffer;
+        self.record(|device, commands| {
+            // SAFETY: The buffer is recording and the word outlives it.
+            unsafe { device.cmd_fill_buffer(commands, word, 0, 4, value) };
+        });
         Ok(())
     }
 
     fn read_counter(&self, counter: &Owned) -> Io<u32> {
-        let word = self.counter_word(counter)?;
+        let word = counter_word(counter)?;
         if !self.flush() {
             return Err(FAILED);
         }
-        // SAFETY: The word is mapped, and the GPU's writes to it are done
-        // and visible.
-        Ok(unsafe { word.read() })
+        let bytes = word.bytes().try_into().map_err(|_| INVALID)?;
+        Ok(u32::from_ne_bytes(bytes))
     }
 
     fn copy_counter(&self, counter: &Owned, buffer: Handle, offset: u32) -> Io {
-        // SAFETY: As in `counter_word`.
-        let counter = unsafe { counter.handle().cast::<Counter>().as_ref() }.ok_or(INVALID)?;
-        let word = counter.word().buffer;
+        let word = counter_word(counter)?.buffer;
         let (target, size) = self.native_buffer(buffer).ok_or(INVALID)?;
         if !offset.is_multiple_of(4) || u64::from(offset) + 4 > size {
             return Err(INVALID);

@@ -2,6 +2,7 @@
 //! program, into up to four color targets and a depth-stencil target.
 use super::{
     INVALID, Vulkan,
+    commands::Shared,
     context::Features,
     error, formats,
     images::Image,
@@ -330,6 +331,26 @@ pub(super) struct Targets<'a> {
     pub samples: vk::SampleCountFlags,
 }
 
+impl Targets<'_> {
+    /// The rendering of `area` a draw may share.
+    pub fn shared(&self, area: vk::Extent2D) -> Shared {
+        let target = |a: &Attachment| (a.image.image, a.format, [a.level, a.face, a.layers]);
+        Shared {
+            colors: self.colors.iter().map(|c| c.as_ref().map(target)).collect(),
+            depth: self.depth.as_ref().map(target),
+            area,
+            layers: self.layers,
+            addressed: false,
+        }
+    }
+
+    /// Whether an attachment's memory may be another resource's too.
+    pub fn aliased(&self) -> bool {
+        let mut attachments = self.colors.iter().chain([&self.depth]).flatten();
+        attachments.any(|a| a.image.sparse.is_some())
+    }
+}
+
 /// An attachment's view of `layers` faces, layers or volume slices of one
 /// level, from `face`.
 pub(super) struct Attachment<'a> {
@@ -600,6 +621,7 @@ impl Vulkan {
     }
 
     pub(super) fn legacy(&self, d: &ThufurDraw) -> Result<(), i32> {
+        self.reserve_queries();
         let plan = plan(d).ok_or(INVALID)?;
         let features = &self.context.features;
         if let Some(what) = unsupported_state(d, features) {
@@ -612,13 +634,23 @@ impl Vulkan {
         let (kinds, mask) = bound_kinds(&images, &d.textures[..VERTEX_UNITS])?;
         let pixel = self.program(1, d.pixel_shader, kinds, mask)?;
         let rows = self.rows.borrow();
+        let targets = self.attachments(&images, &rows, d, THUFUR_LEGACY_COLOR_TARGETS)?;
+        // One layer, whatever the attachments have.
+        let shared = Shared {
+            layers: 1,
+            ..targets.shared(targets.area)
+        };
+        let feeds = (d.textures.iter())
+            .filter_map(|slot| images.get(slot))
+            .any(|image| shared.holds(image));
+        let shared = (!feeds && !targets.aliased()).then_some(shared);
         let Targets {
             colors,
             depth,
             area,
             samples,
             ..
-        } = self.attachments(&images, &rows, d, THUFUR_LEGACY_COLOR_TARGETS)?;
+        } = targets;
         let vk::Extent2D { width, height } = area;
         if width == 0 {
             return Err(unsupported("draws without attachments", INVALID));
@@ -715,7 +747,6 @@ impl Vulkan {
             polygon: vk::PolygonMode::FILL,
             line_width: line_width(line.width, features.line_width),
             smooth: line.antialias != 0,
-            restart: false,
             logic: None,
             captured: None,
             forced: 0,
@@ -842,7 +873,7 @@ impl Vulkan {
                 }
             }
         }
-        if passes.is_empty() {
+        if passes.is_empty() || !self.admit(false)? {
             return Ok(());
         }
 
@@ -938,6 +969,7 @@ impl Vulkan {
             area,
             scissor,
             counted,
+            shared,
         });
         if recorded.is_err() {
             self.drop_queries(counted);

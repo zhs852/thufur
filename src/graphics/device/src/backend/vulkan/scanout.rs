@@ -1,8 +1,80 @@
-//! Scanout reads the surface back into the lease before returning.
-use super::{INVALID, Vulkan};
+//! Scanout: the GPU copies the surface into staging behind the work before
+//! it, and the waiter's thread writes the staging into the lease.
+use super::{ALLOCATION, INVALID, RENDERER, Vulkan, commands::Staging};
 use ash::vk;
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::{Arc, Mutex},
+};
 use thufur_vmm_protocol::display::Image;
+
+type Done = extern "C" fn(*mut c_void, bool);
+
+/// The staging of the last pass that finished, for one of the same size.
+#[derive(Clone, Default)]
+pub struct Passes(Arc<Mutex<Option<Staging>>>);
+
+impl Passes {
+    fn take(&self, bytes: usize) -> Option<Staging> {
+        self.0.lock().unwrap().take_if(|spare| spare.bytes == bytes)
+    }
+
+    fn keep(&self, staging: Option<Staging>, device: &ash::Device) {
+        let old = std::mem::replace(&mut *self.0.lock().unwrap(), staging);
+        if let Some(old) = old {
+            old.free(device);
+        }
+    }
+
+    /// No pass runs any more.
+    pub fn destroy(&self, device: &ash::Device) {
+        self.keep(None, device);
+    }
+}
+
+/// A pass in flight: tight rows of `row` bytes that go to the lease's
+/// pixels, `stride` apart.
+struct Pass {
+    staging: Staging,
+    pixels: *mut u8,
+    row: usize,
+    stride: usize,
+    swap: bool,
+    alpha: bool,
+    done: Done,
+    data: *mut c_void,
+}
+
+// SAFETY: The device holds the lease and the data until `done`, which it
+// takes on any thread.
+unsafe impl Send for Pass {}
+
+impl Pass {
+    fn finish(self, ran: bool, device: &ash::Device, passes: &Passes) {
+        if ran {
+            for (y, source) in self.staging.bytes().chunks_exact(self.row).enumerate() {
+                // SAFETY: Row `y` of the lease's mapping, which only the pass
+                // that holds the lease writes.
+                let line = unsafe {
+                    std::slice::from_raw_parts_mut(self.pixels.add(y * self.stride), self.row)
+                };
+                line.copy_from_slice(source);
+                if self.swap || !self.alpha {
+                    for pixel in line.as_chunks_mut::<4>().0 {
+                        if self.swap {
+                            pixel.swap(0, 2);
+                        }
+                        if !self.alpha {
+                            pixel[3] = 0xff;
+                        }
+                    }
+                }
+            }
+        }
+        passes.keep(Some(self.staging), device);
+        (self.done)(self.data, ran);
+    }
+}
 
 /// A lease the device names by its [`Image`].
 ///
@@ -17,9 +89,17 @@ unsafe fn rows<'a>(lease: *const c_void) -> Option<(&'a Image, usize)> {
 }
 
 impl Vulkan {
-    /// Copies the 2D BGRA or RGBA image in `slot` into the lease, its alpha
-    /// kept with `alpha` and opaque otherwise.
-    pub(super) fn scanout(&self, slot: u32, lease: *const c_void, alpha: bool) -> Result<(), i32> {
+    /// Starts copying the 2D BGRA or RGBA image in `slot` into the lease,
+    /// its alpha kept with `alpha` and opaque otherwise, and calls `done`
+    /// with `data` once the lease shows it.
+    pub(super) fn scanout(
+        &self,
+        slot: u32,
+        lease: *const c_void,
+        alpha: bool,
+        done: Done,
+        data: *mut c_void,
+    ) -> Result<(), i32> {
         // SAFETY: The device names a lease it holds.
         let (target, row) = unsafe { rows(lease) }.ok_or(INVALID)?;
         let swap = {
@@ -38,29 +118,31 @@ impl Vulkan {
                 _ => return Err(INVALID),
             }
         };
-        let mut pixels = vec![0; row * target.height as usize];
-        match self.read_level(slot, 0, 0, &mut pixels) {
-            0 => {}
-            error => return Err(error),
+        let copy = self.level_copy(slot, 0, 0, false).ok_or(INVALID)?;
+        let staging = match self.passes.take(copy.bytes()) {
+            Some(staging) => staging,
+            None => self.staging(copy.bytes()).ok_or(ALLOCATION)?,
+        };
+        copy.copy(self, staging.buffer, false);
+        if !self.submit() {
+            self.commands.borrow_mut().retire(staging);
+            return Err(RENDERER);
         }
-        for (y, source) in pixels.chunks_exact(row).enumerate() {
-            // SAFETY: Row `y` of the lease's mapping, which only the pass
-            // that holds the lease writes.
-            let line = unsafe {
-                std::slice::from_raw_parts_mut(target.pixels.add(y * target.stride as usize), row)
-            };
-            line.copy_from_slice(source);
-            if swap || !alpha {
-                for pixel in line.as_chunks_mut::<4>().0 {
-                    if swap {
-                        pixel.swap(0, 2);
-                    }
-                    if !alpha {
-                        pixel[3] = 0xff;
-                    }
-                }
-            }
-        }
+        let pass = Pass {
+            staging,
+            pixels: target.pixels,
+            row,
+            stride: target.stride as usize,
+            swap,
+            alpha,
+            done,
+            data,
+        };
+        let (device, passes) = (self.device().clone(), self.passes.clone());
+        let commands = self.commands.borrow();
+        commands.after(commands.submitted(), move |ran| {
+            pass.finish(ran, &device, &passes);
+        });
         Ok(())
     }
 

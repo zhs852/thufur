@@ -9,7 +9,7 @@ mod machine;
 pub mod sm4;
 mod state;
 
-pub use dx::{Pipeline, floats, solid};
+pub use dx::{FETCHED, PASSED, Pipeline, floats, solid};
 pub use extension::{Extension, Record, SEGMENT, paging};
 pub use guest::{Guest, H, Rejected, W, bytes, command3d, refusal, wait, words};
 pub use machine::Options;

@@ -1,15 +1,21 @@
-//! The one command buffer the backend records into, submitted and waited
-//! for whenever the CPU needs its results, and the staging it uses.
-use super::{context::Context, images::Image};
+//! The command buffer the backend records into, the submissions the GPU
+//! still runs, and the staging they use. One timeline semaphore numbers the
+//! submissions, which complete in order; each keeps what it uses until then.
+use super::{
+    builds::{Build, Layout},
+    context::Context,
+    images::Image,
+    waiter::Waiter,
+};
 use ash::vk;
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::Arc};
 
 /// An object recorded commands use, kept until they ran.
 pub enum Retired {
     Staging(Staging),
     View(vk::ImageView),
-    Pipeline(vk::Pipeline),
-    Layout(vk::PipelineLayout),
+    Build(Arc<Build>),
+    Layout(Arc<Layout>),
     SetLayout(vk::DescriptorSetLayout),
     BufferView(vk::BufferView),
     Pool(vk::DescriptorPool),
@@ -41,14 +47,14 @@ impl From<vk::ImageView> for Retired {
     }
 }
 
-impl From<vk::Pipeline> for Retired {
-    fn from(pipeline: vk::Pipeline) -> Self {
-        Self::Pipeline(pipeline)
+impl From<Arc<Build>> for Retired {
+    fn from(build: Arc<Build>) -> Self {
+        Self::Build(build)
     }
 }
 
-impl From<vk::PipelineLayout> for Retired {
-    fn from(layout: vk::PipelineLayout) -> Self {
+impl From<Arc<Layout>> for Retired {
+    fn from(layout: Arc<Layout>) -> Self {
         Self::Layout(layout)
     }
 }
@@ -77,10 +83,6 @@ impl Retired {
             Self::Staging(staging) => staging.free(device),
             // SAFETY: The commands that used the view ran.
             Self::View(view) => unsafe { device.destroy_image_view(view, None) },
-            // SAFETY: The commands that used the pipeline ran.
-            Self::Pipeline(pipeline) => unsafe { device.destroy_pipeline(pipeline, None) },
-            // SAFETY: The commands that used the layout ran.
-            Self::Layout(layout) => unsafe { device.destroy_pipeline_layout(layout, None) },
             // SAFETY: The commands that used the layout ran.
             Self::SetLayout(layout) => unsafe {
                 device.destroy_descriptor_set_layout(layout, None)
@@ -90,15 +92,19 @@ impl Retired {
             // SAFETY: The commands that used the pool's sets ran.
             Self::Pool(pool) => unsafe { device.destroy_descriptor_pool(pool, None) },
             Self::Image(image) => image.free(device),
+            Self::Build(build) => drop(build),
+            Self::Layout(layout) => drop(layout),
             Self::Definition(_) => {}
         }
     }
 }
 
 /// Draw data, written by the host or the pass before an indirect
-/// dispatch and read by the commands of one submission: chunks kept across submissions, filled from the start
-/// again once one completes.
+/// dispatch: submissions fill one chunk after another, and a full chunk is
+/// filled again once the last of them completes.
 const CHUNK: usize = 4 << 20;
+/// The empty chunks kept for later submissions.
+const SPARE_CHUNKS: usize = 8;
 const STREAM: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
     vk::BufferUsageFlags::VERTEX_BUFFER.as_raw()
         | vk::BufferUsageFlags::UNIFORM_BUFFER.as_raw()
@@ -143,6 +149,10 @@ const POOL_SIZES: [vk::DescriptorPoolSize; 8] = [
     },
 ];
 
+// SAFETY: A staging buffer owns its handles and mapping, which any thread
+// may use while it alone does.
+unsafe impl Send for Staging {}
+
 /// A host-visible buffer, mapped while it lives.
 pub struct Staging {
     pub buffer: vk::Buffer,
@@ -160,24 +170,138 @@ impl Staging {
     }
 
     pub fn bytes_mut(&mut self) -> &mut [u8] {
-        // SAFETY: As in `bytes`; the backend writes before submitting.
+        // SAFETY: As in `bytes`; the backend writes only what no commands in
+        // flight use.
         unsafe { std::slice::from_raw_parts_mut(self.data, self.bytes) }
     }
+
+    /// Copies `pieces` in from `at`, each at a multiple of `align`: where
+    /// each went, and the end.
+    fn fill(&mut self, pieces: &[&[u8]], mut at: usize, align: usize) -> (Vec<u64>, usize) {
+        let bytes = self.bytes_mut();
+        let offsets = pieces.iter().map(|piece| {
+            let start = at.next_multiple_of(align);
+            at = start + piece.len();
+            bytes[start..at].copy_from_slice(piece);
+            start as u64
+        });
+        (offsets.collect(), at)
+    }
+}
+
+/// The submissions in flight at most: past these the CPU waits for the
+/// oldest, which bounds the memory they hold.
+const IN_FLIGHT: usize = 32;
+
+/// A command buffer with what its commands use, reused once they ran.
+#[derive(Default)]
+struct Recorder {
+    buffer: vk::CommandBuffer,
+    retired: Vec<Retired>,
+    /// The chunks these commands filled up.
+    chunks: Vec<Staging>,
+    pools: Vec<vk::DescriptorPool>,
+    /// The descriptor pool being allocated from.
+    filling: usize,
+}
+
+/// Work on the queue that signals `value` once done.
+struct Submission {
+    value: u64,
+    /// None for a sparse binding.
+    recorder: Option<Recorder>,
 }
 
 pub struct Commands {
     pool: vk::CommandPool,
-    buffer: vk::CommandBuffer,
-    fence: vk::Fence,
+    timeline: vk::Semaphore,
+    waiter: Waiter,
+    current: Recorder,
     recording: bool,
-    /// What the recorded commands use, freed once they ran.
-    retired: Vec<Retired>,
+    in_flight: VecDeque<Submission>,
+    spare: Vec<Recorder>,
+    /// The chunk being filled, with the bytes of it used, and empty ones.
+    chunk: Option<(Staging, usize)>,
     chunks: Vec<Staging>,
-    /// The chunk being filled and the bytes of it used.
-    cursor: (usize, usize),
-    pools: Vec<vk::DescriptorPool>,
-    /// The descriptor pool being allocated from.
-    filling: usize,
+    /// The value the newest submission signals, and the last one found
+    /// complete.
+    submitted: u64,
+    completed: u64,
+    /// A sparse binding's value, which the next submission waits for:
+    /// barriers do not order bindings.
+    bound: Option<u64>,
+    /// The rendering left open for draws that may follow in it.
+    open: Option<Shared>,
+}
+
+/// What a rendering draws into: draws into the same may share it.
+#[derive(PartialEq, Eq)]
+pub struct Shared {
+    pub colors: Vec<Option<Target>>,
+    pub depth: Option<Target>,
+    pub area: vk::Extent2D,
+    pub layers: u32,
+    /// The draws reach memory through addresses, which only the guest
+    /// orders, so they share with no others.
+    pub addressed: bool,
+}
+
+/// An attachment's image, its format, and its level, first layer and layers.
+pub type Target = (vk::Image, vk::Format, [u32; 3]);
+
+impl Shared {
+    /// Whether draws write `image`, or a plane of it.
+    pub fn holds(&self, image: &Image) -> bool {
+        let mut targets = self.colors.iter().chain([&self.depth]).flatten();
+        targets.any(|&(target, ..)| {
+            target == image.image || image.chroma.as_ref().is_some_and(|c| c.image == target)
+        })
+    }
+}
+
+impl Recorder {
+    fn new(device: &ash::Device, pool: vk::CommandPool) -> Result<Self, vk::Result> {
+        let allocate = vk::CommandBufferAllocateInfo::default()
+            .command_pool(pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        // SAFETY: The device and the pool are live.
+        let buffers = unsafe { device.allocate_command_buffers(&allocate) }?;
+        Ok(Self {
+            buffer: buffers[0],
+            ..Self::default()
+        })
+    }
+
+    /// Frees what the commands used and readies the rest for new ones.
+    fn reset(&mut self, device: &ash::Device) {
+        // SAFETY: The commands completed or never started.
+        unsafe {
+            let _ = device.reset_command_buffer(self.buffer, vk::CommandBufferResetFlags::empty());
+        }
+        for retired in self.retired.drain(..) {
+            retired.free(device);
+        }
+        for &pool in &self.pools[..self.pools.len().min(self.filling + 1)] {
+            // SAFETY: The sets allocated from the pool are no longer in use.
+            let _ = unsafe {
+                device.reset_descriptor_pool(pool, vk::DescriptorPoolResetFlags::empty())
+            };
+        }
+        self.filling = 0;
+    }
+
+    /// The command buffer goes with its pool.
+    fn destroy(mut self, device: &ash::Device) {
+        self.reset(device);
+        for pool in self.pools {
+            // SAFETY: Nothing uses the pool's sets any more.
+            unsafe { device.destroy_descriptor_pool(pool, None) };
+        }
+        for chunk in self.chunks {
+            chunk.free(device);
+        }
+    }
 }
 
 impl Commands {
@@ -186,93 +310,274 @@ impl Commands {
         let info = vk::CommandPoolCreateInfo::default()
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
             .queue_family_index(context.family);
+        let mut timeline =
+            vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+        let semaphore = vk::SemaphoreCreateInfo::default().push_next(&mut timeline);
         // SAFETY: The device is live, and so are the create infos.
         unsafe {
             let pool = device.create_command_pool(&info, None)?;
-            let allocate = vk::CommandBufferAllocateInfo::default()
-                .command_pool(pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
-                .command_buffer_count(1);
-            let made = device
-                .allocate_command_buffers(&allocate)
-                .and_then(|buffers| {
-                    let fence = device.create_fence(&vk::FenceCreateInfo::default(), None)?;
-                    Ok((buffers[0], fence))
-                });
-            let (buffer, fence) = made.inspect_err(|_| device.destroy_command_pool(pool, None))?;
+            let made = Recorder::new(device, pool).and_then(|recorder| {
+                let timeline = device.create_semaphore(&semaphore, None)?;
+                Ok((recorder, timeline))
+            });
+            let made = made.and_then(|(recorder, timeline)| {
+                let waiter = Waiter::new(device.clone(), timeline)
+                    .inspect_err(|_| device.destroy_semaphore(timeline, None))?;
+                Ok((recorder, timeline, waiter))
+            });
+            let (current, timeline, waiter) =
+                made.inspect_err(|_| device.destroy_command_pool(pool, None))?;
             Ok(Self {
                 pool,
-                buffer,
-                fence,
+                timeline,
+                waiter,
+                current,
                 recording: false,
-                retired: Vec::new(),
+                in_flight: VecDeque::new(),
+                spare: Vec::new(),
+                chunk: None,
                 chunks: Vec::new(),
-                cursor: (0, 0),
-                pools: Vec::new(),
-                filling: 0,
+                submitted: 0,
+                completed: 0,
+                bound: None,
+                open: None,
             })
         }
     }
 
-    /// The command buffer, recording.
+    /// The command buffer, recording, for commands that run after all
+    /// before them.
     pub fn record(&mut self, device: &ash::Device) -> vk::CommandBuffer {
+        self.close(device);
+        let buffer = self.current.buffer;
         if !self.recording {
             let info = vk::CommandBufferBeginInfo::default()
                 .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-            // SAFETY: The buffer is not recording or pending: `flush` waited.
-            unsafe { device.begin_command_buffer(self.buffer, &info) }
+            // SAFETY: The current recorder's buffer is new or reset.
+            unsafe { device.begin_command_buffer(buffer, &info) }
                 .expect("a reset command buffer begins");
             self.recording = true;
         }
-        self.buffer
-    }
-
-    /// Orders everything recorded before against everything after.
-    pub fn barrier(&mut self, device: &ash::Device) {
-        let buffer = self.record(device);
-        // SAFETY: The buffer is recording.
+        // SAFETY: The buffer is recording outside a rendering.
         unsafe { order(device, buffer) };
+        buffer
     }
 
-    /// Keeps `staging` until the commands recorded so far have run.
+    /// The command buffer inside a rendering of `shared`, for draws that need
+    /// no order past that of their attachments. It stays open for the next.
+    pub fn render(
+        &mut self,
+        device: &ash::Device,
+        shared: Shared,
+        rendering: &vk::RenderingInfo,
+    ) -> vk::CommandBuffer {
+        if self.open.as_ref() != Some(&shared) {
+            let buffer = self.record(device);
+            // SAFETY: The buffer is recording outside a rendering.
+            unsafe { device.cmd_begin_rendering(buffer, rendering) };
+            self.open = Some(shared);
+        }
+        self.current.buffer
+    }
+
+    /// Ends the open rendering, so what follows waits for its draws.
+    pub fn close(&mut self, device: &ash::Device) {
+        if self.open.take().is_some() {
+            // SAFETY: The buffer is recording inside the rendering.
+            unsafe { device.cmd_end_rendering(self.current.buffer) };
+        }
+    }
+
+    /// Keeps an object until the commands recorded so far have run.
     pub fn retire(&mut self, retired: impl Into<Retired>) {
-        self.retired.push(retired.into());
+        self.current.retired.push(retired.into());
     }
 
-    /// Runs what was recorded and waits for it.
-    pub fn flush(&mut self, context: &Context) -> Result<(), vk::Result> {
+    /// The value that signals once everything submitted so far ran.
+    pub fn submitted(&self) -> u64 {
+        self.submitted
+    }
+
+    /// The value that signals once everything recorded so far ran.
+    pub fn recorded(&self) -> u64 {
+        self.submitted + u64::from(self.recording)
+    }
+
+    /// Calls `job` on the waiter's thread once the GPU reaches `value`, with
+    /// whether it did.
+    pub fn after(&self, value: u64, job: impl FnOnce(bool) + Send + 'static) {
+        self.waiter.push(value, job);
+    }
+
+    /// Waits until the jobs given to `after` ran.
+    pub fn settle(&self) {
+        self.waiter.settle();
+    }
+
+    /// Submits what was recorded without waiting for it, saying whether
+    /// anything was. After a failure all of it is dropped.
+    pub fn submit(&mut self, context: &Context) -> Result<bool, vk::Result> {
         if !self.recording {
-            return Ok(());
+            return Ok(false);
         }
         let device = &context.device;
+        self.close(device);
         self.recording = false;
-        let buffers = [self.buffer];
-        let submit = [vk::SubmitInfo::default().command_buffers(&buffers)];
-        // SAFETY: The buffer was recording and nothing else uses the queue
-        // or the fence.
-        let result = unsafe {
-            device.end_command_buffer(self.buffer).and_then(|()| {
-                device.queue_submit(context.queue, &submit, self.fence)?;
-                device.wait_for_fences(&[self.fence], true, u64::MAX)?;
-                device.reset_fences(&[self.fence])
-            })
+        match self.queue(context) {
+            Ok(next) => {
+                self.submitted += 1;
+                self.bound = None;
+                self.in_flight.push_back(Submission {
+                    value: self.submitted,
+                    recorder: Some(std::mem::replace(&mut self.current, next)),
+                });
+                Ok(true)
+            }
+            Err(failure) => {
+                // What the commands retired may serve submissions before
+                // them.
+                let _ = self.wait(device, self.submitted);
+                let mut dropped = std::mem::take(&mut self.current);
+                self.recycle(device, &mut dropped);
+                self.current = dropped;
+                Err(failure)
+            }
+        }
+    }
+
+    /// Queues the current recorder's commands, returning the next recorder.
+    fn queue(&mut self, context: &Context) -> Result<Recorder, vk::Result> {
+        let device = &context.device;
+        let next = match self.spare.pop() {
+            Some(recorder) => recorder,
+            None => Recorder::new(device, self.pool)?,
         };
-        // SAFETY: The submission completed or never started.
+        let point = |value| {
+            vk::SemaphoreSubmitInfo::default()
+                .semaphore(self.timeline)
+                .value(value)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        };
+        let wait: Vec<_> = self.bound.map(point).into_iter().collect();
+        let signal = [point(self.submitted + 1)];
+        let buffer = self.current.buffer;
+        let buffers = [vk::CommandBufferSubmitInfo::default().command_buffer(buffer)];
+        let submit = [vk::SubmitInfo2::default()
+            .wait_semaphore_infos(&wait)
+            .command_buffer_infos(&buffers)
+            .signal_semaphore_infos(&signal)];
+        // SAFETY: The buffer is recording, only this thread uses the queue,
+        // and the recorder keeps what its commands use.
+        let queued = unsafe {
+            for_host(device, buffer);
+            device
+                .end_command_buffer(buffer)
+                .and_then(|()| device.queue_submit2(context.queue, &submit, vk::Fence::null()))
+        };
+        match queued {
+            Ok(()) => Ok(next),
+            Err(failure) => {
+                self.spare.push(next);
+                Err(failure)
+            }
+        }
+    }
+
+    /// Queues a sparse binding after the work submitted before it and
+    /// before all submitted later.
+    pub fn bind_sparse(
+        &mut self,
+        context: &Context,
+        info: vk::BindSparseInfo,
+    ) -> Result<(), vk::Result> {
+        let (before, value) = ([self.submitted], [self.submitted + 1]);
+        let timeline = [self.timeline];
+        let mut values = vk::TimelineSemaphoreSubmitInfo::default()
+            .wait_semaphore_values(&before)
+            .signal_semaphore_values(&value);
+        let info = info
+            .wait_semaphores(&timeline)
+            .signal_semaphores(&timeline)
+            .push_next(&mut values);
+        // SAFETY: Only this thread uses the queue, and what the binding
+        // names is freed no earlier than its value signals.
         unsafe {
-            let _ = device.reset_command_buffer(self.buffer, vk::CommandBufferResetFlags::empty());
+            context
+                .device
+                .queue_bind_sparse(context.queue, &[info], vk::Fence::null())
+        }?;
+        (self.submitted, self.bound) = (value[0], Some(value[0]));
+        self.in_flight.push_back(Submission {
+            value: value[0],
+            recorder: None,
+        });
+        Ok(())
+    }
+
+    /// Waits until the GPU reaches `value`.
+    pub fn wait(&self, device: &ash::Device, value: u64) -> Result<(), vk::Result> {
+        let (semaphores, values) = ([self.timeline], [value]);
+        let info = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+        // SAFETY: The semaphore is live, and `value` was submitted.
+        unsafe { device.wait_semaphores(&info, u64::MAX) }
+    }
+
+    /// Whether nothing submitted still runs.
+    pub fn quiet(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
+    /// The value of the oldest submission in flight.
+    pub fn oldest(&self) -> Option<u64> {
+        self.in_flight.front().map(|submission| submission.value)
+    }
+
+    /// Whether everything up to `value` ran.
+    pub fn ran(&self, value: u64) -> bool {
+        value <= self.completed
+    }
+
+    /// The value to wait for before submitting more, if too much is in
+    /// flight.
+    pub fn crowded(&self) -> Option<u64> {
+        self.oldest().filter(|_| self.in_flight.len() >= IN_FLIGHT)
+    }
+
+    /// The value the GPU reached; an error if it failed for good.
+    pub fn reached(&self, device: &ash::Device) -> Result<u64, vk::Result> {
+        // SAFETY: The device and the semaphore are live.
+        unsafe { device.get_semaphore_counter_value(self.timeline) }
+    }
+
+    /// Frees what the submissions up to `reached` used, or all of them if
+    /// the device was lost.
+    pub fn reclaim(&mut self, device: &ash::Device, reached: Option<u64>) {
+        self.completed = reached.unwrap_or(self.completed);
+        while (self.oldest()).is_some_and(|value| reached.is_none_or(|reached| value <= reached)) {
+            let submission = self.in_flight.pop_front();
+            if let Some(mut recorder) = submission.and_then(|s| s.recorder) {
+                self.recycle(device, &mut recorder);
+                self.spare.push(recorder);
+            }
         }
-        for retired in self.retired.drain(..) {
-            retired.free(device);
+        if !self.recording && self.quiet() {
+            for retired in self.current.retired.drain(..) {
+                retired.free(device);
+            }
         }
-        self.cursor = (0, 0);
-        for &pool in &self.pools[..self.pools.len().min(self.filling + 1)] {
-            // SAFETY: The sets allocated from the pool are no longer in use.
-            let _ = unsafe {
-                device.reset_descriptor_pool(pool, vk::DescriptorPoolResetFlags::empty())
-            };
+    }
+
+    fn recycle(&mut self, device: &ash::Device, recorder: &mut Recorder) {
+        for chunk in recorder.chunks.drain(..) {
+            if self.chunks.len() < SPARE_CHUNKS {
+                self.chunks.push(chunk);
+            } else {
+                chunk.free(device);
+            }
         }
-        self.filling = 0;
-        result
+        recorder.reset(device);
     }
 
     /// Copies `pieces` into stream memory, each at a multiple of `align`,
@@ -286,42 +591,27 @@ impl Commands {
         let bytes = pieces.iter().fold(0, |end: usize, piece| {
             end.next_multiple_of(align) + piece.len()
         });
-        let (index, start) = if bytes > CHUNK {
-            let staging = Staging::with_usage(context, bytes, STREAM)?;
-            self.chunks.push(staging);
-            (self.chunks.len() - 1, 0)
-        } else {
-            let (mut index, mut start) = self.cursor;
-            while self
-                .chunks
-                .get(index)
-                .is_some_and(|chunk| chunk.bytes < start.next_multiple_of(align) + bytes)
-            {
-                (index, start) = (index + 1, 0);
-            }
-            if index == self.chunks.len() {
-                let chunk = Staging::with_usage(context, CHUNK, STREAM)?;
-                self.chunks.push(chunk);
-            }
-            (index, start)
-        };
-        let chunk = &mut self.chunks[index];
-        let mut offsets = Vec::with_capacity(pieces.len());
-        let mut at = start;
-        for piece in pieces {
-            at = at.next_multiple_of(align);
-            chunk.bytes_mut()[at..at + piece.len()].copy_from_slice(piece);
-            offsets.push(at as u64);
-            at += piece.len();
-        }
-        let buffer = chunk.buffer;
         if bytes > CHUNK {
-            let chunk = self.chunks.remove(index);
-            self.retire(chunk);
-        } else {
-            self.cursor = (index, at);
+            let mut staging = Staging::with_usage(context, bytes, STREAM)?;
+            let (offsets, _) = staging.fill(pieces, 0, align);
+            let buffer = staging.buffer;
+            self.retire(staging);
+            return Ok((buffer, offsets));
         }
-        Ok((buffer, offsets))
+        let fits = |&(_, used): &(Staging, usize)| used.next_multiple_of(align) + bytes <= CHUNK;
+        if !self.chunk.as_ref().is_some_and(fits) {
+            let chunk = match self.chunks.pop() {
+                Some(chunk) => chunk,
+                None => Staging::with_usage(context, CHUNK, STREAM)?,
+            };
+            if let Some((full, _)) = self.chunk.replace((chunk, 0)) {
+                self.current.chunks.push(full);
+            }
+        }
+        let (chunk, used) = self.chunk.as_mut().expect("a chunk with room");
+        let (offsets, end) = chunk.fill(pieces, *used, align);
+        *used = end;
+        Ok((chunk.buffer, offsets))
     }
 
     /// A descriptor set of `layout` for the commands of this submission.
@@ -330,47 +620,52 @@ impl Commands {
         device: &ash::Device,
         layout: vk::DescriptorSetLayout,
     ) -> Result<vk::DescriptorSet, vk::Result> {
+        let current = &mut self.current;
         loop {
-            if self.filling == self.pools.len() {
+            if current.filling == current.pools.len() {
                 let info = vk::DescriptorPoolCreateInfo::default()
                     .max_sets(SETS)
                     .pool_sizes(&POOL_SIZES);
                 // SAFETY: The device and the create info are live.
-                self.pools
+                current
+                    .pools
                     .push(unsafe { device.create_descriptor_pool(&info, None) }?);
             }
             let layouts = [layout];
             let info = vk::DescriptorSetAllocateInfo::default()
-                .descriptor_pool(self.pools[self.filling])
+                .descriptor_pool(current.pools[current.filling])
                 .set_layouts(&layouts);
             // SAFETY: The pool and the layout are live.
             match unsafe { device.allocate_descriptor_sets(&info) } {
                 Ok(sets) => return Ok(sets[0]),
                 Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY | vk::Result::ERROR_FRAGMENTED_POOL) => {
-                    self.filling += 1;
+                    current.filling += 1;
                 }
                 Err(error) => return Err(error),
             }
         }
     }
 
+    /// Frees everything once the GPU is idle.
     pub fn destroy(&mut self, context: &Context) {
-        let _ = self.flush(context);
-        // What was retired after the last submission waits for none.
-        for retired in self.retired.drain(..) {
-            retired.free(&context.device);
+        let device = &context.device;
+        let _ = self.submit(context);
+        let _ = self.wait(device, self.submitted);
+        self.waiter.stop();
+        let current = std::mem::take(&mut self.current);
+        let running = self.in_flight.drain(..).filter_map(|s| s.recorder);
+        for recorder in running.chain(self.spare.drain(..)).chain([current]) {
+            recorder.destroy(device);
         }
-        // SAFETY: The buffer finished; nothing else uses the pools, the
-        // chunks or the fence.
+        let filling = self.chunk.take().map(|(chunk, _)| chunk);
+        for chunk in self.chunks.drain(..).chain(filling) {
+            chunk.free(device);
+        }
+        // SAFETY: Every submission finished and nothing waits on the
+        // semaphore; the buffers go with their pool.
         unsafe {
-            for pool in self.pools.drain(..) {
-                context.device.destroy_descriptor_pool(pool, None);
-            }
-            for chunk in self.chunks.drain(..) {
-                chunk.free(&context.device);
-            }
-            context.device.destroy_fence(self.fence, None);
-            context.device.destroy_command_pool(self.pool, None);
+            device.destroy_semaphore(self.timeline, None);
+            device.destroy_command_pool(self.pool, None);
         }
     }
 }
@@ -523,6 +818,23 @@ pub unsafe fn order(device: &ash::Device, buffer: vk::CommandBuffer) {
         .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
         .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
         .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)];
+    let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
+    // SAFETY: The caller's buffer is recording.
+    unsafe { device.cmd_pipeline_barrier2(buffer, &dependency) };
+}
+
+/// Lets the host read what `buffer` and the commands before it wrote, once
+/// it completes.
+///
+/// # Safety
+///
+/// `buffer` is recording.
+unsafe fn for_host(device: &ash::Device, buffer: vk::CommandBuffer) {
+    let barrier = [vk::MemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+        .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+        .dst_access_mask(vk::AccessFlags2::HOST_READ)];
     let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
     // SAFETY: The caller's buffer is recording.
     unsafe { device.cmd_pipeline_barrier2(buffer, &dependency) };

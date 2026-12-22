@@ -54,6 +54,7 @@ pub struct Sparse {
 }
 
 /// What an image holds, before it exists.
+#[derive(Clone, Copy)]
 pub struct Shape {
     pub svga: u32,
     pub format: vk::Format,
@@ -411,7 +412,6 @@ impl Image {
                 );
             }
         }
-        commands.barrier(device);
     }
 
     pub fn range(&self) -> vk::ImageSubresourceRange {

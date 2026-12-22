@@ -414,3 +414,38 @@ impl DepthStencil for Vulkan {
         true
     }
 }
+
+impl Targets for Vulkan {
+    fn clear_buffer(
+        &self,
+        buffer: Handle,
+        first: u32,
+        count: u32,
+        pixel: &[u8],
+        rectangles: &[ThufurClearRect],
+    ) -> bool {
+        self.clear_row(buffer, first, count, pixel, rectangles)
+    }
+
+    fn clear_group(&self, group: &ThufurTargetClear) -> bool {
+        self.clear_targets(group)
+    }
+
+    fn maximum(&self) -> u32 {
+        self.context
+            .limits
+            .max_color_attachments
+            .min(THUFUR_COLOR_TARGETS)
+    }
+
+    /// Stipples would need a strip's records drawn as one strip, whose
+    /// counter Vulkan keeps; guests draw them themselves.
+    fn lines(&self) -> Lines {
+        let features = &self.context.features;
+        Lines {
+            smooth: features.smooth_lines,
+            stippled: false,
+            widths: [features.line_width; 2],
+        }
+    }
+}

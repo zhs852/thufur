@@ -41,7 +41,12 @@ impl Vulkan {
         } else {
             None
         };
-        let make = |shape| Image::new(&self.context, &mut self.commands.borrow_mut(), shape);
+        let new = |shape| Image::new(&self.context, &mut self.commands.borrow_mut(), shape);
+        let make = |shape| match new(shape) {
+            // Submissions in flight may hold the memory of released images.
+            Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) if self.flush() => new(shape),
+            made => made,
+        };
         let mut image = match make(shape) {
             Ok(image) => image,
             Err(failure) => return error(failure),
@@ -69,13 +74,18 @@ impl Vulkan {
 
     /// Frees an image that never held anything of the guest's.
     fn release_unused(&self, image: Image) {
-        self.flush();
-        image.free(self.device());
+        self.commands.borrow_mut().retire(image);
     }
 
     /// The copy of a face's or layer's level of a slot's image, with the
     /// bytes it takes packed.
-    fn level_copy(&self, slot: u32, face: u32, level: u32, words: bool) -> Option<Copies> {
+    pub(super) fn level_copy(
+        &self,
+        slot: u32,
+        face: u32,
+        level: u32,
+        words: bool,
+    ) -> Option<Copies> {
         Copies::level(self.images.borrow().get(&slot)?, face, level, words)
     }
 
@@ -435,10 +445,7 @@ impl Renderer for Vulkan {
     }
 
     fn draw(&self, draw: &ThufurDraw) -> Status {
-        match self.legacy(draw) {
-            Ok(()) => Status::Done,
-            Err(failure) => Status::Failed(failure),
-        }
+        Status::of(self.built(|| self.legacy(draw)))
     }
 }
 

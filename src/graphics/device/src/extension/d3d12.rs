@@ -1189,11 +1189,23 @@ impl State {
             .then(|| u32::from_le_bytes(word))
     }
 
-    /// ExecuteIndirect. A plain dispatch signature leaves its arguments and
-    /// count on the GPU. Draws, and signatures that change state, read what
+    /// ExecuteIndirect. One that waits goes on from the draw or dispatch
+    /// that has to, so none before it runs twice.
+    fn d3d12_indirect(&mut self, space: u32, w: &[u32]) -> R {
+        let from = self.decoding_mut().map_or(0, |cb| cb.indirect);
+        let next = self.d3d12_indirect_from(space, w, from)?;
+        if let Some(cb) = self.decoding_mut() {
+            cb.indirect = next;
+        }
+        Ok(())
+    }
+
+    /// Runs an indirect command from iteration `from`, returning the one that
+    /// waits, or 0 once done. A plain dispatch signature leaves its arguments
+    /// and count on the GPU. Draws, and signatures that change state, read what
     /// earlier work wrote once that work is done: an indirect draw waits for
     /// the GPU to admit it, so one wait for them all beats one each.
-    fn d3d12_indirect(&mut self, space: u32, w: &[u32]) -> R {
+    fn d3d12_indirect_from(&mut self, space: u32, w: &[u32], from: u32) -> R<u32> {
         use thufur_driver_protocol::dx12::indirect;
         let &[
             stride,
@@ -1218,15 +1230,18 @@ impl State {
                 0 => None,
                 va => Some(self.d3d12_window(space, va)?),
             };
-            for i in 0..max {
+            for i in from..max {
                 let (id, offset) = self.d3d12_window(space, va + u64::from(i) * stride)?;
                 self.dx_dispatch_counted(
                     SVGA_3D_CMD_DX_DISPATCH_INDIRECT,
                     &[id, offset],
                     count.map(|(id, offset)| [id, offset, i]),
                 )?;
+                if self.command_waiting {
+                    return Ok(i);
+                }
             }
-            return Ok(());
+            return Ok(0);
         }
         self.spaces().finish()?;
         let count = if count_va == 0 {
@@ -1236,8 +1251,8 @@ impl State {
                 .ok_or(c"D3D12 indirect count is not mapped")?
                 .min(max)
         };
-        for i in 0..u64::from(count) {
-            let mut at = va + i * stride;
+        for i in from..count {
+            let mut at = va + u64::from(i) * stride;
             for &[kind, a, b, c] in arguments {
                 let words = match kind {
                     indirect::DRAW => 4,
@@ -1280,9 +1295,12 @@ impl State {
                     }
                     _ => {}
                 }
+                if self.command_waiting {
+                    return Ok(i);
+                }
             }
         }
-        Ok(())
+        Ok(0)
     }
 
     /// Releases what a destroyed context held, with its space once no context

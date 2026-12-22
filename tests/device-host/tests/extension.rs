@@ -4,10 +4,13 @@
 //! at VSync and paced while the host shows no display, a pointer, a window
 //! head, saved state, and a driver releasing and reinstalling its channels.
 use thufur_device_host::{
-    Extension, Guest, H, Options, Pipeline, SEGMENT, W, bytes, floats, paging, sm4, wait,
+    Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, SEGMENT, W, bytes, floats, paging,
+    sm4, wait,
 };
 use thufur_driver_protocol::dx12::view_class::PLANE;
-use thufur_driver_protocol::dx12::{HEAP_SPACE, Placement, Tiling, descriptor, source, typed};
+use thufur_driver_protocol::dx12::{
+    HEAP_SPACE, Placement, Tiling, descriptor, indirect, source, typed,
+};
 
 const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const DRAW: [u32; 4] = [1152, 8, 3, 0];
@@ -1101,25 +1104,9 @@ mod dx12 {
 #[ignore = "needs a backend: make check"]
 fn d3d12() {
     use dx12::*;
-    use thufur_driver_protocol::registers::{D3D12_VIEW_ACCESS, REG_D3D12_FEATURES};
     let guest = Guest::new(options());
     let (p, e) = setup(&guest);
-    let uav = if e.get(REG_D3D12_FEATURES) & D3D12_VIEW_ACCESS != 0 {
-        thufur_driver_protocol::dx12::UAV_MAPPING
-    } else {
-        0x1688
-    };
-
     texture_bindings(&p, &e);
-    typed_uavs(&p, &e, uav);
-    indexed_views(&p, &e, uav);
-    descriptor_heaps(&p, &e);
-    atomics_and_dispatch(&p, &e, uav);
-    pipeline_marks(&p, &e);
-    paging_views(&p, &e);
-    sample_counts(&p, &e);
-    stream_output(&p, &e);
-    reserved_textures(&p, &e);
 
     // A placement just below the mapped run must not pick its first page.
     // An incompatible view, a misaligned heap and a short command also fault.
@@ -1151,6 +1138,45 @@ fn d3d12() {
     let p = green_pipeline(&guest);
     p.draw();
     p.filled(GREEN);
+}
+
+/// Runs `part` where `texture_bindings` left an address space, with the
+/// mapping a typed UAV's view names. A device that lacks what one part needs
+/// still runs the others.
+fn in_space(part: impl FnOnce(&Pipeline, &Extension, u32)) {
+    use thufur_driver_protocol::registers::{D3D12_VIEW_ACCESS, REG_D3D12_FEATURES};
+    let guest = Guest::new(options());
+    let (p, e) = dx12::setup(&guest);
+    let uav = if e.get(REG_D3D12_FEATURES) & D3D12_VIEW_ACCESS != 0 {
+        thufur_driver_protocol::dx12::UAV_MAPPING
+    } else {
+        0x1688
+    };
+    texture_bindings(&p, &e);
+    part(&p, &e, uav);
+}
+
+macro_rules! parts {
+    ($($test:ident: $part:expr;)*) => {$(
+        #[test]
+        #[ignore = "needs a backend: make check"]
+        fn $test() {
+            in_space($part);
+        }
+    )*};
+}
+
+parts! {
+    d3d12_typed_uavs: typed_uavs;
+    d3d12_indexed_views: indexed_views;
+    d3d12_descriptor_heaps: |p, e, _| descriptor_heaps(p, e);
+    d3d12_atomics_and_dispatch: atomics_and_dispatch;
+    d3d12_indirect_draws: |p, e, _| indirect_draws(p, e);
+    d3d12_pipeline_marks: |p, e, _| pipeline_marks(p, e);
+    d3d12_paging_views: |p, e, _| paging_views(p, e);
+    d3d12_sample_counts: |p, e, _| sample_counts(p, e);
+    d3d12_stream_output: |p, e, _| stream_output(p, e);
+    d3d12_reserved_textures: |p, e, _| reserved_textures(p, e);
 }
 
 fn texture_bindings(p: &Pipeline, e: &Extension) {
@@ -1691,7 +1717,6 @@ fn descriptor_heaps(p: &Pipeline, e: &Extension) {
         guest.write(SEGMENT + 7 * 32, &bytes(&[4, index, 0, 0, 0, 0, 0, 0]));
         check_draw(p, e, &DRAW, [0.25, 0.0, 0.5, 0.0]);
     }
-    guest.write(SEGMENT + 7 * 32, &bytes(&TEXTURE_RECORD));
 }
 
 fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
@@ -1898,7 +1923,6 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     e.execute(&batch);
     let counted = guest.read(SEGMENT + 11 * PAGE, 8);
     assert_eq!(u64::from_le_bytes(counted.try_into().unwrap()), 2 * 64);
-    p.send(1150, &[7, 2]);
 }
 
 fn pipeline_marks(p: &Pipeline, e: &Extension) {
@@ -1974,6 +1998,39 @@ fn pipeline_marks(p: &Pipeline, e: &Extension) {
     batch.extend(command(98305, &[3]));
     batch.extend(DRAW);
     check_draw(p, e, &batch, [0.5, 0.5, 0.5, 1.0]);
+}
+
+/// Each draw of an indirect command runs once, though every vertex stride is
+/// a pipeline of its own that the command may have to wait for.
+fn indirect_draws(p: &Pipeline, e: &Extension) {
+    use dx12::*;
+    const STRIDES: [u32; 3] = [16, 20, 24];
+    const ARGUMENTS: u64 = READBACK + 512;
+    p.shader(35, 1, FETCHED, 4);
+    p.shader(36, 2, PASSED, 5);
+    p.send(1191, &[0, 0, 0, 122, 0, 0, 0]);
+    p.send(1157, &[0]);
+    // The target gains each draw's color.
+    let mut blend = [0u8; 100];
+    blend[4..12].copy_from_slice(&[1, 2, 2, 1, 2, 2, 1, 15]);
+    let mut state = vec![7];
+    state.extend(thufur_device_host::words(&blend));
+    p.send(1193, &state);
+    p.send(1162, &[7, 0, 0, 0, 0, u32::MAX]);
+
+    let [low, high] = va(READBACK);
+    let vertices = bytes(&floats(&[0.25; 64]));
+    let arguments = STRIDES.map(|stride| [low, high, 256, stride, 3, 1, 0, 0]);
+    p.guest.write(SEGMENT + READBACK - VA, &vertices);
+    p.guest
+        .write(SEGMENT + ARGUMENTS - VA, &bytes(arguments.as_flattened()));
+    let mut words = vec![32, STRIDES.len() as u32];
+    words.extend(va(ARGUMENTS));
+    words.extend([0, 0]);
+    words.extend([indirect::VERTEX_BUFFER, 0, 0, 0, indirect::DRAW, 0, 0, 0]);
+    p.clear([0.0; 4]);
+    e.execute(&command(98318, &words));
+    p.filled([0.75; 4]);
 }
 
 fn paging_views(p: &Pipeline, e: &Extension) {
@@ -2178,7 +2235,6 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
         p.send(1164, &[0]);
         p.send(1198, &[1]);
     }
-    p.send(1161, &[u32::MAX, 0]);
 }
 
 fn stream_output(p: &Pipeline, e: &Extension) {
@@ -2225,8 +2281,6 @@ fn stream_output(p: &Pipeline, e: &Extension) {
     expected.resize(112, 0xcc);
     assert_eq!(guest.read(SEGMENT + 11 * PAGE + 0x8000, 112), expected);
     assert_eq!(guest.read(SEGMENT + 11 * PAGE + 0xc000, 4), bytes(&[96]));
-    p.send(1206, &[u32::MAX]);
-    p.send(1160, &[1]);
 }
 
 fn reserved_textures(p: &Pipeline, e: &Extension) {

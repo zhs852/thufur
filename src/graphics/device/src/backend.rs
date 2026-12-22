@@ -962,8 +962,9 @@ pub trait AsyncOps {
     fn read_poll(&self) -> (Status, *const u8);
 
     /// A draw a backend worker may run, calling `wake` with `data` once
-    /// done.
-    fn draw(&self, draw: &ThufurDraw, wake: Wake, data: *mut c_void) -> Status;
+    /// done. `None` did nothing: the device runs the command again once
+    /// `AsyncBatch::poll` no longer waits.
+    fn draw(&self, draw: &ThufurDraw, wake: Wake, data: *mut c_void) -> Option<Status>;
 }
 
 pub trait ImageWorkspace {
@@ -998,7 +999,8 @@ pub trait Renderer {
 }
 
 pub trait AsyncGeometry {
-    fn draw(&self, draw: &ThufurGeometryDraw, wake: Wake, data: *mut c_void) -> Status;
+    /// As `AsyncOps::draw`.
+    fn draw(&self, draw: &ThufurGeometryDraw, wake: Wake, data: *mut c_void) -> Option<Status>;
 }
 
 pub trait ShaderModel5 {
@@ -1012,7 +1014,8 @@ pub trait ShaderModel5 {
     /// Whether the backend completes the device's fences itself.
     fn device_fences(&self) -> bool;
 
-    /// Runs a compute dispatch, whose records live through the call.
+    /// Runs a compute dispatch, whose records live through the call. A
+    /// positive error did nothing, as `AsyncOps::draw`'s `None`.
     fn dispatch(&self, dispatch: &ThufurSM5Dispatch) -> Io;
 
     /// A hidden UAV counter starting at `count`.

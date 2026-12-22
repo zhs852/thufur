@@ -195,8 +195,8 @@ impl State {
     }
 
     /// A draw not yet submitted: its vertex count, ranges and status, or
-    /// `None` while a worker defines its shaders. `started` is when a timed
-    /// draw began.
+    /// `None` while a worker defines its shaders or builds its pipelines.
+    /// `started` is when a timed draw began.
     fn draw_new(
         &mut self,
         c: &mut Context,
@@ -532,7 +532,10 @@ impl State {
             transformed,
             fetch,
         };
-        let status = self.draw_submit(c, w, submission)?;
+        let Some(status) = self.draw_submit(c, w, submission)? else {
+            self.command_waiting = true;
+            return Ok(None);
+        };
         if self.pipeline_preparing.is_null() && !status.failed() {
             self.draws_written(c, colors);
         }

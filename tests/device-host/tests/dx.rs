@@ -5,7 +5,8 @@
 //! compute with UAV atomics, wave operations, and Metal-to-Metal restore with
 //! a query still counting.
 use thufur_device_host::{
-    Extension, Guest, H, Options, Pipeline, W, bytes, floats, sm4, solid, words,
+    Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, W, bytes, command3d, floats, sm4,
+    solid, words,
 };
 
 const INVALID: u32 = u32::MAX;
@@ -358,31 +359,6 @@ const RETURNS: &str = "
       break
     endloop
     mov o0.xyzw, l(1.0, 1.0, 1.0, 1.0)
-    ret
-";
-/// Covers the target and passes the vertex buffer's element to the pixel
-/// stage; `FETCHED_UINT` converts an integer element first.
-const FETCHED: &str = "
-    vs_4_0
-    dcl_input v0.xyzw
-    dcl_input_sgv v1.x, vertex_id
-    dcl_output_siv o0.xyzw, position
-    dcl_output o1.xyzw
-    dcl_temps 1
-    ishl r0.x, v1.x, l(1)
-    and r0.x, r0.x, l(2)
-    and r0.y, v1.x, l(2)
-    utof r0.xy, r0.xyxx
-    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
-    mov o0.zw, l(0, 0, 0.5, 1.0)
-    mov o1.xyzw, v0.xyzw
-    ret
-";
-const PASSED: &str = "
-    ps_4_0
-    dcl_input_ps constant v1.xyzw
-    dcl_output o0.xyzw
-    mov o0.xyzw, v1.xyzw
     ret
 ";
 const SENTINEL: u32 = 0xdead_beef;
@@ -746,6 +722,54 @@ fn kept(p: &Pipeline) {
     p.send(1150, &[1, 2]);
     p.draw();
     p.filled(GREEN);
+}
+
+/// The draws of one batch blend in order, one sampling what an earlier one
+/// drew sees it, and a query counts those it spans.
+fn batched(p: &Pipeline) {
+    const TEXTURE: u32 = 99;
+    p.guest.define(TEXTURE, 2, W, H, 64);
+    p.send(1187, &[7, TEXTURE, 2, 3, 0, 0, 1]);
+    p.send(1185, &[7, TEXTURE, 2, 3, 0, 0, 1, 1]);
+    let mut descriptor = [0u8; 100];
+    descriptor[4..12].copy_from_slice(&[1, ONE, ONE, ADD, ONE, ONE, ADD, 15]);
+    let mut state = vec![7];
+    state.extend(words(&descriptor));
+    p.send(1193, &state);
+    p.clear([0.0; 4]);
+    let blend = |id| (1162, vec![id, 0, 0, 0, 0, INVALID]);
+    let draw = || (1152, vec![3, 0]);
+    query(p, 0, OCCLUSION, 0);
+    let batch: Vec<u32> = [
+        blend(7),
+        (1169, vec![0]),
+        draw(),
+        draw(),
+        (1170, vec![0]),
+        draw(),
+        (1161, vec![INVALID, 7]),
+        blend(INVALID),
+        draw(),
+        (1161, vec![INVALID, 0]),
+        blend(7),
+        (1149, vec![0, 2, 7]),
+        (1150, vec![2, 2]),
+        draw(),
+        draw(),
+        blend(INVALID),
+        (1149, vec![0, 2, 2]),
+        (1150, vec![1, 2]),
+    ]
+    .iter()
+    .flat_map(|(command, words)| command3d(*command, words))
+    .collect();
+    (p.guest.submit(&batch, 0, Some(p.cid))).expect("a batch of draws");
+    p.filled(GREEN.map(|c| 5.0 * c));
+    assert_eq!(result(p, 0), [SUCCEEDED, 2 * W * H]);
+    p.send(1166, &[0]);
+    p.send(1194, &[7]);
+    p.send(1186, &[7]);
+    p.send(1188, &[7]);
 }
 
 /// A D16 texture compared through a linear LESS_EQUAL sampler at texel
@@ -1941,6 +1965,7 @@ fn pipeline() {
     p.draw();
     p.filled(GREEN);
     kept(&p);
+    batched(&p);
     compared(&p);
     returns(&p);
     geometry(&p);

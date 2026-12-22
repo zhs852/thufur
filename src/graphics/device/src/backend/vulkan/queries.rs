@@ -3,13 +3,19 @@
 //! its own, whose results join the context's totals once the submission
 //! that ran them completes. A snapshot takes a context's totals after the
 //! work recorded so far; a timestamp is read once its submission completes.
-use super::{Vulkan, context::Context, pipelines::Key, unsupported};
+use super::{
+    Vulkan,
+    context::Context,
+    pipelines::Key,
+    pool::{Outcome, Pool, Query},
+    unsupported,
+};
 use crate::backend::{Queries, *};
 use ash::vk::{self, QueryPipelineStatisticFlags as Counters};
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 use thufur_svga::queries::StreamState;
 
-/// The queries of each kind one submission may run.
+/// The queries of each kind in flight at most.
 const QUERIES: u32 = 4096;
 const STATISTICS: usize = THUFUR_STAT_COUNT as usize;
 /// D3D's statistics, in the order of their bits, which results follow.
@@ -17,85 +23,31 @@ const COUNTED: Counters = Counters::from_raw((1 << STATISTICS) - 1);
 
 type Statistics = [u64; STATISTICS];
 
-/// A pool each submission uses from its start, and what each query it
-/// used counts for.
-struct Pool<T> {
-    pool: vk::QueryPool,
-    pending: Vec<T>,
-}
-
-impl<T> Pool<T> {
-    fn new(
-        device: &ash::Device,
-        kind: vk::QueryType,
-        statistics: Counters,
-    ) -> Result<Self, vk::Result> {
-        let info = vk::QueryPoolCreateInfo::default()
-            .query_type(kind)
-            .pipeline_statistics(statistics)
-            .query_count(QUERIES);
-        // SAFETY: The device and the create info are live.
-        let pool = unsafe { device.create_query_pool(&info, None) }?;
-        Ok(Self {
-            pool,
-            pending: Vec::new(),
-        })
-    }
-
-    fn destroy(&self, device: &ash::Device) {
-        // SAFETY: The GPU is idle.
-        unsafe { device.destroy_query_pool(self.pool, None) };
-    }
-
-    fn full(&self) -> bool {
-        self.pending.len() as u32 == QUERIES
-    }
-
-    fn push(&mut self, owner: T) -> (vk::QueryPool, u32) {
-        self.pending.push(owner);
-        (self.pool, self.pending.len() as u32 - 1)
-    }
-
-    /// What the completed submission's queries counted, each with its
-    /// owner, or with none if the submission or the read failed.
-    fn drain<R: Copy + Default>(&mut self, device: &ash::Device, ran: bool) -> Vec<(T, Option<R>)> {
-        let mut results = vec![R::default(); self.pending.len()];
-        // SAFETY: The queries were reset and ended in the completed
-        // submission, and each result is a run of 64-bit values.
-        let read = ran
-            && !results.is_empty()
-            && unsafe {
-                device.get_query_pool_results(
-                    self.pool,
-                    0,
-                    &mut results,
-                    vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
-                )
-            }
-            .is_ok();
-        (self.pending.drain(..))
-            .zip(results)
-            .map(|(owner, result)| (owner, read.then_some(result)))
-            .collect()
-    }
-}
-
-/// A timestamp's value in nanoseconds, once its submission completed.
+/// A count the GPU owes, or a timestamp in nanoseconds.
 #[derive(Clone, Copy)]
-enum Stamp {
+enum Reading<T> {
     Pending,
-    Read(u64),
+    Read(T),
     Failed,
 }
 
+type Owed<T> = Rc<Cell<Reading<T>>>;
+
+/// What an entry of a counting pool belongs to: a query to its context,
+/// with the statistics the guest sees; a mark to a snapshot of a context's
+/// total.
+enum Owner<K, T> {
+    Context(K),
+    Snapshot(u32, Owed<T>),
+}
+
 pub struct Counting {
-    occlusion: Pool<u32>,
+    occlusion: Pool<Owner<u32, u64>>,
     /// The context counting samples.
     pub selected: Option<u32>,
     samples: HashMap<u32, u64>,
     failed: HashMap<u32, bool>,
-    /// Pipeline statistics by context and counters visible to the guest.
-    statistics: Option<Pool<(u32, Counters)>>,
+    statistics: Option<Pool<Owner<(u32, Counters), Statistics>>>,
     counting: Option<(u32, Counters)>,
     totals: HashMap<u32, Option<Statistics>>,
     timestamps: Option<Timestamps>,
@@ -103,7 +55,7 @@ pub struct Counting {
 
 /// Timestamps, if the device's queue writes them.
 struct Timestamps {
-    pool: Pool<Rc<Cell<Stamp>>>,
+    pool: Pool<Owed<u64>>,
     /// Nanoseconds of a tick.
     period: f64,
     /// The bits of a tick the queue keeps.
@@ -114,14 +66,14 @@ impl Counting {
     pub fn new(context: &Context) -> Result<Self, vk::Result> {
         let device = &context.device;
         let none = Counters::empty();
-        let occlusion = Pool::new(device, vk::QueryType::OCCLUSION, none)?;
+        let occlusion = Pool::new(device, vk::QueryType::OCCLUSION, none, QUERIES)?;
         let statistics = context.features.statistics.then(|| {
-            Pool::new(device, vk::QueryType::PIPELINE_STATISTICS, COUNTED)
+            Pool::new(device, vk::QueryType::PIPELINE_STATISTICS, COUNTED, QUERIES)
                 .inspect_err(|_| occlusion.destroy(device))
         });
         let statistics = statistics.transpose()?;
         let timestamps = (context.timestamp_bits != 0).then(|| {
-            Pool::new(device, vk::QueryType::TIMESTAMP, none).inspect_err(|_| {
+            Pool::new(device, vk::QueryType::TIMESTAMP, none, QUERIES).inspect_err(|_| {
                 occlusion.destroy(device);
                 if let Some(pool) = &statistics {
                     pool.destroy(device);
@@ -163,67 +115,127 @@ impl Counting {
         }
     }
 
-    /// Adds the results of the submission that just completed, or marks
-    /// its contexts failed.
-    pub fn collect(&mut self, device: &ash::Device, ran: bool) {
-        for (context, samples) in self.occlusion.drain::<u64>(device, ran) {
-            match samples {
-                Some(samples) => *self.samples.entry(context).or_default() += samples,
-                None => _ = self.failed.insert(context, true),
+    /// Whether a draw's queries, or a timestamp's, fit beside those in
+    /// flight.
+    pub fn room(&self) -> bool {
+        self.occlusion.room(1)
+            && self.statistics.as_ref().is_none_or(|pool| pool.room(1))
+            && self.timestamps.as_ref().is_none_or(|t| t.pool.room(1))
+    }
+
+    /// The commands recorded so far were submitted, to signal `value`.
+    pub fn seal(&mut self, value: u64) {
+        self.occlusion.seal(value);
+        if let Some(pool) = &mut self.statistics {
+            pool.seal(value);
+        }
+        if let Some(timestamps) = &mut self.timestamps {
+            timestamps.pool.seal(value);
+        }
+    }
+
+    /// Adds the results of the submissions up to `reached`, or marks their
+    /// contexts failed.
+    pub fn collect(&mut self, device: &ash::Device, reached: u64, ran: bool) {
+        for (owner, samples) in self.occlusion.collect::<u64>(device, reached, ran) {
+            match (owner, samples) {
+                (Owner::Snapshot(context, owed), _) => owed.set(self.take_samples(context)),
+                (Owner::Context(context), Outcome::Counted(samples)) => {
+                    *self.samples.entry(context).or_default() += samples;
+                }
+                (Owner::Context(context), _) => _ = self.failed.insert(context, true),
             }
         }
-        if let Some(pool) = &mut self.statistics {
-            for ((context, counters), counted) in pool.drain::<Statistics>(device, ran) {
-                let total = self.totals.entry(context).or_insert(Some([0; STATISTICS]));
-                match (total.as_mut(), counted) {
-                    (Some(total), Some(counted)) => {
-                        for (i, (total, counted)) in total.iter_mut().zip(counted).enumerate() {
-                            if counters.as_raw() & 1 << i != 0 {
-                                *total = total.wrapping_add(counted);
-                            }
+        let counted = match &mut self.statistics {
+            Some(pool) => pool.collect::<Statistics>(device, reached, ran),
+            None => Vec::new(),
+        };
+        for (owner, counted) in counted {
+            let (context, counters) = match owner {
+                Owner::Snapshot(context, owed) => {
+                    owed.set(self.total(context));
+                    continue;
+                }
+                Owner::Context(owner) => owner,
+            };
+            let total = self.totals.entry(context).or_insert(Some([0; STATISTICS]));
+            match (total.as_mut(), counted) {
+                (Some(total), Outcome::Counted(counted)) => {
+                    for (i, (total, counted)) in total.iter_mut().zip(counted).enumerate() {
+                        if counters.as_raw() & 1 << i != 0 {
+                            *total = total.wrapping_add(counted);
                         }
                     }
-                    _ => *total = None,
                 }
+                _ => *total = None,
             }
         }
         if let Some(Timestamps { pool, period, mask }) = &mut self.timestamps {
-            for (stamp, ticks) in pool.drain::<u64>(device, ran) {
+            for (stamp, ticks) in pool.collect::<u64>(device, reached, ran) {
                 stamp.set(match ticks {
-                    Some(ticks) => Stamp::Read(((ticks & *mask) as f64 * *period) as u64),
-                    None => Stamp::Failed,
+                    Outcome::Counted(ticks) => {
+                        Reading::Read(((ticks & *mask) as f64 * *period) as u64)
+                    }
+                    _ => Reading::Failed,
                 });
             }
         }
+    }
+
+    /// A context's samples since they were last taken.
+    fn take_samples(&mut self, context: u32) -> Reading<u64> {
+        let samples = self.samples.remove(&context).unwrap_or(0);
+        if self.failed.remove(&context).unwrap_or(false) {
+            Reading::Failed
+        } else {
+            Reading::Read(samples)
+        }
+    }
+
+    fn total(&self, context: u32) -> Reading<Statistics> {
+        match self.totals.get(&context) {
+            Some(Some(total)) => Reading::Read(*total),
+            Some(None) => Reading::Failed,
+            None => Reading::Read([0; STATISTICS]),
+        }
+    }
+
+    /// A context's samples and statistics after the queries so far.
+    fn snapshot(&mut self, context: u32) -> (Owed<u64>, Owed<Statistics>) {
+        let (samples, statistics) = (
+            Rc::new(Cell::new(Reading::Pending)),
+            Rc::new(Cell::new(Reading::Pending)),
+        );
+        let mark = Owner::Snapshot(context, samples.clone());
+        if self.occlusion.mark(mark).is_some() {
+            samples.set(self.take_samples(context));
+        }
+        let mark = Owner::Snapshot(context, statistics.clone());
+        let pool = self.statistics.as_mut();
+        if pool.is_none_or(|pool| pool.mark(mark).is_some()) {
+            statistics.set(self.total(context));
+        }
+        (samples, statistics)
     }
 }
 
 /// The queries one draw or dispatch counts into.
 #[derive(Clone, Copy, Default)]
 pub struct Counted {
-    occlusion: Option<(vk::QueryPool, u32)>,
-    statistics: Option<(vk::QueryPool, u32)>,
+    occlusion: Option<Query>,
+    statistics: Option<Query>,
     precise: vk::QueryControlFlags,
 }
 
 impl Counted {
-    fn each(&self) -> impl Iterator<Item = ((vk::QueryPool, u32), vk::QueryControlFlags)> {
+    fn each(&self) -> impl Iterator<Item = (Query, vk::QueryControlFlags)> {
         let occlusion = self.occlusion.map(|query| (query, self.precise));
         let statistics = (self.statistics).map(|query| (query, vk::QueryControlFlags::empty()));
         occlusion.into_iter().chain(statistics)
     }
 
     /// # Safety
-    /// `commands` must be recording outside a render pass.
-    pub unsafe fn reset(&self, device: &ash::Device, commands: vk::CommandBuffer) {
-        for ((pool, index), _) in self.each() {
-            // SAFETY: As the caller says; the query is this command's.
-            unsafe { device.cmd_reset_query_pool(commands, pool, index, 1) };
-        }
-    }
-
-    /// # Safety
-    /// `commands` must be recording, after `reset`.
+    /// `commands` must be recording.
     pub unsafe fn begin(&self, device: &ash::Device, commands: vk::CommandBuffer) {
         for ((pool, index), flags) in self.each() {
             // SAFETY: As the caller says.
@@ -242,15 +254,9 @@ impl Counted {
 }
 
 impl Vulkan {
-    /// A dispatch has no draw pipeline and counts no samples.
+    /// Queries `reserve_queries` made room for. A dispatch has no draw
+    /// pipeline and counts no samples.
     pub(super) fn next_queries(&self, draw: Option<&Key>) -> Counted {
-        let full = {
-            let queries = self.queries.borrow();
-            queries.occlusion.full() || queries.statistics.as_ref().is_some_and(Pool::full)
-        };
-        if full {
-            self.flush();
-        }
         let mut queries = self.queries.borrow_mut();
         let mut counted = Counted {
             precise: if self.context.features.precise_occlusion {
@@ -261,7 +267,7 @@ impl Vulkan {
             ..Counted::default()
         };
         if let Some(context) = queries.selected.filter(|_| draw.is_some()) {
-            counted.occlusion = Some(queries.occlusion.push(context));
+            counted.occlusion = Some(queries.occlusion.push(Owner::Context(context)));
         }
         if let Some((context, mut counters)) = queries.counting {
             // The geometry shader that expands the coverage of a forced
@@ -273,7 +279,7 @@ impl Vulkan {
             counted.statistics = queries
                 .statistics
                 .as_mut()
-                .map(|pool| pool.push((context, counters)));
+                .map(|pool| pool.push(Owner::Context((context, counters))));
         }
         counted
     }
@@ -282,10 +288,10 @@ impl Vulkan {
     pub(super) fn drop_queries(&self, counted: Counted) {
         let mut queries = self.queries.borrow_mut();
         if counted.occlusion.is_some() {
-            queries.occlusion.pending.pop();
+            queries.occlusion.pop();
         }
         if let (Some(_), Some(pool)) = (counted.statistics, &mut queries.statistics) {
-            pool.pending.pop();
+            pool.pop();
         }
     }
 }
@@ -307,64 +313,78 @@ impl Queries for Vulkan {
             return false;
         }
         self.flush();
-        let mut queries = self.queries.borrow_mut();
-        *samples = queries.samples.remove(&context).unwrap_or(0);
-        !queries.failed.remove(&context).unwrap_or(false)
+        match self.queries.borrow_mut().take_samples(context) {
+            Reading::Read(counted) => {
+                *samples = counted;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
 enum Snapshot {
-    /// A context's samples, a stream-output cursor's state and the
-    /// context's statistics, or none if counting them failed.
-    Counts(Option<(u64, StreamState, Statistics)>),
-    Timestamp(Rc<Cell<Stamp>>),
+    /// A context's samples and statistics, and a stream-output cursor's
+    /// state unless reading it failed.
+    Counts(Owed<u64>, Owed<Statistics>, Option<StreamState>),
+    Timestamp(Owed<u64>),
+}
+
+impl Vulkan {
+    /// What the GPU counted. The device asks once the work before a
+    /// snapshot completed, and otherwise this waits for it.
+    fn settle<T: Copy>(&self, owed: &Owed<T>) -> Option<T> {
+        if matches!(owed.get(), Reading::Pending) {
+            self.flush();
+        }
+        match owed.get() {
+            Reading::Read(value) => Some(value),
+            _ => None,
+        }
+    }
 }
 
 impl QuerySnapshots for Vulkan {
     fn take(&self, context: u32, stream: Handle, snapshot: &mut Handle) -> bool {
-        let samples = if context == u32::MAX {
-            Some(0)
-        } else {
-            let mut samples = 0;
-            Queries::read(self, context, &mut samples).then_some(samples)
-        };
         let state = if stream.is_null() {
             Some(StreamState::default())
         } else {
             self.cursor_state(stream)
         };
-        let statistics = match self.queries.borrow().totals.get(&context) {
-            Some(totals) => *totals,
-            None => Some([0; STATISTICS]),
+        let (samples, statistics) = if context < THUFUR_QUERY_CONTEXTS {
+            self.queries.borrow_mut().snapshot(context)
+        } else {
+            let samples = if context == u32::MAX {
+                Reading::Read(0)
+            } else {
+                Reading::Failed
+            };
+            (
+                Rc::new(Cell::new(samples)),
+                Rc::new(Cell::new(Reading::Read([0; STATISTICS]))),
+            )
         };
-        let counts = samples.zip(state).zip(statistics);
-        let counts = counts.map(|((samples, state), statistics)| (samples, state, statistics));
-        *snapshot = Box::into_raw(Box::new(Snapshot::Counts(counts))).cast();
+        let counts = Snapshot::Counts(samples, statistics, state);
+        *snapshot = Box::into_raw(Box::new(counts)).cast();
         true
     }
 
     fn poll(&self, snapshot: Handle, samples: &mut u64, state: &mut StreamState) -> bool {
         // SAFETY: The handle is a snapshot `take` or `timestamp` made and
         // the device has not released.
-        match unsafe { snapshot.cast::<Snapshot>().as_ref() } {
-            Some(Snapshot::Counts(Some((counted, stream, _)))) => {
-                (*samples, *state) = (*counted, *stream);
-                true
-            }
-            Some(Snapshot::Timestamp(stamp)) => {
-                if matches!(stamp.get(), Stamp::Pending) {
-                    self.flush();
-                }
-                match stamp.get() {
-                    Stamp::Read(nanoseconds) => {
-                        *samples = nanoseconds;
-                        true
-                    }
-                    _ => false,
-                }
-            }
-            _ => false,
+        let (owed, stream) = match unsafe { snapshot.cast::<Snapshot>().as_ref() } {
+            Some(Snapshot::Counts(samples, _, Some(stream))) => (samples, Some(stream)),
+            Some(Snapshot::Timestamp(stamp)) => (stamp, None),
+            _ => return false,
+        };
+        let Some(counted) = self.settle(owed) else {
+            return false;
+        };
+        *samples = counted;
+        if let Some(stream) = stream {
+            *state = *stream;
         }
+        true
     }
 
     fn release(&self, snapshot: Handle) {
@@ -375,14 +395,11 @@ impl QuerySnapshots for Vulkan {
     }
 
     fn timestamp(&self, snapshot: &mut Handle) -> bool {
-        let full = match &self.queries.borrow().timestamps {
-            Some(timestamps) => timestamps.pool.full(),
-            None => return unsupported("timestamps", false),
-        };
-        if full {
-            self.flush();
+        if self.queries.borrow().timestamps.is_none() {
+            return unsupported("timestamps", false);
         }
-        let stamp = Rc::new(Cell::new(Stamp::Pending));
+        self.reserve_queries();
+        let stamp = Rc::new(Cell::new(Reading::Pending));
         let (pool, index) = {
             let mut queries = self.queries.borrow_mut();
             let timestamps = queries.timestamps.as_mut().unwrap();
@@ -392,7 +409,6 @@ impl QuerySnapshots for Vulkan {
             // SAFETY: The buffer is recording outside a render pass, and the
             // query is this timestamp's.
             unsafe {
-                device.cmd_reset_query_pool(commands, pool, index, 1);
                 device.cmd_write_timestamp2(
                     commands,
                     vk::PipelineStageFlags2::ALL_COMMANDS,
@@ -424,12 +440,10 @@ impl QuerySnapshots for Vulkan {
 
     fn statistics(&self, snapshot: Handle, statistics: &mut ThufurPipelineStatistics) -> bool {
         // SAFETY: As in `poll`.
-        match unsafe { snapshot.cast::<Snapshot>().as_ref() } {
-            Some(Snapshot::Counts(Some((.., counted)))) => {
-                statistics.values = *counted;
-                true
-            }
-            _ => false,
-        }
+        let counted = match unsafe { snapshot.cast::<Snapshot>().as_ref() } {
+            Some(Snapshot::Counts(_, counted, _)) => self.settle(counted),
+            _ => None,
+        };
+        counted.map(|counted| statistics.values = counted).is_some()
     }
 }

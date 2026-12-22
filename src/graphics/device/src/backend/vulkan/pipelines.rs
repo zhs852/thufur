@@ -6,15 +6,21 @@
 //! recording is left dynamic.
 //!
 //! A guest's pipeline slots name the state it bound when it prepared them,
-//! and it selects one only while that state is bound again; draws here make
-//! their pipelines from the bound state, so preparing and selecting a slot
-//! leave nothing to do.
+//! and it selects one only while that state is bound again; draws here find
+//! their pipelines by the bound state, so preparing a slot starts its build
+//! and selecting one leaves nothing to do.
 use super::{
-    INVALID, Vulkan, capture, context::Features, error, formats, shaders::Compiled, unsupported,
+    INVALID, Vulkan,
+    builds::{Build, Layout, Source},
+    capture,
+    context::Features,
+    error, formats,
+    shaders::Compiled,
+    unsupported,
 };
 use crate::backend::{Handle, Pipelines as Leases, ThufurPipelineLease, ThufurStateStream, Wake};
 use ash::vk;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use thufur_shader::spirv::{self, dx};
 use zerocopy::IntoBytes;
 
@@ -49,8 +55,6 @@ pub struct Key {
     pub line_width: u32,
     /// Lines are antialiased.
     pub smooth: bool,
-    /// A strip's all-ones index starts a new one.
-    pub restart: bool,
     /// Combines integer targets with what is written to them, in place of
     /// blending.
     pub logic: Option<vk::LogicOp>,
@@ -117,14 +121,14 @@ pub struct Pipelines {
     /// What takes the place of a missing stage's set before a later
     /// one's.
     pub(super) empty: vk::DescriptorSetLayout,
-    built: HashMap<Key, vk::Pipeline>,
+    built: HashMap<Key, Arc<Build>>,
     /// Each DX program's resource set layout, and each DX pipeline's
     /// layout.
     stages: HashMap<u64, vk::DescriptorSetLayout>,
-    layouts: HashMap<Programs, vk::PipelineLayout>,
+    layouts: HashMap<Programs, Arc<Layout>>,
 }
 
-const DYNAMIC: [vk::DynamicState; 16] = [
+const DYNAMIC: [vk::DynamicState; 17] = [
     vk::DynamicState::VIEWPORT_WITH_COUNT,
     vk::DynamicState::SCISSOR_WITH_COUNT,
     vk::DynamicState::CULL_MODE,
@@ -141,6 +145,7 @@ const DYNAMIC: [vk::DynamicState; 16] = [
     vk::DynamicState::DEPTH_BIAS,
     vk::DynamicState::BLEND_CONSTANTS,
     vk::DynamicState::RASTERIZER_DISCARD_ENABLE,
+    vk::DynamicState::PRIMITIVE_RESTART_ENABLE,
 ];
 
 /// Whether a pipeline rasterizes lines, of its own topology or as polygon
@@ -221,14 +226,10 @@ impl Pipelines {
     }
 
     pub fn destroy(&mut self, device: &ash::Device) {
+        self.built.clear();
+        self.layouts.clear();
         // SAFETY: The GPU is idle and nothing else holds these objects.
         unsafe {
-            for (_, pipeline) in self.built.drain() {
-                device.destroy_pipeline(pipeline, None);
-            }
-            for (_, layout) in self.layouts.drain() {
-                device.destroy_pipeline_layout(layout, None);
-            }
             for (_, layout) in self.stages.drain() {
                 device.destroy_descriptor_set_layout(layout, None);
             }
@@ -449,14 +450,14 @@ impl Vulkan {
         vertex: &Compiled,
         pixel: Option<&Compiled>,
         between: Between<&Compiled>,
-    ) -> Result<vk::PipelineLayout, i32> {
+    ) -> Result<Arc<Layout>, i32> {
         let key = (
             vertex.id,
             pixel.map(|p| p.id),
             between.map(|s| s.map(|s| s.id)),
         );
-        if let Some(&layout) = self.pipelines.borrow().layouts.get(&key) {
-            return Ok(layout);
+        if let Some(layout) = self.pipelines.borrow().layouts.get(&key) {
+            return Ok(layout.clone());
         }
         let (shared, empty) = {
             let pipelines = self.pipelines.borrow();
@@ -524,11 +525,16 @@ impl Vulkan {
             .push_constant_ranges(&push);
         // SAFETY: The device, the set layouts and the create info are live.
         let layout = unsafe { self.device().create_pipeline_layout(&info, None) }.map_err(error)?;
-        self.pipelines.borrow_mut().layouts.insert(key, layout);
+        let layout = self.builds.layout(layout);
+        self.pipelines
+            .borrow_mut()
+            .layouts
+            .insert(key, layout.clone());
         Ok(layout)
     }
 
-    /// The pipeline for `key`, made from its programs once.
+    /// The pipeline for `key`, built from its programs once, or null while
+    /// it builds: `admit` then says how the draw goes on.
     pub(super) fn pipeline(
         &self,
         key: &Key,
@@ -536,15 +542,19 @@ impl Vulkan {
         pixel: Option<&Compiled>,
         between: Between<&Compiled>,
     ) -> Result<vk::Pipeline, i32> {
-        if let Some(&pipeline) = self.pipelines.borrow().built.get(key) {
-            return Ok(pipeline);
+        let found = self.pipelines.borrow().built.get(key).cloned();
+        if let Some(build) = found {
+            return self.builds.need(&build).inspect_err(|_| {
+                self.pipelines.borrow_mut().built.remove(key);
+            });
         }
-        let device = self.device();
-        let modules = self.modules(key, vertex, pixel, between)?;
-        let layout = if vertex.program.dx.is_some() {
-            self.dx_layout(vertex, pixel, between)
+        let sources = self.sources(key, vertex, pixel, between)?;
+        // The backend keeps the legacy layout past every build.
+        let (layout, held) = if vertex.program.dx.is_some() {
+            let layout = self.dx_layout(vertex, pixel, between)?;
+            (layout.handle, Some(layout))
         } else {
-            Ok(self.pipelines.borrow().layout)
+            (self.pipelines.borrow().layout, None)
         };
         let [geometry, hull, domain] = between;
         let waves = [
@@ -556,28 +566,34 @@ impl Vulkan {
         ]
         .into_iter()
         .filter(|(_, program)| program.is_some_and(waves))
-        .fold(vk::ShaderStageFlags::empty(), |all, (stage, _)| all | stage);
-        let made = layout.and_then(|layout| self.build(key, &modules, layout, waves));
-        for (_, module) in modules {
-            // SAFETY: A pipeline does not need its modules once made.
-            unsafe { device.destroy_shader_module(module, None) };
-        }
-        let pipeline = made?;
+        .fold(vk::ShaderStageFlags::empty(), |all, (stage, _)| all | stage)
+            & self.context.features.wave_stages;
+        let bresenham = self.context.features.bresenham;
+        let prepared = self.preparing.get();
+        let programs = [Some(vertex), pixel].into_iter().chain(between).flatten();
+        let code = programs.map(|program| program.bytes).sum();
+        let own = key.clone();
+        let build = self
+            .builds
+            .start(code, sources, false, prepared, move |device, modules| {
+                let _held = held;
+                build(device, &own, &modules.stages, layout, waves, bresenham)
+            });
         self.pipelines
             .borrow_mut()
             .built
-            .insert(key.clone(), pipeline);
-        Ok(pipeline)
+            .insert(key.clone(), build.clone());
+        self.builds.need(&build)
     }
 
-    /// The shader modules of a pipeline, translated for `key`.
-    fn modules(
+    /// What translates a pipeline's stages for `key`.
+    fn sources(
         &self,
         key: &Key,
         vertex: &Compiled,
         pixel: Option<&Compiled>,
         between: Between<&Compiled>,
-    ) -> Result<Vec<(vk::ShaderStageFlags, vk::ShaderModule)>, i32> {
+    ) -> Result<Vec<Source>, i32> {
         let dx = vertex.program.dx.is_some();
         let [geometry, hull, domain] = between;
         if hull.is_some() != domain.is_some() {
@@ -695,186 +711,26 @@ impl Vulkan {
                 &computing,
             ));
         }
-        let mut modules = Vec::new();
-        let forced = match pixel {
-            Some(pixel) if key.forced > 1 => Some(dx::forced_geometry(&linkage, &pixel.program)),
-            _ => None,
-        };
-        let generated = forced.map(|words| (BETWEEN[0], words));
+        let mut sources: Vec<Source> = Vec::new();
         for (stage, program, compared, linkage, interface) in stages {
-            let words = if dx {
-                dx::translate(&program.program, linkage, interface)
-            } else {
-                spirv::translate(&program.program, linkage, compared)
+            let program = program.program.clone();
+            let (linkage, interface) = (linkage.clone(), interface.clone());
+            let translate = move || {
+                if dx {
+                    dx::translate(&program, &linkage, &interface)
+                } else {
+                    spirv::translate(&program, &linkage, compared)
+                }
+                .map_err(|_| INVALID)
             };
-            self.add_module(&mut modules, stage, words)?;
+            sources.push((stage, Box::new(translate)));
         }
-        if let Some((stage, words)) = generated {
-            self.add_module(&mut modules, stage, words)?;
+        if let Some(pixel) = pixel.filter(|_| key.forced > 1) {
+            let program = pixel.program.clone();
+            let translate = move || dx::forced_geometry(&linkage, &program).map_err(|_| INVALID);
+            sources.push((BETWEEN[0], Box::new(translate)));
         }
-        Ok(modules)
-    }
-
-    /// Adds the module of a translation to `modules`, or destroys them all
-    /// if it failed.
-    fn add_module(
-        &self,
-        modules: &mut Vec<(vk::ShaderStageFlags, vk::ShaderModule)>,
-        stage: vk::ShaderStageFlags,
-        words: Result<Vec<u32>, thufur_shader::bytecode::Error>,
-    ) -> Result<(), i32> {
-        let made = words
-            .map_err(|_| INVALID)
-            .and_then(|words| module(self.device(), &words).map_err(error));
-        match made {
-            Ok(module) => {
-                modules.push((stage, module));
-                Ok(())
-            }
-            Err(failure) => {
-                for (_, module) in modules.drain(..) {
-                    // SAFETY: Nothing used the module.
-                    unsafe { self.device().destroy_shader_module(module, None) };
-                }
-                Err(failure)
-            }
-        }
-    }
-
-    fn build(
-        &self,
-        key: &Key,
-        modules: &[(vk::ShaderStageFlags, vk::ShaderModule)],
-        layout: vk::PipelineLayout,
-        waves: vk::ShaderStageFlags,
-    ) -> Result<vk::Pipeline, i32> {
-        let mut sizes = vec![wave_size(); modules.len()];
-        let wave_stages = self.context.features.wave_stages;
-        let stages: Vec<_> = modules
-            .iter()
-            .zip(&mut sizes)
-            .map(|(&(stage, module), size)| {
-                let info = vk::PipelineShaderStageCreateInfo::default()
-                    .stage(stage)
-                    .module(module)
-                    .name(c"main");
-                if waves.contains(stage) && wave_stages.contains(stage) {
-                    info.push_next(size)
-                } else {
-                    info
-                }
-            })
-            .collect();
-        let (bindings, attributes) = vertex_input(&key.inputs);
-        let divisors = divisors(&key.inputs);
-        let mut stepping = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
-            .vertex_binding_divisors(&divisors);
-        let mut input = vk::PipelineVertexInputStateCreateInfo::default()
-            .vertex_binding_descriptions(&bindings)
-            .vertex_attribute_descriptions(&attributes);
-        if !divisors.is_empty() {
-            input = input.push_next(&mut stepping);
-        }
-        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(key.topology)
-            .primitive_restart_enable(key.restart);
-        let tessellation =
-            vk::PipelineTessellationStateCreateInfo::default().patch_control_points(key.points);
-        let viewport = vk::PipelineViewportStateCreateInfo::default();
-        let mut lines = vk::PipelineRasterizationLineStateCreateInfoEXT::default()
-            .line_rasterization_mode(if key.smooth {
-                vk::LineRasterizationModeEXT::RECTANGULAR_SMOOTH
-            } else {
-                vk::LineRasterizationModeEXT::BRESENHAM
-            });
-        let mut raster = vk::PipelineRasterizationStateCreateInfo::default()
-            .depth_clamp_enable(key.depth_clamp)
-            .polygon_mode(key.polygon)
-            .line_width(f32::from_bits(key.line_width));
-        // Vulkan takes neither mode with alpha to coverage, whose
-        // multisampled lines are rectangles.
-        if lined(key.topology, key.polygon)
-            && !key.alpha_to_coverage
-            && (key.smooth || self.context.features.bresenham)
-        {
-            raster = raster.push_next(&mut lines);
-        }
-        let sample_mask = [key.sample_mask];
-        let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(key.samples)
-            .sample_mask(&sample_mask)
-            .alpha_to_coverage_enable(key.alpha_to_coverage);
-        let depth = vk::PipelineDepthStencilStateCreateInfo::default();
-        let attachments: Vec<_> = key
-            .colors
-            .iter()
-            .map(|color| {
-                let Some(Color {
-                    blend: b,
-                    write_mask,
-                    ..
-                }) = *color
-                else {
-                    return vk::PipelineColorBlendAttachmentState::default();
-                };
-                let (src_alpha, dst_alpha, alpha_equation) = if b[5] != 0 {
-                    (b[6], b[7], b[8])
-                } else {
-                    (b[1], b[2], b[3])
-                };
-                let attachment = vk::PipelineColorBlendAttachmentState::default()
-                    .color_write_mask(vk::ColorComponentFlags::from_raw(write_mask));
-                if b[0] == 0 {
-                    return attachment;
-                }
-                attachment
-                    .blend_enable(true)
-                    .src_color_blend_factor(factor(b[1], false))
-                    .dst_color_blend_factor(factor(b[2], false))
-                    .color_blend_op(equation(b[3]))
-                    .src_alpha_blend_factor(factor(src_alpha, true))
-                    .dst_alpha_blend_factor(factor(dst_alpha, true))
-                    .alpha_blend_op(equation(alpha_equation))
-            })
-            .collect();
-        let blend = vk::PipelineColorBlendStateCreateInfo::default()
-            .attachments(&attachments)
-            .logic_op_enable(key.logic.is_some())
-            .logic_op(key.logic.unwrap_or(vk::LogicOp::COPY));
-        let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&DYNAMIC);
-        let formats: Vec<_> = key
-            .colors
-            .iter()
-            .map(|color| color.map_or(vk::Format::UNDEFINED, |c| c.format))
-            .collect();
-        let mut rendering = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&formats)
-            .depth_attachment_format(key.depth);
-        if key.stencil {
-            rendering = rendering.stencil_attachment_format(key.depth);
-        }
-        let mut info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&stages)
-            .vertex_input_state(&input)
-            .input_assembly_state(&assembly)
-            .viewport_state(&viewport)
-            .rasterization_state(&raster)
-            .multisample_state(&multisample)
-            .depth_stencil_state(&depth)
-            .color_blend_state(&blend)
-            .dynamic_state(&dynamic)
-            .layout(layout)
-            .push_next(&mut rendering);
-        if key.points != 0 {
-            info = info.tessellation_state(&tessellation);
-        }
-        // SAFETY: The device, the modules and the create info are live.
-        unsafe {
-            self.device()
-                .create_graphics_pipelines(vk::PipelineCache::null(), &[info], None)
-        }
-        .map(|pipelines| pipelines[0])
-        .map_err(|(_, failure)| error(failure))
+        Ok(sources)
     }
 
     /// Drops the pipelines and layouts made from a definition, once the
@@ -882,21 +738,21 @@ impl Vulkan {
     pub(super) fn evict_pipelines(&self, id: u64) {
         let mut pipelines = self.pipelines.borrow_mut();
         let mut commands = self.commands.borrow_mut();
-        pipelines.built.retain(|key, &mut pipeline| {
+        pipelines.built.retain(|key, build| {
             let used = key.vertex.0 == id
                 || key.pixel.is_some_and(|p| p.0 == id)
                 || key.between.contains(&Some(id));
             if used {
-                commands.retire(pipeline);
+                commands.retire(build.clone());
             }
             !used
         });
         pipelines
             .layouts
-            .retain(|&(vertex, pixel, between), &mut layout| {
+            .retain(|&(vertex, pixel, between), layout| {
                 let used = vertex == id || pixel == Some(id) || between.contains(&Some(id));
                 if used {
-                    commands.retire(layout);
+                    commands.retire(layout.clone());
                 }
                 !used
             });
@@ -904,6 +760,135 @@ impl Vulkan {
             commands.retire(layout);
         }
     }
+}
+
+/// Builds a pipeline; `waves` are the stages whose subgroups need a size.
+fn build(
+    device: &ash::Device,
+    key: &Key,
+    modules: &[(vk::ShaderStageFlags, vk::ShaderModule)],
+    layout: vk::PipelineLayout,
+    waves: vk::ShaderStageFlags,
+    bresenham: bool,
+) -> Result<vk::Pipeline, vk::Result> {
+    let mut sizes = vec![wave_size(); modules.len()];
+    let stages: Vec<_> = modules
+        .iter()
+        .zip(&mut sizes)
+        .map(|(&(stage, module), size)| {
+            let info = vk::PipelineShaderStageCreateInfo::default()
+                .stage(stage)
+                .module(module)
+                .name(c"main");
+            if waves.contains(stage) {
+                info.push_next(size)
+            } else {
+                info
+            }
+        })
+        .collect();
+    let (bindings, attributes) = vertex_input(&key.inputs);
+    let divisors = divisors(&key.inputs);
+    let mut stepping = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
+        .vertex_binding_divisors(&divisors);
+    let mut input = vk::PipelineVertexInputStateCreateInfo::default()
+        .vertex_binding_descriptions(&bindings)
+        .vertex_attribute_descriptions(&attributes);
+    if !divisors.is_empty() {
+        input = input.push_next(&mut stepping);
+    }
+    let assembly = vk::PipelineInputAssemblyStateCreateInfo::default().topology(key.topology);
+    let tessellation =
+        vk::PipelineTessellationStateCreateInfo::default().patch_control_points(key.points);
+    let viewport = vk::PipelineViewportStateCreateInfo::default();
+    let mut lines = vk::PipelineRasterizationLineStateCreateInfoEXT::default()
+        .line_rasterization_mode(if key.smooth {
+            vk::LineRasterizationModeEXT::RECTANGULAR_SMOOTH
+        } else {
+            vk::LineRasterizationModeEXT::BRESENHAM
+        });
+    let mut raster = vk::PipelineRasterizationStateCreateInfo::default()
+        .depth_clamp_enable(key.depth_clamp)
+        .polygon_mode(key.polygon)
+        .line_width(f32::from_bits(key.line_width));
+    // Vulkan takes neither mode with alpha to coverage, whose
+    // multisampled lines are rectangles.
+    if lined(key.topology, key.polygon) && !key.alpha_to_coverage && (key.smooth || bresenham) {
+        raster = raster.push_next(&mut lines);
+    }
+    let sample_mask = [key.sample_mask];
+    let multisample = vk::PipelineMultisampleStateCreateInfo::default()
+        .rasterization_samples(key.samples)
+        .sample_mask(&sample_mask)
+        .alpha_to_coverage_enable(key.alpha_to_coverage);
+    let depth = vk::PipelineDepthStencilStateCreateInfo::default();
+    let attachments: Vec<_> = key
+        .colors
+        .iter()
+        .map(|color| {
+            let Some(Color {
+                blend: b,
+                write_mask,
+                ..
+            }) = *color
+            else {
+                return vk::PipelineColorBlendAttachmentState::default();
+            };
+            let (src_alpha, dst_alpha, alpha_equation) = if b[5] != 0 {
+                (b[6], b[7], b[8])
+            } else {
+                (b[1], b[2], b[3])
+            };
+            let attachment = vk::PipelineColorBlendAttachmentState::default()
+                .color_write_mask(vk::ColorComponentFlags::from_raw(write_mask));
+            if b[0] == 0 {
+                return attachment;
+            }
+            attachment
+                .blend_enable(true)
+                .src_color_blend_factor(factor(b[1], false))
+                .dst_color_blend_factor(factor(b[2], false))
+                .color_blend_op(equation(b[3]))
+                .src_alpha_blend_factor(factor(src_alpha, true))
+                .dst_alpha_blend_factor(factor(dst_alpha, true))
+                .alpha_blend_op(equation(alpha_equation))
+        })
+        .collect();
+    let blend = vk::PipelineColorBlendStateCreateInfo::default()
+        .attachments(&attachments)
+        .logic_op_enable(key.logic.is_some())
+        .logic_op(key.logic.unwrap_or(vk::LogicOp::COPY));
+    let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&DYNAMIC);
+    let formats: Vec<_> = key
+        .colors
+        .iter()
+        .map(|color| color.map_or(vk::Format::UNDEFINED, |c| c.format))
+        .collect();
+    let mut rendering = vk::PipelineRenderingCreateInfo::default()
+        .color_attachment_formats(&formats)
+        .depth_attachment_format(key.depth);
+    if key.stencil {
+        rendering = rendering.stencil_attachment_format(key.depth);
+    }
+    let mut info = vk::GraphicsPipelineCreateInfo::default()
+        .stages(&stages)
+        .vertex_input_state(&input)
+        .input_assembly_state(&assembly)
+        .viewport_state(&viewport)
+        .rasterization_state(&raster)
+        .multisample_state(&multisample)
+        .depth_stencil_state(&depth)
+        .color_blend_state(&blend)
+        .dynamic_state(&dynamic)
+        .layout(layout)
+        .push_next(&mut rendering);
+    if key.points != 0 {
+        info = info.tessellation_state(&tessellation);
+    }
+    // SAFETY: The device, the modules and the create info are live.
+    unsafe { device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None) }
+        .map(|pipelines| pipelines[0])
+        .map_err(|(_, failure)| failure)
 }
 
 /// The vertex bindings and attributes of a pipeline's inputs.
@@ -1019,8 +1004,8 @@ impl Leases for Vulkan {
         }
     }
 
-    fn compute(&self, _shader: Handle, _wake: Option<Wake>, _data: Handle) -> i32 {
-        0
+    fn compute(&self, shader: Handle, _wake: Option<Wake>, _data: Handle) -> i32 {
+        self.prepare_compute(shader)
     }
 
     fn select(&self, _context: u32, _slot: u32) -> i32 {
@@ -1028,7 +1013,7 @@ impl Leases for Vulkan {
     }
 
     fn built(&self) -> i32 {
-        0
+        self.builds.preparing() as i32
     }
 }
 
@@ -1100,10 +1085,9 @@ pub(super) fn module(device: &ash::Device, words: &[u32]) -> Result<vk::ShaderMo
 pub(super) fn compute_pipeline(
     device: &ash::Device,
     layout: vk::PipelineLayout,
-    words: &[u32],
+    module: vk::ShaderModule,
     require_wave_size: bool,
 ) -> Result<vk::Pipeline, vk::Result> {
-    let module = module(device, words)?;
     let mut size = wave_size();
     let mut stage = vk::PipelineShaderStageCreateInfo::default()
         .stage(vk::ShaderStageFlags::COMPUTE)
@@ -1115,12 +1099,8 @@ pub(super) fn compute_pipeline(
     let info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
         .layout(layout);
-    // SAFETY: The module and layout are live. The pipeline keeps no reference
-    // to the module once the call returns, even on failure.
-    unsafe {
-        let made = device.create_compute_pipelines(vk::PipelineCache::null(), &[info], None);
-        device.destroy_shader_module(module, None);
-        made.map(|pipelines| pipelines[0])
-            .map_err(|(_, failure)| failure)
-    }
+    // SAFETY: The module and layout are live.
+    unsafe { device.create_compute_pipelines(vk::PipelineCache::null(), &[info], None) }
+        .map(|pipelines| pipelines[0])
+        .map_err(|(_, failure)| failure)
 }

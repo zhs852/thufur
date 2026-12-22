@@ -23,6 +23,31 @@ const FULLSCREEN: &str = "
     mov o0.zw, l(0, 0, 0.5, 1.0)
     ret
 ";
+/// Covers the target and passes the vertex buffer's element to the pixel
+/// stage.
+pub const FETCHED: &str = "
+    vs_4_0
+    dcl_input v0.xyzw
+    dcl_input_sgv v1.x, vertex_id
+    dcl_output_siv o0.xyzw, position
+    dcl_output o1.xyzw
+    dcl_temps 1
+    ishl r0.x, v1.x, l(1)
+    and r0.x, r0.x, l(2)
+    and r0.y, v1.x, l(2)
+    utof r0.xy, r0.xyxx
+    mad o0.xy, r0.xyxx, l(2.0, -2.0, 0, 0), l(-1.0, 1.0, 0, 0)
+    mov o0.zw, l(0, 0, 0.5, 1.0)
+    mov o1.xyzw, v0.xyzw
+    ret
+";
+pub const PASSED: &str = "
+    ps_4_0
+    dcl_input_ps constant v1.xyzw
+    dcl_output o0.xyzw
+    mov o0.xyzw, v1.xyzw
+    ret
+";
 
 pub fn floats(values: &[f32]) -> Vec<u32> {
     values.iter().map(|value| value.to_bits()).collect()

@@ -31,8 +31,14 @@ impl Context {
 }
 
 impl State {
-    /// Submits a draw to the backend: what the backend made of it.
-    pub fn draw_submit(&mut self, c: &mut Context, w: &[u32], submission: Submission) -> R<Status> {
+    /// Submits a draw to the backend: what the backend made of it, or `None`
+    /// to run its command again.
+    pub fn draw_submit(
+        &mut self,
+        c: &mut Context,
+        w: &[u32],
+        submission: Submission,
+    ) -> R<Option<Status>> {
         let mut draw = submission.draw;
         if c.kind == ContextKind::Dx {
             self.dx_sm5_raster(c.guest_id, &mut draw.raster);
@@ -128,13 +134,19 @@ impl State {
                 || self.auto_draw
         });
         let status = if submission.fetch.is_some() || geometry {
-            self.geometry_submit(c, w, draw, dx, submission.fetch)?
+            match self.geometry_submit(c, w, draw, dx, submission.fetch)? {
+                Some(status) => status,
+                None => return Ok(None),
+            }
         } else if self.command_active && self.batch_active {
             let status = self.async_ops().draw(
                 &draw,
                 crate::svga::command_buffers::command_buffer_wake,
                 self.wake_data(),
             );
+            let Some(status) = status else {
+                return Ok(None);
+            };
             if status == Status::Pending {
                 (self.draw_pending, self.command_waiting) = (true, true);
             }
@@ -146,10 +158,11 @@ impl State {
         let attachment = self.surface_guest(attachment).unwrap_or(u32::MAX);
         let (depth, stencil) = (depth_enable.into(), stencil.into());
         trace_vmware_3d_packed_draw(cid, attachment, depth, stencil, status.code());
-        Ok(status)
+        Ok(Some(status))
     }
 
-    /// Submits a draw with geometry the GPU produces or fetches.
+    /// Submits a draw with geometry the GPU produces or fetches, as
+    /// `draw_submit` does.
     fn geometry_submit(
         &mut self,
         c: &Context,
@@ -157,7 +170,7 @@ impl State {
         draw: ThufurDraw,
         dx: Option<DxDrawState>,
         fetch: Option<&ThufurVertexFetch>,
-    ) -> R<Status> {
+    ) -> R<Option<Status>> {
         let decls = w[1] as usize;
         let mut geometry = ThufurGeometryDraw {
             draw,
@@ -222,6 +235,9 @@ impl State {
                     crate::svga::command_buffers::command_buffer_wake,
                     data,
                 );
+                let Some(status) = status else {
+                    return Ok(None);
+                };
                 if status == Status::Pending {
                     (self.draw_pending, self.command_waiting) = (true, true);
                 }
@@ -266,6 +282,6 @@ impl State {
                 self.command_surface_write(slot);
             }
         }
-        Ok(status)
+        Ok(Some(status))
     }
 }

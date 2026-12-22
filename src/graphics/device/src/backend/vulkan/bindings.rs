@@ -3,7 +3,7 @@
 //! view reads zero from an empty image or buffer of its shape.
 use super::{
     INVALID, Vulkan,
-    commands::Staging,
+    commands::{Shared, Staging},
     error, formats,
     images::{self, Image},
     pipelines,
@@ -14,7 +14,7 @@ use super::{
 };
 use crate::backend::*;
 use ash::vk;
-use std::slice;
+use std::{collections::HashMap, slice};
 use thufur_shader::spirv::dx::{self, Access, Numeric, Shape};
 use thufur_svga::mips::TextureKind;
 
@@ -43,6 +43,13 @@ impl Stage {
             resources: resources.to_vec(),
             samplers: Samplers::Native(samplers.to_vec()),
         }
+    }
+
+    /// Whether a view bound here is of an image drawn into.
+    pub(super) fn reads(&self, images: &HashMap<u32, Image>, shared: &Shared) -> bool {
+        (self.resources.iter())
+            .filter_map(|view| images.get(&view.texture))
+            .any(|image| shared.holds(image))
     }
 }
 
@@ -243,8 +250,7 @@ impl Vulkan {
         let view = match unsafe { self.device().create_image_view(&info, None) } {
             Ok(view) => view,
             Err(failure) => {
-                self.flush();
-                image.free(self.device());
+                self.commands.borrow_mut().retire(image);
                 return Err(error(failure));
             }
         };
@@ -747,10 +753,7 @@ impl Vulkan {
 
 impl Geometry for Vulkan {
     fn draw(&self, draw: &ThufurGeometryDraw) -> i32 {
-        match self.geometry(draw) {
-            Ok(()) => 0,
-            Err(failure) => failure,
-        }
+        self.built(|| self.geometry(draw))
     }
 
     fn bindings(

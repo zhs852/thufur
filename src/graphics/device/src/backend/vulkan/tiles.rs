@@ -137,6 +137,6 @@ impl Vulkan {
             info = info.image_opaque_binds(&opaque);
         }
         drop(images);
-        self.bind_sparse(&info)
+        self.bind_sparse(info)
     }
 }

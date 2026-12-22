@@ -1,6 +1,6 @@
 //! Recording a legacy draw: its records grouped into runs of triangles,
 //! points and lines, each run drawn in passes under its own state.
-use super::{INVALID, Vulkan, error, queries::Counted};
+use super::{INVALID, Vulkan, commands::Shared, error, queries::Counted};
 use crate::backend::*;
 use ash::vk;
 use std::slice;
@@ -171,6 +171,8 @@ pub struct Recording<'a> {
     pub area: vk::Extent2D,
     pub scissor: vk::Rect2D,
     pub counted: Counted,
+    /// The rendering the draw may share.
+    pub shared: Option<Shared>,
 }
 
 impl Vulkan {
@@ -262,12 +264,10 @@ impl Vulkan {
         } else {
             vk::FrontFace::CLOCKWISE
         };
-        self.record(|device, commands| {
-            // SAFETY: The buffer is recording; the views, pipelines, sets and
-            // stream memory it uses live until it ran.
+        let draw = |device: &ash::Device, commands| {
+            // SAFETY: The buffer is inside the rendering; the pipelines, sets
+            // and stream memory it uses live until it ran.
             unsafe {
-                g.counted.reset(device, commands);
-                device.cmd_begin_rendering(commands, &rendering);
                 device.cmd_bind_vertex_buffers(commands, 0, &[buffer, buffer], &offsets[..2]);
                 device.cmd_set_viewport_with_count(commands, &[viewport]);
                 device.cmd_set_scissor_with_count(commands, &[g.scissor]);
@@ -277,6 +277,7 @@ impl Vulkan {
                 device.cmd_set_stencil_test_enable(commands, stencil_test);
                 device.cmd_set_depth_bias(commands, 0., 0., slope);
                 device.cmd_set_blend_constants(commands, &constants);
+                device.cmd_set_primitive_restart_enable(commands, false);
                 g.counted.begin(device, commands);
                 let pass_faces = |pass: &Pass| {
                     [
@@ -337,9 +338,20 @@ impl Vulkan {
                     }
                 }
                 g.counted.end(device, commands);
-                device.cmd_end_rendering(commands);
             }
-        });
+        };
+        match g.shared {
+            Some(shared) => self.render(shared, &rendering, draw),
+            None => self.record(|device, commands| {
+                // SAFETY: The buffer is recording outside a rendering, and
+                // the views live until it ran.
+                unsafe {
+                    device.cmd_begin_rendering(commands, &rendering);
+                    draw(device, commands);
+                    device.cmd_end_rendering(commands);
+                }
+            }),
+        }
         Ok(())
     }
 }

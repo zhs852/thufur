@@ -2,7 +2,9 @@
 //! bytes in the level as packed rows and slices, and its pixels lie packed
 //! one rectangle after another.
 use super::{
-    ALLOCATION, INVALID, RENDERER, Vulkan, depth_state,
+    ALLOCATION, INVALID, RENDERER, Vulkan,
+    commands::Staging,
+    depth_state,
     images::{Image, block, level_bytes},
 };
 use crate::backend::*;
@@ -120,7 +122,7 @@ impl Copies {
         Some(copies)
     }
 
-    fn copy(&self, vk: &Vulkan, buffer: vk::Buffer, upload: bool) {
+    pub(super) fn copy(&self, vk: &Vulkan, buffer: vk::Buffer, upload: bool) {
         if let Some(uv) = self.chroma {
             vk.copy_buffer_image(buffer, self.image, &self.regions[..1], upload);
             vk.copy_buffer_image(buffer, uv, &self.regions[1..], upload);
@@ -129,7 +131,7 @@ impl Copies {
         }
     }
 
-    fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         self.depth.as_ref().map_or(self.packed, |depth| depth.bytes)
     }
 
@@ -160,24 +162,58 @@ impl Copies {
         0
     }
 
-    pub(super) fn read(&self, vk: &Vulkan, data: &mut [u8]) -> i32 {
+    /// Reads into `data`, after the work before.
+    pub(super) fn read(self, vk: &Vulkan, data: &mut [u8]) -> i32 {
         if self.packed != data.len() {
             return INVALID;
         }
-        let Some(staging) = vk.staging(self.bytes()) else {
-            return ALLOCATION;
-        };
-        self.copy(vk, staging.buffer, false);
-        let read = vk.flush();
-        if read {
-            if let Some(depth) = &self.depth {
-                depth.read(&self.regions, staging.bytes(), data);
-            } else {
-                data.copy_from_slice(staging.bytes());
+        match self.start(vk) {
+            Ok(read) if vk.flush() => read.finish(vk, data),
+            Ok(read) => {
+                read.discard(vk);
+                RENDERER
             }
+            Err(failure) => failure,
         }
-        staging.free(vk.device());
-        if read { 0 } else { RENDERER }
+    }
+
+    /// Records the copies, whose pixels land in staging.
+    pub(super) fn start(self, vk: &Vulkan) -> Result<Started, i32> {
+        let staging = vk.staging(self.bytes()).ok_or(ALLOCATION)?;
+        self.copy(vk, staging.buffer, false);
+        Ok(Started {
+            copies: self,
+            staging,
+        })
+    }
+}
+
+/// Copies out of an image whose commands are recorded.
+pub(super) struct Started {
+    copies: Copies,
+    staging: Staging,
+}
+
+impl Started {
+    pub(super) fn bytes(&self) -> usize {
+        self.copies.packed
+    }
+
+    /// Packs what the copies read into `data`, once they ran.
+    pub(super) fn finish(self, vk: &Vulkan, data: &mut [u8]) -> i32 {
+        let read = data.len() == self.copies.packed;
+        if let Some(depth) = self.copies.depth.as_ref().filter(|_| read) {
+            depth.read(&self.copies.regions, self.staging.bytes(), data);
+        } else if read {
+            data.copy_from_slice(self.staging.bytes());
+        }
+        self.staging.free(vk.device());
+        if read { 0 } else { INVALID }
+    }
+
+    /// Drops the pixels of copies that may still run.
+    pub(super) fn discard(self, vk: &Vulkan) {
+        vk.commands.borrow_mut().retire(self.staging);
     }
 }
 
@@ -217,7 +253,7 @@ impl Vulkan {
 
     /// The copies of a plan's rectangles of a face's level, with the bytes
     /// they take packed.
-    fn region_copies(
+    pub(super) fn region_copies(
         &self,
         slot: u32,
         face: u32,

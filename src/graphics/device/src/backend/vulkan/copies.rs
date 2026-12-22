@@ -1,7 +1,7 @@
 //! The copy engine: copies and fills within the segment, and readbacks of
 //! the surfaces it pages out, recorded on the render queue in the order the
 //! device submits them.
-use super::{INVALID, Vulkan, submission::Node};
+use super::{INVALID, RENDERER, Vulkan, submission::Node};
 use crate::backend::*;
 use ash::vk;
 use std::ptr::NonNull;
@@ -32,11 +32,10 @@ pub(super) fn pixels(held: &mut Vec<u8>, bytes: usize) -> Option<NonNull<u8>> {
 
 impl Copies for Vulkan {
     fn copy(&self, node: Handle, segment: Handle, source: u64, target: u64, bytes: u64) -> i32 {
-        let Some((buffer, size)) = self.segment_buffer(segment) else {
+        let Some((node, (buffer, size))) = copy_node(node).zip(self.segment_buffer(segment)) else {
             return INVALID;
         };
-        if copy_node(node).is_none()
-            || !words(source, bytes, size)
+        if !words(source, bytes, size)
             || !words(target, bytes, size)
             || (source < target + bytes && target < source + bytes)
         {
@@ -51,14 +50,19 @@ impl Copies for Vulkan {
             // SAFETY: The buffer is recording and the segment outlives it.
             unsafe { device.cmd_copy_buffer(commands, buffer, buffer, &[region]) };
         });
+        node.last = self.commands.borrow().recorded();
         0
     }
 
     fn poll(&self, node: Handle) -> i32 {
-        if copy_node(node).is_none() {
+        let Some(node) = copy_node(node) else {
             return INVALID;
+        };
+        if self.submit() {
+            self.progress(node.last)
+        } else {
+            RENDERER
         }
-        self.complete()
     }
 
     fn fill_segment(
@@ -69,16 +73,17 @@ impl Copies for Vulkan {
         bytes: u64,
         value: u32,
     ) -> i32 {
-        let Some((buffer, size)) = self.segment_buffer(segment) else {
+        let Some((node, (buffer, size))) = copy_node(node).zip(self.segment_buffer(segment)) else {
             return INVALID;
         };
-        if copy_node(node).is_none() || !words(offset, bytes, size) {
+        if !words(offset, bytes, size) {
             return INVALID;
         }
         self.record(|device, commands| {
             // SAFETY: As in `copy`.
             unsafe { device.cmd_fill_buffer(commands, buffer, offset, bytes, value) };
         });
+        node.last = self.commands.borrow().recorded();
         0
     }
 
@@ -90,8 +95,8 @@ impl Copies for Vulkan {
         pixels(&mut copy_node(completion)?.pixels, bytes)
     }
 
-    /// Reads at once, after the work recorded before, which includes the
-    /// source's copy.
+    /// Reads after the work recorded before, which includes the source's
+    /// copy, into the staging that `read_buffer` lent.
     fn read_begin(
         &self,
         completion: Handle,
@@ -102,18 +107,27 @@ impl Copies for Vulkan {
         count: u32,
         data: &mut [u8],
     ) -> Status {
-        let Some(node) = copy_node(completion).filter(|node| node.read.is_none()) else {
+        let lent = data.as_ptr();
+        let Some(node) = copy_node(completion)
+            .filter(|node| node.read.is_none() && node.pixels.as_ptr() == lent)
+        else {
             return Status::Failed(INVALID);
         };
-        node.read = Some(Residency::read(self, slot, face, level, plans, count, data));
-        Status::Done
+        node.bytes = data.len();
+        match self.start_read(slot, face, level, plans, count, data) {
+            Ok(read) => {
+                node.read = Some(read);
+                Status::Done
+            }
+            Err(failure) => Status::Failed(failure),
+        }
     }
 
     fn read_poll(&self, completion: Handle) -> Status {
-        match copy_node(completion).and_then(|node| node.read.take()) {
-            Some(0) => Status::Done,
-            Some(failure) => Status::Failed(failure),
-            None => Status::Failed(INVALID),
-        }
+        let Some(node) = copy_node(completion) else {
+            return Status::Failed(INVALID);
+        };
+        let pixels = &mut node.pixels[..node.bytes];
+        self.finish_read(&mut node.read, pixels)
     }
 }

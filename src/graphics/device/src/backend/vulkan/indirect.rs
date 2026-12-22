@@ -31,13 +31,14 @@ impl Arguments {
             vk::ShaderStageFlags::COMPUTE,
             spirv::DISPATCH_CONSTANTS,
         )?;
-        let pipeline = pipelines::compute_pipeline(
-            device,
-            layout.pipeline,
-            &spirv::dispatch_arguments(),
-            false,
-        )
-        .inspect_err(|_| layout.destroy(device))?;
+        let pipeline = pipelines::module(device, &spirv::dispatch_arguments())
+            .and_then(|module| {
+                let made = pipelines::compute_pipeline(device, layout.pipeline, module, false);
+                // SAFETY: A pipeline does not need its module once made.
+                unsafe { device.destroy_shader_module(module, None) };
+                made
+            })
+            .inspect_err(|_| layout.destroy(device))?;
         Ok(Self { layout, pipeline })
     }
 

@@ -1,6 +1,5 @@
 //! What the device asks of the backend's memory and display: images are
-//! never evicted or pinned here, and each scanout pass completes
-//! before it returns, so there is nothing to wait for.
+//! never evicted or pinned here.
 use super::{INVALID, Vulkan, copies};
 use crate::backend::*;
 use std::{ffi::c_void, ptr::NonNull};
@@ -9,7 +8,9 @@ use thufur_svga::transfer;
 impl Residency for Vulkan {
     fn pin(&self, _id: u32, _pinned: bool) {}
 
-    fn scanout_wait(&self) {}
+    fn scanout_wait(&self) {
+        self.commands.borrow().settle();
+    }
 
     fn scanout_read(&self, lease: Handle, pixels: &mut [u8]) -> bool {
         Self::scanout_pixels(lease, pixels)
@@ -48,11 +49,7 @@ impl Residency for Vulkan {
         done: extern "C" fn(*mut c_void, bool),
         data: *mut c_void,
     ) -> bool {
-        let shown = self.scanout(slot, lease, alpha).is_ok();
-        if shown {
-            done(data, true);
-        }
-        shown
+        self.scanout(slot, lease, alpha, done, data).is_ok()
     }
 
     fn configure(

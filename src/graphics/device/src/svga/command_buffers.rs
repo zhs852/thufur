@@ -74,6 +74,9 @@ pub struct CommandBuffer {
     prepared: Option<u32>,
     /// The marks it has run.
     marks: u32,
+    /// The draws or dispatches of its current indirect command that ran
+    /// before one had to wait.
+    pub indirect: u32,
     /// The shader translations it waits for before it starts, once scanned.
     translations: Option<Vec<(u32, Vec<u8>)>>,
     writes_published: bool,
@@ -109,6 +112,7 @@ impl CommandBuffer {
             began: false,
             prepared: None,
             marks: 0,
+            indirect: 0,
             translations: None,
             writes_published: false,
             fault: 0,
@@ -271,7 +275,7 @@ impl State {
         Some(cb.descriptor.serial)
     }
 
-    fn decoding_mut(&mut self) -> Option<&mut CommandBuffer> {
+    pub fn decoding_mut(&mut self) -> Option<&mut CommandBuffer> {
         let node = &mut self.commands_mut().nodes[RENDER];
         let ticket = node.decoding?;
         node.find_mut(ticket)

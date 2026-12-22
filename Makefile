@@ -96,6 +96,7 @@ check: metal ## Test the workspace and the device on Metal
 	$(MEMORY_TEST) $(BACKEND) $(CHECK_ARGS)
 check-metal: export MTL_DEBUG_LAYER = 1
 check-metal: check ## Run make check under Metal validation
+check-vulkan: export THUFUR_VULKAN_SYNC_PIPELINES = 1
 check-vulkan: ## Test the device on Vulkan on a Linux host
 	cargo test --locked --tests --release -p thufur-device-host --no-fail-fast -- --include-ignored --test-threads=1 $(CHECK_ARGS)
 check-vmm: ## Test the VMM

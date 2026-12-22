@@ -4,12 +4,15 @@
 //! set of its own.
 use super::{
     INVALID, Vulkan,
-    bindings::Bound,
+    bindings::{Bound, Stage},
     capture,
+    commands::Shared,
     draws::{self, block, bounds},
     error, formats,
     indirect::Planned,
-    pipelines::{BETWEEN, Between, Color, Fetch, Inputs, Key, dual_source, lined, logic_op},
+    pipelines::{
+        BETWEEN, Between, Color, Fetch, Inputs, Key, dual_source, lined, logic_op, rooted,
+    },
     recording::{attachment, compare, faces, stencil},
     rows,
     shaders::Compiled,
@@ -280,13 +283,12 @@ impl Vulkan {
     }
 
     pub(super) fn geometry(&self, g: &ThufurGeometryDraw) -> Result<(), i32> {
-        if self.preparing.get() {
-            return Ok(());
-        }
+        let preparing = self.preparing.get();
+        self.reserve_queries();
         // SAFETY: A DX draw lends its fetch for the call.
         let fetch = unsafe { g.fetch.as_ref() }.ok_or(INVALID)?;
         let mut count = fetch.count;
-        let automatic = if g.auto_buffer.is_null() {
+        let automatic = if g.auto_buffer.is_null() || preparing {
             None
         } else if g.auto_stride == 0 || fetch.index_width != 0 || !fetch.indirect.is_null() {
             return Err(INVALID);
@@ -390,13 +392,16 @@ impl Vulkan {
         if r.viewport.is_null() || r.blend_color.is_null() {
             return Err(INVALID);
         }
+        let targets = self.attachments(&images, &held, d, Targets::maximum(self))?;
+        let whole = targets.shared(targets.area);
+        let aliased = targets.aliased();
         let draws::Targets {
             colors,
             depth,
             area,
             layers: target_layers,
             samples,
-        } = self.attachments(&images, &held, d, Targets::maximum(self))?;
+        } = targets;
         let ds = &d.depth_stencil;
         let stenciled = depth
             .as_ref()
@@ -427,14 +432,16 @@ impl Vulkan {
                 (0..viewports).map(|v| viewport_of(r, v, area).1).collect()
             }
             Some(scissor) => vec![scissor],
-            // Stream output happens before the viewport and scissor tests.
-            None if captured.is_some() => vec![vk::Rect2D::default()],
+            // Stream output happens before the viewport and scissor tests,
+            // and a preparation serves draws under other viewports.
+            None if captured.is_some() || preparing => vec![vk::Rect2D::default()],
             None => return Ok(()),
         };
         if scissors
             .iter()
             .all(|s| s.extent.width == 0 || s.extent.height == 0)
             && captured.is_none()
+            && !preparing
         {
             return Ok(());
         }
@@ -584,7 +591,6 @@ impl Vulkan {
             polygon,
             line_width: draws::line_width(line.width, features.line_width),
             smooth,
-            restart,
             logic,
             captured,
             forced,
@@ -592,9 +598,18 @@ impl Vulkan {
         if key.polygon == vk::PolygonMode::LINE && !features.wireframe {
             return Err(unsupported("wireframe without line fill", INVALID));
         }
+        let kept = key.captured.is_some();
         let pipeline = |key: &Key| self.pipeline(key, &vertex, pixel.as_deref(), between);
         let mut passes = [None; 4];
         let limit = self.context.limits.max_geometry_output_components as usize;
+        // Whether a program may write memory beside the attachments.
+        let stores = |program: &Compiled| {
+            (program.resources.iter()).any(|r| r.access != dx::Access::View)
+                || program
+                    .storage
+                    .iter()
+                    .any(|b| (THUFUR_DX_RESOURCES..THUFUR_STORAGE_CONSTANT_BASE).contains(&b.index))
+        };
         if let Some(all) = key
             .captured
             .take_if(|c| discard && geometry.is_some() && c.components.len() > limit)
@@ -602,11 +617,7 @@ impl Vulkan {
             // Vulkan shares output locations across streams. Replay a
             // capture per stream only when nothing else can observe it.
             for stage in between.into_iter().flatten().chain([&*vertex]) {
-                if stage.resources.iter().any(|r| r.access != dx::Access::View)
-                    || stage.storage.iter().any(|b| {
-                        (THUFUR_DX_RESOURCES..THUFUR_STORAGE_CONSTANT_BASE).contains(&b.index)
-                    })
-                {
+                if stores(stage) {
                     return Err(unsupported("split stream output with UAVs", INVALID));
                 }
             }
@@ -622,9 +633,18 @@ impl Vulkan {
                 key.captured.as_ref().map(|c| c.streams).unwrap_or_default(),
             ));
         }
-        let layout = self.dx_layout(&vertex, pixel.as_deref(), between)?;
+        if !self.admit(kept)? {
+            return Ok(());
+        }
+        let layout = self.dx_layout(&vertex, pixel.as_deref(), between)?.handle;
+        let programs = || {
+            let between = between.into_iter().flatten();
+            between.chain([&*vertex]).chain(pixel.as_deref())
+        };
+        // The layout takes a root block only for programs that read it.
         // SAFETY: The device lends a draw's root block through the call.
         let root = unsafe { g.root.as_ref() }
+            .filter(|_| programs().any(rooted))
             .map(|block| self.root_copy(block))
             .transpose()?;
         let root_stages = self.root_stages();
@@ -748,6 +768,17 @@ impl Vulkan {
             .as_ref()
             .map(|z| self.attachment_view(z))
             .transpose()?;
+        let alone = key.captured.is_some() || !rows.is_empty() || {
+            // SAFETY: As in `stage_set`.
+            let bound = (g.bindings.iter()).filter_map(|b| unsafe { b.cast::<Stage>().as_ref() });
+            let patches = tessellation.iter().flatten().map(|t| &t.bound);
+            // The guest itself orders what programs reach through addresses.
+            aliased && root.is_none()
+                || programs().any(|program| !rooted(program) && stores(program))
+                || bound
+                    .chain(patches)
+                    .any(|stage| stage.reads(&images, &whole))
+        };
         drop(images);
 
         let device = self.device();
@@ -875,16 +906,15 @@ impl Vulkan {
             .map(|captured| self.capture_targets(g, captured))
             .transpose()?;
         let counted = self.next_queries(Some(&key));
-        self.record(|device, commands| {
-            // SAFETY: The buffer is recording; the views, pipeline, sets and
-            // buffers it uses live until it ran.
+        let shared = (!alone).then_some(Shared {
+            area,
+            addressed: root.is_some(),
+            ..whole
+        });
+        let draw = |device: &ash::Device, commands| {
+            // SAFETY: The buffer is inside the rendering; the pipeline, sets
+            // and buffers it uses live until it ran.
             unsafe {
-                counted.reset(device, commands);
-                if let Some(targets) = &targets {
-                    self.capture_reset(commands, targets);
-                }
-                rows::copy_rows(device, commands, &rows, false);
-                device.cmd_begin_rendering(commands, &rendering);
                 device.cmd_bind_descriptor_sets(
                     commands,
                     vk::PipelineBindPoint::GRAPHICS,
@@ -928,6 +958,7 @@ impl Vulkan {
                     r.depth_bias_slope,
                 );
                 device.cmd_set_blend_constants(commands, &constants);
+                device.cmd_set_primitive_restart_enable(commands, restart);
                 device.cmd_push_constants(
                     commands,
                     layout,
@@ -1029,16 +1060,28 @@ impl Vulkan {
                         counted.end(device, commands);
                     }
                 }
-                device.cmd_end_rendering(commands);
-                rows::copy_rows(device, commands, &rows, true);
             }
-        });
+        };
+        match shared {
+            Some(shared) => self.render(shared, &rendering, draw),
+            None => self.record(|device, commands| {
+                // SAFETY: The buffer is recording outside a rendering, and
+                // the views and rows live until it ran.
+                unsafe {
+                    rows::copy_rows(device, commands, &rows, false);
+                    device.cmd_begin_rendering(commands, &rendering);
+                    draw(device, commands);
+                    device.cmd_end_rendering(commands);
+                    rows::copy_rows(device, commands, &rows, true);
+                }
+            }),
+        }
         Ok(())
     }
 }
 
 impl AsyncGeometry for Vulkan {
-    fn draw(&self, draw: &ThufurGeometryDraw, _wake: Wake, _data: *mut c_void) -> Status {
-        Status::of(Geometry::draw(self, draw))
+    fn draw(&self, draw: &ThufurGeometryDraw, _wake: Wake, _data: *mut c_void) -> Option<Status> {
+        self.draws(|| self.geometry(draw))
     }
 }

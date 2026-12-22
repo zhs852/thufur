@@ -4,7 +4,13 @@
 //! each capturing draw wrote and needed on each stream, from queries of the
 //! draw's own, once the submission that ran it completes. D3D streams map
 //! to Vulkan's through `dx::vertex_stream`.
-use super::{INVALID, Vulkan, commands::Staging, error, unsupported};
+use super::{
+    INVALID, Vulkan,
+    commands::Staging,
+    error,
+    pool::{Outcome, Pool, Query},
+    unsupported,
+};
 use crate::backend::*;
 use ash::vk;
 use std::collections::HashMap;
@@ -12,7 +18,7 @@ use thufur_shader::spirv::dx;
 use thufur_svga::queries::{StreamCount, StreamState};
 use zerocopy::FromZeros;
 
-/// The capturing draws one submission may run.
+/// The queries of capturing draws in flight at most.
 const QUERIES: u32 = 1024;
 
 /// A stream-output cursor: the targets bound to it and the primitives its
@@ -28,47 +34,47 @@ struct Cursor {
 pub struct Captures {
     cursors: HashMap<usize, Cursor>,
     last: usize,
-    pool: Option<vk::QueryPool>,
-    /// The cursor and D3D stream of each query used since the last
-    /// submission.
-    pending: Vec<(usize, u32)>,
+    /// Each query counts for a cursor's D3D stream.
+    pool: Option<Pool<(usize, u32)>>,
 }
 
 impl Captures {
     pub fn destroy(&mut self, device: &ash::Device) {
         if let Some(pool) = self.pool.take() {
-            // SAFETY: The GPU is idle.
-            unsafe { device.destroy_query_pool(pool, None) };
+            pool.destroy(device);
         }
     }
 
-    /// Adds the counts of the submission that just completed, or marks
-    /// their cursors failed.
-    pub fn collect(&mut self, device: &ash::Device, ran: bool) {
-        let Some(pool) = self.pool.filter(|_| !self.pending.is_empty()) else {
+    /// Whether a draw's queries fit beside those in flight.
+    pub fn room(&self) -> bool {
+        self.pool.as_ref().is_none_or(|pool| pool.room(4))
+    }
+
+    /// The commands recorded so far were submitted, to signal `value`.
+    pub fn seal(&mut self, value: u64) {
+        if let Some(pool) = &mut self.pool {
+            pool.seal(value);
+        }
+    }
+
+    /// Adds the counts of the submissions up to `reached`, or marks their
+    /// cursors failed.
+    pub fn collect(&mut self, device: &ash::Device, reached: u64, ran: bool) {
+        let Some(pool) = &mut self.pool else {
             return;
         };
-        let mut results = vec![[0u64; 2]; self.pending.len()];
-        // SAFETY: The queries were reset and ended in the completed
-        // submission; each result is two counts.
-        let read = ran
-            && unsafe {
-                device.get_query_pool_results(
-                    pool,
-                    0,
-                    &mut results,
-                    vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
-                )
-            }
-            .is_ok();
-        for ((cursor, stream), [written, needed]) in self.pending.drain(..).zip(results) {
+        for ((cursor, stream), counted) in pool.collect::<[u64; 2]>(device, reached, ran) {
             let Some(cursor) = self.cursors.get_mut(&cursor) else {
                 continue;
             };
             let count = &mut cursor.counts[stream as usize];
-            count.written += written;
-            count.needed += needed;
-            cursor.failed |= !read;
+            match counted {
+                Outcome::Counted([written, needed]) => {
+                    count.written += written;
+                    count.needed += needed;
+                }
+                _ => cursor.failed = true,
+            }
         }
     }
 }
@@ -119,24 +125,20 @@ struct Target {
     counter: (vk::Buffer, u64),
 }
 
-/// The targets a capturing draw writes, and its queries, one by stream from
-/// `first`.
+/// The targets a capturing draw writes, and the query of each D3D stream it
+/// counts.
 pub struct Targets {
     targets: Vec<Target>,
-    pool: vk::QueryPool,
-    first: u32,
-    streams: u32,
+    queries: Vec<(u32, Query)>,
 }
 
 impl Targets {
-    /// Each query's index and Vulkan stream.
-    fn queries(&self, active: Streams) -> impl Iterator<Item = (u32, u32)> {
-        let streams = self.streams;
-        (0..4)
-            .filter(move |s| streams & 1 << s != 0)
-            .enumerate()
-            .filter(move |&(_, s)| active.mask & 1 << s != 0)
-            .map(move |(k, s)| (self.first + k as u32, dx::vertex_stream(s, active.raster)))
+    /// Each active query and its Vulkan stream.
+    fn queries(&self, active: Streams) -> impl Iterator<Item = (Query, u32)> {
+        self.queries
+            .iter()
+            .filter(move |&(s, _)| active.mask & 1 << s != 0)
+            .map(move |&(s, query)| (query, dx::vertex_stream(s, active.raster)))
     }
 
     /// Each slot's counter and its offset, up to the last bound slot:
@@ -242,52 +244,30 @@ impl Vulkan {
                 counter: self.counter(handle)?,
             });
         }
-        let (pool, first) = self.capture_queries(cursor, captured.streams.mask)?;
-        Ok(Targets {
-            targets,
-            pool,
-            first,
-            streams: captured.streams.mask,
-        })
+        let queries = self.capture_queries(cursor, captured.streams.mask)?;
+        Ok(Targets { targets, queries })
     }
 
     /// The queries of a capturing draw under `cursor`, one for each of
-    /// `streams`: the pool and the first.
-    fn capture_queries(&self, cursor: usize, streams: u32) -> Result<(vk::QueryPool, u32), i32> {
-        let count = streams.count_ones();
-        if self.captures.borrow().pending.len() as u32 + count > QUERIES {
-            self.flush();
-        }
-        let mut captures = self.captures.borrow_mut();
-        let pool = match captures.pool {
+    /// `streams`, which `reserve_queries` made room for.
+    fn capture_queries(&self, cursor: usize, streams: u32) -> Result<Vec<(u32, Query)>, i32> {
+        let captures = &mut *self.captures.borrow_mut();
+        let pool = match &mut captures.pool {
             Some(pool) => pool,
-            None => {
-                let info = vk::QueryPoolCreateInfo::default()
-                    .query_type(vk::QueryType::TRANSFORM_FEEDBACK_STREAM_EXT)
-                    .query_count(QUERIES);
-                // SAFETY: The device and the create info are live.
-                let pool =
-                    unsafe { self.device().create_query_pool(&info, None) }.map_err(error)?;
-                *captures.pool.insert(pool)
-            }
+            none => none.insert(
+                Pool::new(
+                    self.device(),
+                    vk::QueryType::TRANSFORM_FEEDBACK_STREAM_EXT,
+                    vk::QueryPipelineStatisticFlags::empty(),
+                    QUERIES,
+                )
+                .map_err(error)?,
+            ),
         };
-        let first = captures.pending.len() as u32;
-        captures.pending.extend(
-            (0..4)
-                .filter(|s| streams & 1 << s != 0)
-                .map(|s| (cursor, s)),
-        );
-        Ok((pool, first))
-    }
-
-    /// Resets a capturing draw's queries, outside any rendering.
-    pub(super) fn capture_reset(&self, commands: vk::CommandBuffer, capture: &Targets) {
-        let count = capture.streams.count_ones();
-        // SAFETY: The buffer is recording and the queries are the draw's own.
-        unsafe {
-            self.device()
-                .cmd_reset_query_pool(commands, capture.pool, capture.first, count)
-        };
+        Ok((0..4)
+            .filter(|s| streams & 1 << s != 0)
+            .map(|s| (s, pool.push((cursor, s))))
+            .collect())
     }
 
     /// Starts capturing into the targets, from their counters.
@@ -337,12 +317,12 @@ impl Vulkan {
                 counter_offsets.as_ptr(),
             );
         }
-        for (index, stream) in capture.queries(active) {
+        for ((pool, index), stream) in capture.queries(active) {
             // SAFETY: As above; the query was reset.
             unsafe {
                 (xfb.fp().cmd_begin_query_indexed_ext)(
                     commands,
-                    capture.pool,
+                    pool,
                     index,
                     vk::QueryControlFlags::empty(),
                     stream,
@@ -362,9 +342,9 @@ impl Vulkan {
             return;
         };
         let (counters, offsets) = capture.counters(active.mask);
-        for (index, stream) in capture.queries(active) {
+        for ((pool, index), stream) in capture.queries(active) {
             // SAFETY: The query began in this rendering.
-            unsafe { (xfb.fp().cmd_end_query_indexed_ext)(commands, capture.pool, index, stream) };
+            unsafe { (xfb.fp().cmd_end_query_indexed_ext)(commands, pool, index, stream) };
         }
         // SAFETY: The capture began in this rendering.
         unsafe {

@@ -1405,13 +1405,13 @@ impl AsyncOps for Metal {
         (Status::of(status), data.cast())
     }
 
-    fn draw(&self, draw: &ThufurDraw, wake: Wake, data: *mut c_void) -> Status {
-        Status::of((self.tables.async_ops.draw.unwrap())(
+    fn draw(&self, draw: &ThufurDraw, wake: Wake, data: *mut c_void) -> Option<Status> {
+        Some(Status::of((self.tables.async_ops.draw.unwrap())(
             self.context,
             draw,
             Some(wake),
             data,
-        ))
+        )))
     }
 }
 
@@ -1476,13 +1476,13 @@ impl Renderer for Metal {
 }
 
 impl AsyncGeometry for Metal {
-    fn draw(&self, draw: &ThufurGeometryDraw, wake: Wake, data: *mut c_void) -> Status {
-        Status::of((self.tables.async_geometry.draw.unwrap())(
+    fn draw(&self, draw: &ThufurGeometryDraw, wake: Wake, data: *mut c_void) -> Option<Status> {
+        Some(Status::of((self.tables.async_geometry.draw.unwrap())(
             self.context,
             draw,
             Some(wake),
             data,
-        ))
+        )))
     }
 }
 

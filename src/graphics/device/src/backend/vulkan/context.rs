@@ -259,6 +259,7 @@ impl Context {
             supported12.descriptor_binding_variable_descriptor_count,
             supported12.descriptor_binding_sampled_image_update_after_bind,
             supported12.descriptor_binding_storage_image_update_after_bind,
+            supported12.descriptor_binding_update_unused_while_pending,
             supported12.shader_sampled_image_array_non_uniform_indexing,
             supported12.shader_storage_image_array_non_uniform_indexing,
             supported12.shader_buffer_int64_atomics,
@@ -407,6 +408,8 @@ impl Context {
         let mut vulkan11 =
             vk::PhysicalDeviceVulkan11Features::default().shader_draw_parameters(features.indirect);
         let mut vulkan12 = vk::PhysicalDeviceVulkan12Features::default()
+            .timeline_semaphore(true)
+            .host_query_reset(true)
             .shader_uniform_texel_buffer_array_dynamic_indexing(features.indexed_bindings)
             .sampler_filter_minmax(features.minmax)
             .sampler_mirror_clamp_to_edge(features.mirror_once)
@@ -418,6 +421,7 @@ impl Context {
             .descriptor_binding_variable_descriptor_count(features.spaces)
             .descriptor_binding_sampled_image_update_after_bind(features.spaces)
             .descriptor_binding_storage_image_update_after_bind(features.spaces)
+            .descriptor_binding_update_unused_while_pending(features.spaces)
             .shader_sampled_image_array_non_uniform_indexing(features.spaces)
             .shader_storage_image_array_non_uniform_indexing(features.spaces)
             .shader_buffer_int64_atomics(features.spaces);

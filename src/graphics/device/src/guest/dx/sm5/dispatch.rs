@@ -101,6 +101,10 @@ impl State {
             pipelines.select(u32::MAX, u32::MAX);
         }
         let deselected = self.dx_query_select(context, false);
+        if status > 0 {
+            self.command_waiting = true;
+            return deselected;
+        }
         if status != 0 {
             return Err(c"CS backend rejected dispatch; buffers retained");
         }
