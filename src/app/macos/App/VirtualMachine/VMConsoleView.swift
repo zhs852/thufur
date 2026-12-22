@@ -4,6 +4,7 @@ import SwiftUI
 
 struct VMConsoleView: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var previews: MachinePreviews
   let id: String
   @Environment(\.dismissWindow) private var dismissWindow
   @State private var confirmation: Operation?
@@ -86,7 +87,7 @@ struct VMConsoleView: View {
 
   private func console(_ machine: Machine) -> some View {
     let agent = model.agents.agent(using: machine)
-    let preview = model.previews[machine.id]
+    let preview = previews[machine.id]
     let displaySize =
       model.frame(id: id).map { CGSize(width: $0.width, height: $0.height) }
       ?? preview.map { CGSize(width: $0.image.width, height: $0.image.height) }
@@ -244,7 +245,7 @@ struct VMConsoleView: View {
         player.playback != .stopped
       {
         ToolbarItem(id: "now-playing", placement: .primaryAction) {
-          NowPlayingButton(model: model, id: id)
+          NowPlayingButton(model: model, contents: model.contents, id: id)
         }
         ToolbarGap()
       }

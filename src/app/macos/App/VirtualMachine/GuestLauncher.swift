@@ -35,7 +35,7 @@ final class GuestLauncher: NSObject, NSWindowDelegate {
     // here, which should not open it again.
     guard ProcessInfo.processInfo.systemUptime - closed > 0.5 else { return }
     guard let area = (screen ?? NSScreen.main)?.visibleFrame else { return }
-    model.refreshApplications(id: id)
+    model.contents.refreshApplications(id: id)
     let size = Self.size
     let panel = LauncherPanel(
       contentRect: NSRect(
@@ -54,9 +54,9 @@ final class GuestLauncher: NSObject, NSWindowDelegate {
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.delegate = self
     panel.contentView = NSHostingView(
-      rootView: LauncherView(model: model, desktops: model.desktops, id: id, size: size) {
-        [weak self] in self?.close()
-      }
+      rootView: LauncherView(
+        model: model, desktops: model.desktops, contents: model.contents, id: id, size: size
+      ) { [weak self] in self?.close() }
       .padding(Self.margin))
     self.panel = panel
     machine = (model, id)
@@ -168,6 +168,7 @@ private final class LauncherPanel: NSPanel {
 private struct LauncherView: View {
   @ObservedObject var model: AppModel
   @ObservedObject var desktops: GuestDesktops
+  @ObservedObject var contents: GuestContents
   let id: String
   let size: CGSize
   let close: () -> Void
@@ -190,18 +191,18 @@ private struct LauncherView: View {
     return search.isEmpty ? all : all.filter { $0.title.localizedCaseInsensitiveContains(search) }
   }
   private var applications: [GuestApplication] {
-    let all = model.applications[id] ?? []
+    let all = contents.applications[id] ?? []
     return search.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(search) }
   }
   /// The notification area's icons that Windows shows on its taskbar, as
   /// many as the header holds.
   private var shownIcons: [GuestTrayIcon] {
-    Array((model.trayIcons[id] ?? []).filter(\.promoted).prefix(Self.headerIcons))
+    Array((contents.trayIcons[id] ?? []).filter(\.promoted).prefix(Self.headerIcons))
   }
   /// The rest, as Windows keeps them behind its Show Hidden Icons button.
   private var hiddenIcons: [GuestTrayIcon] {
     let shown = Set(shownIcons.map(\.id))
-    return (model.trayIcons[id] ?? []).filter { !shown.contains($0.id) }
+    return (contents.trayIcons[id] ?? []).filter { !shown.contains($0.id) }
   }
 
   var body: some View {
@@ -276,7 +277,7 @@ private struct LauncherView: View {
   }
 
   @ViewBuilder private var content: some View {
-    if model.applications[id] == nil && windows.isEmpty {
+    if contents.applications[id] == nil && windows.isEmpty {
       ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if applications.isEmpty && windows.isEmpty {
       ContentUnavailableView.search(text: search).frame(maxHeight: .infinity)
@@ -292,7 +293,7 @@ private struct LauncherView: View {
             LazyVGrid(columns: Self.columns, spacing: 0) {
               ForEach(windows, id: \.id) { window in
                 LauncherCell(
-                  title: window.title, image: model.windowIcons[id]?[window.id],
+                  title: window.title, image: contents.windowIcons[id]?[window.id],
                   placeholder: "macwindow"
                 ) { open(window) }
               }

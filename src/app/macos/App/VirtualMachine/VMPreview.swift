@@ -17,7 +17,7 @@ struct PreviewVisibility: NSViewRepresentable {
   func makeNSView(context: Context) -> VisibilityView { VisibilityView(model: model) }
   func updateNSView(_ view: VisibilityView, context: Context) { view.updateVisibility() }
   static func dismantleNSView(_ view: VisibilityView, coordinator: ()) {
-    view.model?.setPreviewVisible(false)
+    view.model?.previews.setVisible(false)
   }
 
   @MainActor final class VisibilityView: NSView {
@@ -43,7 +43,7 @@ struct PreviewVisibility: NSViewRepresentable {
       updateVisibility()
     }
     func updateVisibility() {
-      model?.setPreviewVisible(
+      model?.previews.setVisible(
         window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor)
     }
     isolated deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }

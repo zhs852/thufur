@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 struct NowPlayingButton: View {
-  @ObservedObject var model: AppModel
+  let model: AppModel
+  @ObservedObject var contents: GuestContents
   let id: String
   @State private var showing = false
 
@@ -13,14 +14,14 @@ struct NowPlayingButton: View {
       Label {
         Text(L10n.nowPlaying.text)
       } icon: {
-        ArtworkImage(image: model.artworks[id], symbol: 11, plate: false)
+        ArtworkImage(image: contents.artworks[id], symbol: 11, plate: false)
           .frame(width: 22, height: 22)
           .clipShape(Circle())
       }
     }
     .help(L10n.nowPlaying.text)
     .popover(isPresented: $showing, arrowEdge: .bottom) {
-      NowPlayingPanel(model: model, id: id)
+      NowPlayingPanel(model: model, contents: contents, id: id)
     }
   }
 }
@@ -49,12 +50,13 @@ private struct ArtworkImage: View {
 /// timeline, and its transport sits centred below the track.
 private struct NowPlayingPanel: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var contents: GuestContents
   let id: String
 
   var body: some View {
     let player = model.machine(id: id)?.state.media
     HStack(spacing: 14) {
-      ArtworkImage(image: model.artworks[id], symbol: 32)
+      ArtworkImage(image: contents.artworks[id], symbol: 32)
         .frame(width: 112, height: 112)
         .clipShape(.rect(cornerRadius: 10))
       VStack(alignment: .leading, spacing: 8) {
@@ -64,7 +66,7 @@ private struct NowPlayingPanel: View {
         }
         if let player, player.durationUs != nil {
           transport(player)
-          NowPlayingTimeline(model: model, id: id, player: player)
+          NowPlayingTimeline(model: model, contents: contents, id: id, player: player)
         } else {
           transport(player).frame(maxHeight: .infinity)
         }
@@ -114,7 +116,8 @@ private struct NowPlayingPanel: View {
 /// frame while it plays, on a slider that seeks where the player allows it
 /// and else, without its knob, only shows it.
 private struct NowPlayingTimeline: View {
-  @ObservedObject var model: AppModel
+  let model: AppModel
+  let contents: GuestContents
   let id: String
   let player: GuestPlayer
   @State private var dragged: Double?
@@ -122,7 +125,7 @@ private struct NowPlayingTimeline: View {
   var body: some View {
     TimelineView(.animation(paused: player.playback != .playing)) { context in
       let duration = player.durationUs.map { Double($0) / 1e6 }
-      let elapsed = dragged ?? model.elapsed(id: id, at: context.date)
+      let elapsed = dragged ?? contents.elapsed(player, id: id, at: context.date)
       let shown = min(elapsed ?? 0, duration ?? 0)
       let total = max(duration ?? 0, 1)
       let seeks = duration != nil && player.commands & GuestPlayer.seek != 0

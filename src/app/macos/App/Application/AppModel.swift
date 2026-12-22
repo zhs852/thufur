@@ -12,12 +12,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var peripherals: [String: PeripheralState] = [:]
   private var peripheralPending: Set<String> = []
   private(set) var frames: [String: DisplayFrame] = [:]
-  @Published private(set) var previews: [String: PreviewImage] = [:]
-  private var previewTask: Task<Void, Never>?
-  private var previewPending: Set<String> = []
   private var committingStates: Set<String> = []
   @Published private(set) var savingToQuit = false
-  private(set) var previewVisible = false
   private var machineOrder = UserDefaults.standard.stringArray(forKey: "machineOrder") ?? []
   let displayChanges = PassthroughSubject<String, Never>()
   @Published private(set) var operations: [String: Operation] = [:]
@@ -40,14 +36,6 @@ final class AppModel: ObservableObject {
   private var displayIDs: Set<String> = []
   @Published private(set) var seamlessIDs: Set<String> = []
   private var seamless: [String: SeamlessController] = [:]
-  @Published private(set) var applications: [String: [GuestApplication]] = [:]
-  /// The latest fetch of each machine's applications, window icons and artwork: a newer one
-  /// cancels only its own kind's on the same machine, whose answer then no longer applies.
-  private var guestFetches: [GuestFetch: Task<Void, Never>] = [:]
-  @Published private(set) var windowIcons: [String: [UInt64: NSImage]] = [:]
-  @Published private(set) var trayIcons: [String: [GuestTrayIcon]] = [:]
-  @Published private(set) var artworks: [String: NSImage] = [:]
-  private var positions: [String: (seconds: Double, at: Date)] = [:]
   @Published private(set) var busy = false
   @Published private(set) var closing = false
   @Published var error: String?
@@ -62,7 +50,7 @@ final class AppModel: ObservableObject {
       UserDefaults.standard.set(selectedID, forKey: "selectedMachine")
       if let oldValue { release(id: oldValue) }
       receiveFrames()
-      if let selectedID { refreshPreview(id: selectedID) }
+      if let selectedID { previews.refresh(id: selectedID) }
     }
   }
   var selected: Machine? { machines.first { $0.id == selectedID } }
@@ -109,39 +97,6 @@ final class AppModel: ObservableObject {
     machines = items.compactMap(\.machine)
     UserDefaults.standard.set(machineOrder, forKey: "machineOrder")
   }
-  func setPreviewVisible(_ visible: Bool) {
-    guard previewVisible != visible else { return }
-    previewVisible = visible
-    previewTask?.cancel()
-    previewTask = nil
-    guard visible else { return }
-    if let selectedID { refreshPreview(id: selectedID) }
-    previewTask = Task { [weak self] in
-      while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(60)) } catch { break }
-        guard let self, self.previewVisible else { break }
-        if let id = self.selectedID { self.refreshPreview(id: id) }
-      }
-    }
-  }
-  private func refreshPreview(id: String) {
-    guard !closing, !previewPending.contains(id), let state = machine(id: id)?.state,
-      [.running, .paused].contains(state.status)
-    else { return }
-    previewPending.insert(id)
-    Task { [weak self] in
-      guard let self else { return }
-      let preview = await self.manager?.preview(id: id)
-      self.previewPending.remove(id)
-      guard let current = self.machine(id: id)?.state,
-        current.pid == state.pid, current.status == state.status
-      else {
-        if self.machine(id: id)?.state.status == .paused { self.refreshPreview(id: id) }
-        return
-      }
-      if current.status.active, let preview { self.previews[id] = preview }
-    }
-  }
   func showDisplay(id: String) {
     if seamless[id] != nil {
       setSeamless(false, id: id)
@@ -181,12 +136,14 @@ final class AppModel: ObservableObject {
   func clearLogs(id: String? = nil) async throws {
     let _: Empty = try await send(.clearLogs, id: id, as: Empty.self)
   }
-  private var manager: ManagerClient?
+  private(set) var manager: ManagerClient?
   private let fileAccess = FileAccess()
   private var opticalFiles: [String: [String: SelectedFile]] = [:]
   private var stateTask: Task<Void, Never>?
   private var statePending = false
   let desktops = GuestDesktops()
+  private(set) lazy var previews = MachinePreviews(model: self)
+  private(set) lazy var contents = GuestContents(model: self)
   let usb = USBAccessories()
   private var desktopTask: Task<Void, Never>?
   private var desktopPending = false
@@ -245,26 +202,6 @@ final class AppModel: ObservableObject {
       }
     }
   }
-  private func reportPosition(_ machine: Machine) {
-    guard let position = machine.state.media?.positionUs, position.count == 2 else {
-      positions[machine.id] = nil
-      return
-    }
-    let rate = Double(machine.state.media?.rate ?? 1000) / 1000
-    let moved = machine.state.media?.playback == .playing ? Double(position[1]) * rate : 0
-    positions[machine.id] = ((Double(position[0]) + moved) / 1e6, Date())
-  }
-
-  /// The player's position in seconds at `date`, moved on while it plays.
-  func elapsed(id: String, at date: Date) -> Double? {
-    guard let position = positions[id], let player = machine(id: id)?.state.media else {
-      return nil
-    }
-    guard player.playback == .playing else { return position.seconds }
-    let rate = Double(player.rate ?? 1000) / 1000
-    return position.seconds + date.timeIntervalSince(position.at) * rate
-  }
-
   func supportsGuestTools(_ config: VMConfig) -> Bool {
     presets[config.guest.kind]?.capabilities.guestToolsArchitectures
       .contains(config.hardware.architecture) == true
@@ -280,48 +217,6 @@ final class AppModel: ObservableObject {
       perform(
         .changeMedia, id: machine.id,
         fields: ChangeMediaRequest(device: disk.device, image: tools.path), file: nil)
-    }
-  }
-
-  func refreshApplications(id: String) {
-    fetch(.applications, id: id, after: .milliseconds(200), as: [GuestApplication].self) {
-      [self] list in
-      if let list { applications[id] = list }
-    }
-  }
-
-  private func refreshWindowIcons(id: String) {
-    fetch(.windowIcons, id: id, as: [GuestWindowIcon].self) { [self] list in
-      guard let list else { return }
-      windowIcons[id] = Dictionary(list.map { ($0.window, $0.icon.image) }) { _, last in last }
-    }
-  }
-
-  private func refreshTray(id: String) {
-    fetch(.tray, id: id, as: [GuestTrayIcon].self) { [self] list in
-      if let list { trayIcons[id] = list }
-    }
-  }
-
-  private func refreshArtwork(id: String) {
-    fetch(.artwork, id: id, as: [UInt8]?.self) { [self] bytes in
-      artworks[id] = bytes.flatMap { $0 }.flatMap { NSImage(data: Data($0)) }
-    }
-  }
-
-  private func fetch<T: Decodable>(
-    _ kind: Operation, id: String, after delay: Duration? = nil, as type: T.Type,
-    apply: @escaping (T?) -> Void
-  ) {
-    let key = GuestFetch(kind: kind, id: id)
-    guestFetches[key]?.cancel()
-    guestFetches[key] = Task {
-      if let delay {
-        do { try await Task.sleep(for: delay) } catch { return }
-      }
-      let value = try? await send(kind, id: id, as: T.self)
-      guard !Task.isCancelled else { return }
-      apply(value)
     }
   }
 
@@ -478,7 +373,7 @@ final class AppModel: ObservableObject {
     }
   }
 
-  private func send<T: Decodable>(
+  func send<T: Decodable>(
     _ operation: Operation, id: String? = nil, _ fields: some Encodable = NoFields(), as: T.Type
   ) async throws -> T {
     guard let manager else { throw ManagerFailure(message: L10n.libraryUnavailable.text) }
@@ -548,35 +443,15 @@ final class AppModel: ObservableObject {
       if machine.state.status == .stopped {
         fileAccess.prune(id: machine.id, paths: Set(machine.config.sharing.entries.map(\.path)))
       }
-      if machine.state.status.active,
-        old?.pid != machine.state.pid || old?.status != machine.state.status
-      {
-        if old?.pid != machine.state.pid {
-          setFrame(nil, id: machine.id)
-        }
-        if machine.state.status == .paused || (previewVisible && selectedID == machine.id) {
-          refreshPreview(id: machine.id)
-        }
+      if machine.state.status.active, old?.pid != machine.state.pid {
+        setFrame(nil, id: machine.id)
       }
-      if machine.state.status == .stopped { previews[machine.id] = nil }
+      previews.update(machine, from: old)
       if machine.state.tools == nil { desktops.set(nil, id: machine.id) }
       if old?.tools == nil && machine.state.tools != nil { receiveDesktops() }
-      if machine.state.status == .saved, old?.status != .saved || previews[machine.id] == nil {
-        previews[machine.id] = PreviewImage.load(
-          from: URL(fileURLWithPath: machine.path).appendingPathComponent("State/preview.png"))
-      }
       if machine.state.saveReady { commitSavedState(machine) }
     }
-    for machine in machines {
-      let old = previous[machine.id]
-      if old?.media != machine.state.media { reportPosition(machine) }
-      if old?.artwork != machine.state.artwork { refreshArtwork(id: machine.id) }
-      if old?.applications != machine.state.applications {
-        refreshApplications(id: machine.id)
-      }
-      if old?.windowIcons != machine.state.windowIcons { refreshWindowIcons(id: machine.id) }
-      if old?.tray != machine.state.tray { refreshTray(id: machine.id) }
-    }
+    for machine in machines { contents.update(machine, from: previous[machine.id]) }
     for (id, controller) in seamless {
       if let machine = machine(id: id), canBeSeamless(machine) {
         controller.update(machine)
@@ -596,7 +471,7 @@ final class AppModel: ObservableObject {
       selectedID = libraryItems.first { $0.id == previous }?.id ?? libraryItems.first?.id
     }
     receiveFrames()
-    if previewVisible, let id = selectedID, previews[id] == nil { refreshPreview(id: id) }
+    previews.refreshMissing()
     agents = try await send(.agentStatus, as: AgentStatus.self)
   }
 
@@ -713,7 +588,7 @@ final class AppModel: ObservableObject {
         if operation == .delete {
           fileAccess.forget(id: id)
           opticalFiles[id] = nil
-          previews[id] = nil
+          previews.forget(id: id)
           peripherals[id] = nil
         }
         try await refresh()
@@ -1089,7 +964,7 @@ final class AppModel: ObservableObject {
     closing = true
     stateTask?.cancel()
     statePending = false
-    previewTask?.cancel()
+    previews.stop()
     Task {
       // The display stays live while the guests shut down, so that a guest
       // that takes its time or asks for something shows it.
@@ -1100,9 +975,4 @@ final class AppModel: ObservableObject {
       completion()
     }
   }
-}
-
-private struct GuestFetch: Hashable {
-  let kind: Operation
-  let id: String
 }

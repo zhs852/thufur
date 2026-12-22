@@ -253,8 +253,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  // MARK: Geometry
-
   /// The Mac display that shows `head`: heads by number, displays as the
   /// Mac lists them, the menu bar's first.
   private func screen(head: UInt32) -> NSScreen? {
@@ -337,8 +335,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
         width: part.width / surface.width, height: part.height / surface.height),
       radius: (CGFloat(guest.radius) - rim) * scale, inset: rim * scale)
   }
-
-  // MARK: Windows
 
   private func place() {
     let ids = Set(listed.map(\.id))
@@ -574,8 +570,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     console.makeKeyAndOrderFront(nil)
   }
 
-  // MARK: Window delegate
-
   func windowDidBecomeKey(_ notification: Notification) {
     guard let window = notification.object as? SeamlessWindow, let guest = window.guest else {
       return
@@ -689,8 +683,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   private func control(_ window: UInt64, _ control: WindowControl) {
     model?.input(.window, id: id, fields: WindowRequest(window: window, control: control))
   }
-
-  // MARK: Input
 
   private func position(_ point: NSPoint) -> (x: Int, y: Int)? {
     guard let frame, frame.width > 0, frame.height > 0, let (head, x, y) = onHead(point) else {
@@ -826,8 +818,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       }
     }
   }
-
-  // MARK: Held pointer
 
   /// Whether the Mac's pointer is to be held in `window`: the key window,
   /// whose program holds the guest's pointer inside it, unless the user let

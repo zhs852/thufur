@@ -3,18 +3,19 @@ import SwiftUI
 
 struct VMOverview: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var previews: MachinePreviews
   let machine: Machine
 
   var body: some View {
     let grayscale =
       [.paused, .saved].contains(machine.state.status)
-      || (machine.state.status == .starting && model.previews[machine.id] != nil)
+      || (machine.state.status == .starting && previews[machine.id] != nil)
     GeometryReader { geometry in
       ScrollView {
         VStack(spacing: 0) {
           ZStack {
             Color(nsColor: .controlBackgroundColor)
-            if let preview = model.previews[machine.id] {
+            if let preview = previews[machine.id] {
               VMPreview(image: preview.image)
                 .transition(.identity)
                 .allowsHitTesting(false)

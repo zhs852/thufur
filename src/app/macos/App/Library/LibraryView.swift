@@ -149,7 +149,7 @@ struct LibraryView: View {
     } detail: {
       Group {
         if let machine = model.selected {
-          VMOverview(model: model, machine: machine)
+          VMOverview(model: model, previews: model.previews, machine: machine)
             .id(machine.id)
             .navigationTitle(machine.config.name)
             .navigationSubtitle(subtitle(for: machine))

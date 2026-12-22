@@ -130,9 +130,9 @@ final class NativeSessionTests: NativeAppTestCase {
       }
       let (_, window) = makeWindow(LibraryView(model: model), title: "Thufur")
       let (console, consoleWindow) = makeWindow(
-        VMConsoleView(model: model, id: ids[0]), title: "Swift test 0")
+        VMConsoleView(model: model, previews: model.previews, id: ids[0]), title: "Swift test 0")
       let (otherConsole, otherWindow) = makeWindow(
-        VMConsoleView(model: model, id: ids[1]), title: "Swift test 1")
+        VMConsoleView(model: model, previews: model.previews, id: ids[1]), title: "Swift test 1")
       application.activate()
       defer {
         for window in [window, consoleWindow, otherWindow] {

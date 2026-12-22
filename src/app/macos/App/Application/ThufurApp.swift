@@ -31,7 +31,7 @@ struct ThufurApp: App {
       .windowToolbarStyle(.unified(showsTitle: true))
       WindowGroup(L10n.virtualMachine.text, id: "display", for: String.self) { $id in
         if let id {
-          VMConsoleView(model: model, id: id)
+          VMConsoleView(model: model, previews: model.previews, id: id)
             .frame(minWidth: 200, minHeight: 140)
             .onAppear {
               delegate.model = model

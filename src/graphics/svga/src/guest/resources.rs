@@ -197,6 +197,12 @@ pub fn surface_definition(cmd: u32, w: &[u32]) -> Result<SurfaceDefinition, &'st
     Ok(plan)
 }
 
+/// The little-endian words of a definition the guest wrote.
+pub(super) fn words<const N: usize>(bytes: &[u8]) -> [u32; N] {
+    let chunks = bytes.as_chunks::<4>().0;
+    std::array::from_fn(|i| u32::from_le_bytes(chunks[i]))
+}
+
 pub fn buffer_view(
     surface: &[u8; 64],
     view: &[u8; 32],
@@ -205,10 +211,7 @@ pub fn buffer_view(
     counter: thufur_shader::dx::Counter,
     write: bool,
 ) -> Result<[u32; 3], &'static CStr> {
-    let sw = surface.as_chunks::<4>().0;
-    let vw = view.as_chunks::<4>().0;
-    let s: [u32; 16] = std::array::from_fn(|i| u32::from_le_bytes(sw[i]));
-    let v: [u32; 8] = std::array::from_fn(|i| u32::from_le_bytes(vw[i]));
+    let (s, v): ([u32; 16], [u32; 8]) = (words(surface), words(view));
     let flags = u64::from(s[1]) | u64::from(s[11]) << 32;
     let resource_stride = s[12] >> 16;
     if s[0] != 37
@@ -268,10 +271,7 @@ pub fn indirect_arguments(surface: &[u8; 64], offset: u32, words: u32) -> bool {
 }
 
 pub fn indexed_buffer_view(surface: &[u8; 64], view: &[u8; 32]) -> Result<[u32; 5], &'static CStr> {
-    let sw = surface.as_chunks::<4>().0;
-    let vw = view.as_chunks::<4>().0;
-    let s: [u32; 16] = std::array::from_fn(|i| u32::from_le_bytes(sw[i]));
-    let v: [u32; 8] = std::array::from_fn(|i| u32::from_le_bytes(vw[i]));
+    let (s, v): ([u32; 16], [u32; 8]) = (words(surface), words(view));
     let format = v[1];
     if format == 0 || v[5] == 1 {
         let stride = if format == 0 { s[12] >> 16 } else { 0 };

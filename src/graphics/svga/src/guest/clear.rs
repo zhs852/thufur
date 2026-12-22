@@ -1,5 +1,5 @@
 //! UAV clears validate the whole view before the adapter submits a GPU fill.
-use super::{buffer_view, device_storage_format};
+use super::{buffer_view, device_storage_format, resources::words};
 use std::ffi::CStr;
 use thufur_driver_protocol::allocation::resource::{
     BIND_UAV, TypedUavFormat, UavComponent, VOLUME, copy_compatible, typed_uav_format, uav_cast,
@@ -22,10 +22,7 @@ pub fn uav_clear(
     values: [u32; 4],
     floating: bool,
 ) -> Result<UavClear, &'static CStr> {
-    let sw = surface.as_chunks::<4>().0;
-    let vw = view.as_chunks::<4>().0;
-    let s: [u32; 16] = std::array::from_fn(|i| u32::from_le_bytes(sw[i]));
-    let v: [u32; 8] = std::array::from_fn(|i| u32::from_le_bytes(vw[i]));
+    let (s, v): ([u32; 16], [u32; 8]) = (words(surface), words(view));
     let flags = u64::from(s[1]) | u64::from(s[11]) << 32;
     let typed = typed_uav_format(v[1]);
     if flags & BIND_UAV == 0 || v[6..] != [0, 0] || floating && typed.is_none() {

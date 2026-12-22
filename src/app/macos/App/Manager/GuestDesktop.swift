@@ -96,6 +96,7 @@ struct GuestPlayer: Decodable, Equatable, Sendable {
   static let previous: UInt16 = 1 << 5
   static let seek: UInt16 = 1 << 6
 
+  var speed: Double { Double(rate ?? 1000) / 1000 }
   var subtitle: String { [artist, album].filter { !$0.isEmpty }.joined(separator: " – ") }
 }
 

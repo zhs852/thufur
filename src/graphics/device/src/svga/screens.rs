@@ -30,6 +30,20 @@ impl Screen {
         self.pixels.as_deref_mut().unwrap_or_default()
     }
 
+    fn blank(&mut self) {
+        let (width, height) = (self.definition.width, self.definition.height);
+        let whole = [0, 0, width, height];
+        let pitch = width as usize * 4;
+        pixels::fill_rect(
+            self.pixels_mut(),
+            [width, height],
+            pitch,
+            whole,
+            u32::MAX,
+            BLACK,
+        );
+    }
+
     /// Where its pixels are, for a view or a head.
     fn address(&mut self) -> *mut u8 {
         self.pixels
@@ -254,15 +268,7 @@ impl State {
         let screen = &mut self.screens[view.id as usize];
         let d = screen.definition;
         if d.flags & BLANKED != 0 {
-            let pixels = screen.pixels_mut();
-            pixels::fill_rect(
-                pixels,
-                [d.width, d.height],
-                d.width as usize * 4,
-                [0, 0, d.width, d.height],
-                u32::MAX,
-                BLACK,
-            );
+            screen.blank();
         } else if d.size >= VRAM_SIZE {
             let pitch = u64::from(d.pitch);
             let first = u64::from(d.offset) + u64::from(y) * pitch + u64::from(x) * 4;
@@ -524,15 +530,7 @@ impl State {
             f.read(screen.pixels_mut());
             f.status()?;
             if d.flags & BLANKED != 0 {
-                let pixels = screen.pixels_mut();
-                pixels::fill_rect(
-                    pixels,
-                    [d.width, d.height],
-                    d.width as usize * 4,
-                    [0, 0, d.width, d.height],
-                    u32::MAX,
-                    BLACK,
-                );
+                screen.blank();
             }
         }
         Ok(())

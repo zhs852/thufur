@@ -238,6 +238,23 @@ int finish_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
                               raster->primitive_types)) {
         return -1;
     }
+    ThufurPointLayout layout = {
+        .count = vertexCount,
+        .stride = vs->outputBytes / 4,
+        .position = vs->outputBytes / 4 - 4,
+        .native_position = vs->pointPosition,
+        .point_size = vs->pointSize,
+        .viewport = {raster->viewport ? raster->viewport[0] : raster->x,
+                     raster->viewport ? raster->viewport[1] : raster->y,
+                     raster->viewport ? raster->viewport[2] : width,
+                     raster->viewport ? raster->viewport[3] : height},
+        .yflip = 1,
+        .clip_disabled = raster->clip_disabled,
+        .viewport_index = vs->viewportOutput,
+        .viewport_count = raster->viewport_count,
+    };
+    memcpy(layout.viewports, raster->viewports, sizeof(layout.viewports));
+    memcpy(layout.clip, clip, sizeof(layout.clip));
     if (points) {
         if (raster->points->values[0]) {
             geometry->coordinates =
@@ -246,23 +263,6 @@ int finish_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
                 return -3;
             }
         }
-        ThufurPointLayout layout = {
-            .count = vertexCount,
-            .stride = vs->outputBytes / 4,
-            .position = vs->outputBytes / 4 - 4,
-            .native_position = vs->pointPosition,
-            .point_size = vs->pointSize,
-            .viewport = {raster->viewport ? raster->viewport[0] : raster->x,
-                         raster->viewport ? raster->viewport[1] : raster->y,
-                         raster->viewport ? raster->viewport[2] : width,
-                         raster->viewport ? raster->viewport[3] : height},
-            .yflip = 1,
-            .clip_disabled = raster->clip_disabled,
-        };
-        layout.viewport_index = vs->viewportOutput;
-        layout.viewport_count = raster->viewport_count;
-        memcpy(layout.viewports, raster->viewports, sizeof(layout.viewports));
-        memcpy(layout.clip, clip, sizeof(layout.clip));
         if (!thufur_point_geometry(&layout, raster->points,
                                    raster->primitive_types, outputs.contents,
                                    positions.contents,
@@ -270,30 +270,9 @@ int finish_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
             return -1;
         }
     }
-    ThufurPolygonLayout polygon = {0};
-    if (polygons || lines) {
-        polygon = (ThufurPolygonLayout){
-            .points = {.count = vertexCount,
-                       .stride = vs->outputBytes / 4,
-                       .position = vs->outputBytes / 4 - 4,
-                       .native_position = vs->pointPosition,
-                       .point_size = vs->pointSize,
-                       .viewport =
-                           {raster->viewport ? raster->viewport[0] : raster->x,
-                            raster->viewport ? raster->viewport[1] : raster->y,
-                            raster->viewport ? raster->viewport[2] : width,
-                            raster->viewport ? raster->viewport[3] : height},
-                       .yflip = 1,
-                       .clip_disabled = raster->clip_disabled},
-            .flat = flat,
-            .winding = raster->front_winding};
-        polygon.points.viewport_index = vs->viewportOutput;
-        polygon.points.viewport_count = raster->viewport_count;
-        memcpy(polygon.points.viewports, raster->viewports,
-               sizeof(polygon.points.viewports));
-        memcpy(polygon.points.clip, clip, sizeof(polygon.points.clip));
-        memcpy(polygon.colors, vs->colorOffsets, sizeof(polygon.colors));
-    }
+    ThufurPolygonLayout polygon = {
+        .points = layout, .flat = flat, .winding = raster->front_winding};
+    memcpy(polygon.colors, vs->colorOffsets, sizeof(polygon.colors));
     if (polygons) {
         ThufurPointState defaults = thufur_point_state_defaults();
         const ThufurPointState *state = raster->polygon_points ?: &defaults;

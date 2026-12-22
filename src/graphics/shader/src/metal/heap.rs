@@ -405,37 +405,40 @@ pub(super) fn resources(p: &Program, root: &Root, text: &mut String) {
     text.push_str("};\n");
 }
 
-/// Dynamic SRV arrays: an index the rewriter packed, or a plain register.
+/// A function that finds the record of a dynamic index: a range and an element
+/// the rewriter packed, or a plain register, which `registers` adds.
+fn indexed_record(
+    root: &Root,
+    text: &mut String,
+    name: &str,
+    kind: RangeKind,
+    registers: impl IntoIterator<Item = u32>,
+) {
+    writeln!(
+        text,
+        "ThufurRecord {name}(uint index) constant {{\nuint range = index >> {ELEMENT_BITS}u, element = range == 0u ? 0u : index & {}u;\nuint id = range == 0u ? index : range - 1u;\nswitch (id) {{",
+        (1u32 << ELEMENT_BITS) - 1
+    )
+    .unwrap();
+    let ranges = root.ranges.keys().filter(|(each, _)| *each == kind);
+    let ids: BTreeSet<u32> = ranges.map(|&(_, id)| id).chain(registers).collect();
+    for id in ids {
+        if let Some(index) = table_index(root, kind, id, "element") {
+            writeln!(text, "case {id}u: return record(0u, {index});").unwrap();
+        }
+    }
+    text.push_str("default: { ThufurRecord none = {}; return none; }\n}\n}\n");
+}
+
+/// Dynamic SRV arrays.
 fn indexed_views(p: &Program, root: &Root, text: &mut String, table: &dyn Fn(&str) -> usize) {
     let bindings = p.dx.as_ref().unwrap();
     if bindings.indexed_shapes == 0 {
         return;
     }
-    writeln!(
-        text,
-        "ThufurRecord indexed_record(uint index) constant {{\nuint range = index >> {ELEMENT_BITS}u, element = range == 0u ? 0u : index & {}u;\nuint id = range == 0u ? index : range - 1u;\nswitch (id) {{",
-        (1u32 << ELEMENT_BITS) - 1
-    )
-    .unwrap();
-    let ids: BTreeSet<u32> = root
-        .ranges
-        .keys()
-        .filter(|(kind, _)| *kind == RangeKind::Srv)
-        .map(|&(_, id)| id)
-        .chain(
-            bindings
-                .resources
-                .iter()
-                .filter(|r| r.index < 128)
-                .map(|r| u32::from(r.index)),
-        )
-        .collect();
-    for id in ids {
-        if let Some(index) = table_index(root, RangeKind::Srv, id, "element") {
-            writeln!(text, "case {id}u: return record(0u, {index});").unwrap();
-        }
-    }
-    text.push_str("default: { ThufurRecord none = {}; return none; }\n}\n}\n");
+    let registers = bindings.resources.iter().filter(|r| r.index < 128);
+    let registers = registers.map(|r| u32::from(r.index));
+    indexed_record(root, text, "indexed_record", RangeKind::Srv, registers);
     for shape in super::indexing::shapes(p) {
         let id = shape.index();
         let ty = super::indexing::texture_type(shape);
@@ -577,46 +580,11 @@ pub(super) fn memory(p: &Program, root: &Root, text: &mut String) {
         "MetalMemoryView view(uint index) constant {{\nswitch (index) {{\n{views}default: {{ MetalMemoryView none = {{}}; return none; }}\n}}\n}}"
     )
     .unwrap();
-    // A dynamically chosen constant buffer, by its packed range and element.
     if p.code.iter().any(|i| i.op == Opcode::ConstantLoadIndexed) {
-        writeln!(
-            text,
-            "ThufurRecord constant_record(uint index) constant {{\nuint range = index >> {ELEMENT_BITS}u, element = range == 0u ? 0u : index & {}u;\nuint id = range == 0u ? index : range - 1u;\nswitch (id) {{",
-            (1u32 << ELEMENT_BITS) - 1
-        )
-        .unwrap();
-        let ids: BTreeSet<u32> = root
-            .ranges
-            .keys()
-            .filter(|(kind, _)| *kind == RangeKind::Cbv)
-            .map(|&(_, id)| id)
-            .collect();
-        for id in ids {
-            if let Some(index) = table_index(root, RangeKind::Cbv, id, "element") {
-                writeln!(text, "case {id}u: return record(0u, {index});").unwrap();
-            }
-        }
-        text.push_str("default: { ThufurRecord none = {}; return none; }\n}\n}\n");
+        indexed_record(root, text, "constant_record", RangeKind::Cbv, []);
     }
     if b.buffers.values().any(|b| b.indexed) {
-        writeln!(
-            text,
-            "ThufurRecord srv_record(uint index) constant {{\nuint range = index >> {ELEMENT_BITS}u, element = range == 0u ? 0u : index & {}u;\nuint id = range == 0u ? index : range - 1u;\nswitch (id) {{",
-            (1u32 << ELEMENT_BITS) - 1
-        )
-        .unwrap();
-        let ids: BTreeSet<u32> = root
-            .ranges
-            .keys()
-            .filter(|(kind, _)| *kind == RangeKind::Srv)
-            .map(|&(_, id)| id)
-            .collect();
-        for id in ids {
-            if let Some(index) = table_index(root, RangeKind::Srv, id, "element") {
-                writeln!(text, "case {id}u: return record(0u, {index});").unwrap();
-            }
-        }
-        text.push_str("default: { ThufurRecord none = {}; return none; }\n}\n}\n");
+        indexed_record(root, text, "srv_record", RangeKind::Srv, []);
     }
     text.push_str("};\n");
     if p.code.iter().any(|i| i.op == Opcode::ConstantLoadIndexed) {
