@@ -829,22 +829,26 @@ fn rtl8139_exchanges_dhcp() {
     let (ram, card) = port_adapter(Rtl8139::connect);
 
     // The station address, read from the EEPROM a bit at a time: chip
-    // select, a read command for each word, then sixteen clocked bits.
+    // select, a read command for each word, then sixteen clocked bits. As in
+    // Windows' driver, each step changes its line in what it reads back.
+    let set = |line: u8, on: bool| {
+        let lines = card.read(0x50, 1) as u8 & !line;
+        card.write(0x50, &[lines | if on { line } else { 0 }]);
+    };
     let mut mac = Vec::new();
     for word in 7..10u32 {
         let command = 0b110 << 6 | word;
-        let lines = |data: u32, clock: u32| [0x88 | (data << 1) as u8 | (clock << 2) as u8];
+        card.write(0x50, &[0x88]);
         for bit in (0..9).rev() {
-            let data = command >> bit & 1;
-            card.write(0x50, &lines(data, 0));
-            card.write(0x50, &lines(data, 1));
+            set(1 << 1, command >> bit & 1 != 0);
+            set(1 << 2, true);
+            set(1 << 2, false);
         }
-        card.write(0x50, &lines(0, 0));
         let mut value = 0u16;
         for _ in 0..16 {
-            card.write(0x50, &lines(0, 1));
+            set(1 << 2, true);
             value = value << 1 | (card.read(0x50, 1) & 1) as u16;
-            card.write(0x50, &lines(0, 0));
+            set(1 << 2, false);
         }
         card.write(0x50, &[0]);
         mac.extend(value.to_le_bytes());

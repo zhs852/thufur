@@ -215,6 +215,8 @@ pub struct State {
     tx_config: u32,
     rx_config: u32,
     missed: u32,
+    /// The EEPROM command register's mode and the lines the guest drives,
+    /// which drivers change one at a time in what they read back.
     eeprom_mode: u8,
     config: [u8; 6],
     basic_control: u16,
@@ -429,24 +431,21 @@ impl Rtl8139 {
             RX_CONFIG => state.rx_config = merge(state.rx_config) & 0x0fff_ffbf,
             MISSED => state.missed = 0,
             EEPROM => {
-                state.eeprom_mode = value as u8 & 0xc0;
+                state.eeprom_mode = value as u8 & 0xce;
+                let mode = state.eeprom_mode & 0xc0;
                 // Auto-load resets the chip from the EEPROM and returns to
                 // normal mode, which drivers wait for.
-                if state.eeprom_mode == 0x40 {
+                if mode == 0x40 {
                     state.reset(state.eeprom.station());
                     return;
                 }
                 // Outside programming mode the EEPROM is deselected.
-                let lines = if state.eeprom_mode == 0x80 {
-                    value as u8
-                } else {
-                    0
-                };
+                let lines = if mode == 0x80 { value as u8 } else { 0 };
                 state.eeprom.lines(lines);
             }
             0x51..0x57 => {
                 // Configuration writes need the EEPROM register's unlock.
-                if state.eeprom_mode == 0xc0 {
+                if state.eeprom_mode & 0xc0 == 0xc0 {
                     state.config[offset as usize - 0x51] = value as u8;
                 }
             }
