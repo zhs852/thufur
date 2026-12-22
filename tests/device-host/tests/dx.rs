@@ -656,6 +656,27 @@ fn resources(p: &Pipeline) {
         })
         .collect();
     shows(p, &shifted);
+    // Mesa's vertex shaders sample without a level, which takes the base one.
+    p.send(1149, &[0, 1, 2]);
+    p.send(1151, &[0, 1, 1]);
+    let sampled = CARRIED
+        .replace(
+            "vs_4_0",
+            "vs_4_0
+            dcl_sampler s0, mode_default
+            dcl_resource_texture2d (float,float,float,float) t0",
+        )
+        .replace(
+            "mov o1.xyzw, l(0, 0.5, 0, 0.5)",
+            "sample o1.xyzw, l(0.0625, 0.0625, 0, 0), t0.xyzw, s0",
+        );
+    p.shader(10, 1, &sampled, 4);
+    p.shader(11, 2, PASSED, 5);
+    shows(p, &texels[..4].repeat((W * H) as usize));
+    p.send(1150, &[0, 1]);
+    p.send(1150, &[9, 2]);
+    p.send(1202, &[10]);
+    p.send(1202, &[11]);
     // An A8 glyph mask supplies coverage in alpha and no color.
     g.define(79, 32, W, H, 64);
     g.dma(79, W, H, 1, Some(&[128; (W * H) as usize]));

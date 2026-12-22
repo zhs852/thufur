@@ -413,6 +413,13 @@ impl Parser<'_> {
         if let Some(offset) = programmable_offset {
             a.push(offset);
         }
+        // Implicit derivatives: a pixel's, or in compute a quad's of threads.
+        // Mesa samples without them in other stages, as OpenGL takes the base
+        // level there.
+        let derivatives = matches!(self.stage, Stage::Fragment | Stage::Compute);
+        if !derivatives && matches!(opcode, 74 | 108) {
+            return Err(self.error(ErrorKind::Domain));
+        }
         let op = match opcode {
             108 => Opcode::TexLod,
             109 => Opcode::Gather4,
@@ -432,7 +439,12 @@ impl Parser<'_> {
                     Opcode::Gather4OffsetCompare
                 }
             }
-            69 => Opcode::TexLd,
+            69 if derivatives => Opcode::TexLd,
+            69 => {
+                let zero = self.literal([0; 4])?;
+                a.push(operand(IMMEDIATE, zero, 0));
+                Opcode::TexLdl
+            }
             // The reference takes operand 3; sample_c_lz samples level zero.
             70 | 71 => {
                 let token = *self
@@ -443,7 +455,7 @@ impl Parser<'_> {
                     return Err(self.error(ErrorKind::Operands));
                 }
                 a.push(self.source()?);
-                if opcode == 70 {
+                if opcode == 70 && derivatives {
                     Opcode::TexLd
                 } else {
                     Opcode::TexLdl
@@ -470,12 +482,6 @@ impl Parser<'_> {
             }
             _ => return Err(self.error(ErrorKind::Opcode)),
         };
-        // Implicit derivatives: a pixel's, or in compute a quad's of threads.
-        if !matches!(self.stage, Stage::Fragment | Stage::Compute)
-            && matches!(opcode, 69 | 70 | 74 | 108)
-        {
-            return Err(self.error(ErrorKind::Domain));
-        }
         let mut result = instruction(op, &a, self.at * 4);
         if gather || matches!(opcode, 69..=74) {
             let dimensions = if shape.one_dimensional() {
