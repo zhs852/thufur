@@ -81,8 +81,11 @@ pub struct State {
     /// Whether the agent lists the guest's windows, for seamless mode.
     pub seamless: bool,
     pub pointer_held: Option<thufur_guest::protocol::message::Hold>,
-    /// The guest's player, and a number that changes with its artwork.
+    /// The guest's player, when it was reported, and a number that changes
+    /// with its artwork.
     pub media: Option<thufur_guest::protocol::message::Player>,
+    #[serde(skip)]
+    pub media_at: Option<std::time::Instant>,
     pub artwork: u64,
     /// A number that changes with what the guest can open.
     pub applications: u64,
@@ -116,6 +119,7 @@ impl Default for State {
             seamless: false,
             pointer_held: None,
             media: None,
+            media_at: None,
             artwork: 0,
             applications: 0,
             window_icons: 0,

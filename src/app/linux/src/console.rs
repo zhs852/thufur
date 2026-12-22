@@ -1,52 +1,75 @@
 //! A machine's console: its picture, which offers the guest the window's
 //! size, the keyboard, pointer and wheel as the guest's, and its removable
 //! drives.
+mod agent;
 mod drag_out;
 mod files;
 mod folders;
 mod hold;
 mod lock;
 mod media;
+mod notice;
+mod now_playing;
+mod seamless;
 mod sensors;
+mod sizes;
+mod takeover;
 mod tools;
 mod usb;
 mod ves;
 
-use crate::{actions, app::App, i18n::gettext, keys, screen::Screen, settings::Settings};
+use crate::{
+    actions,
+    app::App,
+    i18n::gettext,
+    keys,
+    screen::{Cursor, Screen},
+    settings::Settings,
+};
 use adw::prelude::*;
+use agent::AgentButton;
 use drag_out::DragOut;
 use folders::Folders;
 use gtk::{gdk, gio, glib};
 use hold::Hold;
 use media::Media;
+use notice::Notices;
+use now_playing::NowPlaying;
+use seamless::Seamless;
+use sizes::Sizes;
 use std::{
     cell::Cell,
     rc::{Rc, Weak},
     sync::Arc,
-    time::Duration,
 };
-use thufur_manager::{MachineView, Manager, Request, display::Info, session::Status};
+use takeover::Takeover;
+use thufur_manager::{MachineView, Manager, Request, session::Status};
 use tools::Tools;
 use usb::Usb;
 use uuid::Uuid;
 use ves::Ves;
-
-/// How long the window's size settles before the guest is offered it.
-const SETTLE: Duration = Duration::from_millis(250);
-/// The refresh offered where the monitor gives none, in millihertz.
-const REFRESH: u32 = 60_000;
 
 pub struct Console {
     app: Weak<App>,
     window: adw::ApplicationWindow,
     title: adw::WindowTitle,
     more: gtk::MenuButton,
+    now_playing: Rc<NowPlaying>,
+    agent: Rc<AgentButton>,
     media: Rc<Media>,
     folders: Rc<Folders>,
     usb: Rc<Usb>,
     tools: Rc<Tools>,
     ves: Ves,
     hold: Rc<Hold>,
+    takeover: Rc<Takeover>,
+    sizes: Rc<Sizes>,
+    notices: Rc<Notices>,
+    seamless: Rc<Seamless>,
+    seamless_action: gio::SimpleAction,
+    toasts: adw::ToastOverlay,
+    /// The picture, or in seamless mode the guest's launcher.
+    pages: gtk::Stack,
     screen: Screen,
     id: Uuid,
     shown: Cell<u64>,
@@ -76,10 +99,22 @@ impl Console {
             .tooltip_text(gettext("More"))
             .build();
         header.pack_end(&more);
+        let manager = Arc::clone(&app.manager);
+        // Input only joins the session's queue, so it goes at once.
+        let send = move |request: Request| {
+            let _ = manager.request(request);
+        };
+        let now_playing = NowPlaying::new(Rc::new(send.clone()), id);
+        header.pack_end(&now_playing.button);
+        let agent = AgentButton::new(app, id);
+        header.pack_end(&agent.button);
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&screen));
+        let notices = Notices::new(&screen);
+        let pages = gtk::Stack::new();
+        pages.add_child(&notices.overlay);
+        toasts.set_child(Some(&pages));
         content.set_content(Some(&toasts));
         let window = adw::ApplicationWindow::builder()
             .application(&app.application)
@@ -101,6 +136,17 @@ impl Console {
         });
         let view_actions = gio::SimpleActionGroup::new();
         view_actions.add_action(&full_screen);
+        let seamless_action =
+            gio::SimpleAction::new_stateful("seamless", None, &false.to_variant());
+        seamless_action.connect_change_state({
+            let app = Rc::downgrade(app);
+            move |_, state| {
+                if let (Some(app), Some(on)) = (app.upgrade(), state.and_then(bool::from_variant)) {
+                    app.set_seamless(id, on);
+                }
+            }
+        });
+        view_actions.add_action(&seamless_action);
         window.insert_action_group("console", Some(&view_actions));
         // Every key goes to the guest, so full screen keeps its header bar
         // within the pointer's reach: over the picture, which keeps its size.
@@ -123,12 +169,10 @@ impl Console {
         });
         let edge = gtk::EventControllerMotion::new();
         edge.connect_motion({
-            let (window, content, more) =
-                (window.downgrade(), content.downgrade(), more.downgrade());
+            let (window, content) = (window.downgrade(), content.downgrade());
+            let menus = [&more, &now_playing.button, &agent.button].map(|menu| menu.downgrade());
             move |_, _, y| {
-                let (Some(window), Some(content), Some(more)) =
-                    (window.upgrade(), content.upgrade(), more.upgrade())
-                else {
+                let (Some(window), Some(content)) = (window.upgrade(), content.upgrade()) else {
                     return;
                 };
                 if !window.is_fullscreen() {
@@ -136,13 +180,19 @@ impl Console {
                 }
                 if y <= REVEAL {
                     content.set_reveal_top_bars(true);
-                } else if y > CONCEAL && !more.is_active() {
+                } else if y > CONCEAL
+                    && !(menus.iter().filter_map(|menu| menu.upgrade()))
+                        .any(|menu| menu.is_active())
+                {
                     content.set_reveal_top_bars(false);
                 }
             }
         });
         content.add_controller(edge);
-        files::accept(app, id, &screen);
+        files::accept(app, id, &screen, {
+            let screen = screen.downgrade();
+            move |x, y| screen.upgrade()?.head_position(x, y)
+        });
         let media = Media::new(app, id, &window);
         window.insert_action_group("media", Some(&media.group));
         let folders = Folders::new(app, id, &window);
@@ -173,11 +223,6 @@ impl Console {
                 }
             }
         });
-        let manager = Arc::clone(&app.manager);
-        let send = move |request: Request| {
-            // Input only joins the session's queue, so it goes at once.
-            let _ = manager.request(request);
-        };
         let pointing = Rc::new(Pointing::default());
         let hold = Hold::new(
             &screen,
@@ -186,11 +231,28 @@ impl Console {
             id,
             Rc::clone(&pointing),
         );
+        let seamless = Seamless::new(
+            app,
+            view,
+            &window,
+            Rc::new(send.clone()),
+            Rc::clone(&pointing),
+        );
+        pages.add_child(&seamless.launcher.page);
+        let takeover = Takeover::new(&screen, &hold, Rc::new(send.clone()), id);
         hold.on_change({
             let (window, title, toasts) =
                 (window.downgrade(), title.downgrade(), toasts.downgrade());
             let app = Rc::downgrade(app);
+            let screen = screen.downgrade();
             move |holding| {
+                if let Some(screen) = screen.upgrade() {
+                    screen.show_cursor(if holding {
+                        Cursor::Hidden
+                    } else {
+                        Cursor::Guest
+                    });
+                }
                 let (Some(window), Some(title), Some(toasts), Some(app)) = (
                     window.upgrade(),
                     title.upgrade(),
@@ -211,31 +273,52 @@ impl Console {
                 }
             }
         });
+        let sizes = Sizes::new(app, view, &screen);
         let console = Self {
             app: Rc::downgrade(app),
             window,
             title,
             more,
+            now_playing,
+            agent,
             media,
             folders,
             usb,
             tools,
             ves,
             hold,
+            takeover,
+            sizes,
+            notices,
+            seamless,
+            seamless_action,
+            toasts,
+            pages,
             screen,
             id,
             shown: Cell::new(0),
         };
         console.keyboard(send.clone());
         console.pointer(send.clone(), pointing);
-        console.sizes(send.clone());
         console.follow_settings(&app.settings.borrow());
         console.window.connect_is_active_notify({
             let (send, hold) = (send.clone(), Rc::downgrade(&console.hold));
+            let takeover = Rc::downgrade(&console.takeover);
+            let (seamless, screen) = (Rc::downgrade(&console.seamless), console.screen.clone());
             move |window| {
                 let focused = window.is_active();
+                // The launcher is the host's own.
+                if !screen.is_mapped() {
+                    if let Some(seamless) = seamless.upgrade().filter(|_| !focused) {
+                        seamless.dismiss_tray();
+                    }
+                    return;
+                }
                 if !focused {
                     send(Request::Release { id });
+                    if let Some(takeover) = takeover.upgrade() {
+                        takeover.leave();
+                    }
                 }
                 send(Request::Focus { id, focused });
                 if let Some(hold) = hold.upgrade() {
@@ -246,7 +329,11 @@ impl Console {
         let app_weak: Weak<App> = Rc::downgrade(app);
         console.window.connect_close_request({
             let send = send.clone();
+            let seamless = Rc::downgrade(&console.seamless);
             move |_| {
+                if let Some(seamless) = seamless.upgrade() {
+                    seamless.stop();
+                }
                 send(Request::HostPointer { id, on: false });
                 if let Some(app) = app_weak.upgrade() {
                     app.console_closed(id);
@@ -265,26 +352,56 @@ impl Console {
         self.screen.queue_resize();
     }
 
+    pub fn window(&self) -> &adw::ApplicationWindow {
+        &self.window
+    }
+
     pub fn present(&self) {
         self.window.present();
-        self.screen.grab_focus();
+        if self.screen.is_mapped() {
+            self.screen.grab_focus();
+        } else {
+            self.seamless.launcher.focus();
+        }
     }
 
     /// Follows the machine's state, name and actions; a console whose
     /// machine stopped closes, and says so by returning false.
     pub fn update(&self, view: Option<&MachineView>) -> bool {
-        let (Some(view), Some(app)) = (view, self.app.upgrade()) else {
+        let active = view.filter(|view| view.state.status.active());
+        let (Some(view), Some(app)) = (active, self.app.upgrade()) else {
+            self.seamless.stop();
             self.window.destroy();
             return false;
         };
-        if !view.state.status.active() {
-            self.window.destroy();
-            return false;
-        }
         let name = &view.machine.config.name;
         self.window.set_title(Some(name));
         self.title.set_title(name);
-        self.hold.follow(&view.state);
+        let state = &view.state;
+        (self.hold).follow(state.absolute_pointer, state.pointer_held.is_some());
+        let can = state.seamless && matches!(state.status, Status::Running | Status::Paused);
+        self.seamless_action.set_enabled(can);
+        if !can {
+            self.set_seamless(false);
+        }
+        self.seamless.follow(&app.manager, view);
+        (self.takeover).follow(app.agent_usage(self.id).is_some(), self.window.is_active());
+        self.sizes.follow(view);
+        self.notices.follow(&app, view);
+        self.now_playing.follow(&app.manager, view);
+        // Full screen shows neither the button nor the title bar.
+        if self.agent.follow(&app)
+            && self.window.is_fullscreen()
+            && let Some(usage) = app.agent_usage(self.id)
+        {
+            let toast = adw::Toast::builder().title(usage).use_markup(false);
+            self.toasts.add_toast(toast.build());
+        }
+        if view.state.status == Status::Paused {
+            self.screen.add_css_class("grayscale");
+        } else {
+            self.screen.remove_css_class("grayscale");
+        }
         if !self.hold.holding() {
             self.title.set_subtitle(&subtitle(&app, view));
         }
@@ -308,7 +425,7 @@ impl Console {
         items.append_submenu(Some(gettext("_Disks")), &disks);
         items.append_submenu(Some(gettext("_USB Devices")), &self.usb.menu);
         items.append_submenu(Some(gettext("_Power")), &actions::power_menu(view));
-        items.append_submenu(Some(gettext("_View")), &view_menu());
+        items.append_submenu(Some(gettext("_View")), &view_menu(can));
         let menu = gio::Menu::new();
         menu.append_section(None, &items);
         menu.append_section(None, &self.tools.menu);
@@ -321,60 +438,81 @@ impl Console {
         if let Some(snapshot) = manager.frame(self.id, self.shown.get()) {
             self.shown.set(snapshot.sequence);
             self.screen.show(&snapshot);
+            self.seamless.show(&snapshot);
+            self.sizes.follow_heads();
+            self.notices.follow_picture();
         }
     }
 
-    fn keyboard(&self, send: impl Fn(Request) + Clone + 'static) {
-        let id = self.id;
-        // Captured before the window's own shortcuts, which the guest's keys
-        // must not trigger.
-        let keys = gtk::EventControllerKey::builder()
-            .propagation_phase(gtk::PropagationPhase::Capture)
-            .build();
-        // A dialog over the console takes the keys itself.
-        let window = self.window.downgrade();
-        let dialog_open = move || {
-            window
-                .upgrade()
-                .is_some_and(|window| window.visible_dialog().is_some())
+    /// Shows the guest's windows in windows of their own, and its launcher
+    /// here, or the guest whole again.
+    pub fn set_seamless(&self, on: bool) {
+        if on == self.seamless.on() {
+            return;
+        }
+        self.sizes.pause(on);
+        if on {
+            self.window.unfullscreen();
+            self.shown.set(0);
+            self.seamless.start();
+        } else {
+            self.seamless.stop();
+        }
+        self.seamless_action.set_state(&on.to_variant());
+        self.show_launcher(on);
+    }
+
+    fn show_launcher(&self, on: bool) {
+        let page: &gtk::Widget = if on {
+            self.seamless.launcher.page.upcast_ref()
+        } else {
+            self.notices.overlay.upcast_ref()
         };
-        let release = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
-        keys.connect_key_pressed({
-            let (send, dialog_open) = (send.clone(), dialog_open.clone());
-            let hold = Rc::downgrade(&self.hold);
-            move |_, _, keycode, modifiers| {
-                if dialog_open() {
-                    return glib::Propagation::Proceed;
+        if self.pages.visible_child().as_ref() == Some(page) {
+            return;
+        }
+        self.pages.set_visible_child(page);
+        self.present();
+    }
+
+    /// Follows the guest's windows in seamless mode, and shows the guest
+    /// whole while it cannot list them.
+    pub fn follow_desktop(&self, manager: &Manager) {
+        if self.seamless.on() {
+            self.show_launcher(self.seamless.follow_desktop(manager));
+        }
+    }
+
+    fn keyboard(&self, send: impl Fn(Request) + 'static) {
+        let keys = {
+            let window = self.window.downgrade();
+            let screen = self.screen.downgrade();
+            let takeover = Rc::clone(&self.takeover);
+            move || {
+                // A dialog over the console and the launcher take the keys
+                // themselves.
+                let dialog = window
+                    .upgrade()
+                    .is_some_and(|w| w.visible_dialog().is_some());
+                let picture = screen.upgrade().is_some_and(|screen| screen.is_mapped());
+                if dialog || !picture {
+                    KeysTo::Host
+                } else if takeover.driving() {
+                    KeysTo::Guest
+                } else {
+                    KeysTo::Nobody
                 }
-                if keys::usage(keycode) == Some(keys::R) && modifiers.contains(release) {
-                    if let Some(hold) = hold.upgrade() {
-                        hold.release();
-                    }
-                    return glib::Propagation::Stop;
+            }
+        };
+        let (hold, takeover) = (Rc::downgrade(&self.hold), Rc::clone(&self.takeover));
+        keyboard(&self.window, self.id, Rc::new(send), keys, move || {
+            if let Some(hold) = hold.upgrade() {
+                if !hold.holding() {
+                    takeover.leave();
                 }
-                if let Some(usage) = keys::usage(keycode) {
-                    send(Request::Key {
-                        id,
-                        usage,
-                        down: true,
-                    });
-                }
-                glib::Propagation::Stop
+                hold.release();
             }
         });
-        keys.connect_key_released(move |_, _, keycode, _| {
-            if dialog_open() {
-                return;
-            }
-            if let Some(usage) = keys::usage(keycode) {
-                send(Request::Key {
-                    id,
-                    usage,
-                    down: false,
-                });
-            }
-        });
-        self.window.add_controller(keys);
     }
 
     fn pointer(&self, send: impl Fn(Request) + Clone + 'static, pointing: Rc<Pointing>) {
@@ -416,8 +554,11 @@ impl Console {
         motion.connect_motion({
             let (screen, pointing, point) =
                 (self.screen.clone(), Rc::clone(&pointing), point.clone());
-            let hold = Rc::downgrade(&self.hold);
+            let (hold, takeover) = (Rc::downgrade(&self.hold), Rc::clone(&self.takeover));
             move |motion, x, y| {
+                if !takeover.driving() {
+                    return;
+                }
                 let holding = hold.upgrade().is_some_and(|hold| hold.holding());
                 let buttons = pointing.buttons.get();
                 if out
@@ -431,42 +572,40 @@ impl Console {
                     return;
                 }
                 if let Some(viewport) = screen.viewport() {
-                    pointing.position.set(viewport.normalized(x, y));
-                    point(pointing.buttons.get());
+                    // GTK also tells of a pointer that rests while the window
+                    // changes round it, which would disturb an agent's.
+                    let at = viewport.normalized(x, y);
+                    if pointing.position.replace(at) != at {
+                        point(pointing.buttons.get());
+                    }
                 }
             }
         });
         motion.connect_enter({
-            let hold = Rc::downgrade(&self.hold);
-            move |_, _, _| {
-                if let Some(hold) = hold.upgrade() {
-                    hold.set_inside(true);
-                }
-            }
+            let takeover = Rc::clone(&self.takeover);
+            move |_, _, _| takeover.set_inside(true)
         });
         motion.connect_leave({
-            let hold = Rc::downgrade(&self.hold);
-            move |_| {
-                if let Some(hold) = hold.upgrade() {
-                    hold.set_inside(false);
-                }
-            }
+            let takeover = Rc::clone(&self.takeover);
+            move |_| takeover.set_inside(false)
         });
         self.screen.add_controller(motion);
         let click = gtk::GestureClick::builder().button(0).build();
-        let button = |click: &gtk::GestureClick| match click.current_button() {
-            gdk::BUTTON_PRIMARY => 1,
-            gdk::BUTTON_MIDDLE => 2,
-            gdk::BUTTON_SECONDARY => 4,
-            _ => 0,
-        };
         click.connect_pressed({
             let (screen, pointing, point) =
                 (self.screen.clone(), Rc::clone(&pointing), point.clone());
-            let hold = Rc::downgrade(&self.hold);
-            move |click, _, _, _| {
+            let (hold, takeover) = (Rc::downgrade(&self.hold), Rc::clone(&self.takeover));
+            move |click, _, x, y| {
                 screen.grab_focus();
+                if !takeover.driving() {
+                    return;
+                }
                 if let Some(hold) = hold.upgrade() {
+                    // The pointer may rest since it took the machine from an
+                    // agent, which moved the guest's.
+                    if let Some(viewport) = screen.viewport().filter(|_| !hold.holding()) {
+                        pointing.position.set(viewport.normalized(x, y));
+                    }
                     hold.clicked();
                 }
                 pointing.buttons.set(pointing.buttons.get() | button(click));
@@ -474,11 +613,21 @@ impl Console {
             }
         });
         click.connect_released({
-            let (pointing, point) = (Rc::clone(&pointing), point.clone());
-            move |click, _, _, _| {
+            let (screen, pointing, point) =
+                (self.screen.clone(), Rc::clone(&pointing), point.clone());
+            let takeover = Rc::clone(&self.takeover);
+            move |click, _, x, y| {
                 pointing
                     .buttons
                     .set(pointing.buttons.get() & !button(click));
+                // The click that takes the machine from an agent is not the
+                // guest's.
+                if !takeover.driving() {
+                    if screen.contains(x, y) {
+                        takeover.take();
+                    }
+                    return;
+                }
                 point(pointing.buttons.get());
             }
         });
@@ -486,70 +635,113 @@ impl Console {
         let scroll = gtk::EventControllerScroll::new(
             gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
         );
+        let takeover = Rc::clone(&self.takeover);
         scroll.connect_scroll(move |_, dx, dy| {
-            let held = pointing.buttons.get();
-            let notches = [(dy, 16, 8), (dx, 64, 32)];
-            for (delta, forward, back) in notches {
-                let wheel = if delta > 0.0 { forward } else { back };
-                for _ in 0..delta.abs().round() as u32 {
-                    point(held | wheel);
-                    point(held);
-                }
+            if !takeover.driving() {
+                return glib::Propagation::Stop;
             }
+            let held = pointing.buttons.get();
+            notches(dx, dy, |wheel| {
+                point(held | wheel);
+                point(held);
+            });
             glib::Propagation::Stop
         });
         self.screen.add_controller(scroll);
     }
+}
 
-    /// Offers the guest's primary head the picture's size once it settles:
-    /// in the monitor's pixels, or in points unless the preferences ask for
-    /// the physical resolution.
-    fn sizes(&self, send: impl Fn(Request) + Clone + 'static) {
-        let id = self.id;
-        let app = self.app.clone();
-        let pending: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
-        let screen = self.screen.downgrade();
-        self.screen.on_resize(move |_, _| {
-            if let Some(source) = pending.take() {
-                source.remove();
-            }
-            let (screen, pending_inner, send) = (screen.clone(), Rc::clone(&pending), send.clone());
-            let app = app.clone();
-            pending.set(Some(glib::timeout_add_local_once(SETTLE, move || {
-                pending_inner.set(None);
-                let Some(screen) = screen.upgrade() else {
-                    return;
-                };
-                let Some(surface) = screen.native().and_then(|native| native.surface()) else {
-                    return;
-                };
-                let physical = app
-                    .upgrade()
-                    .is_some_and(|app| app.settings.borrow().use_physical_resolution);
-                let scale = if physical { surface.scale() } else { 1.0 };
-                let refresh = surface
-                    .display()
-                    .monitor_at_surface(&surface)
-                    .map_or(REFRESH, |monitor| monitor.refresh_rate() as u32);
-                let pixels = |points: i32| (f64::from(points) * scale).round() as u32;
-                send(Request::DisplayInfo {
-                    id,
-                    info: Info {
-                        head: 0,
-                        width: pixels(screen.width()),
-                        height: pixels(screen.height()),
-                        refresh: if refresh == 0 { REFRESH } else { refresh },
-                    },
-                });
-            })));
-        });
+/// The bit of the button a click is of, as [`Pointing`] has them.
+fn button(click: &gtk::GestureClick) -> u8 {
+    match click.current_button() {
+        gdk::BUTTON_PRIMARY => 1,
+        gdk::BUTTON_MIDDLE => 2,
+        gdk::BUTTON_SECONDARY => 4,
+        _ => 0,
     }
 }
 
+/// Calls `turn` with the wheel's bit for each notch of a scroll.
+fn notches(dx: f64, dy: f64, turn: impl Fn(u8)) {
+    for (delta, forward, back) in [(dy, 16, 8), (dx, 64, 32)] {
+        let wheel = if delta > 0.0 { forward } else { back };
+        for _ in 0..delta.abs().round() as u32 {
+            turn(wheel);
+        }
+    }
+}
+
+/// Who gets a window's keys.
+enum KeysTo {
+    Guest,
+    Host,
+    /// The host's shortcuts neither, while an agent drives the guest.
+    Nobody,
+}
+
+/// Sends the keys typed in `window` where `keys` says, but for Ctrl+Alt+R,
+/// which calls `release`.
+fn keyboard(
+    window: &impl IsA<gtk::Widget>,
+    id: Uuid,
+    send: Rc<dyn Fn(Request)>,
+    keys: impl Fn() -> KeysTo + 'static,
+    release: impl Fn() + 'static,
+) {
+    let keys = Rc::new(keys);
+    // Captured before the window's own shortcuts, which the guest's keys
+    // must not trigger.
+    let controller = gtk::EventControllerKey::builder()
+        .propagation_phase(gtk::PropagationPhase::Capture)
+        .build();
+    let chord = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
+    controller.connect_key_pressed({
+        let (send, keys) = (Rc::clone(&send), Rc::clone(&keys));
+        move |_, _, keycode, modifiers| {
+            match keys() {
+                KeysTo::Host => return glib::Propagation::Proceed,
+                KeysTo::Nobody => return glib::Propagation::Stop,
+                KeysTo::Guest => {}
+            }
+            let usage = keys::usage(keycode);
+            if usage == Some(keys::R) && modifiers.contains(chord) {
+                release();
+            } else if let Some(usage) = usage {
+                send(Request::Key {
+                    id,
+                    usage,
+                    down: true,
+                });
+            }
+            glib::Propagation::Stop
+        }
+    });
+    controller.connect_key_released(move |_, _, keycode, _| {
+        if matches!(keys(), KeysTo::Guest)
+            && let Some(usage) = keys::usage(keycode)
+        {
+            send(Request::Key {
+                id,
+                usage,
+                down: false,
+            });
+        }
+    });
+    window.add_controller(controller);
+}
+
+/// Sends `request`, which only joins the session's queue, at once.
+fn send(app: &App, request: Request) {
+    let _ = app.manager.request(request);
+}
+
 /// The View submenu: the ways the window shows the machine.
-fn view_menu() -> gio::Menu {
+fn view_menu(seamless: bool) -> gio::Menu {
     let view = gio::Menu::new();
     view.append(Some(gettext("_Fullscreen")), Some("console.fullscreen"));
+    if seamless {
+        view.append(Some(gettext("_Seamless Mode")), Some("console.seamless"));
+    }
     view
 }
 

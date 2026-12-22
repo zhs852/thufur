@@ -25,7 +25,7 @@ use thufur_manager::{
 };
 use uuid::Uuid;
 
-pub use quick::new_machine;
+pub use quick::{IMAGES, new_machine, set_up};
 
 const GENERAL: usize = 0;
 const HARDWARE: usize = 1;

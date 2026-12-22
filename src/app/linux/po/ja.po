@@ -400,12 +400,6 @@ msgstr "追加"
 msgid "Remove"
 msgstr "削除"
 
-msgid "Remove “{name}”?"
-msgstr "“{name}”を削除しますか?"
-
-msgid "It will be moved to the trash when you save."
-msgstr "保存するとゴミ箱へ移動されます。"
-
 msgid "_Remove"
 msgstr "削除(_R)"
 
@@ -749,9 +743,6 @@ msgstr "エージェントを接続"
 msgid "Paste the setup prompt into your agent to connect it."
 msgstr "設定プロンプトをエージェントにペーストすると接続できます。"
 
-msgid "Copied"
-msgstr "コピーしました"
-
 msgid "Intelligence"
 msgstr "インテリジェンス"
 
@@ -769,9 +760,6 @@ msgstr "編集(_E)…"
 
 msgid "_File Sharing"
 msgstr "ファイル共有(_F)"
-
-msgid "This feature isn’t supported by the virtual machine’s operating system."
-msgstr "この機能は仮想マシンのオペレーティングシステムでサポートされていません。"
 
 msgid "Update Thufur _Tools"
 msgstr "Thufur ツールをアップデート(_T)"
@@ -888,3 +876,81 @@ msgstr "Thufur ツールをインストール(_T)…"
 
 msgid "_Install"
 msgstr "インストール(_I)"
+
+msgid "_Keyboard Shortcuts"
+msgstr "キーボードショートカット(_K)"
+
+msgid "Keyboard Shortcuts"
+msgstr "キーボードショートカット"
+
+msgid "Preferences"
+msgstr "設定"
+
+msgid "Quit"
+msgstr "終了"
+
+msgid "Copy"
+msgstr "コピー"
+
+msgid "Close Window"
+msgstr "ウィンドウを閉じる"
+
+msgid "Release Pointer"
+msgstr "ポインターを解放"
+
+msgid "Virtual Machine Window"
+msgstr "仮想マシンのウィンドウ"
+
+msgid "No Display"
+msgstr "ディスプレイなし"
+
+msgid "No Signal"
+msgstr "信号なし"
+
+msgid "Display Off"
+msgstr "ディスプレイがオフ"
+
+msgid "Remove “{name}”?"
+msgstr "“{name}”を削除しますか?"
+
+msgid "It will be moved to the trash when you save."
+msgstr "保存するとゴミ箱へ移動されます。"
+
+msgid "Add File…"
+msgstr "ファイルを追加…"
+
+msgid "Add File"
+msgstr "ファイルを追加"
+
+msgid "Privacy Policy"
+msgstr "プライバシーポリシー"
+
+msgid "Move Up"
+msgstr "上へ移動"
+
+msgid "Move Down"
+msgstr "下へ移動"
+
+msgid "_Seamless Mode"
+msgstr "シームレスモード(_S)"
+
+msgid "Search applications…"
+msgstr "アプリを検索…"
+
+msgid "Applications"
+msgstr "アプリ"
+
+msgid "Now Playing"
+msgstr "再生中"
+
+msgid "Previous Track"
+msgstr "前のトラック"
+
+msgid "Next Track"
+msgstr "次のトラック"
+
+msgid "Play"
+msgstr "再生"
+
+msgid "Pause"
+msgstr "一時停止"

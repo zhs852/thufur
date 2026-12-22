@@ -1,8 +1,9 @@
 //! The app's preferences, in the settings file `thufur-mcp` also reads for
 //! the agents' access.
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::Path};
+use std::fs;
 use thufur_mcp::{access::Access, freedesktop};
+use uuid::Uuid;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -12,6 +13,9 @@ pub struct Settings {
     pub use_physical_resolution: bool,
     pub smooth_scaling: bool,
     agent_access: Option<String>,
+    /// The machines in the order the user gave them; others follow by name.
+    pub machine_order: Vec<Uuid>,
+    pub selected_machine: Option<Uuid>,
 }
 
 impl Default for Settings {
@@ -20,6 +24,8 @@ impl Default for Settings {
             use_physical_resolution: true,
             smooth_scaling: true,
             agent_access: None,
+            machine_order: Vec::new(),
+            selected_machine: None,
         }
     }
 }
@@ -45,17 +51,7 @@ impl Settings {
         let path = freedesktop::settings().ok_or("The settings folder is unknown.")?;
         let folder = path.parent().ok_or("The settings folder is unknown.")?;
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-        let partial = folder.join("settings.json.partial");
-        write(
-            &partial,
-            &serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?,
-        )?;
-        fs::rename(&partial, &path).map_err(|e| e.to_string())
+        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        thufur_platform::replace_file(&path, &bytes).map_err(|e| e.to_string())
     }
-}
-
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = fs::File::create(path).map_err(|e| e.to_string())?;
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())
 }

@@ -1,10 +1,10 @@
-//! The console's File Sharing menu: whether the machine shares folders, and
+//! The console's File Sharing menu: whether the machine shares items, and
 //! which, changed while it runs, as the macOS console's disk menu does.
 use crate::{app::App, i18n::gettext, sharing};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     rc::{Rc, Weak},
 };
 use thufur_manager::{
@@ -26,8 +26,6 @@ pub struct Folders {
     enabled: gio::SimpleAction,
     edit: gio::SimpleAction,
     config: RefCell<Config>,
-    /// The guest's Tools run but share no folders.
-    unsupported: Cell<bool>,
 }
 
 impl Folders {
@@ -46,7 +44,6 @@ impl Folders {
             enabled,
             edit,
             config: RefCell::default(),
-            unsupported: Cell::new(false),
         });
         let this = Rc::downgrade(&folders);
         folders.enabled.connect_change_state(move |_, state| {
@@ -56,9 +53,7 @@ impl Folders {
         });
         let this = Rc::downgrade(&folders);
         folders.edit.connect_activate(move |_, _| {
-            if let Some(this) = this.upgrade()
-                && this.supported()
-            {
+            if let Some(this) = this.upgrade() {
                 this.open();
             }
         });
@@ -80,34 +75,17 @@ impl Folders {
         let changeable = matches!(view.state.status, Status::Running | Status::Paused)
             && !view.state.ves_ready
             && !app.unavailable(view);
-        self.enabled.set_enabled(changeable);
-        self.edit.set_enabled(changeable);
         let config = &view.machine.config.sharing;
+        let unsupported = (view.state.tools.as_ref()).is_some_and(|tools| !tools.folders);
+        // Sharing that a guest cannot use can still be turned off.
+        self.enabled
+            .set_enabled(changeable && (!unsupported || config.enabled));
+        self.edit.set_enabled(changeable && !unsupported);
         self.enabled.set_state(&config.enabled.to_variant());
         self.config.replace(config.clone());
-        let tools = view.state.tools.as_ref();
-        self.unsupported
-            .set(tools.is_some_and(|tools| !tools.folders));
-    }
-
-    /// Whether the guest's Tools share folders, telling the user when not.
-    fn supported(&self) -> bool {
-        if !self.unsupported.get() {
-            return true;
-        }
-        if let (Some(app), Some(window)) = (self.app.upgrade(), self.window.upgrade()) {
-            app.library.alert_over(
-                &window,
-                gettext("This feature isn’t supported by the virtual machine’s operating system."),
-            );
-        }
-        false
     }
 
     fn enable(&self, on: bool) {
-        if on && !self.supported() {
-            return;
-        }
         let mut config = self.config.borrow().clone();
         config.enabled = on;
         self.send(config, None);
@@ -129,7 +107,7 @@ impl Folders {
         });
     }
 
-    /// The shared folders in a dialog over the console, sent when saved.
+    /// The shared items in a dialog over the console, sent when saved.
     fn open(self: &Rc<Self>) {
         let list = List::new(self.config.borrow().entries.clone());
         let page = adw::PreferencesPage::new();
@@ -184,7 +162,7 @@ impl Folders {
     }
 }
 
-/// The folders in the dialog, as the user changes them.
+/// The items in the dialog, as the user changes them.
 struct List {
     group: adw::PreferencesGroup,
     entries: RefCell<Vec<Entry>>,
@@ -223,20 +201,22 @@ impl List {
             };
             self.add(sharing::entry_row(entry, writable, remove));
         }
-        let this = Rc::downgrade(self);
-        self.add(sharing::add_row(move || {
-            let Some(this) = this.upgrade() else {
-                return;
-            };
-            let parent = this.group.root().and_downcast::<gtk::Window>();
-            let this = Rc::downgrade(&this);
-            sharing::choose(parent, move |folders| {
-                if let Some(this) = this.upgrade() {
-                    sharing::add(&mut this.entries.borrow_mut(), folders);
-                    this.show();
-                }
-            });
-        }));
+        for kind in sharing::Kind::ALL {
+            let this = Rc::downgrade(self);
+            self.add(sharing::add_row(kind, move || {
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                let parent = this.group.root().and_downcast::<gtk::Window>();
+                let this = Rc::downgrade(&this);
+                sharing::choose(kind, parent, move |items| {
+                    if let Some(this) = this.upgrade() {
+                        sharing::add(&mut this.entries.borrow_mut(), items);
+                        this.show();
+                    }
+                });
+            }));
+        }
     }
 
     fn add(&self, row: adw::ActionRow) {

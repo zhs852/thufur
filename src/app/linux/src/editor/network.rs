@@ -133,7 +133,7 @@ impl Editor {
             }
         });
         let remove = gtk::Button::builder()
-            .icon_name("user-trash-symbolic")
+            .icon_name("list-remove-symbolic")
             .tooltip_text(gettext("Remove"))
             .valign(gtk::Align::Center)
             .build();
@@ -247,24 +247,25 @@ impl Editor {
         // Thufur Tools share the items, so only their machines share.
         if config.supports_guest_tools() {
             let group = adw::PreferencesGroup::new();
-            let sharing = expander(gettext("File Sharing"), config.sharing.enabled);
-            sharing.set_subtitle(gettext(
+            let shared = expander(gettext("File Sharing"), config.sharing.enabled);
+            shared.set_subtitle(gettext(
                 "The items you choose appear in the Thufur folder in the virtual machine.",
             ));
-            self.expansion(&sharing, |this, enabled| {
+            self.expansion(&shared, |this, enabled| {
                 this.configure(|config| config.sharing.enabled = enabled);
             });
             for (index, entry) in config.sharing.entries.iter().enumerate() {
-                sharing.add_row(&self.shared(index, entry));
+                shared.add_row(&self.shared(index, entry));
             }
-            let this = Rc::downgrade(self);
-            let add = sharing::add_row(move || {
-                if let Some(this) = this.upgrade() {
-                    this.share();
-                }
-            });
-            sharing.add_row(&add);
-            group.add(&sharing);
+            for kind in sharing::Kind::ALL {
+                let this = Rc::downgrade(self);
+                shared.add_row(&sharing::add_row(kind, move || {
+                    if let Some(this) = this.upgrade() {
+                        this.share(kind);
+                    }
+                }));
+            }
+            group.add(&shared);
             self.add(INTEGRATION, &group);
         }
 
@@ -297,12 +298,12 @@ impl Editor {
         sharing::entry_row(entry, writable, move || remove(()))
     }
 
-    /// Adds the folders the user chooses, read only, beside those shared.
-    fn share(self: &Rc<Self>) {
+    /// Adds the items the user chooses, read only, beside those shared.
+    fn share(self: &Rc<Self>, kind: sharing::Kind) {
         let window = self.dialog.root().and_downcast::<gtk::Window>();
         let this = Rc::clone(self);
-        sharing::choose(window, move |folders| {
-            this.configure(|config| sharing::add(&mut config.sharing.entries, folders));
+        sharing::choose(kind, window, move |items| {
+            this.configure(|config| sharing::add(&mut config.sharing.entries, items));
             this.changed();
         });
     }

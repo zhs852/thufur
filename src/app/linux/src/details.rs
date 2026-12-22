@@ -480,7 +480,7 @@ impl Details {
             let button = app.can_cancel(id).then(|| gettext("_Cancel"));
             (Some(title), button, "cancel")
         } else if let Some(failure) = app.failure(view) {
-            let own = view.state.error.as_deref() != Some(failure.as_str());
+            let own = app.dismissible(id);
             (Some(failure), own.then(|| gettext("_Close")), "dismiss")
         } else {
             (None, None, "dismiss")
@@ -501,8 +501,6 @@ impl Details {
         let thufur = state.tools.as_ref();
         let vmware = state.vmware_tools.as_ref();
         if thufur.is_some() || vmware.is_some() {
-            let address = (thufur.and_then(|tools| tools.addresses.first()))
-                .or(vmware.and_then(|tools| tools.address.as_ref()));
             let tools = thufur
                 .map(|tools| format!("Thufur Tools {}", tools.version))
                 .or(vmware.and_then(|tools| tools.description.clone()));
@@ -520,7 +518,10 @@ impl Details {
                         (thufur.and_then(|tools| tools.host_name.clone()))
                             .or(vmware.and_then(|tools| tools.host_name.clone())),
                     ),
-                    (gettext("IP Address"), address.cloned()),
+                    (
+                        gettext("IP Address"),
+                        crate::model::address(state).map(str::to_owned),
+                    ),
                     (gettext("Tools"), tools),
                 ],
             );

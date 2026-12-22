@@ -129,39 +129,38 @@ impl Editor {
         self.changed();
     }
 
-    /// Removes entry `index`, asking first when saving would send a file
-    /// the machine has to the trash.
+    /// Removes a disk or image, asking first about one the machine has,
+    /// whose file goes with it.
     fn remove(self: &Rc<Self>, index: usize) {
         let draft = self.draft.borrow();
         let Some(medium) = draft.media.get(index) else {
             return;
         };
-        let saved = draft.saved.contains(&medium.entry)
-            && matches!(medium.source, Source::Keep | Source::Resize(_));
-        if !saved {
-            drop(draft);
-            self.draft.borrow_mut().media.remove(index);
-            self.changed();
-            return;
-        }
+        let entry = medium.entry.clone();
+        let saved = matches!(medium.source, Source::Keep | Source::Resize(_))
+            && draft.saved.contains(&entry);
         let heading = gettext_f("Remove “{name}”?", &[("name", medium.name())]);
-        let alert = adw::AlertDialog::new(
-            Some(&heading),
-            Some(gettext("It will be moved to the trash when you save.")),
-        );
-        alert.add_responses(&[
-            ("cancel", gettext("_Cancel")),
-            ("remove", gettext("_Remove")),
-        ]);
-        alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        let this = Rc::downgrade(self);
-        alert.connect_response(Some("remove"), move |_, _| {
-            if let Some(this) = this.upgrade() {
-                this.draft.borrow_mut().media.remove(index);
-                this.changed();
+        drop(draft);
+        let this = Rc::clone(self);
+        glib::spawn_future_local(async move {
+            if saved {
+                let alert = adw::AlertDialog::new(
+                    Some(&heading),
+                    Some(gettext("It will be moved to the trash when you save.")),
+                );
+                alert.add_responses(&[
+                    ("cancel", gettext("_Cancel")),
+                    ("remove", gettext("_Remove")),
+                ]);
+                alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                alert.set_default_response(Some("cancel"));
+                if alert.choose_future(Some(&this.dialog)).await != "remove" {
+                    return;
+                }
             }
+            (this.draft.borrow_mut().media).retain(|medium| medium.entry != entry);
+            this.changed();
         });
-        alert.present(Some(&self.dialog));
     }
 
     /// Asks the size of a new disk, or of disk `index`, which only grows:

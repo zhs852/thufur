@@ -10,6 +10,7 @@
     <p>Thufur runs other operating systems, old and new, each in a window beside your apps.</p>
   </description>
   <url type="homepage">https://thufur.zhs.moe</url>
+  <url type="bugtracker">https://github.com/zhs852/thufur/issues</url>
   <launchable type="desktop-id">moe.zhs.thufur.desktop</launchable>
   <developer id="moe.zhs">
     <name translate="no">Akarin</name>

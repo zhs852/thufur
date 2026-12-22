@@ -78,11 +78,16 @@ impl App {
         self.state_changed();
     }
 
+    /// The agent using machine `id`.
+    pub fn agent(&self, id: Uuid) -> Option<Connection> {
+        let status = self.agent_status.borrow();
+        let agent = status.connected.iter().find(|c| c.machines.contains(&id));
+        agent.cloned()
+    }
+
     /// The agent using machine `id`, as its state says it.
     pub fn agent_usage(&self, id: Uuid) -> Option<String> {
-        let status = self.agent_status.borrow();
-        let agent = status.connected.iter().find(|c| c.machines.contains(&id))?;
-        let agent = quoted(agent.name.as_deref());
+        let agent = quoted(self.agent(id)?.name.as_deref());
         Some(gettext_f("Used by {agent}", &[("agent", &agent)]))
     }
 

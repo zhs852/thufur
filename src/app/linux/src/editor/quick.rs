@@ -16,6 +16,9 @@ use thufur_manager::{
     config::{Architecture, Capabilities, Guest},
 };
 
+/// The images Quick Setup installs from.
+pub const IMAGES: [&str; 8] = ["iso", "qcow2", "vmdk", "vhd", "vhdx", "vdi", "img", "raw"];
+
 /// Quick Setup's choices, from which it makes the machine anew when one
 /// changes.
 pub struct Quick {
@@ -156,20 +159,26 @@ pub fn new_machine(app: &Rc<App>) {
     dialog.present(Some(&app.library.window));
 }
 
-/// Lets the user choose an installation image, then opens Quick Setup on
-/// what it holds.
+/// Lets the user choose an installation image for Quick Setup.
 fn choose_image(app: &Rc<App>) {
     let chooser = crate::dialogs::image_chooser(
         gettext("Quick Setup"),
         gettext("Installation Images"),
-        &["iso", "qcow2", "vmdk", "vhd", "vhdx", "vdi", "img", "raw"],
+        &IMAGES,
     );
     let app = Rc::clone(app);
     glib::spawn_future_local(async move {
         let chosen = chooser.open_future(Some(&app.library.window)).await;
-        let Some(file) = chosen.ok().and_then(|file| file.path()) else {
-            return;
-        };
+        if let Some(file) = chosen.ok().and_then(|file| file.path()) {
+            set_up(&app, file);
+        }
+    });
+}
+
+/// Opens Quick Setup on what the image `file` holds.
+pub fn set_up(app: &Rc<App>, file: PathBuf) {
+    let app = Rc::clone(app);
+    glib::spawn_future_local(async move {
         let request = Request::InspectMedia {
             paths: vec![file.clone()],
             images: Vec::new(),

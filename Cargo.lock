@@ -2738,6 +2738,7 @@ dependencies = [
  "serde_json",
  "thufur-manager",
  "thufur-mcp",
+ "thufur-platform",
  "uuid",
  "wayland-client",
  "wayland-protocols",

@@ -142,12 +142,8 @@ impl Preferences {
                 this.choose(ACCESS.get(row.selected() as usize).copied());
             }
         });
-        let dialog = preferences.dialog.downgrade();
         copy.connect_clicked(move |button| {
             button.clipboard().set_text(&setup_prompt());
-            if let Some(dialog) = dialog.upgrade() {
-                dialog.add_toast(adw::Toast::new(gettext("Copied")));
-            }
         });
         preferences.show_access(app.settings.borrow().agent_access());
         preferences.show_agents(&app.agent_status.borrow());

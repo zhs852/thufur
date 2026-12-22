@@ -448,6 +448,30 @@ impl Manager {
         self.vm(id).ok()?.session()?.display.snapshot(after)
     }
 
+    /// What seamless mode follows of the guest's desktop.
+    pub fn desktop(&self, id: Uuid) -> Option<crate::session::Desktop> {
+        Some(self.session(id).ok()?.desktop())
+    }
+
+    pub fn applications(&self, id: Uuid) -> Vec<crate::GuestApplication> {
+        self.session(id)
+            .map_or_else(|_| Vec::new(), |s| s.applications())
+    }
+
+    pub fn window_icons(&self, id: Uuid) -> Vec<crate::GuestWindowIcon> {
+        self.session(id)
+            .map_or_else(|_| Vec::new(), |s| s.window_icons())
+    }
+
+    pub fn tray(&self, id: Uuid) -> Vec<crate::GuestTrayIcon> {
+        self.session(id).map_or_else(|_| Vec::new(), |s| s.tray())
+    }
+
+    /// The artwork of the guest's player, as an encoded image.
+    pub fn artwork(&self, id: Uuid) -> Option<Vec<u8>> {
+        self.session(id).ok()?.artwork()
+    }
+
     pub fn preview(&self, id: Uuid) -> Option<Arc<display::Preview>> {
         self.vm(id).ok()?.session()?.preview()
     }

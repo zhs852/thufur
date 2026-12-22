@@ -1,12 +1,12 @@
-//! A shared folder's row and the folder chooser, which the editor and a
-//! running machine's File Sharing dialog both use.
+//! A shared item's row and the choosers of folders and files, which the
+//! editor and a running machine's File Sharing dialog both use.
 use crate::i18n::gettext;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::path::PathBuf;
 use thufur_manager::config::sharing::Entry;
 
-/// A shared folder with its access and a button that stops sharing it.
+/// A shared item with its access and a button that stops sharing it.
 pub fn entry_row(
     entry: &Entry,
     writable: impl Fn(bool) + 'static,
@@ -26,7 +26,7 @@ pub fn entry_row(
     access.add_css_class("flat");
     access.connect_selected_notify(move |access| writable(access.selected() == 1));
     let button = gtk::Button::builder()
-        .icon_name("user-trash-symbolic")
+        .icon_name("list-remove-symbolic")
         .tooltip_text(gettext("Remove"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
@@ -37,10 +37,24 @@ pub fn entry_row(
     row
 }
 
-/// The row that adds folders.
-pub fn add_row(add: impl Fn() + 'static) -> adw::ActionRow {
+/// What a row adds, which GTK chooses in separate dialogs.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Folders,
+    Files,
+}
+
+impl Kind {
+    pub const ALL: [Self; 2] = [Self::Folders, Self::Files];
+}
+
+/// The row that adds items of `kind`.
+pub fn add_row(kind: Kind, add: impl Fn() + 'static) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
-        .title(gettext("Add Folder…"))
+        .title(match kind {
+            Kind::Folders => gettext("Add Folder…"),
+            Kind::Files => gettext("Add File…"),
+        })
         .activatable(true)
         .build();
     row.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
@@ -48,30 +62,38 @@ pub fn add_row(add: impl Fn() + 'static) -> adw::ActionRow {
     row
 }
 
-/// Asks for folders to share and hands them to `chosen`.
-pub fn choose(parent: Option<gtk::Window>, chosen: impl FnOnce(Vec<PathBuf>) + 'static) {
+/// Asks for items of `kind` to share and hands them to `chosen`.
+pub fn choose(
+    kind: Kind,
+    parent: Option<gtk::Window>,
+    chosen: impl FnOnce(Vec<PathBuf>) + 'static,
+) {
     let chooser = gtk::FileDialog::builder()
-        .title(gettext("Add Folder"))
+        .title(match kind {
+            Kind::Folders => gettext("Add Folder"),
+            Kind::Files => gettext("Add File"),
+        })
         .accept_label(gettext("_Add"))
         .modal(true)
         .build();
     glib::spawn_future_local(async move {
-        if let Ok(folders) = chooser
-            .select_multiple_folders_future(parent.as_ref())
-            .await
-        {
+        let items = match kind {
+            Kind::Folders => (chooser.select_multiple_folders_future(parent.as_ref())).await,
+            Kind::Files => chooser.open_multiple_future(parent.as_ref()).await,
+        };
+        if let Ok(items) = items {
             chosen(
-                (folders.iter::<gio::File>())
-                    .filter_map(|folder| folder.ok()?.path())
+                (items.iter::<gio::File>())
+                    .filter_map(|item| item.ok()?.path())
                     .collect(),
             );
         }
     });
 }
 
-/// Shares `folders` read only, beside those shared already.
-pub fn add(entries: &mut Vec<Entry>, folders: Vec<PathBuf>) {
-    for path in folders {
+/// Shares `items` read only, beside those shared already.
+pub fn add(entries: &mut Vec<Entry>, items: Vec<PathBuf>) {
+    for path in items {
         if !entries.iter().any(|entry| entry.path == path) {
             entries.push(Entry {
                 path,

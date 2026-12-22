@@ -123,7 +123,10 @@ impl Reported {
             Event::PointerPosition(position) => {
                 state.update_desktop(|desktop| desktop.pointer_position = Some(position));
             }
-            Event::Media(player) => self.update(state, |state| state.media = player),
+            Event::Media(player) => self.update(state, |state| {
+                state.media = player;
+                state.media_at = Some(Instant::now());
+            }),
             Event::Network(network) => self.update(state, |state| {
                 if let Some(tools) = &mut state.tools {
                     tools.host_name = (!network.host_name.is_empty()).then_some(network.host_name);

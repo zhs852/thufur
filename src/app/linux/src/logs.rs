@@ -1,6 +1,6 @@
 //! The logs window: the app's records, or one machine's, oldest first, with
 //! the chosen record's whole text below them.
-use crate::{app::App, i18n::gettext, i18n::gettext_f};
+use crate::{app::App, i18n::gettext, i18n::gettext_f, shortcuts};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use serde::Deserialize;
@@ -241,6 +241,18 @@ impl Logs {
             .content(&view)
             .build();
         search_bar.set_key_capture_widget(Some(&window));
+        shortcuts::add(&window, "<Control>f", {
+            let searching = searching.clone();
+            move || searching.set_active(true)
+        });
+        shortcuts::add(&window, "<Control>w", {
+            let window = window.downgrade();
+            move || {
+                if let Some(window) = window.upgrade() {
+                    window.close();
+                }
+            }
+        });
 
         let logs = Rc::new(Self {
             app: Rc::downgrade(app),

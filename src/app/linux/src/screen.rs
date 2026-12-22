@@ -25,13 +25,37 @@ impl AsRef<[u8]> for PointerImage {
     }
 }
 
+/// A frame's picture, which reads the lease's own memory.
+pub fn texture(frame: &Arc<Frame>) -> gdk::Texture {
+    gdk::MemoryTexture::new(
+        frame.width() as i32,
+        frame.height() as i32,
+        gdk::MemoryFormat::B8g8r8x8,
+        &glib::Bytes::from_owned(FrameLease(Arc::clone(frame))),
+        frame.stride() as usize,
+    )
+    .upcast()
+}
+
 type Resized = Box<dyn Fn(i32, i32)>;
 
 struct Head {
     number: u32,
-    texture: gdk::Texture,
+    /// Its picture, or none while the guest has it off.
+    texture: Option<gdk::Texture>,
     origin: [i64; 2],
     size: [u32; 2],
+}
+
+/// Whose pointer the widget shows over the picture.
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub enum Cursor {
+    #[default]
+    Guest,
+    /// The host's own, while the pictures show the guest's.
+    Host,
+    /// None, while the console holds the pointer.
+    Hidden,
 }
 
 /// The desktop's place in the widget: where its top-left corner falls and
@@ -75,8 +99,7 @@ mod imp {
         /// The pointer the cursor shows: its sequence and whether the
         /// guest shows it.
         pub(super) pointer: Cell<Option<(u64, bool)>>,
-        /// Whether the console holds the pointer, which then shows none.
-        pub(super) held: Cell<bool>,
+        pub(super) cursor: Cell<Cursor>,
         pub(super) smooth: Cell<bool>,
         pub(super) resized: RefCell<Option<Resized>>,
     }
@@ -119,8 +142,10 @@ mod imp {
                 gsk::ScalingFilter::Nearest
             };
             for head in self.heads.borrow().iter() {
-                let place = viewport.place(head.origin, head.size);
-                snapshot.append_scaled_texture(&head.texture, filter, &place);
+                if let Some(texture) = &head.texture {
+                    let place = viewport.place(head.origin, head.size);
+                    snapshot.append_scaled_texture(texture, filter, &place);
+                }
             }
         }
     }
@@ -147,17 +172,10 @@ impl Screen {
         let heads = snapshot
             .frames
             .iter()
-            .filter(|frame| !frame.off() && frame.surface().is_some())
+            .filter(|frame| frame.surface().is_some())
             .map(|frame| Head {
                 number: frame.head(),
-                texture: gdk::MemoryTexture::new(
-                    frame.width() as i32,
-                    frame.height() as i32,
-                    gdk::MemoryFormat::B8g8r8x8,
-                    &glib::Bytes::from_owned(FrameLease(Arc::clone(frame))),
-                    frame.stride() as usize,
-                )
-                .upcast(),
+                texture: (!frame.off()).then(|| texture(frame)),
                 origin: frame.origin().map(i64::from),
                 size: [frame.width(), frame.height()],
             })
@@ -176,23 +194,24 @@ impl Screen {
         self.queue_draw();
     }
 
-    /// Hides the cursor while the console holds the pointer, after which
-    /// the guest's shows again from its next picture.
     pub fn set_smooth(&self, smooth: bool) {
         if self.imp().smooth.replace(smooth) != smooth {
             self.queue_draw();
         }
     }
 
-    pub fn set_held(&self, held: bool) {
+    /// Shows the pointer as `cursor` says; the guest's shows again from its
+    /// next picture.
+    pub fn show_cursor(&self, cursor: Cursor) {
         let imp = self.imp();
-        imp.held.set(held);
-        imp.pointer.set(None);
-        self.set_cursor_from_name(held.then_some("none"));
+        if imp.cursor.replace(cursor) != cursor {
+            imp.pointer.set(None);
+            self.set_cursor_from_name((cursor == Cursor::Hidden).then_some("none"));
+        }
     }
 
     fn point(&self, pointer: &Arc<Pointer>) {
-        if self.imp().held.get() {
+        if self.imp().cursor.get() != Cursor::Guest {
             return;
         }
         let shown = Some((pointer.sequence(), pointer.visible()));
@@ -214,6 +233,27 @@ impl Screen {
         self.set_cursor(Some(&gdk::Cursor::from_texture(&image, x, y, None)));
     }
 
+    /// The guest's heads, each with its size and whether it is off.
+    pub fn heads(&self) -> Vec<(u32, [u32; 2], bool)> {
+        (self.imp().heads.borrow().iter())
+            .map(|head| (head.number, head.size, head.texture.is_none()))
+            .collect()
+    }
+
+    /// The size of the desktop its heads make.
+    pub fn desktop(&self) -> [i64; 2] {
+        let [.., width, height] = self.imp().desktop.get();
+        [width, height]
+    }
+
+    /// Where head `number` shows in the widget.
+    pub fn place(&self, number: u32) -> Option<graphene::Rect> {
+        let viewport = self.viewport()?;
+        let heads = self.imp().heads.borrow();
+        let head = heads.iter().find(|head| head.number == number)?;
+        Some(viewport.place(head.origin, head.size))
+    }
+
     /// The guest head nearest the widget's point (`x`, `y`), with the point
     /// in that head's pixels, kept within it.
     pub fn head_position(&self, x: f64, y: f64) -> Option<(u32, u32, u32)> {
@@ -231,7 +271,7 @@ impl Screen {
         };
         let head = heads
             .iter()
-            .filter(|head| head.size[0] > 0 && head.size[1] > 0)
+            .filter(|head| head.texture.is_some() && head.size[0] > 0 && head.size[1] > 0)
             .min_by_key(distance)?;
         let within =
             |at: i64, start: i64, size: u32| (at - start).clamp(0, i64::from(size) - 1) as u32;
@@ -248,7 +288,8 @@ impl Screen {
             return false;
         };
         self.imp().heads.borrow().iter().any(|head| {
-            (0..i64::from(head.size[0])).contains(&(x - head.origin[0]))
+            head.texture.is_some()
+                && (0..i64::from(head.size[0])).contains(&(x - head.origin[0]))
                 && (0..i64::from(head.size[1])).contains(&(y - head.origin[1]))
         })
     }

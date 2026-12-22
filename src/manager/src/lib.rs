@@ -27,6 +27,11 @@ use thufur_config::firmware;
 pub use thufur_config::graphics;
 pub use thufur_desktop as desktop;
 
-pub use api::{Drag, MachineView, Request, Resources, UsbAccessory};
+pub use api::{
+    Drag, GuestApplication, GuestTrayIcon, GuestWindowIcon, MachineView, Request, Resources,
+    UsbAccessory, WindowControl,
+};
 pub use manager::{Library, Manager, Resolution, UnavailableMachine};
+/// What the guest's Tools report and take, as seamless mode shows it.
+pub use thufur_guest::protocol::message as guest;
 pub use updates::{Channels, Updates};

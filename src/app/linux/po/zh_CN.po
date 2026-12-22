@@ -400,12 +400,6 @@ msgstr "添加"
 msgid "Remove"
 msgstr "移除"
 
-msgid "Remove “{name}”?"
-msgstr "移除“{name}”？"
-
-msgid "It will be moved to the trash when you save."
-msgstr "保存后，它将被移至回收站。"
-
 msgid "_Remove"
 msgstr "移除(_R)"
 
@@ -749,9 +743,6 @@ msgstr "连接智能体"
 msgid "Paste the setup prompt into your agent to connect it."
 msgstr "将设置提示粘贴到智能体中即可完成连接。"
 
-msgid "Copied"
-msgstr "已复制"
-
 msgid "Intelligence"
 msgstr "智能"
 
@@ -769,9 +760,6 @@ msgstr "编辑(_E)…"
 
 msgid "_File Sharing"
 msgstr "文件共享(_F)"
-
-msgid "This feature isn’t supported by the virtual machine’s operating system."
-msgstr "虚拟机的操作系统不支持此功能。"
 
 msgid "Update Thufur _Tools"
 msgstr "更新 Thufur 工具(_T)"
@@ -888,3 +876,81 @@ msgstr "安装 Thufur 工具(_T)…"
 
 msgid "_Install"
 msgstr "安装(_I)"
+
+msgid "_Keyboard Shortcuts"
+msgstr "键盘快捷键(_K)"
+
+msgid "Keyboard Shortcuts"
+msgstr "键盘快捷键"
+
+msgid "Preferences"
+msgstr "首选项"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Close Window"
+msgstr "关闭窗口"
+
+msgid "Release Pointer"
+msgstr "释放指针"
+
+msgid "Virtual Machine Window"
+msgstr "虚拟机窗口"
+
+msgid "No Display"
+msgstr "没有显示器"
+
+msgid "No Signal"
+msgstr "无信号"
+
+msgid "Display Off"
+msgstr "显示器已关闭"
+
+msgid "Remove “{name}”?"
+msgstr "移除“{name}”？"
+
+msgid "It will be moved to the trash when you save."
+msgstr "保存后，它将被移至回收站。"
+
+msgid "Add File…"
+msgstr "添加文件…"
+
+msgid "Add File"
+msgstr "添加文件"
+
+msgid "Privacy Policy"
+msgstr "隐私政策"
+
+msgid "Move Up"
+msgstr "上移"
+
+msgid "Move Down"
+msgstr "下移"
+
+msgid "_Seamless Mode"
+msgstr "无缝模式(_S)"
+
+msgid "Search applications…"
+msgstr "搜索应用…"
+
+msgid "Applications"
+msgstr "应用"
+
+msgid "Now Playing"
+msgstr "正在播放"
+
+msgid "Previous Track"
+msgstr "上一首"
+
+msgid "Next Track"
+msgstr "下一首"
+
+msgid "Play"
+msgstr "播放"
+
+msgid "Pause"
+msgstr "暂停"

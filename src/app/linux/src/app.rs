@@ -48,6 +48,21 @@ button.play image { -gtk-icon-size: 32px; }
 .status-light.agent { background: @accent_bg_color; }
 .status-light.paused { background: @warning_bg_color; }
 .status-light.failed { background: @error_bg_color; }
+.artwork { border-radius: 4px; }
+box.now-playing > .artwork { border-radius: 10px; background: alpha(currentColor, 0.1); }
+menubutton.now-playing > button { padding: 6px; }
+box.now-playing { padding: 6px; }
+box.now-playing scale { padding: 6px 0; }
+scale.fixed slider { opacity: 0; }
+.notice { padding: 18px; border-radius: 12px; }
+.dark-screen { background: black; }
+.dark-screen > .notice { background: none; box-shadow: none; }
+flowbox.tiles > flowboxchild { padding: 0; }
+window.guest, popover.guest > contents { background: none; min-width: 0; min-height: 0; }
+window.guest, window.guest.csd { border-radius: 0; }
+popover.guest > contents { padding: 0; border-radius: 0; }
+window.guest.rounded, window.guest.csd.rounded, popover.guest.rounded > contents, .guest .rounded { border-radius: 4px; }
+window.guest.round, window.guest.csd.round, popover.guest.round > contents, .guest .round { border-radius: 8px; }
 toolbarview.over-picture > .top-bar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; box-shadow: 0 1px @headerbar_shade_color; }
 ";
 
@@ -69,6 +84,7 @@ pub fn run() -> ExitCode {
         application.set_accels_for_action("app.open", &["<Control>o"]);
         application.set_accels_for_action("app.quit", &["<Control>q"]);
         application.set_accels_for_action("app.preferences", &["<Control>comma"]);
+        application.set_accels_for_action("win.show-help-overlay", &["<Control>question"]);
     });
     application.connect_activate(move |application| {
         if let Some(app) = app.borrow().as_ref() {
@@ -188,6 +204,7 @@ impl App {
         let updates = app.manager.updates();
         updates.state.set(Some(signal(|app| app.state_changed())));
         updates.frames.set(Some(signal(|app| app.frames_changed())));
+        (updates.desktop).set(Some(signal(|app| app.desktops_changed())));
         application.connect_shutdown({
             let manager = Arc::clone(&app.manager);
             let weak = Rc::downgrade(&app);
@@ -197,6 +214,7 @@ impl App {
                 }
                 manager.updates().state.set(None);
                 manager.updates().frames.set(None);
+                manager.updates().desktop.set(None);
                 manager.shutdown();
             }
         });
@@ -300,7 +318,7 @@ impl App {
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             if let Err(error) = answer {
                 with(|app| {
-                    app.errors.borrow_mut().insert(id, error);
+                    app.tell(id, error);
                     app.state_changed();
                 });
             }
@@ -324,6 +342,20 @@ impl App {
     fn frames_changed(&self) {
         for console in self.consoles.borrow().values() {
             console.refresh(&self.manager);
+        }
+    }
+
+    fn desktops_changed(&self) {
+        for console in self.consoles.borrow().values() {
+            console.follow_desktop(&self.manager);
+        }
+    }
+
+    /// Shows the windows of machine `id`'s guest in windows of their own, or
+    /// the guest whole again.
+    pub fn set_seamless(&self, id: Uuid, on: bool) {
+        if let Some(console) = self.consoles.borrow().get(&id) {
+            console.set_seamless(on);
         }
     }
 
@@ -388,21 +420,35 @@ impl App {
             .unwrap_or_else(|| crate::model::status(view.state.status).to_owned())
     }
 
-    /// Changes the preferences, keeps them, and shows them in the consoles.
-    pub fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
+    /// Changes the settings and keeps them.
+    pub fn keep_settings(&self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings.borrow_mut());
         if let Err(error) = self.settings.borrow().save() {
             self.library.alert(&error);
         }
+    }
+
+    /// Changes the preferences, keeps them, and shows them in the consoles.
+    pub fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
+        self.keep_settings(change);
         for console in self.consoles.borrow().values() {
             console.follow_settings(&self.settings.borrow());
         }
     }
 
-    /// Why the machine's run or its last operation on it failed.
+    /// Why the machine's run or its last operation on it failed, or its
+    /// display.
     pub fn failure(&self, view: &MachineView) -> Option<String> {
         let id = view.machine.config.id;
-        (self.errors.borrow().get(&id).cloned()).or_else(|| view.state.error.clone())
+        (self.errors.borrow().get(&id).cloned())
+            .or_else(|| view.state.error.clone())
+            .or_else(|| view.state.display_error.clone())
+    }
+
+    /// Whether the failure is the last operation's, which the user may
+    /// dismiss.
+    pub fn dismissible(&self, id: Uuid) -> bool {
+        self.errors.borrow().contains_key(&id)
     }
 
     pub fn dismiss(&self, id: Uuid) {
@@ -566,12 +612,21 @@ impl App {
                 Ok(answer) => done(&app, answer),
                 Err(_) if cancelled => {}
                 Err(error) if operation.library() => app.library.alert(&error),
-                Err(error) => {
-                    app.errors.borrow_mut().insert(id, error);
-                }
+                Err(error) => app.tell(id, error),
             }
             app.state_changed();
         });
+    }
+
+    /// Tells why an operation on machine `id` failed: over its console, where
+    /// the user acted, or else on its page.
+    fn tell(&self, id: Uuid, error: String) {
+        match self.consoles.borrow().get(&id) {
+            Some(console) => self.library.alert_over(console.window(), &error),
+            None => {
+                self.errors.borrow_mut().insert(id, error);
+            }
+        }
     }
 
     /// The manager's answer to `request`, which some take long to give.
@@ -618,7 +673,9 @@ fn signal(action: fn(&App)) -> Box<dyn Fn() + Send + Sync> {
             return;
         }
         let pending = Arc::clone(&pending);
-        glib::MainContext::default().invoke(move || {
+        // The app's own requests bring updates too, in the middle of what
+        // made them, so this never runs at once as `invoke` may.
+        glib::MainContext::default().spawn(async move {
             pending.store(false, Ordering::Release);
             with(|app| action(app));
         });

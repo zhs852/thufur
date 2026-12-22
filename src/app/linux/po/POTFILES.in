@@ -3,8 +3,12 @@ src/actions.rs
 src/agents.rs
 src/app.rs
 src/console.rs
+src/console/agent.rs
 src/console/folders.rs
 src/console/media.rs
+src/console/notice.rs
+src/console/now_playing.rs
+src/console/seamless/launcher.rs
 src/console/sensors.rs
 src/console/tools.rs
 src/console/usb.rs
@@ -21,6 +25,7 @@ src/model.rs
 src/preferences.rs
 src/quit.rs
 src/sharing.rs
+src/shortcuts.rs
 src/usb.rs
 data/moe.zhs.thufur.desktop.in
 data/moe.zhs.thufur.metainfo.xml.in

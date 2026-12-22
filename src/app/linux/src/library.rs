@@ -5,8 +5,10 @@ use crate::{
     actions,
     app::{App, ID},
     details::{Details, package_name},
+    editor,
     i18n::gettext,
     model::{self, Key, Operation},
+    shortcuts,
 };
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -16,6 +18,7 @@ use std::{
     rc::{Rc, Weak},
 };
 use thufur_manager::{Library as Listing, MachineView, UnavailableMachine, session::Status};
+use uuid::Uuid;
 
 pub struct Library {
     pub(crate) window: adw::ApplicationWindow,
@@ -33,6 +36,21 @@ pub struct Library {
     /// the user's.
     updating: Cell<bool>,
     pub(crate) app: Weak<App>,
+}
+
+/// A machine's row being dragged, by its ID: a type of its own, which only
+/// the list takes.
+#[derive(Clone, glib::Boxed)]
+#[boxed_type(name = "ThufurMovedMachine")]
+struct Moved(Uuid);
+
+/// Keeps the chosen machine for the next time the app opens.
+fn remember(app: &App, key: &Key) {
+    if let Key::Machine(id) = *key
+        && app.settings.borrow().selected_machine != Some(id)
+    {
+        app.keep_settings(|settings| settings.selected_machine = Some(id));
+    }
 }
 
 struct Row {
@@ -82,6 +100,10 @@ impl Library {
                 tools.append(Some(gettext("_Preferences")), Some("app.preferences"));
                 tools.append(Some(gettext("_Logs")), Some("app.logs"));
                 let about = gio::Menu::new();
+                about.append(
+                    Some(gettext("_Keyboard Shortcuts")),
+                    Some("win.show-help-overlay"),
+                );
                 about.append(Some(gettext("_About Thufur")), Some("app.about"));
                 // Only sections draw a separator between them.
                 let menu = gio::Menu::new();
@@ -148,6 +170,11 @@ impl Library {
             .content(&split)
             .build();
         search_bar.set_key_capture_widget(Some(&window));
+        window.set_help_overlay(Some(&shortcuts::window()));
+        shortcuts::add(&window, "<Control>f", {
+            let searching = searching.clone();
+            move || searching.set_active(true)
+        });
         let narrow = adw::Breakpoint::new(
             adw::BreakpointCondition::parse("max-width: 600sp").expect("a valid condition"),
         );
@@ -210,14 +237,29 @@ impl Library {
             let (Ok(files), Some(app)) = (value.get::<gdk::FileList>(), app.upgrade()) else {
                 return false;
             };
-            let packages: Vec<PathBuf> = (files.files().iter())
+            let paths: Vec<PathBuf> = (files.files().iter())
                 .filter_map(|file| file.path())
-                .filter(|path| path.extension().is_some_and(|e| e == "thufur"))
                 .collect();
-            for package in &packages {
-                app.open_package(package.clone(), None);
+            let mut packages = (paths.iter())
+                .filter(|path| path.extension().is_some_and(|e| e == "thufur"))
+                .peekable();
+            if packages.peek().is_some() {
+                packages.for_each(|package| app.open_package(package.clone(), None));
+                return true;
             }
-            !packages.is_empty()
+            // An image installs a new machine, unless a dialog asks something
+            // already.
+            let image = paths.iter().find(|path| {
+                let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
+                editor::IMAGES.iter().any(|&image| extension == image)
+            });
+            if app.library.window.visible_dialog().is_some() {
+                return false;
+            }
+            if let Some(image) = image {
+                editor::set_up(&app, image.clone());
+            }
+            image.is_some()
         });
         self.window.add_controller(drop);
     }
@@ -239,8 +281,14 @@ impl Library {
         self.updating.set(true);
         let mut keys = Vec::new();
         {
+            let mut machines: Vec<&MachineView> = listing.machines.iter().collect();
+            let order = app.settings.borrow().machine_order.clone();
+            machines.sort_by_key(|view| {
+                let id = view.machine.config.id;
+                (order.iter().position(|&placed| placed == id)).unwrap_or(usize::MAX)
+            });
             let mut rows = self.rows.borrow_mut();
-            for view in &listing.machines {
+            for view in machines {
                 let key = Key::Machine(view.machine.config.id);
                 self.row(&mut rows, &key).machine(&app, view);
                 keys.push(key);
@@ -271,7 +319,9 @@ impl Library {
             .as_ref()
             .is_none_or(|key| !keys.contains(key));
         if gone {
-            self.selected.replace(keys.first().cloned());
+            let last = app.settings.borrow().selected_machine.map(Key::Machine);
+            let key = last.filter(|key| keys.contains(key));
+            self.selected.replace(key.or(keys.first().cloned()));
             if self.split.is_collapsed() {
                 self.split.set_show_content(false);
             }
@@ -287,6 +337,7 @@ impl Library {
         self.selected.replace(Some(key.clone()));
         self.split.set_show_content(true);
         if let Some(app) = self.app.upgrade() {
+            remember(&app, key);
             self.show(&app.manager.library());
         }
     }
@@ -294,7 +345,91 @@ impl Library {
     /// The user chose the item at `key` in the list.
     fn choose(&self, app: &Rc<App>, key: &Key) {
         self.selected.replace(Some(key.clone()));
+        remember(app, key);
         self.present_selected(app, &app.manager.library());
+    }
+
+    /// Moves the machine `id` to where `target` is, which makes room for it,
+    /// and keeps the order.
+    fn place(&self, app: &Rc<App>, id: Uuid, target: Uuid) {
+        let mut order = self.machines();
+        let at = |id| order.iter().position(|&machine| machine == id);
+        let (Some(from), Some(to)) = (at(id), at(target)) else {
+            return;
+        };
+        order.remove(from);
+        order.insert(to, id);
+        app.keep_settings(|settings| settings.machine_order = order);
+        self.show(&app.manager.library());
+    }
+
+    /// The machines in the order the list shows them.
+    fn machines(&self) -> Vec<Uuid> {
+        (self.rows.borrow().iter())
+            .filter_map(|row| match row.key {
+                Key::Machine(id) => Some(id),
+                Key::Package(_) => None,
+            })
+            .collect()
+    }
+
+    /// Lets the user drag the machine's row to another's place, or move it
+    /// a place up or down from the keyboard.
+    fn reorder(&self, row: &gtk::ListBoxRow, id: Uuid) {
+        let source = gtk::DragSource::builder()
+            .actions(gdk::DragAction::MOVE)
+            .content(&gdk::ContentProvider::for_value(&Moved(id).to_value()))
+            .build();
+        source.connect_drag_begin({
+            let row = row.downgrade();
+            move |source, _| {
+                source.set_icon(
+                    row.upgrade()
+                        .map(|row| gtk::WidgetPaintable::new(Some(&row)))
+                        .as_ref(),
+                    0,
+                    0,
+                );
+            }
+        });
+        row.add_controller(source);
+        let target = gtk::DropTarget::new(Moved::static_type(), gdk::DragAction::MOVE);
+        let app = self.app.clone();
+        target.connect_drop(move |_, value, _, _| {
+            let (Some(app), Ok(Moved(moved))) = (app.upgrade(), value.get()) else {
+                return false;
+            };
+            // The rows move once GTK is done with the drop on them.
+            glib::idle_add_local_once(move || {
+                app.library.place(&app, moved, id);
+            });
+            true
+        });
+        row.add_controller(target);
+        let keys = gtk::ShortcutController::new();
+        for (trigger, up) in [("<Alt>Up", true), ("<Alt>Down", false)] {
+            let (app, row) = (self.app.clone(), row.downgrade());
+            keys.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(trigger),
+                Some(gtk::CallbackAction::new(move |_, _| {
+                    let Some(app) = app.upgrade() else {
+                        return glib::Propagation::Proceed;
+                    };
+                    let machines = app.library.machines();
+                    let next = (machines.iter().position(|&machine| machine == id))
+                        .and_then(|at| if up { at.checked_sub(1) } else { Some(at + 1) })
+                        .and_then(|at| machines.get(at));
+                    if let Some(&next) = next {
+                        app.library.place(&app, id, next);
+                        if let Some(row) = row.upgrade() {
+                            row.grab_focus();
+                        }
+                    }
+                    glib::Propagation::Stop
+                })),
+            ));
+        }
+        row.add_controller(keys);
     }
 
     /// Marks the chosen item's row in the list, where the list shows
@@ -359,6 +494,9 @@ impl Library {
             None => {
                 let row = Row::new(key.clone());
                 self.context_menu(&row.row, key.clone());
+                if let Key::Machine(id) = *key {
+                    self.reorder(&row.row, id);
+                }
                 self.list.append(&row.row);
                 rows.push(row);
                 rows.len() - 1
@@ -515,6 +653,11 @@ impl Row {
             self.light.set_tooltip_text(Some(label));
         }
         self.light.set_visible(light.is_some());
+        let state = (activity.map(str::to_owned))
+            .or(light.map(|(_, label)| label))
+            .unwrap_or_else(|| model::status(status).to_owned());
+        self.row
+            .update_property(&[gtk::accessible::Property::Description(&state)]);
     }
 
     fn package(&self, package: &UnavailableMachine) {
@@ -523,5 +666,7 @@ impl Row {
         self.state.set_label(gettext("Unavailable"));
         self.spinner.set_visible(false);
         self.light.set_visible(false);
+        self.row
+            .reset_property(gtk::AccessibleProperty::Description);
     }
 }

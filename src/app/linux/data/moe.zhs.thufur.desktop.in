@@ -8,5 +8,6 @@ Exec=thufur-app
 Icon=moe.zhs.thufur
 Terminal=false
 Type=Application
-Categories=System;Emulator;
+Categories=GNOME;GTK;System;Emulator;
 StartupNotify=true
+X-GNOME-UsesNotifications=true

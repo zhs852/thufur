@@ -1,24 +1,23 @@
-//! When the console holds the pointer for the guest: while a guest program
+//! When a window holds the pointer for the guest: while a guest program
 //! holds its own, as a game does, and for a guest that reads no tablet,
 //! such as DOS, from a click inside; until Ctrl+Alt+R or the window loses
 //! focus. Held, the pointer's motion goes to the guest's mouse.
 use super::{Pointing, lock::Lock};
-use crate::screen::Screen;
 use adw::prelude::*;
 use gtk::glib;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use thufur_manager::{Request, session::State};
+use thufur_manager::Request;
 use uuid::Uuid;
 
 type Changed = Box<dyn Fn(bool)>;
 
 pub struct Hold {
     lock: Option<Lock>,
-    screen: Screen,
-    window: glib::WeakRef<adw::ApplicationWindow>,
+    surface: glib::WeakRef<gtk::Widget>,
+    window: glib::WeakRef<gtk::Window>,
     send: Rc<dyn Fn(Request)>,
     id: Uuid,
     pointing: Rc<Pointing>,
@@ -33,16 +32,16 @@ pub struct Hold {
 
 impl Hold {
     pub fn new(
-        screen: &Screen,
-        window: &adw::ApplicationWindow,
+        surface: &impl IsA<gtk::Widget>,
+        window: &impl IsA<gtk::Window>,
         send: Rc<dyn Fn(Request)>,
         id: Uuid,
         pointing: Rc<Pointing>,
     ) -> Rc<Self> {
         Rc::new(Self {
-            lock: Lock::new(&screen.display()),
-            screen: screen.clone(),
-            window: window.downgrade(),
+            lock: Lock::new(&surface.display()),
+            surface: surface.upcast_ref().downgrade(),
+            window: window.upcast_ref().downgrade(),
             send,
             id,
             pointing,
@@ -64,9 +63,9 @@ impl Hold {
         self.holding.get()
     }
 
-    pub fn follow(self: &Rc<Self>, state: &State) {
-        let absolute = state.absolute_pointer;
-        let guest_holds = state.pointer_held.is_some();
+    /// Follows whether the guest reads a tablet, and whether one of its
+    /// programs holds the pointer here.
+    pub fn follow(self: &Rc<Self>, absolute: bool, guest_holds: bool) {
         let lost = self.guest_holds.replace(guest_holds) && !guest_holds;
         if self.absolute.replace(absolute) != absolute || lost {
             self.declined.set(!absolute);
@@ -109,13 +108,13 @@ impl Hold {
         if hold == self.holding.get() || (self.pointing.buttons.get() != 0 && active) {
             return;
         }
-        let Some(lock) = &self.lock else {
+        let (Some(lock), Some(surface)) = (&self.lock, self.surface.upgrade()) else {
             return;
         };
         if hold {
             let (this, ended) = (Rc::downgrade(self), Rc::downgrade(self));
             let held = lock.hold(
-                &self.screen,
+                &surface,
                 move |dx, dy| {
                     if let Some(this) = this.upgrade() {
                         let (x, y) = this.pointing.position.get();
@@ -144,7 +143,6 @@ impl Hold {
             lock.release();
         }
         self.holding.set(hold);
-        self.screen.set_held(hold);
         (self.send)(Request::HostPointer {
             id: self.id,
             on: !hold,

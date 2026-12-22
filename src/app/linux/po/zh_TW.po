@@ -400,12 +400,6 @@ msgstr "加入"
 msgid "Remove"
 msgstr "移除"
 
-msgid "Remove “{name}”?"
-msgstr "要移除「{name}」嗎？"
-
-msgid "It will be moved to the trash when you save."
-msgstr "儲存後，它將被丟進垃圾桶。"
-
 msgid "_Remove"
 msgstr "移除(_R)"
 
@@ -749,9 +743,6 @@ msgstr "連接 AI 代理"
 msgid "Paste the setup prompt into your agent to connect it."
 msgstr "將設定提示詞貼到 AI 代理中即可完成連接。"
 
-msgid "Copied"
-msgstr "已複製"
-
 msgid "Intelligence"
 msgstr "智慧功能"
 
@@ -769,9 +760,6 @@ msgstr "編輯(_E)…"
 
 msgid "_File Sharing"
 msgstr "檔案共享(_F)"
-
-msgid "This feature isn’t supported by the virtual machine’s operating system."
-msgstr "虛擬機的作業系統不支援此功能。"
 
 msgid "Update Thufur _Tools"
 msgstr "更新 Thufur 工具(_T)"
@@ -888,3 +876,81 @@ msgstr "安裝 Thufur 工具(_T)…"
 
 msgid "_Install"
 msgstr "安裝(_I)"
+
+msgid "_Keyboard Shortcuts"
+msgstr "鍵盤快捷鍵(_K)"
+
+msgid "Keyboard Shortcuts"
+msgstr "鍵盤快捷鍵"
+
+msgid "Preferences"
+msgstr "偏好設定"
+
+msgid "Quit"
+msgstr "結束"
+
+msgid "Copy"
+msgstr "複製"
+
+msgid "Close Window"
+msgstr "關閉視窗"
+
+msgid "Release Pointer"
+msgstr "釋放指標"
+
+msgid "Virtual Machine Window"
+msgstr "虛擬機視窗"
+
+msgid "No Display"
+msgstr "沒有顯示器"
+
+msgid "No Signal"
+msgstr "沒有訊號"
+
+msgid "Display Off"
+msgstr "顯示器已關閉"
+
+msgid "Remove “{name}”?"
+msgstr "要移除「{name}」嗎？"
+
+msgid "It will be moved to the trash when you save."
+msgstr "儲存後，它將被丟進垃圾桶。"
+
+msgid "Add File…"
+msgstr "加入檔案…"
+
+msgid "Add File"
+msgstr "加入檔案"
+
+msgid "Privacy Policy"
+msgstr "隱私權政策"
+
+msgid "Move Up"
+msgstr "上移"
+
+msgid "Move Down"
+msgstr "下移"
+
+msgid "_Seamless Mode"
+msgstr "無縫模式(_S)"
+
+msgid "Search applications…"
+msgstr "搜尋應用程式…"
+
+msgid "Applications"
+msgstr "應用程式"
+
+msgid "Now Playing"
+msgstr "播放中"
+
+msgid "Previous Track"
+msgstr "上一首"
+
+msgid "Next Track"
+msgstr "下一首"
+
+msgid "Play"
+msgstr "播放"
+
+msgid "Pause"
+msgstr "暫停"

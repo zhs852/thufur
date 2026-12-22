@@ -8,7 +8,7 @@ use thufur_manager::{
         Architecture, BlackBerryDevice, Chipset, Guest, NetworkMode, NetworkModel, SoundModel,
         clipboard::Clipboard, graphics::Identity,
     },
-    session::Status,
+    session::{State, Status},
 };
 use uuid::Uuid;
 
@@ -174,6 +174,13 @@ pub fn blackberry_device(device: BlackBerryDevice) -> String {
         Keyboard1440x1440 => gettext_f("Keyboard ({size})", &size("1440 × 1440")),
         Classic720x720 => gettext_f("Classic ({size})", &size("720 × 720")),
     }
+}
+
+/// The guest's address on its network, once its Tools tell it.
+pub fn address(state: &State) -> Option<&str> {
+    let thufur = (state.tools.as_ref()).and_then(|tools| tools.addresses.first());
+    let vmware = (state.vmware_tools.as_ref()).and_then(|tools| tools.address.as_ref());
+    thufur.or(vmware).map(String::as_str)
 }
 
 /// Whether the guest's Thufur Tools are older than the app's, or, on Windows

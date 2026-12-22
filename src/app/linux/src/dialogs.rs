@@ -184,8 +184,13 @@ impl Library {
             .application_name("Thufur")
             .application_icon(ID)
             .version(env!("CARGO_PKG_VERSION"))
+            .developer_name("Akarin")
+            .copyright("© 2026 Akarin")
+            .website("https://thufur.zhs.moe")
+            .issue_url("https://github.com/zhs852/thufur/issues")
             .license_type(gtk::License::Gpl30)
             .build();
+        about.add_link(gettext("Privacy Policy"), "https://zhs.moe/privacy-policy");
         if let Some(notices) = self.app.upgrade().and_then(|app| app.notices.clone()) {
             let link = gio::File::for_path(&notices).uri().to_string();
             about.add_link(gettext("Licenses"), &link);

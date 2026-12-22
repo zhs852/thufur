@@ -1,7 +1,7 @@
 //! Files dragged from the host onto the console, which Thufur Tools carry
 //! into the guest where they are dropped.
-use crate::{app::App, screen::Screen};
-use gtk::{gdk, glib, prelude::*};
+use crate::app::App;
+use gtk::{gdk, prelude::*};
 use std::{
     cell::Cell,
     rc::{Rc, Weak},
@@ -9,15 +9,21 @@ use std::{
 use thufur_manager::{Drag, Request};
 use uuid::Uuid;
 
-/// Takes files dropped on `screen` into the guest of machine `id` while its
-/// Tools are connected.
-pub fn accept(app: &Rc<App>, id: Uuid, screen: &Screen) {
+/// Takes files dropped on `widget` into the guest of machine `id` while its
+/// Tools are connected. `position` is the guest's head and the point of it
+/// at the widget's point, if the guest can take a drop there yet.
+pub fn accept(
+    app: &Rc<App>,
+    id: Uuid,
+    widget: &impl IsA<gtk::Widget>,
+    position: impl Fn(f64, f64) -> Option<(u32, u32, u32)> + 'static,
+) {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
     target.set_preload(true);
     let state = Rc::new(State {
         app: Rc::downgrade(app),
         id,
-        screen: screen.downgrade(),
+        position: Box::new(position),
         at: Cell::new((0.0, 0.0)),
         entered: Cell::new(false),
     });
@@ -38,8 +44,9 @@ pub fn accept(app: &Rc<App>, id: Uuid, screen: &Screen) {
     });
     target.connect_motion({
         let state = Rc::clone(&state);
-        move |_, x, y| {
+        move |target, x, y| {
             state.at.set((x, y));
+            state.enter(target);
             if !state.entered.get() {
                 return gdk::DragAction::COPY;
             }
@@ -64,14 +71,16 @@ pub fn accept(app: &Rc<App>, id: Uuid, screen: &Screen) {
         state.enter(target);
         state.entered.replace(false) && state.send(Drag::Drop)
     });
-    screen.add_controller(target);
+    widget.add_controller(target);
 }
+
+type Position = dyn Fn(f64, f64) -> Option<(u32, u32, u32)>;
 
 struct State {
     app: Weak<App>,
     id: Uuid,
-    screen: glib::WeakRef<Screen>,
-    /// Where the pointer is, in the screen's points.
+    position: Box<Position>,
+    /// Where the pointer is, in the widget's points.
     at: Cell<(f64, f64)>,
     /// Whether the guest was told the files entered.
     entered: Cell<bool>,
@@ -86,7 +95,7 @@ impl State {
 
     fn position(&self) -> Option<(u32, u32, u32)> {
         let (x, y) = self.at.get();
-        self.screen.upgrade()?.head_position(x, y)
+        (self.position)(x, y)
     }
 
     /// Tells the guest of the files the drag holds, once it holds them.
