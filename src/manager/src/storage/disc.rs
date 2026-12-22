@@ -6,7 +6,7 @@
 //! behind an ISO 9660 tree with only a notice; other discs keep them in
 //! ISO 9660, whose Rock Ridge names are read where they are recorded.
 use crate::config::{Architecture, Guest};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -68,11 +68,11 @@ const KERNEL_DIRECTORIES: [&[&str]; 4] =
 const SUSE_ARCHITECTURES: [&str; 3] = ["aarch64", "x86_64", "i386"];
 /// The system a disc installs, as far as its files tell: the architectures
 /// it boots on, ARM64 first.
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct System {
     #[serde(skip_serializing_if = "Option::is_none")]
-    guest: Option<Guest>,
-    architectures: Vec<Architecture>,
+    pub guest: Option<Guest>,
+    pub architectures: Vec<Architecture>,
 }
 
 /// What the disc at `path` installs; none when it holds no tree to read.

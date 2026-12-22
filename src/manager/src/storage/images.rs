@@ -1,6 +1,6 @@
 use super::ImageSource;
 use crate::transfer::Transfer;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
@@ -98,18 +98,18 @@ fn inspect(path: &Path) -> Result<Contents, String> {
 /// the raw images of a floppy disk's size, which only their size tells from
 /// a disk, so the user says which they are. Each image has the name it takes
 /// beside the machine's own of its kind.
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct MediaSelection {
-    disks: Vec<usize>,
-    images: Vec<SelectedImage>,
-    floppies: Vec<SelectedImage>,
+    pub disks: Vec<usize>,
+    pub images: Vec<SelectedImage>,
+    pub floppies: Vec<SelectedImage>,
 }
-#[derive(Debug, PartialEq, Serialize)]
-struct SelectedImage {
-    index: usize,
-    name: String,
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SelectedImage {
+    pub index: usize,
+    pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    system: Option<super::disc::System>,
+    pub system: Option<super::disc::System>,
 }
 
 /// A name for the file at `path` that none of `names` has, which it then

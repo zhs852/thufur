@@ -2,7 +2,8 @@
 //! Now Playing are what the front end supplies, empty without, and shared
 //! folders are not watched, so the guest learns of host changes only as it
 //! reads.
-use std::{io, path::Path};
+#[cfg(not(windows))]
+use std::{fs::File, io, path::Path};
 
 pub mod pasteboard {
     use std::sync::OnceLock;
@@ -104,6 +105,18 @@ pub(crate) mod watch {
     }
 }
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::{attributes, received};
+
+#[cfg(not(windows))]
 pub(crate) fn received(_path: &Path) -> io::Result<()> {
     Ok(())
+}
+
+/// Opens a file or folder to change its attributes.
+#[cfg(not(windows))]
+pub(crate) fn attributes(path: &Path) -> io::Result<File> {
+    File::open(path)
 }

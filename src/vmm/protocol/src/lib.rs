@@ -173,6 +173,14 @@ pub enum NetworkModel {
 
 impl NetworkModel {
     pub const ALL: [Self; 3] = [Self::Vmxnet3, Self::Rtl8139, Self::Pcnet];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Vmxnet3 => "VMware VMXNET3",
+            Self::Rtl8139 => "Realtek RTL8139",
+            Self::Pcnet => "AMD PCnet",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -185,6 +193,14 @@ pub enum SoundModel {
 
 impl SoundModel {
     pub const ALL: [Self; 3] = [Self::Hda, Self::Ac97, Self::Es1371];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hda => "Intel HD Audio",
+            Self::Ac97 => "AC97",
+            Self::Es1371 => "Ensoniq AudioPCI",
+        }
+    }
 
     /// Whether the card records, from the host's sound input.
     pub fn records(self) -> bool {

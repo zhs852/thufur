@@ -162,10 +162,13 @@ impl Manager {
         fs::create_dir_all(root).map_err(|e| e.to_string())?;
         let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
         let library_lock = storage::lock(&root)?;
-        let log_root = root
-            .parent()
-            .ok_or("The library needs a parent directory.")?
-            .join("Logs/Global");
+        let log_root = match &resources.logs {
+            Some(logs) => logs.clone(),
+            None => root
+                .parent()
+                .ok_or("The library needs a parent directory.")?
+                .join("Logs/Global"),
+        };
         let logs = logs::Store::new(log_root, logs::GLOBAL_LIMIT)?;
         let links = Links::open(&root)?;
         let entries = fs::read_dir(&root)
@@ -202,7 +205,10 @@ impl Manager {
                 if let Err(error) = manager.load_machine(&path) {
                     let _ = manager.errors.record(
                         Severity::Error,
-                        &format!("Cannot open {}: {error}", path.display()),
+                        &format!(
+                            "Cannot open {}: {error}",
+                            thufur_platform::plain_path(&path).display()
+                        ),
                         None,
                     );
                     manager

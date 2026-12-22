@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, BufReader, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
     path::Path,
     process::ExitCode,
     sync::mpsc,
@@ -12,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use thufur_mcp::access::Access;
+use thufur_platform::LocalStream;
 
 /// How long the app has to open its socket after the helper opens it.
 pub const LAUNCH: Duration = Duration::from_secs(15);
@@ -88,7 +88,7 @@ fn connect(
     socket: &Path,
     access: Access,
     open_app: fn() -> Result<(), String>,
-) -> Result<UnixStream, String> {
+) -> Result<LocalStream, String> {
     if access == Access::Never {
         return Err(OFF.into());
     }
@@ -104,7 +104,7 @@ fn connect(
 /// handshake the client made before the app was reached, so the app knows
 /// the client, and the call that reached it.
 fn relay(
-    stream: UnixStream,
+    stream: LocalStream,
     handshake: Option<String>,
     call: String,
     requests: mpsc::Receiver<String>,
@@ -171,7 +171,7 @@ fn refuse(reason: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn wait(socket: &Path) -> Result<UnixStream, String> {
+fn wait(socket: &Path) -> Result<LocalStream, String> {
     let deadline = Instant::now() + LAUNCH;
     loop {
         match thufur_mcp::socket::connect(socket) {

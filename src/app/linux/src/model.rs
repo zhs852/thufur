@@ -3,12 +3,12 @@
 use crate::i18n::{gettext, gettext_f};
 use std::path::PathBuf;
 use thufur_manager::{
-    MachineView, Request,
+    Request,
     config::{
-        Architecture, BlackBerryDevice, Chipset, Guest, NetworkMode, NetworkModel, SoundModel,
-        clipboard::Clipboard, graphics::Identity,
+        Architecture, BlackBerryDevice, Guest, NetworkMode, clipboard::Clipboard,
+        graphics::Identity,
     },
-    session::{State, Status},
+    session::Status,
 };
 use uuid::Uuid;
 
@@ -124,30 +124,6 @@ pub fn network(mode: NetworkMode) -> &'static str {
     }
 }
 
-pub fn chipset(chipset: Chipset) -> &'static str {
-    match chipset {
-        Chipset::I440fx => "i440FX",
-        Chipset::Q35 => "Q35",
-        Chipset::Virt => "Thufur Virt",
-    }
-}
-
-pub fn sound_card(card: SoundModel) -> &'static str {
-    match card {
-        SoundModel::Hda => "Intel HD Audio",
-        SoundModel::Ac97 => "AC97",
-        SoundModel::Es1371 => "Ensoniq AudioPCI",
-    }
-}
-
-pub fn network_adapter(adapter: NetworkModel) -> &'static str {
-    match adapter {
-        NetworkModel::Vmxnet3 => "VMware VMXNET3",
-        NetworkModel::Rtl8139 => "Realtek RTL8139",
-        NetworkModel::Pcnet => "AMD PCnet",
-    }
-}
-
 pub fn identity(identity: Identity) -> &'static str {
     match identity {
         Identity::Automatic => gettext("Automatic"),
@@ -174,22 +150,4 @@ pub fn blackberry_device(device: BlackBerryDevice) -> String {
         Keyboard1440x1440 => gettext_f("Keyboard ({size})", &size("1440 × 1440")),
         Classic720x720 => gettext_f("Classic ({size})", &size("720 × 720")),
     }
-}
-
-/// The guest's address on its network, once its Tools tell it.
-pub fn address(state: &State) -> Option<&str> {
-    let thufur = (state.tools.as_ref()).and_then(|tools| tools.addresses.first());
-    let vmware = (state.vmware_tools.as_ref()).and_then(|tools| tools.address.as_ref());
-    thufur.or(vmware).map(String::as_str)
-}
-
-/// Whether the guest's Thufur Tools are older than the app's, or, on Windows
-/// for ARM64, run without the display driver an update installs.
-pub fn tools_need_update(view: &MachineView) -> bool {
-    let (config, state) = (&view.machine.config, &view.state);
-    state.tools_outdated
-        || (config.guest.kind == Guest::Windows
-            && config.hardware.architecture == Architecture::Aarch64
-            && state.tools.is_some()
-            && !state.native_display_active)
 }

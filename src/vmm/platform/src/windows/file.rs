@@ -1,5 +1,11 @@
 use super::{FileExt, information};
-use std::{fs::File, io, os::windows::io::AsRawHandle, path::Path, ptr};
+use std::{
+    fs::File,
+    io,
+    os::windows::io::AsRawHandle,
+    path::{Path, PathBuf},
+    ptr,
+};
 use windows_sys::Win32::{
     Foundation::ERROR_MORE_DATA,
     Storage::FileSystem::{FILE_COMPRESSION_INFO, FileCompressionInfo},
@@ -123,5 +129,18 @@ pub fn data_range(file: &File, at: u64, size: u64) -> (u64, u64) {
         (at.max(start), end)
     } else {
         (at, size)
+    }
+}
+
+/// `path` without the `\\?\` prefix that canonical paths carry, for
+/// people and for programs that do not read it, such as Explorer.
+pub fn plain_path(path: &Path) -> PathBuf {
+    let text = path.as_os_str().to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(rest),
+        },
+        None => path.to_owned(),
     }
 }

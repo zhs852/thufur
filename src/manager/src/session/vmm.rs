@@ -18,7 +18,7 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -108,7 +108,8 @@ pub(super) fn spawn(
 ) -> Result<(Child, Control), String> {
     let (input, commands) = io::pipe().map_err(|e| e.to_string())?;
     let (events, output) = io::pipe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(&resources.vmm)
+    let mut child = resources
+        .vmm_command()
         .arg("vm")
         .args(translate.then_some("--translate"))
         .current_dir(runtime)

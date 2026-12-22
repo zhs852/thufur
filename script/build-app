@@ -29,7 +29,7 @@ runtime)
         uefi-arm64-code.fd uefi-arm64-vars.fd; do
         cp ".build/firmware/$firmware" "$firmware_directory/$firmware"
     done
-    cp .build/licenses/Licenses.txt "$resources/Licenses.txt"
+    cp .build/licenses/Licenses.txt src/app/PrivacyPolicy.txt "$resources/"
     # The workspace manifest holds the app's version for every platform.
     version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
     plutil -replace CFBundleShortVersionString -string "$version" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"

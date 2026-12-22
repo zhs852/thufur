@@ -14,6 +14,7 @@ pub(crate) mod watch;
 
 use std::{
     ffi::{CString, c_char, c_int, c_void},
+    fs::File,
     io,
     os::unix::ffi::OsStrExt,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -37,6 +38,11 @@ unsafe extern "C" {
         position: u32,
         options: c_int,
     ) -> c_int;
+}
+
+/// Opens a file or folder to change its attributes.
+pub(crate) fn attributes(path: &Path) -> io::Result<File> {
+    File::open(path)
 }
 
 /// Marks a file or folder that arrived from a guest with macOS's

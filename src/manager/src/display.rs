@@ -55,8 +55,8 @@ impl Preview {
         }
     }
 
-    /// Writes the picture as an opaque PNG, which every host's toolkit reads.
-    pub fn write_png(&self, path: &Path) -> Result<(), String> {
+    /// The picture as an opaque PNG, which every host's toolkit reads.
+    pub fn png(&self) -> Result<Vec<u8>, String> {
         let rgb = thufur_vmm_protocol::png::rgb_from_bgra(
             &self.pixels,
             self.width,
@@ -70,6 +70,11 @@ impl Preview {
         (encoder.write_header())
             .and_then(|mut writer| writer.write_image_data(&rgb).and_then(|()| writer.finish()))
             .map_err(|e| e.to_string())?;
+        Ok(png)
+    }
+
+    pub fn write_png(&self, path: &Path) -> Result<(), String> {
+        let png = self.png()?;
         let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
         file.write_all(&png).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())

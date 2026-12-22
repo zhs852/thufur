@@ -1,0 +1,801 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="AccessAlways" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="AccessNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="AccessWhileOpen" xml:space="preserve">
+    <value>While {app} is open</value>
+  </data>
+  <data name="AccountName" xml:space="preserve">
+    <value>Account name</value>
+  </data>
+  <data name="AccountNameRule" xml:space="preserve">
+    <value>Use an account name of 1–20 characters without " / \ [ ] : ; | = , + * ? &lt; &gt; @, other than Administrator or Guest.</value>
+  </data>
+  <data name="AdapterIdentity" xml:space="preserve">
+    <value>Adapter identity</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="AddPort" xml:space="preserve">
+    <value>Add port</value>
+  </data>
+  <data name="Agent" xml:space="preserve">
+    <value>Agent</value>
+  </data>
+  <data name="AgentName" xml:space="preserve">
+    <value>“{name}”</value>
+  </data>
+  <data name="AllFiles" xml:space="preserve">
+    <value>All files</value>
+  </data>
+  <data name="AllowCommands" xml:space="preserve">
+    <value>Allow commands</value>
+  </data>
+  <data name="AllowCommandsDescription" xml:space="preserve">
+    <value>Lets the command line and agents connected to {app} run programs in the virtual machine as its signed-in user.</value>
+  </data>
+  <data name="AllowExternalAgents" xml:space="preserve">
+    <value>Allow external agents</value>
+  </data>
+  <data name="AllowExternalAgentsDescription" xml:space="preserve">
+    <value>Control whether external agents can use {app} through MCP.</value>
+  </data>
+  <data name="Altitude" xml:space="preserve">
+    <value>Altitude</value>
+  </data>
+  <data name="AmbientLight" xml:space="preserve">
+    <value>Ambient light</value>
+  </data>
+  <data name="AppFolderUnknown" xml:space="preserve">
+    <value>The app’s folder can’t be found.</value>
+  </data>
+  <data name="AppName" xml:space="preserve">
+    <value>Thufur</value>
+  </data>
+  <data name="Architecture" xml:space="preserve">
+    <value>Architecture</value>
+  </data>
+  <data name="Audio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="AutoResize" xml:space="preserve">
+    <value>Automatically adjust resolution</value>
+  </data>
+  <data name="Author" xml:space="preserve">
+    <value>Author</value>
+  </data>
+  <data name="Automatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="AutomaticSetup" xml:space="preserve">
+    <value>Automatic setup</value>
+  </data>
+  <data name="AutomaticSetupDescription" xml:space="preserve">
+    <value>Creates a local account during installation, with no network connection or online account needed. Not available for older versions of Windows.</value>
+  </data>
+  <data name="AutomaticSetupUnavailable" xml:space="preserve">
+    <value>Available when installing on a new hard drive.</value>
+  </data>
+  <data name="Automation" xml:space="preserve">
+    <value>Automation</value>
+  </data>
+  <data name="BootOrder" xml:space="preserve">
+    <value>Boot order</value>
+  </data>
+  <data name="BootOrderDescription" xml:space="preserve">
+    <value>The virtual machine starts from the first of these it can.</value>
+  </data>
+  <data name="ButtonKeepBoth" xml:space="preserve">
+    <value>Keep both</value>
+  </data>
+  <data name="ButtonReplace" xml:space="preserve">
+    <value>Replace</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="ChangeSize" xml:space="preserve">
+    <value>Change size</value>
+  </data>
+  <data name="Chipset" xml:space="preserve">
+    <value>Chipset</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="ClearLogsMessage" xml:space="preserve">
+    <value>The records can’t be recovered.</value>
+  </data>
+  <data name="ClearLogsTitle" xml:space="preserve">
+    <value>Clear the logs?</value>
+  </data>
+  <data name="Clipboard" xml:space="preserve">
+    <value>Clipboard</value>
+  </data>
+  <data name="ClipboardBoth" xml:space="preserve">
+    <value>Both directions</value>
+  </data>
+  <data name="ClipboardDescription" xml:space="preserve">
+    <value>Copied content crosses only while the virtual machine’s window is active.</value>
+  </data>
+  <data name="ClipboardOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ClipboardToGuest" xml:space="preserve">
+    <value>This PC to virtual machine</value>
+  </data>
+  <data name="ClipboardToHost" xml:space="preserve">
+    <value>Virtual machine to this PC</value>
+  </data>
+  <data name="CommandConnect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="CommandDelete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="CommandDeleteSavedState" xml:space="preserve">
+    <value>Delete saved state</value>
+  </data>
+  <data name="CommandDuplicate" xml:space="preserve">
+    <value>Duplicate</value>
+  </data>
+  <data name="CommandMove" xml:space="preserve">
+    <value>Move to</value>
+  </data>
+  <data name="CommandMoveToLibrary" xml:space="preserve">
+    <value>Move to library</value>
+  </data>
+  <data name="CommandNew" xml:space="preserve">
+    <value>New</value>
+  </data>
+  <data name="CommandOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="CommandPause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="CommandRemove" xml:space="preserve">
+    <value>Remove from list</value>
+  </data>
+  <data name="CommandReset" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="CommandResume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="CommandSave" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="CommandShowLocation" xml:space="preserve">
+    <value>Open file location</value>
+  </data>
+  <data name="CommandShowLogs" xml:space="preserve">
+    <value>Show logs</value>
+  </data>
+  <data name="CommandShutDown" xml:space="preserve">
+    <value>Shut down</value>
+  </data>
+  <data name="CommandStart" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="CommandTryAgain" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="CommandTurnOff" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="ConfirmDelete" xml:space="preserve">
+    <value>The virtual machine and its disks will be moved to the Recycle Bin.</value>
+  </data>
+  <data name="ConfirmDeleteSavedState" xml:space="preserve">
+    <value>The virtual machine will start from off, and any unsaved data in it will be lost.</value>
+  </data>
+  <data name="ConfirmDeleteSavedStateTitle" xml:space="preserve">
+    <value>Delete the saved state?</value>
+  </data>
+  <data name="ConfirmDeleteTitle" xml:space="preserve">
+    <value>Delete “{name}”?</value>
+  </data>
+  <data name="ConfirmRemove" xml:space="preserve">
+    <value>It will be moved to the Recycle Bin when you save.</value>
+  </data>
+  <data name="ConfirmRemoveTitle" xml:space="preserve">
+    <value>Remove “{name}”?</value>
+  </data>
+  <data name="ConfirmReset" xml:space="preserve">
+    <value>If you reset the virtual machine, any unsaved data in it will be lost.</value>
+  </data>
+  <data name="ConfirmResetTitle" xml:space="preserve">
+    <value>Reset the virtual machine?</value>
+  </data>
+  <data name="ConfirmShutDown" xml:space="preserve">
+    <value>The operating system in the virtual machine will be asked to shut down. Programs in it might lose unsaved data.</value>
+  </data>
+  <data name="ConfirmShutDownTitle" xml:space="preserve">
+    <value>Shut down the virtual machine?</value>
+  </data>
+  <data name="ConfirmTurnOff" xml:space="preserve">
+    <value>Turning off the virtual machine is like unplugging its power. Any unsaved data in it will be lost.</value>
+  </data>
+  <data name="ConfirmTurnOffTitle" xml:space="preserve">
+    <value>Turn off the virtual machine?</value>
+  </data>
+  <data name="ConflictMessage" xml:space="preserve">
+    <value>If you moved the virtual machine here, replace the unavailable one. If this is a copy, keep both. The copy gets an identity of its own.</value>
+  </data>
+  <data name="ConflictTitle" xml:space="preserve">
+    <value>“{name}” matches an unavailable virtual machine</value>
+  </data>
+  <data name="ConnectAgent" xml:space="preserve">
+    <value>Connect an agent</value>
+  </data>
+  <data name="ConnectAgentDescription" xml:space="preserve">
+    <value>Paste the setup prompt into your agent to connect it.</value>
+  </data>
+  <data name="ConnectedAgents" xml:space="preserve">
+    <value>Connected agents</value>
+  </data>
+  <data name="ConsoleMachineGone" xml:space="preserve">
+    <value>This virtual machine was deleted or can’t be found.</value>
+  </data>
+  <data name="ConsoleOff" xml:space="preserve">
+    <value>The virtual machine “{name}” is turned off. To start it, select Start.</value>
+  </data>
+  <data name="ConsolePaused" xml:space="preserve">
+    <value>The virtual machine “{name}” is paused. To continue, select Resume.</value>
+  </data>
+  <data name="ConsoleSaved" xml:space="preserve">
+    <value>The virtual machine “{name}” is saved. To continue from where it was saved, select Start.</value>
+  </data>
+  <data name="ConsoleTitle" xml:space="preserve">
+    <value>{name} - {app}</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="CopyName" xml:space="preserve">
+    <value>{name} (copy)</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="CreateFailed" xml:space="preserve">
+    <value>Can’t create the virtual machine</value>
+  </data>
+  <data name="CustomSetup" xml:space="preserve">
+    <value>Custom setup</value>
+  </data>
+  <data name="CustomSetupDescription" xml:space="preserve">
+    <value>Choose the hardware, storage, and devices yourself.</value>
+  </data>
+  <data name="DataFolderUnknown" xml:space="preserve">
+    <value>Your user folder or the folder for app data can’t be found.</value>
+  </data>
+  <data name="DeviceAllTouch" xml:space="preserve">
+    <value>All-Touch ({size})</value>
+  </data>
+  <data name="DeviceClassic" xml:space="preserve">
+    <value>Classic ({size})</value>
+  </data>
+  <data name="DeviceKeyboard" xml:space="preserve">
+    <value>Keyboard ({size})</value>
+  </data>
+  <data name="DeviceType" xml:space="preserve">
+    <value>Device type</value>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="DiskImages" xml:space="preserve">
+    <value>Disk and disc images</value>
+  </data>
+  <data name="DiskLimit" xml:space="preserve">
+    <value>This chipset supports up to {count} hard drives.</value>
+  </data>
+  <data name="DiskSizeGigabytes" xml:space="preserve">
+    <value>Hard drive size (GB)</value>
+  </data>
+  <data name="DiskValue" xml:space="preserve">
+    <value>Hard drive ({size})</value>
+  </data>
+  <data name="Display" xml:space="preserve">
+    <value>Display</value>
+  </data>
+  <data name="DisplayAdapter" xml:space="preserve">
+    <value>Display adapter</value>
+  </data>
+  <data name="DisplayAdapterDescription" xml:space="preserve">
+    <value>When turned off, the virtual machine won’t have a display.</value>
+  </data>
+  <data name="DisplayOff" xml:space="preserve">
+    <value>Display off</value>
+  </data>
+  <data name="EditPort" xml:space="preserve">
+    <value>Edit port</value>
+  </data>
+  <data name="EjectName" xml:space="preserve">
+    <value>Eject {name}</value>
+  </data>
+  <data name="EmulatedArchitecture" xml:space="preserve">
+    <value>This virtual machine’s architecture differs from this PC’s, so it is emulated and runs more slowly.</value>
+  </data>
+  <data name="ErrorTitle" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="ExistingVirtualMachine" xml:space="preserve">
+    <value>Existing virtual machine</value>
+  </data>
+  <data name="ExitFullScreen" xml:space="preserve">
+    <value>Exit full screen</value>
+  </data>
+  <data name="ExitMessage" xml:space="preserve">
+    <value>Save or shut down the running virtual machines before {app} exits.</value>
+  </data>
+  <data name="ExitSave" xml:space="preserve">
+    <value>Save and exit</value>
+  </data>
+  <data name="ExitSeamlessMode" xml:space="preserve">
+    <value>Exit seamless mode</value>
+  </data>
+  <data name="ExitShutDown" xml:space="preserve">
+    <value>Shut down and exit</value>
+  </data>
+  <data name="ExitTitle" xml:space="preserve">
+    <value>Exit {app}?</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="ExportLogs" xml:space="preserve">
+    <value>Export logs</value>
+  </data>
+  <data name="FaceDetected" xml:space="preserve">
+    <value>Face detected</value>
+  </data>
+  <data name="FactComputerName" xml:space="preserve">
+    <value>Computer name</value>
+  </data>
+  <data name="FactDisk" xml:space="preserve">
+    <value>Hard drive</value>
+  </data>
+  <data name="FactDvdDrive" xml:space="preserve">
+    <value>DVD drive</value>
+  </data>
+  <data name="FactFloppyDrive" xml:space="preserve">
+    <value>Diskette drive</value>
+  </data>
+  <data name="FactIpAddress" xml:space="preserve">
+    <value>IP address</value>
+  </data>
+  <data name="FactLocation" xml:space="preserve">
+    <value>Location</value>
+  </data>
+  <data name="FactMemory" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="FactNetwork" xml:space="preserve">
+    <value>Network</value>
+  </data>
+  <data name="FactOperatingSystem" xml:space="preserve">
+    <value>Operating system</value>
+  </data>
+  <data name="FactProcessors" xml:space="preserve">
+    <value>Processors</value>
+  </data>
+  <data name="FactProcessorsValue" xml:space="preserve">
+    <value>{count} ({architecture})</value>
+  </data>
+  <data name="FactTools" xml:space="preserve">
+    <value>Tools</value>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="FileSharing" xml:space="preserve">
+    <value>File sharing</value>
+  </data>
+  <data name="FileSharingDescription" xml:space="preserve">
+    <value>The items you choose appear in the {app} folder in the virtual machine.</value>
+  </data>
+  <data name="FirmwareMissing" xml:space="preserve">
+    <value>The app’s firmware is missing. Reinstall {app}.</value>
+  </data>
+  <data name="FloppyDisk" xml:space="preserve">
+    <value>Floppy disk</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="FullScreen" xml:space="preserve">
+    <value>Full screen</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="GraphicsMemory" xml:space="preserve">
+    <value>Graphics memory</value>
+  </data>
+  <data name="GuestOther" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="GuestPort" xml:space="preserve">
+    <value>Virtual machine port</value>
+  </data>
+  <data name="Hardware" xml:space="preserve">
+    <value>Hardware</value>
+  </data>
+  <data name="HostPort" xml:space="preserve">
+    <value>Port on this PC</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="ImportFloppy" xml:space="preserve">
+    <value>Its size is that of a floppy disk, so it may be either.</value>
+  </data>
+  <data name="ImportFloppyTitle" xml:space="preserve">
+    <value>Import “{name}” as a floppy disk or as a hard drive?</value>
+  </data>
+  <data name="ImportedFrom" xml:space="preserve">
+    <value>Imported from “{name}”</value>
+  </data>
+  <data name="InHolster" xml:space="preserve">
+    <value>In holster</value>
+  </data>
+  <data name="InsertDisc" xml:space="preserve">
+    <value>Insert disc image</value>
+  </data>
+  <data name="InsertFloppy" xml:space="preserve">
+    <value>Insert floppy image</value>
+  </data>
+  <data name="Install" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="InstallTools" xml:space="preserve">
+    <value>Install {app} Tools</value>
+  </data>
+  <data name="InstallToolsText" xml:space="preserve">
+    <value>{app} Tools work in Windows 8.1 or later and in Linux.</value>
+  </data>
+  <data name="InstallToolsTitle" xml:space="preserve">
+    <value>Install {app} Tools?</value>
+  </data>
+  <data name="InstallationImages" xml:space="preserve">
+    <value>Installation images</value>
+  </data>
+  <data name="Integration" xml:space="preserve">
+    <value>Integration</value>
+  </data>
+  <data name="IntegrationDescription" xml:space="preserve">
+    <value>Requires {app} Tools or compatible tools in the virtual machine.</value>
+  </data>
+  <data name="KeyBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="KeyHome" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="KeyMenu" xml:space="preserve">
+    <value>Menu</value>
+  </data>
+  <data name="Licenses" xml:space="preserve">
+    <value>Licenses</value>
+  </data>
+  <data name="Logs" xml:space="preserve">
+    <value>Logs</value>
+  </data>
+  <data name="MemoryMegabytes" xml:space="preserve">
+    <value>Memory (MB)</value>
+  </data>
+  <data name="Microphone" xml:space="preserve">
+    <value>Microphone</value>
+  </data>
+  <data name="MicrophoneDescription" xml:space="preserve">
+    <value>The microphone turns on only while the virtual machine records.</value>
+  </data>
+  <data name="ModelContextProtocol" xml:space="preserve">
+    <value>Model Context Protocol</value>
+  </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>More options</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="MoveTitle" xml:space="preserve">
+    <value>Select where to move the virtual machine</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="NetworkAdapter" xml:space="preserve">
+    <value>Network adapter</value>
+  </data>
+  <data name="NetworkBridged" xml:space="preserve">
+    <value>Bridged</value>
+  </data>
+  <data name="NetworkBridgedDescription" xml:space="preserve">
+    <value>The virtual machine joins this PC’s network as a separate device.</value>
+  </data>
+  <data name="NetworkInterface" xml:space="preserve">
+    <value>Network interface</value>
+  </data>
+  <data name="NetworkMode" xml:space="preserve">
+    <value>Network mode</value>
+  </data>
+  <data name="NewDisk" xml:space="preserve">
+    <value>New hard drive</value>
+  </data>
+  <data name="NewDiskValue" xml:space="preserve">
+    <value>New hard drive ({size})</value>
+  </data>
+  <data name="NewVirtualMachine" xml:space="preserve">
+    <value>New virtual machine</value>
+  </data>
+  <data name="NextTrack" xml:space="preserve">
+    <value>Next track</value>
+  </data>
+  <data name="NoDisplay" xml:space="preserve">
+    <value>No display</value>
+  </data>
+  <data name="NoLogs" xml:space="preserve">
+    <value>No logs</value>
+  </data>
+  <data name="NoResults" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="NoSelection" xml:space="preserve">
+    <value>Select a record to see all of it</value>
+  </data>
+  <data name="NoSignal" xml:space="preserve">
+    <value>No signal</value>
+  </data>
+  <data name="NoUsbDevices" xml:space="preserve">
+    <value>No USB devices</value>
+  </data>
+  <data name="NowPlaying" xml:space="preserve">
+    <value>Now playing</value>
+  </data>
+  <data name="ObjectNearby" xml:space="preserve">
+    <value>Object nearby</value>
+  </data>
+  <data name="Ok" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="OpenDescription" xml:space="preserve">
+    <value>Add an existing virtual machine from where it is, without copying it.</value>
+  </data>
+  <data name="OpenTitle" xml:space="preserve">
+    <value>Open virtual machine</value>
+  </data>
+  <data name="Password" xml:space="preserve">
+    <value>Password (optional)</value>
+  </data>
+  <data name="Pitch" xml:space="preserve">
+    <value>Pitch</value>
+  </data>
+  <data name="Play" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="PlayPause" xml:space="preserve">
+    <value>Play/Pause</value>
+  </data>
+  <data name="PortMapping" xml:space="preserve">
+    <value>{host} → {guest}</value>
+  </data>
+  <data name="PortValue" xml:space="preserve">
+    <value>Virtual machine port {port}</value>
+  </data>
+  <data name="Ports" xml:space="preserve">
+    <value>Ports</value>
+  </data>
+  <data name="PortsDescription" xml:space="preserve">
+    <value>Connections to these ports of this PC reach the virtual machine.</value>
+  </data>
+  <data name="Power" xml:space="preserve">
+    <value>Power</value>
+  </data>
+  <data name="Pressure" xml:space="preserve">
+    <value>Pressure</value>
+  </data>
+  <data name="PreviousTrack" xml:space="preserve">
+    <value>Previous track</value>
+  </data>
+  <data name="PrivacyPolicy" xml:space="preserve">
+    <value>Privacy policy</value>
+  </data>
+  <data name="Protocol" xml:space="preserve">
+    <value>Protocol</value>
+  </data>
+  <data name="QuickSetup" xml:space="preserve">
+    <value>Quick setup</value>
+  </data>
+  <data name="QuickSetupDescription" xml:space="preserve">
+    <value>Choose an installation image, and {app} does the rest.</value>
+  </data>
+  <data name="ReadOnly" xml:space="preserve">
+    <value>Read only</value>
+  </data>
+  <data name="ReadWrite" xml:space="preserve">
+    <value>Read and write</value>
+  </data>
+  <data name="ReleasePointerHint" xml:space="preserve">
+    <value>Press Ctrl+Alt+R to release the pointer</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="RepeatCount" xml:space="preserve">
+    <value>{count} times</value>
+  </data>
+  <data name="ResetSensors" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Roll" xml:space="preserve">
+    <value>Roll</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SaveFailed" xml:space="preserve">
+    <value>Can’t save the settings</value>
+  </data>
+  <data name="SeamlessMode" xml:space="preserve">
+    <value>Seamless mode</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="SearchLogs" xml:space="preserve">
+    <value>Search logs</value>
+  </data>
+  <data name="SecureBoot" xml:space="preserve">
+    <value>Secure Boot</value>
+  </data>
+  <data name="Security" xml:space="preserve">
+    <value>Security</value>
+  </data>
+  <data name="Session" xml:space="preserve">
+    <value>Session</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Simulate" xml:space="preserve">
+    <value>Simulate</value>
+  </data>
+  <data name="SizeGigabytes" xml:space="preserve">
+    <value>{size} GB</value>
+  </data>
+  <data name="SizeInGigabytes" xml:space="preserve">
+    <value>Size (GB)</value>
+  </data>
+  <data name="SizeMegabytes" xml:space="preserve">
+    <value>{size} MB</value>
+  </data>
+  <data name="SoundCard" xml:space="preserve">
+    <value>Sound card</value>
+  </data>
+  <data name="StartFailed" xml:space="preserve">
+    <value>{app} can’t start</value>
+  </data>
+  <data name="StartedInBackground" xml:space="preserve">
+    <value>{agent} started this virtual machine in the background.</value>
+  </data>
+  <data name="StatusCopying" xml:space="preserve">
+    <value>Copying…</value>
+  </data>
+  <data name="StatusCreating" xml:space="preserve">
+    <value>Creating…</value>
+  </data>
+  <data name="StatusDeleting" xml:space="preserve">
+    <value>Deleting…</value>
+  </data>
+  <data name="StatusMoving" xml:space="preserve">
+    <value>Moving…</value>
+  </data>
+  <data name="StatusOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="StatusPaused" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="StatusPausing" xml:space="preserve">
+    <value>Pausing…</value>
+  </data>
+  <data name="StatusResuming" xml:space="preserve">
+    <value>Resuming…</value>
+  </data>
+  <data name="StatusRunning" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="StatusSaved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="StatusSaving" xml:space="preserve">
+    <value>Saving…</value>
+  </data>
+  <data name="StatusShuttingDown" xml:space="preserve">
+    <value>Shutting down…</value>
+  </data>
+  <data name="StatusStarting" xml:space="preserve">
+    <value>Starting…</value>
+  </data>
+  <data name="Storage" xml:space="preserve">
+    <value>Storage</value>
+  </data>
+  <data name="Temperature" xml:space="preserve">
+    <value>Temperature</value>
+  </data>
+  <data name="ToolsOutdated" xml:space="preserve">
+    <value>{app} Tools need to be updated</value>
+  </data>
+  <data name="Unavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="UpdateTools" xml:space="preserve">
+    <value>Update {app} Tools</value>
+  </data>
+  <data name="UsbDevice" xml:space="preserve">
+    <value>USB device {vendor}:{product}</value>
+  </data>
+  <data name="UsbDevices" xml:space="preserve">
+    <value>USB devices</value>
+  </data>
+  <data name="UsbDevicesHint" xml:space="preserve">
+    <value>Virtual machines can use devices that have the WinUSB driver.</value>
+  </data>
+  <data name="UseCustomSetup" xml:space="preserve">
+    <value>Use custom setup to create a virtual machine for this operating system.</value>
+  </data>
+  <data name="UsePhysicalResolution" xml:space="preserve">
+    <value>Use physical resolution</value>
+  </data>
+  <data name="UsePhysicalResolutionDescription" xml:space="preserve">
+    <value>Give virtual machines the display’s pixels rather than its scaled size.</value>
+  </data>
+  <data name="UsedBy" xml:space="preserve">
+    <value>Used by {agent}</value>
+  </data>
+  <data name="UsedSpace" xml:space="preserve">
+    <value>{size} used</value>
+  </data>
+  <data name="VersionValue" xml:space="preserve">
+    <value>Version {version}</value>
+  </data>
+  <data name="VolumeDown" xml:space="preserve">
+    <value>Volume down</value>
+  </data>
+  <data name="VolumeUp" xml:space="preserve">
+    <value>Volume up</value>
+  </data>
+  <data name="Website" xml:space="preserve">
+    <value>Website</value>
+  </data>
+  <data name="Yaw" xml:space="preserve">
+    <value>Yaw</value>
+  </data>
+</root>

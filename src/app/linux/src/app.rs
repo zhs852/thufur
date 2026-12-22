@@ -716,6 +716,7 @@ fn resources() -> Result<Resources, String> {
         backend: PathBuf::new(),
         tools: tools.as_deref().map(canonical).transpose()?,
         trash: true,
+        logs: None,
     })
 }
 

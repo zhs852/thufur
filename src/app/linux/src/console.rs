@@ -748,7 +748,7 @@ fn view_menu(seamless: bool) -> gio::Menu {
 /// What the console's title says under the machine's name, as on macOS:
 /// that the Tools need an update, else the agent using the machine.
 fn subtitle(app: &App, view: &MachineView) -> String {
-    if view.state.status == Status::Running && crate::model::tools_need_update(view) {
+    if view.state.status == Status::Running && view.tools_need_update() {
         return gettext("Thufur Tools need to be updated").to_owned();
     }
     app.agent_usage(view.machine.config.id).unwrap_or_default()

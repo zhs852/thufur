@@ -1,5 +1,5 @@
 Thufur does not collect any data.
 
-• Virtual machines, their files and their logs stay on this Mac.
-• Agent features run on this Mac and send nothing off it.
+• Virtual machines, their files and their logs stay on this device.
+• Agent features run on this device and send nothing off it.
 • Thufur makes no network requests of its own. A virtual machine’s network traffic is up to the virtual machine.

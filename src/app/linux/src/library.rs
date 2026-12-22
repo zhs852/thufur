@@ -17,7 +17,9 @@ use std::{
     path::PathBuf,
     rc::{Rc, Weak},
 };
-use thufur_manager::{Library as Listing, MachineView, UnavailableMachine, session::Status};
+use thufur_manager::{
+    Library as Listing, MachineView, UnavailableMachine, draft::INSTALLERS, session::Status,
+};
 use uuid::Uuid;
 
 pub struct Library {
@@ -251,7 +253,7 @@ impl Library {
             // already.
             let image = paths.iter().find(|path| {
                 let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
-                editor::IMAGES.iter().any(|&image| extension == image)
+                INSTALLERS.iter().any(|&image| extension == image)
             });
             if app.library.window.visible_dialog().is_some() {
                 return false;

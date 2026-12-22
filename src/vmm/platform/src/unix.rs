@@ -10,6 +10,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Canonical paths are as people write them here.
+pub fn plain_path(path: &Path) -> PathBuf {
+    path.to_owned()
+}
+
 pub fn socket_directory() -> io::Result<PathBuf> {
     Ok(std::env::temp_dir())
 }

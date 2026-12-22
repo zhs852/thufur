@@ -78,6 +78,11 @@ pub fn hidden(name: &str, tag: &str) -> String {
     format!(".{}{suffix}", &name[..end])
 }
 
+/// Whether this host keeps files under the names in `path` as they are.
+pub fn representable(path: &str) -> bool {
+    !cfg!(windows) || path.split('/').all(thufur_platform::valid_name)
+}
+
 fn millis(time: SystemTime) -> Option<u64> {
     let since = time.duration_since(UNIX_EPOCH).ok()?;
     Some(since.as_millis() as u64)
@@ -130,9 +135,7 @@ impl Server {
     /// The item a path starts with and the host path it names, with no
     /// link anywhere below the item.
     pub(crate) fn resolve(&self, path: &str) -> Result<(&Item, PathBuf), FolderAnswer> {
-        if !tree::relative(path)
-            || cfg!(windows) && !path.split('/').all(thufur_platform::valid_name)
-        {
+        if !tree::relative(path) || !representable(path) {
             return Err(FolderAnswer::NotFound);
         }
         let mut components = path.split('/');

@@ -65,6 +65,19 @@ fn wide(p: &Path) -> io::Result<Vec<u16>> {
     Ok(name)
 }
 
+/// The family name of the MSIX package this process runs from.
+pub fn package_family() -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::ERROR_SUCCESS,
+        Storage::Packaging::Appx::{GetCurrentPackageFamilyName, PACKAGE_FAMILY_NAME_MAX_LENGTH},
+    };
+    let mut name = [0; PACKAGE_FAMILY_NAME_MAX_LENGTH as usize + 1];
+    let mut length = name.len() as u32;
+    // SAFETY: The buffer is of the length given.
+    let answer = unsafe { GetCurrentPackageFamilyName(&mut length, name.as_mut_ptr()) };
+    (answer == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
+}
+
 pub fn socket_directory() -> io::Result<PathBuf> {
     // Winsock counts UTF-8 bytes, including the separator and trailing NUL.
     const LIMIT: usize = 108 - 2 - "thufur-vmport-4294967295.sock".len();

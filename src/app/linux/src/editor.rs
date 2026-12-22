@@ -7,25 +7,27 @@ mod storage;
 
 use crate::{
     app::App,
-    draft::{Account, Draft, PASSWORD_LIMIT, Presets},
     i18n::gettext,
     model::{self, Key},
 };
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
+    sync::Arc,
     time::Duration,
 };
 use thufur_manager::{
     Request,
     config::{Architecture, Config, Firmware, Guest, graphics},
+    draft::{Account, Draft, GUESTS, Preset, Presets, Quick},
+    storage::setup::{valid_account, valid_password},
     transfer::CANCELLED,
 };
 use uuid::Uuid;
 
-pub use quick::{IMAGES, new_machine, set_up};
+pub use quick::{new_machine, set_up};
 
 const GENERAL: usize = 0;
 const HARDWARE: usize = 1;
@@ -39,7 +41,7 @@ pub struct Editor {
     presets: Presets,
     draft: RefCell<Draft>,
     /// Quick Setup's choices, which make the draft anew.
-    quick: RefCell<Option<quick::Quick>>,
+    quick: RefCell<Option<Quick>>,
     pages: Vec<adw::PreferencesPage>,
     sections: Option<Sections>,
     groups: RefCell<Vec<(adw::PreferencesPage, adw::PreferencesGroup)>>,
@@ -75,11 +77,15 @@ impl Editor {
     /// Loads the presets, then opens what `make` makes of them.
     fn load(
         app: &Rc<App>,
-        make: impl FnOnce(Presets) -> (Draft, Presets, Option<quick::Quick>) + 'static,
+        make: impl FnOnce(Presets) -> (Draft, Presets, Option<Quick>) + 'static,
     ) {
         let app = Rc::clone(app);
         glib::spawn_future_local(async move {
-            match Presets::load(&app).await {
+            let manager = Arc::clone(&app.manager);
+            let loaded = gio::spawn_blocking(move || Presets::load(&manager))
+                .await
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            match loaded {
                 Ok(presets) => {
                     let (draft, presets, quick) = make(presets);
                     Self::present(&app, draft, presets, quick);
@@ -89,7 +95,8 @@ impl Editor {
         });
     }
 
-    fn present(app: &Rc<App>, draft: Draft, presets: Presets, quick: Option<quick::Quick>) {
+    fn present(app: &Rc<App>, mut draft: Draft, presets: Presets, quick: Option<Quick>) {
+        draft.account = Account::new(glib::user_name().to_string_lossy().into_owned());
         let creating = draft.creating;
         // A bottom sheet's taller header bar would stretch them.
         let cancel = gtk::Button::builder()
@@ -173,7 +180,7 @@ impl Editor {
         dialog.present(Some(&app.library.window));
     }
 
-    fn preset(&self) -> &crate::draft::Preset {
+    fn preset(&self) -> &Preset {
         self.presets.get(self.draft.borrow().config.guest.kind)
     }
 
@@ -246,31 +253,8 @@ impl Editor {
         }
     }
 
-    /// Runs `change` on the draft's configuration, then settles what the
-    /// change leaves inconsistent.
     fn configure(&self, change: impl FnOnce(&mut Config)) {
-        let config = &mut self.draft.borrow_mut().config;
-        let svga3 = config.svga3();
-        change(config);
-        if !config.supports_uefi()
-            && config
-                .capabilities()
-                .board(config.hardware.architecture)
-                .bios
-        {
-            config.boot.firmware = Firmware::Bios;
-        }
-        if !config.boot.uefi() {
-            config.boot.secure_boot = false;
-        }
-        if svga3 && !config.svga3() {
-            let maximum = self.presets.get(config.guest.kind).graphics_max(false);
-            config.graphics.memory = config.graphics.memory.filter(|&m| m <= maximum);
-        }
-        let records = config.capabilities().recording_sound_cards;
-        if !records.contains(&config.sound_card()) {
-            config.audio.input = false;
-        }
+        (self.draft.borrow_mut()).configure(&self.presets, change);
     }
 
     fn text(
@@ -347,45 +331,19 @@ impl Editor {
         }
     }
 
-    /// The operating system, whose preset the machine takes, keeping its
-    /// name, storage, sharing, integration and display.
     fn guest_row(self: &Rc<Self>, guest: Guest) -> adw::ComboRow {
-        let labels: Vec<_> = (crate::draft::GUESTS.iter())
+        let labels: Vec<_> = (GUESTS.iter())
             .map(|&guest| model::guest(guest).to_owned())
             .collect();
-        let position = crate::draft::GUESTS.iter().position(|&g| g == guest);
+        let position = GUESTS.iter().position(|&g| g == guest);
         let row = combo(gettext("Operating System"), &labels, position.unwrap_or(0));
         self.selected(&row, true, |this, index| {
-            let guest = crate::draft::GUESTS[index];
+            let guest = GUESTS[index];
             if this.quick.borrow().is_some() {
                 this.choose(|quick| quick.guest = guest);
                 return;
             }
-            let preset = this.presets.get(guest);
-            this.configure(|config| {
-                let old = config.clone();
-                *config = match &preset.config {
-                    Some(recommended) => Config {
-                        id: old.id,
-                        storage: old.storage.clone(),
-                        sharing: old.sharing.clone(),
-                        tools: old.tools.clone(),
-                        ..recommended.clone()
-                    },
-                    None => {
-                        let mut config = old.clone();
-                        config.guest.kind = guest;
-                        config.guest.blackberry_device = None;
-                        config.drop_unrecommended();
-                        config
-                    }
-                };
-                config.name = old.name;
-                config.graphics = old.graphics;
-                config.hardware.cpus = old.hardware.cpus.min(preset.cpu_max);
-                config.hardware.memory =
-                    (old.hardware.memory).clamp(preset.memory_min, preset.memory_max);
-            });
+            (this.draft.borrow_mut()).set_guest(&this.presets, guest);
         });
         row
     }
@@ -419,11 +377,11 @@ impl Editor {
             name.set_tooltip_text(Some(gettext(
                 "Use an account name of 1–20 characters without \" / \\ [ ] : ; | = , + * ? < > @, other than Administrator or Guest.",
             )));
-            mark(&name, Account::valid_name(&draft.account.name));
+            mark(&name, valid_account(&draft.account.name));
             self.text(&name, |this, text| {
                 this.draft.borrow_mut().account.name = text;
             });
-            name.connect_changed(|row| mark(row, Account::valid_name(&row.text())));
+            name.connect_changed(|row| mark(row, valid_account(&row.text())));
             let password = adw::PasswordEntryRow::builder()
                 .title(gettext("Password (Optional)"))
                 .text(&draft.account.password)
@@ -432,7 +390,7 @@ impl Editor {
                 this.draft.borrow_mut().account.password = text;
             });
             password.connect_changed(|row| {
-                mark(row, row.text().chars().count() <= PASSWORD_LIMIT);
+                mark(row, valid_password(&row.text()));
             });
             group.add(&name);
             group.add(&password);
@@ -467,10 +425,7 @@ impl Editor {
             });
             group.add(&row);
             let chipsets = board.chipsets.clone();
-            let labels: Vec<_> = chipsets
-                .iter()
-                .map(|&c| model::chipset(c).to_owned())
-                .collect();
+            let labels: Vec<_> = chipsets.iter().map(|&c| c.name().to_owned()).collect();
             let position = chipsets.iter().position(|&c| c == config.hardware.chipset);
             let row = combo(gettext("Chipset"), &labels, position.unwrap_or(0));
             self.selected(&row, true, move |this, index| {
@@ -562,14 +517,8 @@ impl Editor {
         self.expansion(&audio, |this, enabled| {
             this.configure(|config| config.audio.enabled = enabled);
         });
-        let cards = recommended_first(
-            capabilities.recommended.sound_cards,
-            capabilities.sound_cards,
-        );
-        let labels: Vec<_> = cards
-            .iter()
-            .map(|&c| model::sound_card(c).to_owned())
-            .collect();
+        let cards = capabilities.sound_choices();
+        let labels: Vec<_> = cards.iter().map(|&c| c.name().to_owned()).collect();
         let position = cards.iter().position(|&card| card == config.sound_card());
         let row = combo(gettext("Sound Card"), &labels, position.unwrap_or(0));
         self.selected(&row, true, move |this, index| {
@@ -673,7 +622,9 @@ impl Editor {
         });
         let this = Rc::clone(self);
         glib::spawn_future_local(async move {
-            let answer = app.ask(draft.request()).await;
+            let answer = app
+                .ask(draft.request(model::guest(draft.config.guest.kind)))
+                .await;
             progress.remove();
             this.saving.set(false);
             this.dialog.set_can_close(true);
@@ -923,12 +874,6 @@ fn mark(row: &impl IsA<gtk::Widget>, valid: bool) {
     }
 }
 
-/// The models the guest has drivers for, then the others.
-fn recommended_first<T: Copy + PartialEq>(recommended: &[T], all: &[T]) -> Vec<T> {
-    let others = all.iter().filter(|model| !recommended.contains(model));
-    recommended.iter().chain(others).copied().collect()
-}
-
 fn emulated(architecture: Architecture) -> Option<&'static str> {
     if architecture == Architecture::HOST
         || (architecture == Architecture::X86 && Architecture::HOST == Architecture::X86_64)
@@ -942,10 +887,4 @@ fn emulated(architecture: Architecture) -> Option<&'static str> {
 
 fn size_label(bytes: u64) -> String {
     glib::format_size_full(bytes, glib::FormatSizeFlags::IEC_UNITS).into()
-}
-
-/// What a disk of `mib` MiB reads as, in whole GiB as the size rows take
-/// it.
-fn gib(mib: u32) -> u32 {
-    mib.div_ceil(1024)
 }

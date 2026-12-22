@@ -22,6 +22,7 @@ uds_windows = "1.2.1"
 windows-sys = { version = "0.61.2", features = [
     "Win32_Networking_WinSock",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_Security",
     "Win32_System_Memory",
     "Win32_System_IO",

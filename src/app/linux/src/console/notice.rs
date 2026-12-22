@@ -95,7 +95,7 @@ impl Notices {
             self.main.show(None, activity, None);
             true
         } else if !view.machine.config.graphics.enabled {
-            let address = crate::model::address(state);
+            let address = state.address().map(String::as_str);
             (self.main).show(Some(Symbol::Display), gettext("No Display"), address);
             true
         } else {

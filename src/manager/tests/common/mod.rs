@@ -20,6 +20,7 @@ pub fn resources() -> Resources {
         },
         tools: None,
         trash: false,
+        logs: None,
     }
 }
 

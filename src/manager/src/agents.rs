@@ -25,7 +25,7 @@ use std::{
 };
 use thufur_guest::protocol::message::{Answer, Exit, Query};
 use thufur_mcp::{Tools, text};
-use thufur_platform::{LocalStream, SocketFile, disconnect};
+use thufur_platform::{LocalStream, SocketFile, disconnect, plain_path};
 use uuid::Uuid;
 
 const DISCONNECTED: &str = "The app disconnected this server.";
@@ -344,7 +344,7 @@ impl Tools for AppTools {
                 .map(|view| {
                     let status = serde_json::to_value(view.state.status).unwrap_or_default();
                     let status = status.as_str().unwrap_or("unknown");
-                    let path = view.machine.path.display();
+                    let path = plain_path(&view.machine.path);
                     let mut about = vec![status.to_owned()];
                     if let Some(tools) = &view.state.tools {
                         about.push(format!("Thufur Tools {} connected", tools.version));
@@ -364,7 +364,7 @@ impl Tools for AppTools {
                     if let Some(holder) = self.holder(&connections, view) {
                         about.push(format!("used by {holder}"));
                     }
-                    format!("{path} ({})", about.join(", "))
+                    format!("{} ({})", path.display(), about.join(", "))
                 })
                 .collect();
             return Ok(text(lines.join("\n")));
@@ -665,7 +665,7 @@ fn usb_devices(manager: &Manager) -> String {
                 .iter()
                 .find(|view| view.state.usb.iter().any(|usb| usb.id == device.id))
                 .map_or("on no machine".into(), |view| {
-                    format!("on {}", view.machine.path.display())
+                    format!("on {}", plain_path(&view.machine.path).display())
                 });
             format!(
                 "{} {:04x}:{:04x} {} ({} speed, {holder})",

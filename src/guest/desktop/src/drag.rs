@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use thufur_guest::{
-    Drag,
+    Drag, folders,
     protocol::{
         MAX_LISTING,
         listing::Listing,
@@ -138,7 +138,8 @@ pub(crate) fn entered(shared: &Arc<Shared>, offer: u32) {
             let bytes = listing.take();
             let entries = (outcome == Some(Outcome::Complete))
                 .then(|| tree::decode(&bytes).ok())
-                .flatten();
+                .flatten()
+                .filter(|entries| entries.iter().all(|e| folders::representable(&e.path)));
             let mut state = shared.state();
             let ours = |drag: &&mut GuestDrag| {
                 let listing = drag.listing.as_ref();

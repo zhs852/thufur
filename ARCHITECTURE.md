@@ -8,6 +8,7 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 | --- | --- | --- |
 | `src/app/macos` | | The app, in Swift, which links the manager |
 | `src/app/linux` | `thufur-linux` | The app on Linux, in GTK 4 and libadwaita, which links the manager |
+| `src/app/windows` | `thufur-windows` | The app on Windows, in WinUI 3, which links the manager |
 | `src/cli` | `thufur` | The command line, and the worker process the app starts for each machine |
 | `src/manager` | `thufur-manager` | The app's machine library and sessions: starting workers, saved state, logs, displays and Thufur Tools |
 | `src/config` | `thufur-config` | The machine format both front ends share: `config.toml`, its defaults and validation, and the bundle's layout |

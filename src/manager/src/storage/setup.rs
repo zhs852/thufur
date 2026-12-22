@@ -21,6 +21,31 @@ const TOOLS_LABEL: &str = "Thufur Tools";
 /// How long the first sign-in waits for the Thufur Tools image.
 const TOOLS_WAIT_SECONDS: u32 = 30;
 
+/// The longest password Windows takes for a local account.
+pub const PASSWORD_LIMIT: usize = 127;
+
+/// Whether Windows takes `name` for a new local account: 1–20 characters,
+/// not only dots and spaces, none Windows forbids, and not a built-in
+/// account's.
+pub fn valid_account(name: &str) -> bool {
+    (1..=20).contains(&name.chars().count())
+        && !name.chars().all(|c| c == '.' || c == ' ')
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "\"/\\[]:;|=,+*?<>@".contains(c))
+        && ![
+            "administrator",
+            "guest",
+            "defaultaccount",
+            "wdagutilityaccount",
+        ]
+        .contains(&name.to_lowercase().as_str())
+}
+
+pub fn valid_password(password: &str) -> bool {
+    password.chars().count() <= PASSWORD_LIMIT && !password.chars().any(char::is_control)
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setup {
@@ -31,30 +56,15 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// Accepts a Windows machine and an account Windows can create: a name
-    /// of 1–20 characters without `"/\[]:;|=,+*?<>@`, control characters
-    /// or only dots and spaces, other than the built-in accounts'.
+    /// Accepts a Windows machine and an account Windows can create.
     pub fn validate(&self, config: &Config) -> Result<(), String> {
         if config.guest.kind != Guest::Windows {
             return Err("Automatic setup is for Windows.".into());
         }
-        let name = &self.account;
-        let reserved = [
-            "administrator",
-            "guest",
-            "defaultaccount",
-            "wdagutilityaccount",
-        ];
-        if name.chars().count() > 20
-            || name.chars().all(|c| c == '.' || c == ' ')
-            || name
-                .chars()
-                .any(|c| c.is_control() || "\"/\\[]:;|=,+*?<>@".contains(c))
-            || reserved.contains(&name.to_lowercase().as_str())
-        {
+        if !valid_account(&self.account) {
             return Err("Use an account name of 1–20 characters without \" / \\ [ ] : ; | = , + * ? < > @, other than a built-in account’s.".into());
         }
-        if self.password.chars().count() > 127 || self.password.chars().any(char::is_control) {
+        if !valid_password(&self.password) {
             return Err("Use a password of up to 127 characters.".into());
         }
         Ok(())

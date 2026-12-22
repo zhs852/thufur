@@ -13,7 +13,7 @@ The device suites are Rust tests that link the [device test host](device-host), 
 
 ## Windows tests
 
-Run `script/build-windows-cli --tests` on macOS and copy `.build/windows-cli/arm64` or `.build/windows-cli/x64` to a Windows host. Run the suites from the copied directory in PowerShell.
+Run `script/build-windows --tests` on macOS and copy `.build/windows/arm64` or `.build/windows/x64` to a Windows host. Run the suites from the copied directory in PowerShell.
 
 ```powershell
 foreach ($suite in Get-ChildItem .\tests\*.exe) {

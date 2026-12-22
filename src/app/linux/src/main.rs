@@ -14,8 +14,6 @@ mod details;
 #[cfg(target_os = "linux")]
 mod dialogs;
 #[cfg(target_os = "linux")]
-mod draft;
-#[cfg(target_os = "linux")]
 mod editor;
 #[cfg(target_os = "linux")]
 mod i18n;

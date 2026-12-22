@@ -20,6 +20,15 @@ impl Access {
         }
     }
 
+    /// The access the app's settings file stores: a JSON object whose
+    /// `agentAccess` the helper reads.
+    pub fn stored(settings: Option<std::path::PathBuf>) -> Self {
+        let settings = settings.and_then(|path| std::fs::read(path).ok());
+        let settings =
+            settings.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        Self::parse(settings.as_ref().and_then(|s| s["agentAccess"].as_str()))
+    }
+
     /// The access a stored value names; anything else keeps agents out.
     pub fn parse(name: Option<&str>) -> Self {
         match name {

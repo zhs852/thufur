@@ -1,0 +1,801 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="About" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="AccessAlways" xml:space="preserve">
+    <value>始终</value>
+  </data>
+  <data name="AccessNever" xml:space="preserve">
+    <value>永不</value>
+  </data>
+  <data name="AccessWhileOpen" xml:space="preserve">
+    <value>{app} 打开时</value>
+  </data>
+  <data name="AccountName" xml:space="preserve">
+    <value>账户名称</value>
+  </data>
+  <data name="AccountNameRule" xml:space="preserve">
+    <value>请使用 1–20 个字符的账户名称，不含 " / \ [ ] : ; | = , + * ? &lt; &gt; @，且不能是 Administrator 或 Guest。</value>
+  </data>
+  <data name="AdapterIdentity" xml:space="preserve">
+    <value>适配器标识</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>添加</value>
+  </data>
+  <data name="AddPort" xml:space="preserve">
+    <value>添加端口</value>
+  </data>
+  <data name="Agent" xml:space="preserve">
+    <value>智能体</value>
+  </data>
+  <data name="AgentName" xml:space="preserve">
+    <value>“{name}”</value>
+  </data>
+  <data name="AllFiles" xml:space="preserve">
+    <value>所有文件</value>
+  </data>
+  <data name="AllowCommands" xml:space="preserve">
+    <value>允许运行命令</value>
+  </data>
+  <data name="AllowCommandsDescription" xml:space="preserve">
+    <value>允许命令行和连接到 {app} 的智能体以虚拟机中已登录用户的身份运行程序。</value>
+  </data>
+  <data name="AllowExternalAgents" xml:space="preserve">
+    <value>允许外部智能体</value>
+  </data>
+  <data name="AllowExternalAgentsDescription" xml:space="preserve">
+    <value>控制是否允许外部智能体通过 MCP 使用 {app}。</value>
+  </data>
+  <data name="Altitude" xml:space="preserve">
+    <value>海拔</value>
+  </data>
+  <data name="AmbientLight" xml:space="preserve">
+    <value>环境光</value>
+  </data>
+  <data name="AppFolderUnknown" xml:space="preserve">
+    <value>找不到应用的文件夹。</value>
+  </data>
+  <data name="AppName" xml:space="preserve">
+    <value>Thufur</value>
+  </data>
+  <data name="Architecture" xml:space="preserve">
+    <value>体系结构</value>
+  </data>
+  <data name="Audio" xml:space="preserve">
+    <value>音频</value>
+  </data>
+  <data name="AutoResize" xml:space="preserve">
+    <value>自动调整分辨率</value>
+  </data>
+  <data name="Author" xml:space="preserve">
+    <value>作者</value>
+  </data>
+  <data name="Automatic" xml:space="preserve">
+    <value>自动</value>
+  </data>
+  <data name="AutomaticSetup" xml:space="preserve">
+    <value>自动设置</value>
+  </data>
+  <data name="AutomaticSetupDescription" xml:space="preserve">
+    <value>安装时自动创建本地账户，无需联网或登录在线账户。不适用于较旧版本的 Windows。</value>
+  </data>
+  <data name="AutomaticSetupUnavailable" xml:space="preserve">
+    <value>仅在新硬盘驱动器上安装时可用。</value>
+  </data>
+  <data name="Automation" xml:space="preserve">
+    <value>自动化</value>
+  </data>
+  <data name="BootOrder" xml:space="preserve">
+    <value>启动顺序</value>
+  </data>
+  <data name="BootOrderDescription" xml:space="preserve">
+    <value>虚拟机将从其中第一个可启动的项目启动。</value>
+  </data>
+  <data name="ButtonKeepBoth" xml:space="preserve">
+    <value>保留两者</value>
+  </data>
+  <data name="ButtonReplace" xml:space="preserve">
+    <value>替换</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="ChangeSize" xml:space="preserve">
+    <value>更改大小</value>
+  </data>
+  <data name="Chipset" xml:space="preserve">
+    <value>芯片组</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>清除</value>
+  </data>
+  <data name="ClearLogsMessage" xml:space="preserve">
+    <value>日志清除后无法恢复。</value>
+  </data>
+  <data name="ClearLogsTitle" xml:space="preserve">
+    <value>要清除日志吗？</value>
+  </data>
+  <data name="Clipboard" xml:space="preserve">
+    <value>剪贴板</value>
+  </data>
+  <data name="ClipboardBoth" xml:space="preserve">
+    <value>双向</value>
+  </data>
+  <data name="ClipboardDescription" xml:space="preserve">
+    <value>仅在虚拟机窗口处于活动状态时传递复制的内容。</value>
+  </data>
+  <data name="ClipboardOff" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="ClipboardToGuest" xml:space="preserve">
+    <value>从此电脑到虚拟机</value>
+  </data>
+  <data name="ClipboardToHost" xml:space="preserve">
+    <value>从虚拟机到此电脑</value>
+  </data>
+  <data name="CommandConnect" xml:space="preserve">
+    <value>连接</value>
+  </data>
+  <data name="CommandDelete" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="CommandDeleteSavedState" xml:space="preserve">
+    <value>删除保存的状态</value>
+  </data>
+  <data name="CommandDuplicate" xml:space="preserve">
+    <value>创建副本</value>
+  </data>
+  <data name="CommandMove" xml:space="preserve">
+    <value>移动到</value>
+  </data>
+  <data name="CommandMoveToLibrary" xml:space="preserve">
+    <value>移到库</value>
+  </data>
+  <data name="CommandNew" xml:space="preserve">
+    <value>新建</value>
+  </data>
+  <data name="CommandOpen" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="CommandPause" xml:space="preserve">
+    <value>暂停</value>
+  </data>
+  <data name="CommandRemove" xml:space="preserve">
+    <value>从列表中移除</value>
+  </data>
+  <data name="CommandReset" xml:space="preserve">
+    <value>重置</value>
+  </data>
+  <data name="CommandResume" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="CommandSave" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="CommandShowLocation" xml:space="preserve">
+    <value>打开文件所在的位置</value>
+  </data>
+  <data name="CommandShowLogs" xml:space="preserve">
+    <value>显示日志</value>
+  </data>
+  <data name="CommandShutDown" xml:space="preserve">
+    <value>关机</value>
+  </data>
+  <data name="CommandStart" xml:space="preserve">
+    <value>启动</value>
+  </data>
+  <data name="CommandTryAgain" xml:space="preserve">
+    <value>重试</value>
+  </data>
+  <data name="CommandTurnOff" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="ConfirmDelete" xml:space="preserve">
+    <value>虚拟机及其磁盘将移到回收站。</value>
+  </data>
+  <data name="ConfirmDeleteSavedState" xml:space="preserve">
+    <value>虚拟机将从关闭状态启动，其中所有未保存的数据都将丢失。</value>
+  </data>
+  <data name="ConfirmDeleteSavedStateTitle" xml:space="preserve">
+    <value>要删除保存的状态吗？</value>
+  </data>
+  <data name="ConfirmDeleteTitle" xml:space="preserve">
+    <value>要删除“{name}”吗？</value>
+  </data>
+  <data name="ConfirmRemove" xml:space="preserve">
+    <value>保存后，它将移到回收站。</value>
+  </data>
+  <data name="ConfirmRemoveTitle" xml:space="preserve">
+    <value>要移除“{name}”吗？</value>
+  </data>
+  <data name="ConfirmReset" xml:space="preserve">
+    <value>如果重置虚拟机，其中所有未保存的数据都将丢失。</value>
+  </data>
+  <data name="ConfirmResetTitle" xml:space="preserve">
+    <value>要重置虚拟机吗？</value>
+  </data>
+  <data name="ConfirmShutDown" xml:space="preserve">
+    <value>将要求虚拟机中的操作系统关机。其中的程序可能会丢失未保存的数据。</value>
+  </data>
+  <data name="ConfirmShutDownTitle" xml:space="preserve">
+    <value>要将虚拟机关机吗？</value>
+  </data>
+  <data name="ConfirmTurnOff" xml:space="preserve">
+    <value>关闭虚拟机就像拔掉它的电源，其中所有未保存的数据都将丢失。</value>
+  </data>
+  <data name="ConfirmTurnOffTitle" xml:space="preserve">
+    <value>要关闭虚拟机吗？</value>
+  </data>
+  <data name="ConflictMessage" xml:space="preserve">
+    <value>如果虚拟机是移到这里的，请替换不可用的那台。如果这是副本，请保留两者，副本会获得自己的标识。</value>
+  </data>
+  <data name="ConflictTitle" xml:space="preserve">
+    <value>“{name}”与一台不可用的虚拟机相同</value>
+  </data>
+  <data name="ConnectAgent" xml:space="preserve">
+    <value>连接智能体</value>
+  </data>
+  <data name="ConnectAgentDescription" xml:space="preserve">
+    <value>将设置提示粘贴到智能体中即可完成连接。</value>
+  </data>
+  <data name="ConnectedAgents" xml:space="preserve">
+    <value>已连接的智能体</value>
+  </data>
+  <data name="ConsoleMachineGone" xml:space="preserve">
+    <value>此虚拟机已被删除或找不到。</value>
+  </data>
+  <data name="ConsoleOff" xml:space="preserve">
+    <value>虚拟机“{name}”已关闭。若要启动它，请选择“启动”。</value>
+  </data>
+  <data name="ConsolePaused" xml:space="preserve">
+    <value>虚拟机“{name}”已暂停。若要继续，请选择“恢复”。</value>
+  </data>
+  <data name="ConsoleSaved" xml:space="preserve">
+    <value>虚拟机“{name}”已保存。若要从保存时继续，请选择“启动”。</value>
+  </data>
+  <data name="ConsoleTitle" xml:space="preserve">
+    <value>{name} - {app}</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>复制</value>
+  </data>
+  <data name="CopyName" xml:space="preserve">
+    <value>{name}（副本）</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>创建</value>
+  </data>
+  <data name="CreateFailed" xml:space="preserve">
+    <value>无法创建虚拟机</value>
+  </data>
+  <data name="CustomSetup" xml:space="preserve">
+    <value>自定义设置</value>
+  </data>
+  <data name="CustomSetupDescription" xml:space="preserve">
+    <value>自行选择硬件、存储和设备。</value>
+  </data>
+  <data name="DataFolderUnknown" xml:space="preserve">
+    <value>找不到你的用户文件夹或应用数据文件夹。</value>
+  </data>
+  <data name="DeviceAllTouch" xml:space="preserve">
+    <value>全触屏（{size}）</value>
+  </data>
+  <data name="DeviceClassic" xml:space="preserve">
+    <value>Classic（{size}）</value>
+  </data>
+  <data name="DeviceKeyboard" xml:space="preserve">
+    <value>键盘（{size}）</value>
+  </data>
+  <data name="DeviceType" xml:space="preserve">
+    <value>设备类型</value>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>断开连接</value>
+  </data>
+  <data name="DiskImages" xml:space="preserve">
+    <value>磁盘和光盘映像</value>
+  </data>
+  <data name="DiskLimit" xml:space="preserve">
+    <value>此芯片组最多支持 {count} 个硬盘驱动器。</value>
+  </data>
+  <data name="DiskSizeGigabytes" xml:space="preserve">
+    <value>硬盘驱动器大小 (GB)</value>
+  </data>
+  <data name="DiskValue" xml:space="preserve">
+    <value>硬盘驱动器（{size}）</value>
+  </data>
+  <data name="Display" xml:space="preserve">
+    <value>显示</value>
+  </data>
+  <data name="DisplayAdapter" xml:space="preserve">
+    <value>显示适配器</value>
+  </data>
+  <data name="DisplayAdapterDescription" xml:space="preserve">
+    <value>关闭后，虚拟机将没有显示器。</value>
+  </data>
+  <data name="DisplayOff" xml:space="preserve">
+    <value>显示器已关闭</value>
+  </data>
+  <data name="EditPort" xml:space="preserve">
+    <value>编辑端口</value>
+  </data>
+  <data name="EjectName" xml:space="preserve">
+    <value>弹出 {name}</value>
+  </data>
+  <data name="EmulatedArchitecture" xml:space="preserve">
+    <value>虚拟机的体系结构与此电脑不同，将通过模拟运行，速度较慢。</value>
+  </data>
+  <data name="ErrorTitle" xml:space="preserve">
+    <value>错误</value>
+  </data>
+  <data name="ExistingVirtualMachine" xml:space="preserve">
+    <value>现有虚拟机</value>
+  </data>
+  <data name="ExitFullScreen" xml:space="preserve">
+    <value>退出全屏</value>
+  </data>
+  <data name="ExitMessage" xml:space="preserve">
+    <value>请先保存正在运行的虚拟机或将其关机，再退出 {app}。</value>
+  </data>
+  <data name="ExitSave" xml:space="preserve">
+    <value>保存并退出</value>
+  </data>
+  <data name="ExitSeamlessMode" xml:space="preserve">
+    <value>退出无缝模式</value>
+  </data>
+  <data name="ExitShutDown" xml:space="preserve">
+    <value>关机并退出</value>
+  </data>
+  <data name="ExitTitle" xml:space="preserve">
+    <value>要退出 {app} 吗？</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>导出</value>
+  </data>
+  <data name="ExportLogs" xml:space="preserve">
+    <value>导出日志</value>
+  </data>
+  <data name="FaceDetected" xml:space="preserve">
+    <value>检测到人脸</value>
+  </data>
+  <data name="FactComputerName" xml:space="preserve">
+    <value>计算机名</value>
+  </data>
+  <data name="FactDisk" xml:space="preserve">
+    <value>硬盘驱动器</value>
+  </data>
+  <data name="FactDvdDrive" xml:space="preserve">
+    <value>DVD 驱动器</value>
+  </data>
+  <data name="FactFloppyDrive" xml:space="preserve">
+    <value>软盘驱动器</value>
+  </data>
+  <data name="FactIpAddress" xml:space="preserve">
+    <value>IP 地址</value>
+  </data>
+  <data name="FactLocation" xml:space="preserve">
+    <value>位置</value>
+  </data>
+  <data name="FactMemory" xml:space="preserve">
+    <value>内存</value>
+  </data>
+  <data name="FactNetwork" xml:space="preserve">
+    <value>网络</value>
+  </data>
+  <data name="FactOperatingSystem" xml:space="preserve">
+    <value>操作系统</value>
+  </data>
+  <data name="FactProcessors" xml:space="preserve">
+    <value>处理器</value>
+  </data>
+  <data name="FactProcessorsValue" xml:space="preserve">
+    <value>{count} ({architecture})</value>
+  </data>
+  <data name="FactTools" xml:space="preserve">
+    <value>工具</value>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="FileSharing" xml:space="preserve">
+    <value>文件共享</value>
+  </data>
+  <data name="FileSharingDescription" xml:space="preserve">
+    <value>选择的项目会出现在虚拟机的 {app} 文件夹中。</value>
+  </data>
+  <data name="FirmwareMissing" xml:space="preserve">
+    <value>应用的固件缺失。请重新安装 {app}。</value>
+  </data>
+  <data name="FloppyDisk" xml:space="preserve">
+    <value>软盘</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="FullScreen" xml:space="preserve">
+    <value>全屏</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>常规</value>
+  </data>
+  <data name="GraphicsMemory" xml:space="preserve">
+    <value>图形内存</value>
+  </data>
+  <data name="GuestOther" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="GuestPort" xml:space="preserve">
+    <value>虚拟机端口</value>
+  </data>
+  <data name="Hardware" xml:space="preserve">
+    <value>硬件</value>
+  </data>
+  <data name="HostPort" xml:space="preserve">
+    <value>此电脑的端口</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>导入</value>
+  </data>
+  <data name="ImportFloppy" xml:space="preserve">
+    <value>它的大小与软盘相同，可能是软盘，也可能是硬盘驱动器。</value>
+  </data>
+  <data name="ImportFloppyTitle" xml:space="preserve">
+    <value>将“{name}”作为软盘还是硬盘驱动器导入？</value>
+  </data>
+  <data name="ImportedFrom" xml:space="preserve">
+    <value>从“{name}”导入</value>
+  </data>
+  <data name="InHolster" xml:space="preserve">
+    <value>放入保护套</value>
+  </data>
+  <data name="InsertDisc" xml:space="preserve">
+    <value>插入光盘映像</value>
+  </data>
+  <data name="InsertFloppy" xml:space="preserve">
+    <value>插入软盘映像</value>
+  </data>
+  <data name="Install" xml:space="preserve">
+    <value>安装</value>
+  </data>
+  <data name="InstallTools" xml:space="preserve">
+    <value>安装 {app} 工具</value>
+  </data>
+  <data name="InstallToolsText" xml:space="preserve">
+    <value>{app} 工具适用于 Windows 8.1 或更高版本以及 Linux。</value>
+  </data>
+  <data name="InstallToolsTitle" xml:space="preserve">
+    <value>要安装 {app} 工具吗？</value>
+  </data>
+  <data name="InstallationImages" xml:space="preserve">
+    <value>安装映像</value>
+  </data>
+  <data name="Integration" xml:space="preserve">
+    <value>集成</value>
+  </data>
+  <data name="IntegrationDescription" xml:space="preserve">
+    <value>需要在虚拟机中安装 {app} 工具或兼容的工具。</value>
+  </data>
+  <data name="KeyBack" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="KeyHome" xml:space="preserve">
+    <value>主屏幕</value>
+  </data>
+  <data name="KeyMenu" xml:space="preserve">
+    <value>菜单</value>
+  </data>
+  <data name="Licenses" xml:space="preserve">
+    <value>许可证</value>
+  </data>
+  <data name="Logs" xml:space="preserve">
+    <value>日志</value>
+  </data>
+  <data name="MemoryMegabytes" xml:space="preserve">
+    <value>内存 (MB)</value>
+  </data>
+  <data name="Microphone" xml:space="preserve">
+    <value>麦克风</value>
+  </data>
+  <data name="MicrophoneDescription" xml:space="preserve">
+    <value>虚拟机录音时才会打开麦克风。</value>
+  </data>
+  <data name="ModelContextProtocol" xml:space="preserve">
+    <value>模型上下文协议</value>
+  </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>更多选项</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>下移</value>
+  </data>
+  <data name="MoveTitle" xml:space="preserve">
+    <value>选择虚拟机的移动位置</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>上移</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="NetworkAdapter" xml:space="preserve">
+    <value>网络适配器</value>
+  </data>
+  <data name="NetworkBridged" xml:space="preserve">
+    <value>桥接</value>
+  </data>
+  <data name="NetworkBridgedDescription" xml:space="preserve">
+    <value>虚拟机作为独立设备加入此电脑所在的网络。</value>
+  </data>
+  <data name="NetworkInterface" xml:space="preserve">
+    <value>网络接口</value>
+  </data>
+  <data name="NetworkMode" xml:space="preserve">
+    <value>网络模式</value>
+  </data>
+  <data name="NewDisk" xml:space="preserve">
+    <value>新建硬盘驱动器</value>
+  </data>
+  <data name="NewDiskValue" xml:space="preserve">
+    <value>新硬盘驱动器（{size}）</value>
+  </data>
+  <data name="NewVirtualMachine" xml:space="preserve">
+    <value>新建虚拟机</value>
+  </data>
+  <data name="NextTrack" xml:space="preserve">
+    <value>下一曲</value>
+  </data>
+  <data name="NoDisplay" xml:space="preserve">
+    <value>没有显示器</value>
+  </data>
+  <data name="NoLogs" xml:space="preserve">
+    <value>没有日志</value>
+  </data>
+  <data name="NoResults" xml:space="preserve">
+    <value>无结果</value>
+  </data>
+  <data name="NoSelection" xml:space="preserve">
+    <value>选择一条记录以查看全文</value>
+  </data>
+  <data name="NoSignal" xml:space="preserve">
+    <value>无信号</value>
+  </data>
+  <data name="NoUsbDevices" xml:space="preserve">
+    <value>没有 USB 设备</value>
+  </data>
+  <data name="NowPlaying" xml:space="preserve">
+    <value>正在播放</value>
+  </data>
+  <data name="ObjectNearby" xml:space="preserve">
+    <value>物体靠近</value>
+  </data>
+  <data name="Ok" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="OpenDescription" xml:space="preserve">
+    <value>从现有位置添加虚拟机，不会复制文件。</value>
+  </data>
+  <data name="OpenTitle" xml:space="preserve">
+    <value>打开虚拟机</value>
+  </data>
+  <data name="Password" xml:space="preserve">
+    <value>密码（可选）</value>
+  </data>
+  <data name="Pitch" xml:space="preserve">
+    <value>前后</value>
+  </data>
+  <data name="Play" xml:space="preserve">
+    <value>播放</value>
+  </data>
+  <data name="PlayPause" xml:space="preserve">
+    <value>播放/暂停</value>
+  </data>
+  <data name="PortMapping" xml:space="preserve">
+    <value>{host} → {guest}</value>
+  </data>
+  <data name="PortValue" xml:space="preserve">
+    <value>虚拟机端口 {port}</value>
+  </data>
+  <data name="Ports" xml:space="preserve">
+    <value>端口</value>
+  </data>
+  <data name="PortsDescription" xml:space="preserve">
+    <value>连接到此电脑的这些端口时，将转到虚拟机。</value>
+  </data>
+  <data name="Power" xml:space="preserve">
+    <value>电源</value>
+  </data>
+  <data name="Pressure" xml:space="preserve">
+    <value>气压</value>
+  </data>
+  <data name="PreviousTrack" xml:space="preserve">
+    <value>上一曲</value>
+  </data>
+  <data name="PrivacyPolicy" xml:space="preserve">
+    <value>隐私政策</value>
+  </data>
+  <data name="Protocol" xml:space="preserve">
+    <value>协议</value>
+  </data>
+  <data name="QuickSetup" xml:space="preserve">
+    <value>快速设置</value>
+  </data>
+  <data name="QuickSetupDescription" xml:space="preserve">
+    <value>选择安装映像，其余由 {app} 完成。</value>
+  </data>
+  <data name="ReadOnly" xml:space="preserve">
+    <value>只读</value>
+  </data>
+  <data name="ReadWrite" xml:space="preserve">
+    <value>读写</value>
+  </data>
+  <data name="ReleasePointerHint" xml:space="preserve">
+    <value>按 Ctrl+Alt+R 释放指针</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>移除</value>
+  </data>
+  <data name="RepeatCount" xml:space="preserve">
+    <value>{count} 次</value>
+  </data>
+  <data name="ResetSensors" xml:space="preserve">
+    <value>还原</value>
+  </data>
+  <data name="Roll" xml:space="preserve">
+    <value>左右</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="SaveFailed" xml:space="preserve">
+    <value>无法保存设置</value>
+  </data>
+  <data name="SeamlessMode" xml:space="preserve">
+    <value>无缝模式</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="SearchLogs" xml:space="preserve">
+    <value>搜索日志</value>
+  </data>
+  <data name="SecureBoot" xml:space="preserve">
+    <value>安全启动</value>
+  </data>
+  <data name="Security" xml:space="preserve">
+    <value>安全</value>
+  </data>
+  <data name="Session" xml:space="preserve">
+    <value>会话</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="Simulate" xml:space="preserve">
+    <value>模拟</value>
+  </data>
+  <data name="SizeGigabytes" xml:space="preserve">
+    <value>{size} GB</value>
+  </data>
+  <data name="SizeInGigabytes" xml:space="preserve">
+    <value>大小 (GB)</value>
+  </data>
+  <data name="SizeMegabytes" xml:space="preserve">
+    <value>{size} MB</value>
+  </data>
+  <data name="SoundCard" xml:space="preserve">
+    <value>声卡</value>
+  </data>
+  <data name="StartFailed" xml:space="preserve">
+    <value>{app} 无法启动</value>
+  </data>
+  <data name="StartedInBackground" xml:space="preserve">
+    <value>{agent}在后台启动了此虚拟机。</value>
+  </data>
+  <data name="StatusCopying" xml:space="preserve">
+    <value>正在复制…</value>
+  </data>
+  <data name="StatusCreating" xml:space="preserve">
+    <value>正在创建…</value>
+  </data>
+  <data name="StatusDeleting" xml:space="preserve">
+    <value>正在删除…</value>
+  </data>
+  <data name="StatusMoving" xml:space="preserve">
+    <value>正在移动…</value>
+  </data>
+  <data name="StatusOff" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="StatusPaused" xml:space="preserve">
+    <value>已暂停</value>
+  </data>
+  <data name="StatusPausing" xml:space="preserve">
+    <value>正在暂停…</value>
+  </data>
+  <data name="StatusResuming" xml:space="preserve">
+    <value>正在恢复…</value>
+  </data>
+  <data name="StatusRunning" xml:space="preserve">
+    <value>正在运行</value>
+  </data>
+  <data name="StatusSaved" xml:space="preserve">
+    <value>已保存</value>
+  </data>
+  <data name="StatusSaving" xml:space="preserve">
+    <value>正在保存…</value>
+  </data>
+  <data name="StatusShuttingDown" xml:space="preserve">
+    <value>正在关机…</value>
+  </data>
+  <data name="StatusStarting" xml:space="preserve">
+    <value>正在启动…</value>
+  </data>
+  <data name="Storage" xml:space="preserve">
+    <value>存储</value>
+  </data>
+  <data name="Temperature" xml:space="preserve">
+    <value>温度</value>
+  </data>
+  <data name="ToolsOutdated" xml:space="preserve">
+    <value>{app} 工具需要更新</value>
+  </data>
+  <data name="Unavailable" xml:space="preserve">
+    <value>不可用</value>
+  </data>
+  <data name="UpdateTools" xml:space="preserve">
+    <value>更新 {app} 工具</value>
+  </data>
+  <data name="UsbDevice" xml:space="preserve">
+    <value>USB 设备 {vendor}:{product}</value>
+  </data>
+  <data name="UsbDevices" xml:space="preserve">
+    <value>USB 设备</value>
+  </data>
+  <data name="UsbDevicesHint" xml:space="preserve">
+    <value>虚拟机可以使用采用 WinUSB 驱动程序的设备。</value>
+  </data>
+  <data name="UseCustomSetup" xml:space="preserve">
+    <value>请使用“自定义设置”为此操作系统创建虚拟机。</value>
+  </data>
+  <data name="UsePhysicalResolution" xml:space="preserve">
+    <value>使用物理分辨率</value>
+  </data>
+  <data name="UsePhysicalResolutionDescription" xml:space="preserve">
+    <value>为虚拟机提供显示器的实际像素，而非缩放后的尺寸。</value>
+  </data>
+  <data name="UsedBy" xml:space="preserve">
+    <value>{agent}正在使用</value>
+  </data>
+  <data name="UsedSpace" xml:space="preserve">
+    <value>已使用 {size}</value>
+  </data>
+  <data name="VersionValue" xml:space="preserve">
+    <value>版本 {version}</value>
+  </data>
+  <data name="VolumeDown" xml:space="preserve">
+    <value>调低音量</value>
+  </data>
+  <data name="VolumeUp" xml:space="preserve">
+    <value>调高音量</value>
+  </data>
+  <data name="Website" xml:space="preserve">
+    <value>网站</value>
+  </data>
+  <data name="Yaw" xml:space="preserve">
+    <value>旋转</value>
+  </data>
+</root>

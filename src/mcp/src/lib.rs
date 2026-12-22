@@ -11,6 +11,8 @@ mod catalog;
 #[cfg(target_os = "linux")]
 pub mod freedesktop;
 mod input;
+#[cfg(windows)]
+pub mod package;
 mod picture;
 #[cfg_attr(windows, path = "socket/windows.rs")]
 pub mod socket;

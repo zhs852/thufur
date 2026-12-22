@@ -8,12 +8,13 @@
 //! decides what that call does when the app is not serving agents: with
 //! Always it opens the app in the background, and otherwise it answers
 //! with the reason.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod helper;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
@@ -25,9 +26,7 @@ fn main() -> std::process::ExitCode {
     linux::main()
 }
 
-/// Other hosts have no app yet whose machines it could reach.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
 fn main() -> std::process::ExitCode {
-    eprintln!("thufur-mcp: this host has no Thufur app; run `thufur mcp` instead");
-    std::process::ExitCode::FAILURE
+    windows::main()
 }

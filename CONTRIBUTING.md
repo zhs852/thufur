@@ -44,7 +44,7 @@ Run `cargo fetch --locked` and `make firmware`, then `make install-linux` to bui
 
 The Windows builds run on macOS, with the files from the Enterprise WDK that [`src/driver/README.md`](src/driver/README.md) lists.
 
-- `make build-windows-cli` builds the `thufur` command.
+- `make build-windows` builds the app, which needs the Windows App Runtime 2.6.4 or later, the `thufur` command and an unsigned MSIX package with both.
 - `make driver` builds the drivers and the [guest test programs](tests/README.md).
 
 ### Before sending a change

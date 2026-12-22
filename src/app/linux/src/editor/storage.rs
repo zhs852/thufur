@@ -1,14 +1,15 @@
 //! The storage page: the machine's disks and images in boot order, each
 //! with what makes it, and the questions adding, sizing and removing ask.
-use super::{Editor, STORAGE, gib, size_label, spin};
-use crate::{
-    draft::{Medium, Selection, Source},
-    i18n::{gettext, gettext_f},
-};
+use super::{Editor, STORAGE, size_label, spin};
+use crate::i18n::{gettext, gettext_f};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::{path::PathBuf, rc::Rc};
-use thufur_manager::{Request, config};
+use thufur_manager::{
+    Request, config,
+    draft::{Medium, Source, gib},
+    storage::images::MediaSelection,
+};
 
 impl Editor {
     pub(super) fn storage(self: &Rc<Self>) {
@@ -280,7 +281,7 @@ impl Editor {
                 floppies,
             };
             let selection = app.ask(request).await.and_then(|answer| {
-                serde_json::from_value::<Selection>(answer).map_err(|e| e.to_string())
+                serde_json::from_value::<MediaSelection>(answer).map_err(|e| e.to_string())
             });
             let selection = match selection {
                 Ok(selection) => selection,

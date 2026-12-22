@@ -1,6 +1,6 @@
 //! The network page, with the ports NAT forwards, and the integration
 //! page, whose settings Thufur Tools carry out in the guest.
-use super::{Editor, INTEGRATION, NETWORK, combo, expander, recommended_first, spin};
+use super::{Editor, INTEGRATION, NETWORK, combo, expander, spin};
 use crate::{i18n::gettext, model, sharing};
 use adw::prelude::*;
 use std::rc::Rc;
@@ -33,13 +33,9 @@ impl Editor {
                 }
             });
         });
-        let architecture = config.hardware.architecture;
-        let adapters = recommended_first(
-            capabilities.recommended.network_adapters(architecture),
-            capabilities.network_adapters,
-        );
+        let adapters = capabilities.network_choices(config.hardware.architecture);
         let labels: Vec<_> = (adapters.iter())
-            .map(|&adapter| model::network_adapter(adapter).to_owned())
+            .map(|&adapter| adapter.name().to_owned())
             .collect();
         let position = adapters.iter().position(|&a| a == config.network_adapter());
         let adapter = combo(gettext("Network Adapter"), &labels, position.unwrap_or(0));

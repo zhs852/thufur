@@ -13,11 +13,11 @@ SHADER_SOURCES = $(shell find src tests -name '*.metal')
 SHELL_SOURCES = $(shell grep -ls '^\#!/bin/sh' script/* script/windows/*)
 PORTABLE_CRATES = thufur-svga thufur-shader thufur-svga-device thufur-device-host thufur-dxil thufur-config \
     thufur-vmm-protocol thufur-network thufur-guest thufur-guest-protocol \
-    thufur-translator thufur-arm64 thufur-x86 thufur-vmm thufur thufur-svga-adapter thufur-mcp thufur-manager
+    thufur-translator thufur-arm64 thufur-x86 thufur-vmm thufur thufur-svga-adapter thufur-mcp thufur-manager thufur-windows
 
 .PHONY: help deps firmware \
     build-macos build-macos-adhoc build-macos-cli metal release-macos upload-macos package-macos \
-    install-linux package-linux sign-linux build-windows-cli driver tools-image \
+    install-linux package-linux sign-linux build-windows driver tools-image \
     format check-format check check-metal check-vulkan check-vmm check-manager check-macos check-driver check-targets
 
 help:
@@ -59,8 +59,8 @@ sign-linux: ## Sign the Linux packages with the release key
 	script/sign-linux
 
 ##@ Windows
-build-windows-cli: ## Build the thufur command for Windows
-	JOBS="$(JOBS)" script/build-windows-cli
+build-windows: ## Build the app and the thufur command for Windows
+	JOBS="$(JOBS)" script/build-windows
 driver: ## Build the test-signed Windows drivers
 	script/build-driver
 tools-image: ## Make the Thufur Tools image from the driver build

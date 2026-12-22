@@ -13,8 +13,8 @@ case ${1:-} in
 esac
 native=$PWD/.build/macos-native
 sdk=$PWD/.build/ewdk/sdk
-mkdir -p .build/windows-cli
-root=$(cd .build/windows-cli && pwd -P)
+mkdir -p .build/windows
+root=$(cd .build/windows && pwd -P)
 export support=$PWD/script/windows
 archive=$native/downloads/$libtpms.tar.gz
 header=$native/build/libtpms/include/libtpms/tpm_library.h
@@ -35,7 +35,7 @@ ln -sf "$(rustc --print target-libdir)/../bin/rust-lld" "$root/native/bin/lld-li
 export PATH="$root/native/bin:$support:$PATH"
 
 sources=$TPMS/sources.mk
-if [ ! -f "$sources" ] || [ script/build-windows-cli -nt "$sources" ] || [ "$archive" -nt "$sources" ] || [ "$header" -nt "$sources" ]; then
+if [ ! -f "$sources" ] || [ script/build-windows -nt "$sources" ] || [ "$archive" -nt "$sources" ] || [ "$header" -nt "$sources" ]; then
     mkdir -p "$TPMS"
     tar -xf "$archive" -C "$TPMS" --strip-components 1 "$libtpms/src" "$libtpms/include"
     cp "$header" "$TPMS/include/libtpms/"
@@ -56,6 +56,56 @@ native_make() {
         tail -40 "$1.log" >&2
         exit 1
     }
+}
+
+# The Windows SDK's packer does not run here. Files are stored, not deflated,
+# and a name inside the package is percent-encoded.
+package() {
+    app=src/app/windows
+    tree=$stage/$1-package
+    mkdir -p "$tree/bin" "$tree/share/thufur" "$tree/Assets"
+    cp "$root/$1"/bin/*.exe "$tree/bin/"
+    for file in "$stage"/share/*; do
+        cp -L "$file" "$tree/share/thufur/$(basename "$file" | sed 's/ /%20/g')"
+    done
+    cp "$app"/Assets/*.png "$tree/Assets/"
+    # The index of the scaled icons, which makepri made on Windows from
+    # Assets and AppxManifest.xml.
+    cp "$app/resources.pri" "$tree/"
+    sed "s/@VERSION@/$version/; s/@ARCH@/$1/" "$app/AppxManifest.xml" >"$tree/AppxManifest.xml"
+    cp "$app/ContentTypes.xml" "$tree/[Content_Types].xml"
+    (
+        cd "$tree"
+        find bin share Assets resources.pri AppxManifest.xml -type f | sort >../files
+        {
+            echo '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'
+            echo '<BlockMap xmlns="http://schemas.microsoft.com/appx/2010/blockmap" HashMethod="http://www.w3.org/2001/04/xmlenc#sha256">'
+            while read -r file; do
+                name=$(printf %s "$file" | sed 's,/,\\,g; s/%20/ /g')
+                printf '<File Name="%s" Size="%d" LfhSize="%d">\n' "$name" "$(wc -c <"$file")" "$((30 + ${#file}))"
+                rm -rf ../blocks
+                mkdir ../blocks
+                split -b 65536 -a 4 "$file" ../blocks/
+                for block in ../blocks/*; do
+                    echo "<Block Hash=\"$(openssl dgst -sha256 -binary "$block" | base64)\"/>"
+                done
+                echo '</File>'
+            done <../files
+            echo '</BlockMap>'
+        } >AppxBlockMap.xml
+        printf '%s\n' AppxBlockMap.xml '[Content_Types].xml' >>../files
+        zip -q -X -0 -@ "../$1.msix" <../files
+    )
+    # signtool writes version 2.0 in the central directory, which must match
+    # what zip gave each file.
+    perl -0777 -i -pe '
+        my $entry = unpack "V", substr($_, -6, 4);
+        while (substr($_, $entry, 4) eq "PK\1\2") {
+            my ($name, $extra, $comment, $file) = unpack "v3 x8 V", substr($_, $entry + 28, 18);
+            substr($_, $entry + 6, 1) = substr($_, $file + 4, 1) = "\x14";
+            $entry += 46 + $name + $extra + $comment;
+        }' "$stage/$1.msix"
+    mv "$stage/$1.msix" "$root/Thufur-$version-$1.msix"
 }
 
 build() {
@@ -92,9 +142,11 @@ build() {
     export CC_aarch64_pc_windows_msvc=clang-cl CC_x86_64_pc_windows_msvc=clang-cl
     export AR_aarch64_pc_windows_msvc=llvm-lib AR_x86_64_pc_windows_msvc=llvm-lib
     export RUSTFLAGS="-C target-feature=+crt-static -C linker=lld-link -C link-arg=/ignore:4099 -L native=$libs/crt -L native=$libs/um"
-    cargo build --offline --locked --release --jobs "$jobs" --target "$target" -p thufur
+    cargo build --offline --locked --release --jobs "$jobs" --target "$target" -p thufur -p thufur-mcp -p thufur-windows
     mkdir -p "$dest/bin" "$dest/share/thufur"
-    rsync -a "${CARGO_TARGET_DIR:-target}/$target/release/thufur.exe" "$dest/bin/"
+    rsync -a "${CARGO_TARGET_DIR:-target}/$target/release/thufur.exe" \
+        "${CARGO_TARGET_DIR:-target}/$target/release/thufur-app.exe" \
+        "${CARGO_TARGET_DIR:-target}/$target/release/thufur-mcp.exe" "$dest/bin/"
     rsync -aL --delete "$stage/share/" "$dest/share/thufur/"
     if "$tests"; then
         manifest=$stage/tests.json
@@ -112,7 +164,10 @@ build() {
         done <"$stage/tests.tsv"
         rsync -aL --delete "$suites/" "$dest/tests/"
     fi
+    package "$2"
 }
+
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
 
 script/generate-licenses --windows
 stage=$(mktemp -d "$root/stage.XXXXXXXX")

@@ -12,7 +12,7 @@
 mod applications;
 mod capture;
 mod carrier;
-mod clipboard;
+pub mod clipboard;
 mod desktop;
 mod drag;
 mod heads;
@@ -32,6 +32,7 @@ mod system;
 mod test_mode;
 mod tray;
 
+pub use ole::dropped;
 pub(crate) use system::{ended, languages, terminate};
 
 use crate::Agent;

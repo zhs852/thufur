@@ -122,10 +122,11 @@ fn write(
 
 /// Gives a received file or folder its time and the host's mark.
 fn finish(path: &Path, modified: Option<SystemTime>) -> io::Result<()> {
-    if let Some(modified) = modified {
-        File::open(path)?.set_modified(modified)?;
+    crate::platform::received(path)?;
+    match modified {
+        Some(modified) => crate::platform::attributes(path)?.set_modified(modified),
+        None => Ok(()),
     }
-    crate::platform::received(path)
 }
 
 #[cfg(test)]
@@ -142,6 +143,7 @@ mod tests {
         fs::create_dir_all(source.join("inner")).unwrap();
         fs::write(source.join("a.txt"), b"alpha").unwrap();
         fs::write(source.join("inner/b.bin"), vec![7; 70_000]).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/etc", source.join("link")).unwrap();
         let listing = Listing::walk(std::slice::from_ref(&source)).unwrap();
         let paths: Vec<&str> = listing.entries.iter().map(|e| e.path.as_str()).collect();

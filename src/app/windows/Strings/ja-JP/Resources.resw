@@ -1,0 +1,801 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="About" xml:space="preserve">
+    <value>バージョン情報</value>
+  </data>
+  <data name="AccessAlways" xml:space="preserve">
+    <value>常に</value>
+  </data>
+  <data name="AccessNever" xml:space="preserve">
+    <value>しない</value>
+  </data>
+  <data name="AccessWhileOpen" xml:space="preserve">
+    <value>{app} が開いているとき</value>
+  </data>
+  <data name="AccountName" xml:space="preserve">
+    <value>アカウント名</value>
+  </data>
+  <data name="AccountNameRule" xml:space="preserve">
+    <value>1〜20 文字で、" / \ [ ] : ; | = , + * ? &lt; &gt; @ を含まず、Administrator や Guest 以外のアカウント名を使用してください。</value>
+  </data>
+  <data name="AdapterIdentity" xml:space="preserve">
+    <value>アダプターの識別情報</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="AddPort" xml:space="preserve">
+    <value>ポートの追加</value>
+  </data>
+  <data name="Agent" xml:space="preserve">
+    <value>エージェント</value>
+  </data>
+  <data name="AgentName" xml:space="preserve">
+    <value>「{name}」</value>
+  </data>
+  <data name="AllFiles" xml:space="preserve">
+    <value>すべてのファイル</value>
+  </data>
+  <data name="AllowCommands" xml:space="preserve">
+    <value>コマンドの実行を許可</value>
+  </data>
+  <data name="AllowCommandsDescription" xml:space="preserve">
+    <value>コマンド ラインと {app} に接続したエージェントが、仮想マシンでサインイン中のユーザーとしてプログラムを実行できるようにします。</value>
+  </data>
+  <data name="AllowExternalAgents" xml:space="preserve">
+    <value>外部エージェントを許可</value>
+  </data>
+  <data name="AllowExternalAgentsDescription" xml:space="preserve">
+    <value>外部エージェントが MCP 経由で {app} を使用できるかどうかを制御します。</value>
+  </data>
+  <data name="Altitude" xml:space="preserve">
+    <value>高度</value>
+  </data>
+  <data name="AmbientLight" xml:space="preserve">
+    <value>環境光</value>
+  </data>
+  <data name="AppFolderUnknown" xml:space="preserve">
+    <value>アプリのフォルダーが見つかりません。</value>
+  </data>
+  <data name="AppName" xml:space="preserve">
+    <value>Thufur</value>
+  </data>
+  <data name="Architecture" xml:space="preserve">
+    <value>アーキテクチャ</value>
+  </data>
+  <data name="Audio" xml:space="preserve">
+    <value>オーディオ</value>
+  </data>
+  <data name="AutoResize" xml:space="preserve">
+    <value>解像度を自動的に調整</value>
+  </data>
+  <data name="Author" xml:space="preserve">
+    <value>作成者</value>
+  </data>
+  <data name="Automatic" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="AutomaticSetup" xml:space="preserve">
+    <value>自動セットアップ</value>
+  </data>
+  <data name="AutomaticSetupDescription" xml:space="preserve">
+    <value>インストール中にローカル アカウントを作成します。ネットワーク接続やオンライン アカウントは不要です。古いバージョンの Windows では使用できません。</value>
+  </data>
+  <data name="AutomaticSetupUnavailable" xml:space="preserve">
+    <value>新しいハード ドライブにインストールする場合に使用できます。</value>
+  </data>
+  <data name="Automation" xml:space="preserve">
+    <value>自動化</value>
+  </data>
+  <data name="BootOrder" xml:space="preserve">
+    <value>ブート順序</value>
+  </data>
+  <data name="BootOrderDescription" xml:space="preserve">
+    <value>仮想マシンは、これらのうち起動できる最初の項目から起動します。</value>
+  </data>
+  <data name="ButtonKeepBoth" xml:space="preserve">
+    <value>両方とも残す</value>
+  </data>
+  <data name="ButtonReplace" xml:space="preserve">
+    <value>置き換える</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="ChangeSize" xml:space="preserve">
+    <value>サイズの変更</value>
+  </data>
+  <data name="Chipset" xml:space="preserve">
+    <value>チップセット</value>
+  </data>
+  <data name="Clear" xml:space="preserve">
+    <value>消去</value>
+  </data>
+  <data name="ClearLogsMessage" xml:space="preserve">
+    <value>消去したログは復元できません。</value>
+  </data>
+  <data name="ClearLogsTitle" xml:space="preserve">
+    <value>ログを消去しますか?</value>
+  </data>
+  <data name="Clipboard" xml:space="preserve">
+    <value>クリップボード</value>
+  </data>
+  <data name="ClipboardBoth" xml:space="preserve">
+    <value>双方向</value>
+  </data>
+  <data name="ClipboardDescription" xml:space="preserve">
+    <value>コピーした内容は、仮想マシンのウィンドウがアクティブなときにのみ受け渡されます。</value>
+  </data>
+  <data name="ClipboardOff" xml:space="preserve">
+    <value>オフ</value>
+  </data>
+  <data name="ClipboardToGuest" xml:space="preserve">
+    <value>この PC から仮想マシン</value>
+  </data>
+  <data name="ClipboardToHost" xml:space="preserve">
+    <value>仮想マシンからこの PC</value>
+  </data>
+  <data name="CommandConnect" xml:space="preserve">
+    <value>接続</value>
+  </data>
+  <data name="CommandDelete" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="CommandDeleteSavedState" xml:space="preserve">
+    <value>保存状態の削除</value>
+  </data>
+  <data name="CommandDuplicate" xml:space="preserve">
+    <value>複製</value>
+  </data>
+  <data name="CommandMove" xml:space="preserve">
+    <value>移動先</value>
+  </data>
+  <data name="CommandMoveToLibrary" xml:space="preserve">
+    <value>ライブラリへ移動</value>
+  </data>
+  <data name="CommandNew" xml:space="preserve">
+    <value>新規作成</value>
+  </data>
+  <data name="CommandOpen" xml:space="preserve">
+    <value>開く</value>
+  </data>
+  <data name="CommandPause" xml:space="preserve">
+    <value>一時停止</value>
+  </data>
+  <data name="CommandRemove" xml:space="preserve">
+    <value>一覧から削除</value>
+  </data>
+  <data name="CommandReset" xml:space="preserve">
+    <value>リセット</value>
+  </data>
+  <data name="CommandResume" xml:space="preserve">
+    <value>再開</value>
+  </data>
+  <data name="CommandSave" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="CommandShowLocation" xml:space="preserve">
+    <value>ファイルの場所を開く</value>
+  </data>
+  <data name="CommandShowLogs" xml:space="preserve">
+    <value>ログを表示</value>
+  </data>
+  <data name="CommandShutDown" xml:space="preserve">
+    <value>シャットダウン</value>
+  </data>
+  <data name="CommandStart" xml:space="preserve">
+    <value>起動</value>
+  </data>
+  <data name="CommandTryAgain" xml:space="preserve">
+    <value>再試行</value>
+  </data>
+  <data name="CommandTurnOff" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="ConfirmDelete" xml:space="preserve">
+    <value>仮想マシンとそのディスクはごみ箱に移動されます。</value>
+  </data>
+  <data name="ConfirmDeleteSavedState" xml:space="preserve">
+    <value>仮想マシンはオフの状態から起動し、保存されていないデータはすべて失われます。</value>
+  </data>
+  <data name="ConfirmDeleteSavedStateTitle" xml:space="preserve">
+    <value>保存状態を削除しますか?</value>
+  </data>
+  <data name="ConfirmDeleteTitle" xml:space="preserve">
+    <value>「{name}」を削除しますか?</value>
+  </data>
+  <data name="ConfirmRemove" xml:space="preserve">
+    <value>保存すると、ごみ箱に移動されます。</value>
+  </data>
+  <data name="ConfirmRemoveTitle" xml:space="preserve">
+    <value>「{name}」を削除しますか?</value>
+  </data>
+  <data name="ConfirmReset" xml:space="preserve">
+    <value>仮想マシンをリセットすると、保存されていないデータはすべて失われます。</value>
+  </data>
+  <data name="ConfirmResetTitle" xml:space="preserve">
+    <value>仮想マシンをリセットしますか?</value>
+  </data>
+  <data name="ConfirmShutDown" xml:space="preserve">
+    <value>仮想マシンのオペレーティング システムにシャットダウンを要求します。保存されていないデータが失われる可能性があります。</value>
+  </data>
+  <data name="ConfirmShutDownTitle" xml:space="preserve">
+    <value>仮想マシンをシャットダウンしますか?</value>
+  </data>
+  <data name="ConfirmTurnOff" xml:space="preserve">
+    <value>仮想マシンの停止は電源プラグを抜くのと同じです。保存されていないデータはすべて失われます。</value>
+  </data>
+  <data name="ConfirmTurnOffTitle" xml:space="preserve">
+    <value>仮想マシンを停止しますか?</value>
+  </data>
+  <data name="ConflictMessage" xml:space="preserve">
+    <value>仮想マシンをここに移動した場合は、使用できない方を置き換えてください。コピーの場合は両方とも残してください。コピーには独自の ID が割り当てられます。</value>
+  </data>
+  <data name="ConflictTitle" xml:space="preserve">
+    <value>「{name}」は使用できない仮想マシンと同じです</value>
+  </data>
+  <data name="ConnectAgent" xml:space="preserve">
+    <value>エージェントを接続</value>
+  </data>
+  <data name="ConnectAgentDescription" xml:space="preserve">
+    <value>設定プロンプトをエージェントに貼り付けると接続できます。</value>
+  </data>
+  <data name="ConnectedAgents" xml:space="preserve">
+    <value>接続済みのエージェント</value>
+  </data>
+  <data name="ConsoleMachineGone" xml:space="preserve">
+    <value>この仮想マシンは削除されたか、見つかりません。</value>
+  </data>
+  <data name="ConsoleOff" xml:space="preserve">
+    <value>仮想マシン「{name}」は停止しています。起動するには [起動] を選択してください。</value>
+  </data>
+  <data name="ConsolePaused" xml:space="preserve">
+    <value>仮想マシン「{name}」は一時停止しています。続行するには [再開] を選択してください。</value>
+  </data>
+  <data name="ConsoleSaved" xml:space="preserve">
+    <value>仮想マシン「{name}」は保存されています。保存時から続行するには [起動] を選択してください。</value>
+  </data>
+  <data name="ConsoleTitle" xml:space="preserve">
+    <value>{name} - {app}</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>コピー</value>
+  </data>
+  <data name="CopyName" xml:space="preserve">
+    <value>{name} (コピー)</value>
+  </data>
+  <data name="Create" xml:space="preserve">
+    <value>作成</value>
+  </data>
+  <data name="CreateFailed" xml:space="preserve">
+    <value>仮想マシンを作成できません</value>
+  </data>
+  <data name="CustomSetup" xml:space="preserve">
+    <value>カスタム セットアップ</value>
+  </data>
+  <data name="CustomSetupDescription" xml:space="preserve">
+    <value>ハードウェア、ストレージ、デバイスを自分で選択します。</value>
+  </data>
+  <data name="DataFolderUnknown" xml:space="preserve">
+    <value>ユーザー フォルダーまたはアプリ データのフォルダーが見つかりません。</value>
+  </data>
+  <data name="DeviceAllTouch" xml:space="preserve">
+    <value>フルタッチ ({size})</value>
+  </data>
+  <data name="DeviceClassic" xml:space="preserve">
+    <value>Classic ({size})</value>
+  </data>
+  <data name="DeviceKeyboard" xml:space="preserve">
+    <value>キーボード ({size})</value>
+  </data>
+  <data name="DeviceType" xml:space="preserve">
+    <value>デバイスの種類</value>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>切断</value>
+  </data>
+  <data name="DiskImages" xml:space="preserve">
+    <value>ディスク イメージ</value>
+  </data>
+  <data name="DiskLimit" xml:space="preserve">
+    <value>このチップセットは最大 {count} 台のハード ドライブに対応しています。</value>
+  </data>
+  <data name="DiskSizeGigabytes" xml:space="preserve">
+    <value>ハード ドライブのサイズ (GB)</value>
+  </data>
+  <data name="DiskValue" xml:space="preserve">
+    <value>ハード ドライブ ({size})</value>
+  </data>
+  <data name="Display" xml:space="preserve">
+    <value>ディスプレイ</value>
+  </data>
+  <data name="DisplayAdapter" xml:space="preserve">
+    <value>ディスプレイ アダプター</value>
+  </data>
+  <data name="DisplayAdapterDescription" xml:space="preserve">
+    <value>オフにすると、仮想マシンにディスプレイがなくなります。</value>
+  </data>
+  <data name="DisplayOff" xml:space="preserve">
+    <value>ディスプレイがオフ</value>
+  </data>
+  <data name="EditPort" xml:space="preserve">
+    <value>ポートの編集</value>
+  </data>
+  <data name="EjectName" xml:space="preserve">
+    <value>{name} を取り出す</value>
+  </data>
+  <data name="EmulatedArchitecture" xml:space="preserve">
+    <value>この仮想マシンのアーキテクチャはこの PC と異なるため、エミュレートされ、動作が遅くなります。</value>
+  </data>
+  <data name="ErrorTitle" xml:space="preserve">
+    <value>エラー</value>
+  </data>
+  <data name="ExistingVirtualMachine" xml:space="preserve">
+    <value>既存の仮想マシン</value>
+  </data>
+  <data name="ExitFullScreen" xml:space="preserve">
+    <value>全画面表示の終了</value>
+  </data>
+  <data name="ExitMessage" xml:space="preserve">
+    <value>{app} を終了する前に、実行中の仮想マシンを保存するかシャットダウンしてください。</value>
+  </data>
+  <data name="ExitSave" xml:space="preserve">
+    <value>保存して終了</value>
+  </data>
+  <data name="ExitSeamlessMode" xml:space="preserve">
+    <value>シームレス モードの終了</value>
+  </data>
+  <data name="ExitShutDown" xml:space="preserve">
+    <value>シャットダウンして終了</value>
+  </data>
+  <data name="ExitTitle" xml:space="preserve">
+    <value>{app} を終了しますか?</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>エクスポート</value>
+  </data>
+  <data name="ExportLogs" xml:space="preserve">
+    <value>ログのエクスポート</value>
+  </data>
+  <data name="FaceDetected" xml:space="preserve">
+    <value>顔を検出</value>
+  </data>
+  <data name="FactComputerName" xml:space="preserve">
+    <value>コンピューター名</value>
+  </data>
+  <data name="FactDisk" xml:space="preserve">
+    <value>ハード ドライブ</value>
+  </data>
+  <data name="FactDvdDrive" xml:space="preserve">
+    <value>DVD ドライブ</value>
+  </data>
+  <data name="FactFloppyDrive" xml:space="preserve">
+    <value>フロッピー ディスク ドライブ</value>
+  </data>
+  <data name="FactIpAddress" xml:space="preserve">
+    <value>IP アドレス</value>
+  </data>
+  <data name="FactLocation" xml:space="preserve">
+    <value>場所</value>
+  </data>
+  <data name="FactMemory" xml:space="preserve">
+    <value>メモリ</value>
+  </data>
+  <data name="FactNetwork" xml:space="preserve">
+    <value>ネットワーク</value>
+  </data>
+  <data name="FactOperatingSystem" xml:space="preserve">
+    <value>オペレーティング システム</value>
+  </data>
+  <data name="FactProcessors" xml:space="preserve">
+    <value>プロセッサ</value>
+  </data>
+  <data name="FactProcessorsValue" xml:space="preserve">
+    <value>{count} ({architecture})</value>
+  </data>
+  <data name="FactTools" xml:space="preserve">
+    <value>ツール</value>
+  </data>
+  <data name="File" xml:space="preserve">
+    <value>ファイル</value>
+  </data>
+  <data name="FileSharing" xml:space="preserve">
+    <value>ファイル共有</value>
+  </data>
+  <data name="FileSharingDescription" xml:space="preserve">
+    <value>選択した項目は、仮想マシンの {app} フォルダーに表示されます。</value>
+  </data>
+  <data name="FirmwareMissing" xml:space="preserve">
+    <value>アプリのファームウェアが見つかりません。{app} を再インストールしてください。</value>
+  </data>
+  <data name="FloppyDisk" xml:space="preserve">
+    <value>フロッピー ディスク</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>フォルダー</value>
+  </data>
+  <data name="FullScreen" xml:space="preserve">
+    <value>全画面表示</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>全般</value>
+  </data>
+  <data name="GraphicsMemory" xml:space="preserve">
+    <value>グラフィックス メモリ</value>
+  </data>
+  <data name="GuestOther" xml:space="preserve">
+    <value>その他</value>
+  </data>
+  <data name="GuestPort" xml:space="preserve">
+    <value>仮想マシンのポート</value>
+  </data>
+  <data name="Hardware" xml:space="preserve">
+    <value>ハードウェア</value>
+  </data>
+  <data name="HostPort" xml:space="preserve">
+    <value>この PC のポート</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>インポート</value>
+  </data>
+  <data name="ImportFloppy" xml:space="preserve">
+    <value>フロッピー ディスクと同じサイズのため、どちらの可能性もあります。</value>
+  </data>
+  <data name="ImportFloppyTitle" xml:space="preserve">
+    <value>「{name}」をフロッピー ディスクとハード ドライブのどちらとしてインポートしますか?</value>
+  </data>
+  <data name="ImportedFrom" xml:space="preserve">
+    <value>「{name}」からインポート</value>
+  </data>
+  <data name="InHolster" xml:space="preserve">
+    <value>ホルスターに収納</value>
+  </data>
+  <data name="InsertDisc" xml:space="preserve">
+    <value>ディスク イメージを挿入</value>
+  </data>
+  <data name="InsertFloppy" xml:space="preserve">
+    <value>フロッピー ディスク イメージを挿入</value>
+  </data>
+  <data name="Install" xml:space="preserve">
+    <value>インストール</value>
+  </data>
+  <data name="InstallTools" xml:space="preserve">
+    <value>{app} ツールをインストール</value>
+  </data>
+  <data name="InstallToolsText" xml:space="preserve">
+    <value>{app} ツールは Windows 8.1 以降と Linux で動作します。</value>
+  </data>
+  <data name="InstallToolsTitle" xml:space="preserve">
+    <value>{app} ツールをインストールしますか?</value>
+  </data>
+  <data name="InstallationImages" xml:space="preserve">
+    <value>インストール イメージ</value>
+  </data>
+  <data name="Integration" xml:space="preserve">
+    <value>統合</value>
+  </data>
+  <data name="IntegrationDescription" xml:space="preserve">
+    <value>仮想マシンに {app} ツールまたは互換ツールが必要です。</value>
+  </data>
+  <data name="KeyBack" xml:space="preserve">
+    <value>戻る</value>
+  </data>
+  <data name="KeyHome" xml:space="preserve">
+    <value>ホーム</value>
+  </data>
+  <data name="KeyMenu" xml:space="preserve">
+    <value>メニュー</value>
+  </data>
+  <data name="Licenses" xml:space="preserve">
+    <value>ライセンス</value>
+  </data>
+  <data name="Logs" xml:space="preserve">
+    <value>ログ</value>
+  </data>
+  <data name="MemoryMegabytes" xml:space="preserve">
+    <value>メモリ (MB)</value>
+  </data>
+  <data name="Microphone" xml:space="preserve">
+    <value>マイク</value>
+  </data>
+  <data name="MicrophoneDescription" xml:space="preserve">
+    <value>マイクは仮想マシンが録音しているときにのみオンになります。</value>
+  </data>
+  <data name="ModelContextProtocol" xml:space="preserve">
+    <value>モデルコンテキストプロトコル</value>
+  </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>その他のオプション</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>下へ移動</value>
+  </data>
+  <data name="MoveTitle" xml:space="preserve">
+    <value>仮想マシンの移動先の選択</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>上へ移動</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>名前</value>
+  </data>
+  <data name="NetworkAdapter" xml:space="preserve">
+    <value>ネットワーク アダプター</value>
+  </data>
+  <data name="NetworkBridged" xml:space="preserve">
+    <value>ブリッジ</value>
+  </data>
+  <data name="NetworkBridgedDescription" xml:space="preserve">
+    <value>仮想マシンは独立したデバイスとして、この PC のネットワークに参加します。</value>
+  </data>
+  <data name="NetworkInterface" xml:space="preserve">
+    <value>ネットワーク インターフェイス</value>
+  </data>
+  <data name="NetworkMode" xml:space="preserve">
+    <value>ネットワーク モード</value>
+  </data>
+  <data name="NewDisk" xml:space="preserve">
+    <value>新しいハード ドライブ</value>
+  </data>
+  <data name="NewDiskValue" xml:space="preserve">
+    <value>新しいハード ドライブ ({size})</value>
+  </data>
+  <data name="NewVirtualMachine" xml:space="preserve">
+    <value>新しい仮想マシン</value>
+  </data>
+  <data name="NextTrack" xml:space="preserve">
+    <value>次のトラック</value>
+  </data>
+  <data name="NoDisplay" xml:space="preserve">
+    <value>ディスプレイなし</value>
+  </data>
+  <data name="NoLogs" xml:space="preserve">
+    <value>ログがありません</value>
+  </data>
+  <data name="NoResults" xml:space="preserve">
+    <value>結果なし</value>
+  </data>
+  <data name="NoSelection" xml:space="preserve">
+    <value>記録を選択すると全文が表示されます</value>
+  </data>
+  <data name="NoSignal" xml:space="preserve">
+    <value>信号なし</value>
+  </data>
+  <data name="NoUsbDevices" xml:space="preserve">
+    <value>USB デバイスがありません</value>
+  </data>
+  <data name="NowPlaying" xml:space="preserve">
+    <value>再生中</value>
+  </data>
+  <data name="ObjectNearby" xml:space="preserve">
+    <value>物体の接近</value>
+  </data>
+  <data name="Ok" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="OpenDescription" xml:space="preserve">
+    <value>既存の仮想マシンを、コピーせずに現在の場所から追加します。</value>
+  </data>
+  <data name="OpenTitle" xml:space="preserve">
+    <value>仮想マシンを開く</value>
+  </data>
+  <data name="Password" xml:space="preserve">
+    <value>パスワード (省略可能)</value>
+  </data>
+  <data name="Pitch" xml:space="preserve">
+    <value>ピッチ</value>
+  </data>
+  <data name="Play" xml:space="preserve">
+    <value>再生</value>
+  </data>
+  <data name="PlayPause" xml:space="preserve">
+    <value>再生/一時停止</value>
+  </data>
+  <data name="PortMapping" xml:space="preserve">
+    <value>{host} → {guest}</value>
+  </data>
+  <data name="PortValue" xml:space="preserve">
+    <value>仮想マシンのポート {port}</value>
+  </data>
+  <data name="Ports" xml:space="preserve">
+    <value>ポート</value>
+  </data>
+  <data name="PortsDescription" xml:space="preserve">
+    <value>この PC のこれらのポートへの接続は仮想マシンに届きます。</value>
+  </data>
+  <data name="Power" xml:space="preserve">
+    <value>電源</value>
+  </data>
+  <data name="Pressure" xml:space="preserve">
+    <value>気圧</value>
+  </data>
+  <data name="PreviousTrack" xml:space="preserve">
+    <value>前のトラック</value>
+  </data>
+  <data name="PrivacyPolicy" xml:space="preserve">
+    <value>プライバシー ポリシー</value>
+  </data>
+  <data name="Protocol" xml:space="preserve">
+    <value>プロトコル</value>
+  </data>
+  <data name="QuickSetup" xml:space="preserve">
+    <value>クイック セットアップ</value>
+  </data>
+  <data name="QuickSetupDescription" xml:space="preserve">
+    <value>インストール イメージを選択すると、あとは {app} が行います。</value>
+  </data>
+  <data name="ReadOnly" xml:space="preserve">
+    <value>読み取り専用</value>
+  </data>
+  <data name="ReadWrite" xml:space="preserve">
+    <value>読み取りと書き込み</value>
+  </data>
+  <data name="ReleasePointerHint" xml:space="preserve">
+    <value>Ctrl+Alt+R キーを押すとポインターを解放します</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="RepeatCount" xml:space="preserve">
+    <value>{count} 回</value>
+  </data>
+  <data name="ResetSensors" xml:space="preserve">
+    <value>リセット</value>
+  </data>
+  <data name="Roll" xml:space="preserve">
+    <value>ロール</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="SaveFailed" xml:space="preserve">
+    <value>設定を保存できません</value>
+  </data>
+  <data name="SeamlessMode" xml:space="preserve">
+    <value>シームレス モード</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>検索</value>
+  </data>
+  <data name="SearchLogs" xml:space="preserve">
+    <value>ログの検索</value>
+  </data>
+  <data name="SecureBoot" xml:space="preserve">
+    <value>セキュア ブート</value>
+  </data>
+  <data name="Security" xml:space="preserve">
+    <value>セキュリティ</value>
+  </data>
+  <data name="Session" xml:space="preserve">
+    <value>セッション</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>設定</value>
+  </data>
+  <data name="Simulate" xml:space="preserve">
+    <value>シミュレート</value>
+  </data>
+  <data name="SizeGigabytes" xml:space="preserve">
+    <value>{size} GB</value>
+  </data>
+  <data name="SizeInGigabytes" xml:space="preserve">
+    <value>サイズ (GB)</value>
+  </data>
+  <data name="SizeMegabytes" xml:space="preserve">
+    <value>{size} MB</value>
+  </data>
+  <data name="SoundCard" xml:space="preserve">
+    <value>サウンド カード</value>
+  </data>
+  <data name="StartFailed" xml:space="preserve">
+    <value>{app} を起動できません</value>
+  </data>
+  <data name="StartedInBackground" xml:space="preserve">
+    <value>{agent}がこの仮想マシンをバックグラウンドで起動しました。</value>
+  </data>
+  <data name="StatusCopying" xml:space="preserve">
+    <value>コピーしています…</value>
+  </data>
+  <data name="StatusCreating" xml:space="preserve">
+    <value>作成しています…</value>
+  </data>
+  <data name="StatusDeleting" xml:space="preserve">
+    <value>削除しています…</value>
+  </data>
+  <data name="StatusMoving" xml:space="preserve">
+    <value>移動しています…</value>
+  </data>
+  <data name="StatusOff" xml:space="preserve">
+    <value>オフ</value>
+  </data>
+  <data name="StatusPaused" xml:space="preserve">
+    <value>一時停止中</value>
+  </data>
+  <data name="StatusPausing" xml:space="preserve">
+    <value>一時停止しています…</value>
+  </data>
+  <data name="StatusResuming" xml:space="preserve">
+    <value>再開しています…</value>
+  </data>
+  <data name="StatusRunning" xml:space="preserve">
+    <value>実行中</value>
+  </data>
+  <data name="StatusSaved" xml:space="preserve">
+    <value>保存済み</value>
+  </data>
+  <data name="StatusSaving" xml:space="preserve">
+    <value>保存しています…</value>
+  </data>
+  <data name="StatusShuttingDown" xml:space="preserve">
+    <value>シャットダウンしています…</value>
+  </data>
+  <data name="StatusStarting" xml:space="preserve">
+    <value>起動しています…</value>
+  </data>
+  <data name="Storage" xml:space="preserve">
+    <value>ストレージ</value>
+  </data>
+  <data name="Temperature" xml:space="preserve">
+    <value>温度</value>
+  </data>
+  <data name="ToolsOutdated" xml:space="preserve">
+    <value>{app} ツールの更新が必要です</value>
+  </data>
+  <data name="Unavailable" xml:space="preserve">
+    <value>使用不可</value>
+  </data>
+  <data name="UpdateTools" xml:space="preserve">
+    <value>{app} ツールを更新</value>
+  </data>
+  <data name="UsbDevice" xml:space="preserve">
+    <value>USB デバイス {vendor}:{product}</value>
+  </data>
+  <data name="UsbDevices" xml:space="preserve">
+    <value>USB デバイス</value>
+  </data>
+  <data name="UsbDevicesHint" xml:space="preserve">
+    <value>仮想マシンでは、WinUSB ドライバーのデバイスを使用できます。</value>
+  </data>
+  <data name="UseCustomSetup" xml:space="preserve">
+    <value>このオペレーティング システムの仮想マシンは [カスタム セットアップ] で作成してください。</value>
+  </data>
+  <data name="UsePhysicalResolution" xml:space="preserve">
+    <value>物理解像度を使用</value>
+  </data>
+  <data name="UsePhysicalResolutionDescription" xml:space="preserve">
+    <value>スケーリング後のサイズではなくディスプレイの実際のピクセルを仮想マシンに使用します。</value>
+  </data>
+  <data name="UsedBy" xml:space="preserve">
+    <value>{agent}が使用中</value>
+  </data>
+  <data name="UsedSpace" xml:space="preserve">
+    <value>{size} を使用中</value>
+  </data>
+  <data name="VersionValue" xml:space="preserve">
+    <value>バージョン {version}</value>
+  </data>
+  <data name="VolumeDown" xml:space="preserve">
+    <value>音量を下げる</value>
+  </data>
+  <data name="VolumeUp" xml:space="preserve">
+    <value>音量を上げる</value>
+  </data>
+  <data name="Website" xml:space="preserve">
+    <value>ウェブサイト</value>
+  </data>
+  <data name="Yaw" xml:space="preserve">
+    <value>ヨー</value>
+  </data>
+</root>

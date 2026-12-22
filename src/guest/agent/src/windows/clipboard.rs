@@ -46,7 +46,7 @@ const FETCH: Duration = Duration::from_secs(10);
 
 /// A clipboard format the agent knows, and the representation it carries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Format {
+pub enum Format {
     Text,
     Html,
     Rtf,
@@ -55,7 +55,21 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    fn media_type(self) -> &'static str {
+    /// Every format, a representation's preferred one first.
+    pub const ALL: [Self; 5] = [Self::Text, Self::Html, Self::Rtf, Self::Png, Self::Dib];
+
+    /// The formats that carry a representation of `media_type`.
+    pub fn of(media_type: &str) -> impl Iterator<Item = Self> {
+        (Self::ALL.into_iter()).filter(move |format| format.media_type() == media_type)
+    }
+
+    /// Whether the clipboard holds it, which asks for no open clipboard.
+    pub fn available(self) -> bool {
+        // SAFETY: Only asks about the format.
+        unsafe { IsClipboardFormatAvailable(self.id()) != 0 }
+    }
+
+    pub fn media_type(self) -> &'static str {
         match self {
             Self::Text => convert::TEXT,
             Self::Html => convert::HTML,
@@ -64,7 +78,7 @@ impl Format {
         }
     }
 
-    fn id(self) -> u32 {
+    pub fn id(self) -> u32 {
         let registered = |name: &str| {
             let name = wide(name);
             // SAFETY: A terminated name.
@@ -79,8 +93,8 @@ impl Format {
         }
     }
 
-    /// The guest's clipboard bytes as the representation.
-    pub(crate) fn to_host(self, data: &[u8]) -> Option<Vec<u8>> {
+    /// The clipboard's bytes as the representation.
+    pub fn from_clipboard(self, data: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::Text => {
                 let units: Vec<u16> = data
@@ -98,8 +112,8 @@ impl Format {
         }
     }
 
-    /// The representation's bytes as the guest's clipboard holds them.
-    fn to_guest(self, data: &[u8]) -> Option<Vec<u8>> {
+    /// The representation's bytes as the clipboard holds them.
+    fn to_clipboard(self, data: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::Text => Some(
                 convert::text_to_utf16(data)
@@ -142,7 +156,7 @@ impl Drop for Open {
     }
 }
 
-pub(crate) fn read(format: Format) -> Option<Vec<u8>> {
+pub fn read(format: Format) -> Option<Vec<u8>> {
     let _open = Open::new(null_mut())?;
     // SAFETY: The clipboard is open; the memory is locked while copied.
     unsafe {
@@ -162,7 +176,7 @@ pub(crate) fn read(format: Format) -> Option<Vec<u8>> {
 }
 
 /// Moves `data` into movable global memory for SetClipboardData.
-fn global(data: &[u8]) -> Option<*mut c_void> {
+pub fn global(data: &[u8]) -> Option<*mut c_void> {
     // SAFETY: A fresh allocation of the data's size, written while locked.
     unsafe {
         let handle = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
@@ -181,12 +195,12 @@ fn global(data: &[u8]) -> Option<*mut c_void> {
 }
 
 /// Starts the window's thread and waits until the window exists.
-pub fn start(guest: Guest) -> Result<(), String> {
+pub(crate) fn start(guest: Guest) -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     thread::Builder::new()
         .name("clipboard".into())
         .spawn(move || {
-            let window = create();
+            let window = create("ThufurAgentClipboard", procedure);
             let _ = sender.send(window.is_some());
             if let Some(window) = window {
                 guest.state().clipboard_window = window as usize;
@@ -200,8 +214,12 @@ pub fn start(guest: Guest) -> Result<(), String> {
     }
 }
 
-fn create() -> Option<HWND> {
-    let class = wide("ThufurAgentClipboard");
+pub type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+/// Makes a message-only window of this thread that hears of the clipboard's
+/// changes.
+pub fn create(class: &str, procedure: Procedure) -> Option<HWND> {
+    let class = wide(class);
     // SAFETY: A class of this module with a static window procedure, and a
     // message-only window of that class.
     unsafe {
@@ -235,7 +253,7 @@ fn create() -> Option<HWND> {
     }
 }
 
-fn pump() {
+pub fn pump() {
     // SAFETY: A plain message loop on the window's thread.
     unsafe {
         let mut message = MSG::default();
@@ -283,20 +301,9 @@ fn announce(window: HWND, shared: &Shared, guest: &Guest) {
     if unsafe { GetClipboardOwner() } == window || !guest.state().clipboard {
         return;
     }
-    let mut formats = Vec::new();
-    for format in [
-        Format::Text,
-        Format::Html,
-        Format::Rtf,
-        Format::Png,
-        Format::Dib,
-    ] {
-        // SAFETY: Asking about a format needs no open clipboard.
-        let available = unsafe { IsClipboardFormatAvailable(format.id()) } != 0;
-        let duplicate = formats
-            .iter()
-            .any(|known: &Format| known.media_type() == format.media_type());
-        if available && !duplicate {
+    let mut formats: Vec<Format> = Vec::new();
+    for format in Format::ALL.into_iter().filter(|format| format.available()) {
+        if !(formats.iter()).any(|known| known.media_type() == format.media_type()) {
             formats.push(format);
         }
     }
@@ -322,32 +329,33 @@ fn take(window: HWND, guest: &Guest) {
     };
     let mut rendering = Vec::new();
     for (index, representation) in offer.representations.iter().enumerate() {
-        let formats: &[Format] = match representation.media_type.as_str() {
-            convert::TEXT => &[Format::Text],
-            convert::HTML => &[Format::Html],
-            convert::RTF => &[Format::Rtf],
-            convert::PNG => &[Format::Png, Format::Dib],
-            _ => &[],
-        };
-        for &format in formats {
+        for format in Format::of(&representation.media_type) {
             rendering.push((format.id(), format, index as u16));
         }
     }
     if rendering.is_empty() {
         return;
     }
+    if promise(window, rendering.iter().map(|(id, ..)| *id)) {
+        guest.state().rendering = rendering;
+    }
+}
+
+/// Has the clipboard hold the formats `ids`, each asked of `window` once
+/// something pastes it.
+pub fn promise(window: HWND, ids: impl Iterator<Item = u32>) -> bool {
     let Some(_open) = Open::new(window) else {
-        return;
+        return false;
     };
     // SAFETY: The clipboard is open with this window as its owner; a null
     // handle asks for delayed rendering.
     unsafe {
         EmptyClipboard();
-        for (id, ..) in &rendering {
-            SetClipboardData(*id, null_mut());
+        for id in ids {
+            SetClipboardData(id, null_mut());
         }
     }
-    guest.state().rendering = rendering;
+    true
 }
 
 /// Fetches the representation behind `id` and hands it to the paste that
@@ -372,14 +380,18 @@ fn render(shared: &Shared, guest: &Guest, id: u32) {
     if outcome != Some(Outcome::Complete) {
         return;
     }
-    let data = sink.take();
-    let Some(handle) = format.to_guest(&data).as_deref().and_then(global) else {
+    render_as(format, &sink.take());
+}
+
+/// Answers WM_RENDERFORMAT for `format` with the representation `data`.
+pub fn render_as(format: Format, data: &[u8]) {
+    let Some(handle) = format.to_clipboard(data).as_deref().and_then(global) else {
         return;
     };
     // SAFETY: The program that asked for the format holds the clipboard
     // open; on success the clipboard owns the memory.
     unsafe {
-        if SetClipboardData(id, handle).is_null() {
+        if SetClipboardData(format.id(), handle).is_null() {
             GlobalFree(handle);
         }
     }

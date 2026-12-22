@@ -5,7 +5,7 @@ use crate::{
     ves,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{path::PathBuf, process::Command};
 use uuid::Uuid;
 
 #[derive(Clone, Deserialize)]
@@ -22,10 +22,21 @@ pub struct Resources {
     /// the app; without, they are deleted.
     #[serde(default = "keeps_trash")]
     pub trash: bool,
+    /// By default `Logs/Global` beside the library.
+    #[serde(default)]
+    pub logs: Option<PathBuf>,
 }
 
 fn keeps_trash() -> bool {
     true
+}
+
+impl Resources {
+    pub(crate) fn vmm_command(&self) -> Command {
+        let mut command = Command::new(&self.vmm);
+        crate::host::hide_console(&mut command);
+        command
+    }
 }
 
 #[derive(Serialize)]
@@ -35,6 +46,19 @@ pub struct MachineView {
     pub state: State,
     /// Whether the package is outside the library, opened where it is.
     pub linked: bool,
+}
+
+impl MachineView {
+    /// Whether the guest's Thufur Tools are older than the app's, or, on
+    /// Windows for ARM64, run without the display driver an update installs.
+    pub fn tools_need_update(&self) -> bool {
+        let (config, state) = (&self.machine.config, &self.state);
+        state.tools_outdated
+            || (config.guest.kind == Guest::Windows
+                && config.hardware.architecture == Architecture::Aarch64
+                && state.tools.is_some()
+                && !state.native_display_active)
+    }
 }
 
 #[derive(Deserialize, Serialize)]

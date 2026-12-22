@@ -5,7 +5,7 @@ use windows::{
 };
 
 pub(super) fn trash(path: &Path) -> Result<(), String> {
-    let name = HSTRING::from(path.as_os_str());
+    let name = HSTRING::from(thufur_platform::plain_path(path).as_os_str());
     // Shell file operations need a single-threaded apartment.
     std::thread::spawn(move || {
         // SAFETY: This thread owns the apartment until all shell objects drop.

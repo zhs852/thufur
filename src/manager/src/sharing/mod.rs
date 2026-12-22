@@ -2,6 +2,7 @@
 //! guest's shared folder.
 use std::{fs, path::Path};
 pub use thufur_config::sharing::{Config, Entry};
+use thufur_platform::plain_path;
 
 /// Whether an item is missing or out of reach, which a configuration may
 /// name until it returns.
@@ -20,7 +21,9 @@ pub(crate) fn canonicalize(mut config: Config) -> Result<Config, String> {
             match fs::canonicalize(&entry.path) {
                 Ok(path) => entry.path = path,
                 Err(error) if unavailable(&error) => {}
-                Err(error) => return Err(format!("{}: {error}", entry.path.display())),
+                Err(error) => {
+                    return Err(format!("{}: {error}", plain_path(&entry.path).display()));
+                }
             }
         }
     }
@@ -32,7 +35,8 @@ pub(crate) fn validate_files(config: &Config) -> Result<(), String> {
     let config = canonicalize(config.clone())?;
     if config.enabled {
         for entry in &config.entries {
-            fs::metadata(&entry.path).map_err(|e| format!("{}: {e}", entry.path.display()))?;
+            fs::metadata(&entry.path)
+                .map_err(|e| format!("{}: {e}", plain_path(&entry.path).display()))?;
         }
     }
     Ok(())

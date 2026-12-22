@@ -5,9 +5,13 @@ use std::{
     os::unix::process::CommandExt,
     process::{Command, ExitCode, Stdio},
 };
+use thufur_mcp::access::Access;
 
 pub fn main() -> ExitCode {
-    helper::main(thufur_mcp::freedesktop::stored_access, open_app)
+    helper::main(
+        || Access::stored(thufur_mcp::freedesktop::settings()),
+        open_app,
+    )
 }
 
 /// Starts the app without a window, in a process group of its own, so the

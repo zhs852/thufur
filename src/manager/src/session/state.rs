@@ -97,6 +97,16 @@ pub struct State {
     /// display away until the firmware shows a picture again.
     pub resets: u64,
 }
+
+impl State {
+    /// The guest's address on its network, once its Tools tell it.
+    pub fn address(&self) -> Option<&String> {
+        let thufur = (self.tools.as_ref()).and_then(|tools| tools.addresses.first());
+        let vmware = (self.vmware_tools.as_ref()).and_then(|tools| tools.address.as_ref());
+        thufur.or(vmware)
+    }
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {

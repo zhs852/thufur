@@ -178,7 +178,7 @@ impl Desktop for Guest {
             Item::Representation(index) => {
                 let format = *self.state().guest.get(usize::from(index))?;
                 let data = super::clipboard::read(format)?;
-                Some(Box::new(Cursor::new(format.to_host(&data)?)))
+                Some(Box::new(Cursor::new(format.from_clipboard(&data)?)))
             }
             Item::File(index) => {
                 let state = self.state();

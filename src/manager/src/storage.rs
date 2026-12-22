@@ -11,10 +11,10 @@ use std::{
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 use thufur_config::bundle::{DISKS, FLOPPIES, IMAGES, STORAGE_DIRECTORIES, existing_folder};
-use thufur_platform::identity;
+use thufur_platform::{identity, plain_path};
 use uuid::Uuid;
 
 pub use thufur_config::bundle::{
@@ -211,7 +211,8 @@ pub(crate) fn package_path(
 
 /// Runs a `thufur disk` operation and returns what it prints.
 fn image_command(resources: &Resources, arguments: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
-    let result = Command::new(&resources.vmm)
+    let result = resources
+        .vmm_command()
         .arg("disk")
         .args(arguments)
         .output()
@@ -436,7 +437,7 @@ fn prepare_disk(
                 return Err("Choose an existing disk image file.".into());
             }
             let bytes = fs::metadata(&source).map_or(0, |metadata| metadata.len());
-            let mut import = Command::new(&resources.vmm);
+            let mut import = resources.vmm_command();
             import
                 .args(["disk", "convert", "--progress"])
                 .args([&source, destination]);
@@ -756,7 +757,7 @@ fn finish(package: &Path, resources: &Resources) -> Result<(), String> {
             discard_previous(resources, &previous, &package.join(name)).map_err(|e| {
                 format!(
                     "Storage updated, but could not clean up {}: {e}",
-                    previous.display()
+                    plain_path(&previous).display()
                 )
             })?;
         }

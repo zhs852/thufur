@@ -1,6 +1,5 @@
 //! Where the app keeps its settings and its agent socket on a freedesktop
 //! host, as the XDG base directories place them.
-use crate::access::Access;
 use std::path::PathBuf;
 
 const ID: &str = "moe.zhs.thufur";
@@ -16,13 +15,6 @@ pub fn settings() -> Option<PathBuf> {
 /// and which their session's end clears.
 pub fn agents() -> Option<PathBuf> {
     Some(absolute("XDG_RUNTIME_DIR")?.join(ID).join("agents.sock"))
-}
-
-pub fn stored_access() -> Access {
-    let settings = settings().and_then(|path| std::fs::read(path).ok());
-    let settings =
-        settings.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-    Access::parse(settings.as_ref().and_then(|s| s["agentAccess"].as_str()))
 }
 
 fn absolute(variable: &str) -> Option<PathBuf> {

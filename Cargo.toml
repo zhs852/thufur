@@ -1,5 +1,5 @@
 [workspace]
-members = ["src/driver/dxil", "src/graphics/shader", "src/graphics/svga", "src/graphics/device", "src/graphics/adapter", "tests/device-host", "src/cli", "src/config", "src/guest/protocol", "src/guest/session", "src/guest/agent", "src/guest/desktop", "src/manager", "src/app/linux", "src/mcp", "src/network", "src/helper", "src/vmm", "src/vmm/platform", "src/vmm/protocol", "src/vmm/translator", "src/vmm/translator/arm64", "src/vmm/translator/x86", "src/driver/protocol", "src/driver/display/kmd", "src/driver/display/umd", "src/driver/network"]
+members = ["src/driver/dxil", "src/graphics/shader", "src/graphics/svga", "src/graphics/device", "src/graphics/adapter", "tests/device-host", "src/cli", "src/config", "src/guest/protocol", "src/guest/session", "src/guest/agent", "src/guest/desktop", "src/manager", "src/app/linux", "src/app/windows", "src/mcp", "src/network", "src/helper", "src/vmm", "src/vmm/platform", "src/vmm/protocol", "src/vmm/translator", "src/vmm/translator/arm64", "src/vmm/translator/x86", "src/driver/protocol", "src/driver/display/kmd", "src/driver/display/umd", "src/driver/network"]
 resolver = "3"
 
 [workspace.package]

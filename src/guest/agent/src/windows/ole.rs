@@ -544,8 +544,8 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-/// The paths a guest drag carries as files.
-fn dropped(data: &IDataObject) -> Vec<PathBuf> {
+/// The paths a drag carries as files.
+pub fn dropped(data: &IDataObject) -> Vec<PathBuf> {
     let format = FORMATETC {
         cfFormat: CF_HDROP,
         ptd: null_mut(),

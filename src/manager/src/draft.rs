@@ -2,14 +2,21 @@
 //! them: the configuration, the storage list with what makes each entry,
 //! and the account automatic setup creates; with what each operating
 //! system's preset allows.
-use crate::app::App;
+mod quick;
+
+use crate::{
+    Manager, Request,
+    config::{self, Architecture, Config, Firmware, Guest},
+    storage::{
+        DiskEntry, DiskSource, ImageSource,
+        images::SelectedImage,
+        setup::{Setup, valid_account, valid_password},
+    },
+};
 use serde::Deserialize;
 use std::{collections::BTreeSet, path::PathBuf};
-use thufur_manager::{
-    Request,
-    config::{self, Architecture, Config, Firmware, Guest},
-    storage::{DiskEntry, DiskSource, ImageSource, setup::Setup},
-};
+
+pub use quick::{INSTALLERS, Quick};
 
 pub const GUESTS: [Guest; 4] = [
     Guest::Windows,
@@ -52,13 +59,14 @@ impl Preset {
 }
 
 /// Each operating system's preset, in the order of [`GUESTS`].
+#[derive(Clone)]
 pub struct Presets(Vec<Preset>);
 
 impl Presets {
-    pub async fn load(app: &App) -> Result<Self, String> {
+    pub fn load(manager: &Manager) -> Result<Self, String> {
         let mut presets = Vec::new();
         for guest in GUESTS {
-            let answer = app.ask(Request::Preset { guest }).await?;
+            let answer = manager.request(Request::Preset { guest })?;
             presets.push(serde_json::from_value(answer).map_err(|e| e.to_string())?);
         }
         Ok(Self(presets))
@@ -77,30 +85,6 @@ impl Presets {
         config.guest.kind = guest;
         config
     }
-}
-
-/// The files chosen to import, sorted as the manager reads them.
-#[derive(Deserialize)]
-pub struct Selection {
-    pub disks: Vec<usize>,
-    pub images: Vec<Selected>,
-    pub floppies: Vec<Selected>,
-}
-
-#[derive(Deserialize)]
-pub struct Selected {
-    pub index: usize,
-    pub name: String,
-    #[serde(default)]
-    pub system: Option<System>,
-}
-
-/// What an installation disc installs, as far as it tells.
-#[derive(Clone, Deserialize)]
-pub struct System {
-    #[serde(default)]
-    pub guest: Option<Guest>,
-    pub architectures: Vec<Architecture>,
 }
 
 #[derive(Clone)]
@@ -149,31 +133,20 @@ pub struct Account {
     pub password: String,
 }
 
-/// The longest password Windows takes for a local account.
-pub const PASSWORD_LIMIT: usize = 127;
-
 impl Account {
-    /// A name Windows takes for a new local account: 1–20 characters, not
-    /// only dots and spaces, none Windows forbids, and not a built-in
-    /// account's.
-    pub fn valid_name(name: &str) -> bool {
-        let count = name.chars().count();
-        (1..=20).contains(&count)
-            && !name.chars().all(|c| c == '.' || c == ' ')
-            && !name
-                .chars()
-                .any(|c| c.is_control() || "\"/\\[]:;|=,+*?<>@".contains(c))
-            && ![
-                "administrator",
-                "guest",
-                "defaultaccount",
-                "wdagutilityaccount",
-            ]
-            .contains(&name.to_lowercase().as_str())
+    /// An account named after `user`, if Windows takes the name.
+    pub fn new(user: String) -> Self {
+        Self {
+            enabled: true,
+            name: Some(user)
+                .filter(|user| valid_account(user))
+                .unwrap_or_default(),
+            password: String::new(),
+        }
     }
 
     pub fn valid(&self) -> bool {
-        Self::valid_name(&self.name) && self.password.chars().count() <= PASSWORD_LIMIT
+        valid_account(&self.name) && valid_password(&self.password)
     }
 }
 
@@ -213,22 +186,70 @@ impl Draft {
         if creating {
             config.name.clear();
         }
-        let user = gtk::glib::user_name().to_string_lossy().into_owned();
         Self {
             config,
             media,
             saved,
-            account: Account {
-                enabled: true,
-                name: if Account::valid_name(&user) {
-                    user
-                } else {
-                    String::new()
-                },
-                password: String::new(),
-            },
+            account: Account::new(String::new()),
             creating,
         }
+    }
+
+    /// Runs `change` on the configuration, then settles what the change
+    /// leaves inconsistent.
+    pub fn configure(&mut self, presets: &Presets, change: impl FnOnce(&mut Config)) {
+        let config = &mut self.config;
+        let svga3 = config.svga3();
+        change(config);
+        if !config.supports_uefi()
+            && config
+                .capabilities()
+                .board(config.hardware.architecture)
+                .bios
+        {
+            config.boot.firmware = Firmware::Bios;
+        }
+        if !config.boot.uefi() {
+            config.boot.secure_boot = false;
+        }
+        if svga3 && !config.svga3() {
+            let maximum = presets.get(config.guest.kind).graphics_max(false);
+            config.graphics.memory = config.graphics.memory.filter(|&m| m <= maximum);
+        }
+        let records = config.capabilities().recording_sound_cards;
+        if !records.contains(&config.sound_card()) {
+            config.audio.input = false;
+        }
+    }
+
+    /// Takes the preset of `guest`, keeping the machine's name, storage,
+    /// sharing, integration and display.
+    pub fn set_guest(&mut self, presets: &Presets, guest: Guest) {
+        let preset = presets.get(guest);
+        self.configure(presets, |config| {
+            let old = config.clone();
+            *config = match &preset.config {
+                Some(recommended) => Config {
+                    id: old.id,
+                    storage: old.storage.clone(),
+                    sharing: old.sharing.clone(),
+                    tools: old.tools.clone(),
+                    ..recommended.clone()
+                },
+                None => {
+                    let mut config = old.clone();
+                    config.guest.kind = guest;
+                    config.guest.blackberry_device = None;
+                    config.drop_unrecommended();
+                    config
+                }
+            };
+            config.name = old.name;
+            config.graphics = old.graphics;
+            config.hardware.cpus = old.hardware.cpus.min(preset.cpu_max);
+            config.hardware.memory =
+                (old.hardware.memory).clamp(preset.memory_min, preset.memory_max);
+        });
     }
 
     pub fn disks(&self) -> impl Iterator<Item = &Medium> {
@@ -243,7 +264,7 @@ impl Draft {
     /// Whether Windows Setup takes the account: only Windows installing on
     /// a new disk, since a machine whose disks are all imported has a
     /// system already, which would never take the answer disk or eject it.
-    pub fn uses_account(&self) -> bool {
+    fn uses_account(&self) -> bool {
         self.creating
             && self.config.guest.kind == Guest::Windows
             && self.has_new_disk()
@@ -266,16 +287,6 @@ impl Draft {
         self.disks()
             .all(|disk| disk.size().is_none_or(|size| sizes.contains(&size)))
             && (!self.uses_account() || self.account.valid())
-    }
-
-    /// The name it saves with: the operating system's when left empty.
-    pub fn name(&self) -> String {
-        let name = self.config.name.trim();
-        if name.is_empty() {
-            crate::model::guest(self.config.guest.kind).into()
-        } else {
-            name.into()
-        }
     }
 
     /// Adds a disk named after `file`, or a new one of `size` MiB, with a
@@ -308,8 +319,8 @@ impl Draft {
         &mut self,
         files: &[PathBuf],
         disks: &[usize],
-        images: &[Selected],
-        floppies: &[Selected],
+        images: &[SelectedImage],
+        floppies: &[SelectedImage],
     ) -> bool {
         let mut fits = true;
         for &disk in disks {
@@ -335,41 +346,39 @@ impl Draft {
 
     /// The names of the optical images and of the floppy images it holds.
     pub fn image_names(&self) -> (Vec<String>, Vec<String>) {
-        let names = |optical: bool| {
-            (self.media.iter())
-                .filter_map(|medium| match medium.kind()? {
-                    config::Medium::Optical(name) if optical => Some(name.to_owned()),
-                    config::Medium::Floppy(name) if !optical => Some(name.to_owned()),
-                    _ => None,
-                })
-                .collect()
-        };
+        let names = |optical| self.images(optical).map(|(_, name)| name.into()).collect();
         (names(true), names(false))
     }
 
-    pub fn request(&self) -> Request {
+    /// The optical or else the floppy images, with their names.
+    fn images(&self, optical: bool) -> impl Iterator<Item = (&Medium, &str)> {
+        (self.media.iter()).filter_map(move |medium| match medium.kind()? {
+            config::Medium::Optical(name) if optical => Some((medium, name)),
+            config::Medium::Floppy(name) if !optical => Some((medium, name)),
+            _ => None,
+        })
+    }
+
+    /// The request that saves it, with the name `default` when left empty.
+    pub fn request(&self, default: &str) -> Request {
         let mut config = self.config.clone();
-        config.name = self.name();
+        config.name = match config.name.trim() {
+            "" => default.into(),
+            name => name.into(),
+        };
         config.storage.media = self
             .media
             .iter()
             .map(|medium| medium.entry.clone())
             .collect();
-        let images = |optical: bool| {
-            (self.media.iter())
-                .filter_map(|medium| {
-                    let name = match medium.kind()? {
-                        config::Medium::Optical(name) if optical => name,
-                        config::Medium::Floppy(name) if !optical => name,
-                        _ => return None,
-                    };
-                    Some(ImageSource {
-                        name: name.into(),
-                        path: match &medium.source {
-                            Source::Import(path) => Some(path.clone()),
-                            _ => None,
-                        },
-                    })
+        let images = |optical| {
+            (self.images(optical))
+                .map(|(medium, name)| ImageSource {
+                    name: name.into(),
+                    path: match &medium.source {
+                        Source::Import(path) => Some(path.clone()),
+                        _ => None,
+                    },
                 })
                 .collect()
         };
@@ -404,4 +413,10 @@ impl Draft {
             }
         }
     }
+}
+
+/// What a disk of `mib` MiB reads as, in whole GiB as the size fields take
+/// it.
+pub fn gib(mib: u32) -> u32 {
+    mib.div_ceil(1024)
 }

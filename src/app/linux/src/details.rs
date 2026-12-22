@@ -518,10 +518,7 @@ impl Details {
                         (thufur.and_then(|tools| tools.host_name.clone()))
                             .or(vmware.and_then(|tools| tools.host_name.clone())),
                     ),
-                    (
-                        gettext("IP Address"),
-                        crate::model::address(state).map(str::to_owned),
-                    ),
+                    (gettext("IP Address"), state.address().cloned()),
                     (gettext("Tools"), tools),
                 ],
             );

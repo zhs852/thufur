@@ -1,7 +1,7 @@
 //! The console's Thufur Tools item: the app's image inserted into the
 //! machine's optical drive, to install the Tools or bring them up to date.
 use super::media::Media;
-use crate::{app::App, i18n::gettext, model};
+use crate::{app::App, i18n::gettext};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::rc::{Rc, Weak};
@@ -64,7 +64,7 @@ impl Tools {
                 Some(gettext("Install Thufur _Tools…")),
                 Some("tools.install"),
             );
-        } else if model::tools_need_update(view) {
+        } else if view.tools_need_update() {
             self.menu
                 .append(Some(gettext("Update Thufur _Tools")), Some("tools.update"));
         }

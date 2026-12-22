@@ -1,6 +1,7 @@
 pub mod agents;
 mod battery;
 pub mod display;
+pub mod draft;
 mod ffi;
 mod host;
 mod input;

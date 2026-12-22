@@ -55,6 +55,14 @@ pub enum Chipset {
 }
 
 impl Chipset {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::I440fx => "i440FX",
+            Self::Q35 => "Q35",
+            Self::Virt => "Thufur Virt",
+        }
+    }
+
     /// How many data disks the chipset's controller holds beside the system
     /// disk and the optical drive: PIIX IDE's two free positions, or AHCI's
     /// four free ports.
@@ -135,6 +143,22 @@ impl Capabilities {
             .find(|board| board.architecture == architecture);
         board.expect("a board for each architecture")
     }
+
+    /// Every sound card, those the guest has drivers for first.
+    pub fn sound_choices(&self) -> Vec<SoundModel> {
+        recommended_first(self.recommended.sound_cards, self.sound_cards)
+    }
+
+    /// Every network adapter, those the guest has drivers for first.
+    pub fn network_choices(&self, architecture: Architecture) -> Vec<NetworkModel> {
+        let recommended = self.recommended.network_adapters(architecture);
+        recommended_first(recommended, self.network_adapters)
+    }
+}
+
+fn recommended_first<T: Copy + PartialEq>(recommended: &[T], all: &[T]) -> Vec<T> {
+    let others = all.iter().filter(|model| !recommended.contains(model));
+    recommended.iter().chain(others).copied().collect()
 }
 
 impl Recommended {

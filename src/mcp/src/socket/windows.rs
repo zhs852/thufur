@@ -7,7 +7,7 @@ use thufur_platform::{LocalListener, LocalStream};
 pub fn agents() -> Option<PathBuf> {
     env::var_os("THUFUR_AGENTS")
         .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Thufur/agents.sock")))
+        .or_else(crate::package::agents)
 }
 
 pub fn bind(path: &Path) -> io::Result<LocalListener> {
