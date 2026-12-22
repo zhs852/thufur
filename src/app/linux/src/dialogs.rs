@@ -190,28 +190,41 @@ impl Library {
             .issue_url("https://github.com/zhs852/thufur/issues")
             .license_type(gtk::License::Gpl30)
             .build();
-        about.add_link(gettext("Privacy Policy"), "https://zhs.moe/privacy-policy");
-        if let Some(notices) = self.app.upgrade().and_then(|app| app.notices.clone()) {
-            let link = gio::File::for_path(&notices).uri().to_string();
-            about.add_link(gettext("Licenses"), &link);
-            about.connect_activate_link(move |about, uri| {
-                let ours = uri == link;
-                if ours {
-                    show_notices(about, &notices);
-                }
-                ours
-            });
+        const POLICY: &str = "thufur:privacy-policy";
+        about.add_link(gettext("Privacy Policy"), POLICY);
+        let notices = self.app.upgrade().and_then(|app| app.notices.clone());
+        let notices = notices.map(gio::File::for_path);
+        if let Some(notices) = &notices {
+            about.add_link(gettext("Licenses"), &notices.uri());
         }
+        about.connect_activate_link(move |about, uri| {
+            if uri == POLICY {
+                let text = show_text(about, gettext("Privacy Policy"), 280);
+                text.buffer()
+                    .set_text(include_str!("../../PrivacyPolicy.txt"));
+                return true;
+            }
+            let Some(notices) = notices.clone().filter(|notices| notices.uri() == uri) else {
+                return false;
+            };
+            let text = show_text(about, gettext("Licenses"), 560);
+            text.set_monospace(true);
+            glib::spawn_future_local(async move {
+                if let Ok((bytes, _)) = notices.load_contents_future().await {
+                    text.buffer().set_text(&String::from_utf8_lossy(&bytes));
+                }
+            });
+            true
+        });
         about.present(Some(&self.window));
     }
 }
 
-/// The third-party notices in a dialog over `parent`.
-fn show_notices(parent: &impl IsA<gtk::Widget>, notices: &Path) {
+/// A dialog over `parent` for a text, which the view it returns takes.
+fn show_text(parent: &impl IsA<gtk::Widget>, title: &str, height: i32) -> gtk::TextView {
     let text = gtk::TextView::builder()
         .editable(false)
         .cursor_visible(false)
-        .monospace(true)
         .wrap_mode(gtk::WrapMode::WordChar)
         .top_margin(12)
         .bottom_margin(12)
@@ -227,16 +240,11 @@ fn show_notices(parent: &impl IsA<gtk::Widget>, notices: &Path) {
             .build(),
     ));
     let dialog = adw::Dialog::builder()
-        .title(gettext("Licenses"))
+        .title(title)
         .content_width(640)
-        .content_height(560)
+        .content_height(height)
         .child(&view)
         .build();
     dialog.present(Some(parent));
-    let file = gio::File::for_path(notices);
-    glib::spawn_future_local(async move {
-        if let Ok((bytes, _)) = file.load_contents_future().await {
-            text.buffer().set_text(&String::from_utf8_lossy(&bytes));
-        }
-    });
+    text
 }
