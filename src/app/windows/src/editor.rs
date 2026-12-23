@@ -392,7 +392,7 @@ impl Component for Editor {
                         (Draft::new(config, true, size), None)
                     }
                     Subject::Machine(id) => match shared().view(id) {
-                        Some(view) => (Draft::new(view.machine.config, false, None), None),
+                        Some(view) => (Draft::edit(view.machine.config, &presets), None),
                         None => return self.input.on_close.call(()),
                     },
                 };

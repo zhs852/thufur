@@ -11,6 +11,7 @@ struct MachineDraft {
   init(config: VMConfig, creating: Bool, preset: Preset?) {
     self.config = config
     self.creating = creating
+    preset?.fit(&self.config.hardware)
     if creating { self.config.name = "" }
     storage = StorageEdit(config: config, creating: creating, diskSize: preset?.diskDefaultMib)
   }

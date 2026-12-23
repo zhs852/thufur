@@ -250,6 +250,7 @@ pub fn open(
 ) -> Result<Opened, String> {
     let prepare = mode != Mode::Check;
     let config = bundle::read_config(path)?;
+    config.check_host()?;
     for key in bundle::unknown_keys(path)? {
         eprintln!("thufur: config.toml has no key {key}; it stays as written");
     }

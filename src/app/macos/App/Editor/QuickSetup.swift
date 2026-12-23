@@ -69,8 +69,9 @@ struct QuickSetup: View {
   private var draft: MachineDraft? {
     guard let preset, var config = selected else { return nil }
     if let hardware {
-      config.hardware.cpus = min(max(hardware.cpus, 1), preset.cpuMax)
-      config.hardware.memory = min(max(hardware.memory, preset.memoryMin), preset.memoryMax)
+      config.hardware.cpus = hardware.cpus
+      config.hardware.memory = hardware.memory
+      preset.fit(&config.hardware)
     }
     config.name = name
     let storage = StorageEdit(

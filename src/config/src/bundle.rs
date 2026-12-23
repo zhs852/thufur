@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn a_format_1_configuration_reads() {
         let package = super::paths::root().join("tests/formats/1/Machine.thufur");
-        let config = read_config(&package).unwrap();
+        let mut config = read_config(&package).unwrap();
         assert_eq!(config.name, "Machine");
         assert_eq!(config.hardware.architecture, crate::Architecture::Aarch64);
         assert_eq!((config.hardware.cpus, config.hardware.memory), (2, 2048));
@@ -443,6 +443,10 @@ mod tests {
         );
         assert_eq!(config.sharing.entries.len(), 1);
         assert_eq!(config.tools.clipboard, crate::Clipboard::ToGuest);
+        // One from a larger host reads as well and only cannot run here.
+        config.hardware.memory = u32::MAX;
+        config.validate().unwrap();
+        assert!(config.check_host().is_err());
     }
 
     #[test]

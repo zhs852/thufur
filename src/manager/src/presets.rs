@@ -1,7 +1,8 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use thufur_config::{
-    Capabilities, Config, DISK_SIZE_MIB, Guest, PORT_MAPPING_MAX, graphics, host::Resources,
+    Capabilities, Config, DISK_SIZE_MIB, Guest, HardwareConfig, PORT_MAPPING_MAX, graphics,
+    host::Resources,
 };
 
 const DEFAULT_CPUS: u32 = 2;
@@ -71,6 +72,12 @@ impl Preset {
         } else {
             self.graphics_max.svga2
         }
+    }
+
+    /// Keeps `hardware` within what the guest takes and this host has.
+    pub fn fit(&self, hardware: &mut HardwareConfig) {
+        hardware.cpus = hardware.cpus.clamp(1, self.cpu_max);
+        hardware.memory = hardware.memory.clamp(self.memory_min, self.memory_max);
     }
 }
 

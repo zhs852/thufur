@@ -342,6 +342,7 @@ pub fn create(
     check_floppies(&floppies)?;
     match_disks(&config, &disks)?;
     config.validate()?;
+    config.check_host()?;
     check_blackberry(&config, &disks)?;
     expect(transfer, &images, &floppies, &disks);
     let staging = root.join(format!(".import-{}", config.id));

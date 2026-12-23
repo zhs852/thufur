@@ -126,6 +126,13 @@ impl Draft {
         }
     }
 
+    /// An existing machine's `config` as the editor opens it, with no more
+    /// than this host has.
+    pub fn edit(mut config: Config, presets: &Presets) -> Self {
+        presets.get(config.guest.kind).fit(&mut config.hardware);
+        Self::new(config, false, None)
+    }
+
     /// Runs `change` on the configuration, then settles what the change
     /// leaves inconsistent.
     pub fn configure(&mut self, presets: &Presets, change: impl FnOnce(&mut Config)) {
@@ -177,9 +184,9 @@ impl Draft {
             };
             config.name = old.name;
             config.graphics = old.graphics;
-            config.hardware.cpus = old.hardware.cpus.min(preset.cpu_max);
-            config.hardware.memory =
-                (old.hardware.memory).clamp(preset.memory_min, preset.memory_max);
+            config.hardware.cpus = old.hardware.cpus;
+            config.hardware.memory = old.hardware.memory;
+            preset.fit(&mut config.hardware);
         });
     }
 

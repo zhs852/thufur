@@ -217,7 +217,8 @@ struct VMEditor: View {
           }
         }
         config.hardware.memory = hardware.memory
-        config.hardware.cpus = min(hardware.cpus, preset.cpuMax)
+        config.hardware.cpus = hardware.cpus
+        preset.fit(&config.hardware)
         config.name = name
         config.graphics = graphics
       }

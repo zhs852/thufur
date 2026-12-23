@@ -78,9 +78,9 @@ impl Quick {
             let architecture = self.effective_architecture();
             config.select(architecture, architecture != Architecture::X86);
         }
-        let hardware = &mut config.hardware;
-        hardware.cpus = self.cpus.clamp(1, preset.cpu_max);
-        hardware.memory = self.memory.clamp(preset.memory_min, preset.memory_max);
+        config.hardware.cpus = self.cpus;
+        config.hardware.memory = self.memory;
+        preset.fit(&mut config.hardware);
         let mut draft = Draft::new(config, true, self.disk_size);
         let files = [self.file.clone()];
         match &self.disc {

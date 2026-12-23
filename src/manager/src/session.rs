@@ -152,6 +152,7 @@ impl Session {
         relaunch: Relaunch,
     ) -> Result<Self, String> {
         machine.config.validate()?;
+        machine.config.check_host()?;
         let host = crate::host::Resources::read()?;
         let lock = storage::lock(&machine.path)?;
         let disks = storage::standalone_disks(resources, &machine.path, &machine.config)?;

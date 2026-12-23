@@ -54,6 +54,7 @@ pub fn update(
     check_floppies(&floppies)?;
     match_disks(&config, &disks)?;
     config.validate()?;
+    config.check_host()?;
     check_blackberry(&config, &disks)?;
     expect(transfer, &images, &floppies, &disks);
     let new_path = if !rename || config.name == machine.config.name {

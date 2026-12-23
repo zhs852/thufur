@@ -60,7 +60,7 @@ impl Editor {
         };
         let config = view.machine.config;
         Self::load(app, move |presets| {
-            (Draft::new(config, false, None), presets, None)
+            (Draft::edit(config, &presets), presets, None)
         });
     }
 

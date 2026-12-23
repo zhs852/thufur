@@ -73,6 +73,16 @@ impl FromStr for Architecture {
 }
 
 impl Guest {
+    /// The least memory in MiB and the most CPUs its systems take.
+    fn bounds(self) -> (u32, u32) {
+        match self {
+            Self::Windows | Self::Other => (256, 32),
+            Self::Linux => (512, 32),
+            Self::BlackBerry10 => (1024, 1),
+        }
+    }
+
+    /// The least and most memory in MiB and the most CPUs on this host.
     pub fn limits(self) -> Result<(u32, u32, u32), String> {
         static HOST: OnceLock<Result<HostResources, String>> = OnceLock::new();
         HOST.get_or_init(HostResources::read)
@@ -631,16 +641,14 @@ impl Config {
                     .into(),
             );
         }
-        let (min_ram, max_ram, max_cpus) = self.limits()?;
-        if !(min_ram..=max_ram).contains(&self.hardware.memory) {
+        let (min_ram, max_cpus) = self.guest.kind.bounds();
+        if self.hardware.memory < min_ram {
             return Err(format!(
-                "This operating system requires {min_ram}–{max_ram} MB of memory."
+                "This operating system requires at least {min_ram} MB of memory."
             ));
         }
         if !(1..=max_cpus).contains(&self.hardware.cpus) {
-            return Err(format!(
-                "Use 1–{max_cpus} CPUs for this operating system on this host."
-            ));
+            return Err(format!("Use 1–{max_cpus} CPUs for this operating system."));
         }
         if !self.network.enabled && !self.network.port_mappings.is_empty() {
             return Err("Enable networking or remove the port mappings.".into());
@@ -675,15 +683,24 @@ impl Config {
         }
         Ok(())
     }
+
+    /// Refuses more memory or CPUs than this host has, which a valid
+    /// configuration from another host may ask for.
+    pub fn check_host(&self) -> Result<(), String> {
+        let (_, max_ram, max_cpus) = self.limits()?;
+        if self.hardware.memory > max_ram {
+            return Err(format!("Use up to {max_ram} MB of memory on this host."));
+        }
+        if self.hardware.cpus > max_cpus {
+            return Err(format!("Use up to {max_cpus} CPUs on this host."));
+        }
+        Ok(())
+    }
 }
 
 impl HostResources {
     pub fn limits(&self, guest: Guest) -> Result<(u32, u32, u32), String> {
-        let (minimum, guest_cpus) = match guest {
-            Guest::Windows | Guest::Other => (256, 32),
-            Guest::Linux => (512, 32),
-            Guest::BlackBerry10 => (1024, 1),
-        };
+        let (minimum, guest_cpus) = guest.bounds();
         let maximum = self.memory_mb / 256 * 256;
         if maximum < minimum || self.cpus == 0 {
             return Err("This host has insufficient resources for this operating system.".into());

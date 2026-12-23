@@ -319,4 +319,10 @@ struct Preset: Decodable, Sendable {
   }
   var graphicsMax: GraphicsMax
   var graphicsStep: Int
+
+  /// `hardware` within what the guest takes and this Mac has.
+  func fit(_ hardware: inout HardwareConfig) {
+    hardware.cpus = min(max(hardware.cpus, 1), cpuMax)
+    hardware.memory = min(max(hardware.memory, memoryMin), memoryMax)
+  }
 }
