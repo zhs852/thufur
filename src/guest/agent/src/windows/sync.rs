@@ -167,15 +167,14 @@ fn run(events: mpsc::Receiver<Event>) {
         };
         match event {
             Some(Event::Share(items)) => {
-                let leaving = leaving(&items);
                 let sharing = !items.is_empty();
-                if sharing || !leaving.is_empty() {
-                    if connection.is_none() {
-                        connection = connect().ok();
-                    }
-                    if let Some(root) = root().as_mut() {
-                        root.items = items;
-                    }
+                // Windows shows placeholders as such only once connected.
+                if connection.is_none() && (sharing || folder().is_dir()) {
+                    connection = connect().ok();
+                }
+                let leaving = leaving(&items);
+                if let Some(root) = root().as_mut() {
+                    root.items = items;
                 }
                 // An item no longer shared leaves the folder: its files are
                 // the host's, and the guest's copy has nowhere to go.
@@ -273,7 +272,8 @@ fn folder() -> PathBuf {
     PathBuf::from(profile).join(FOLDER)
 }
 
-/// What the sync root holds at its top that is none of `items`.
+/// The host's items at the sync root's top that are none of `items`. What
+/// is no placeholder is the user's own.
 fn leaving(items: &[Shared]) -> Vec<PathBuf> {
     let Ok(children) = fs::read_dir(folder()) else {
         return Vec::new();
@@ -287,6 +287,9 @@ fn leaving(items: &[Shared]) -> Vec<PathBuf> {
                 .any(|item| name.to_string_lossy().eq_ignore_ascii_case(&item.name))
         })
         .map(|child| child.path())
+        .filter(|path| {
+            state(path).is_some_and(|(_, state)| state & CF_PLACEHOLDER_STATE_PLACEHOLDER.0 != 0)
+        })
         .collect()
 }
 
