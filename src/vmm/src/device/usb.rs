@@ -156,7 +156,7 @@ pub trait UsbDevice: Send + Sync {
 const GET_STATUS: u8 = 0x00;
 const CLEAR_FEATURE: u8 = 0x01;
 const SET_FEATURE: u8 = 0x03;
-const GET_DESCRIPTOR: u8 = 0x06;
+pub(crate) const GET_DESCRIPTOR: u8 = 0x06;
 const GET_CONFIGURATION: u8 = 0x08;
 const SET_CONFIGURATION: u8 = 0x09;
 const GET_INTERFACE: u8 = 0x0a;

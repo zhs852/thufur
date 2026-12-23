@@ -107,6 +107,8 @@ const NO_SLOTS: u32 = 9;
 const SLOT_NOT_ENABLED: u32 = 11;
 const ENDPOINT_NOT_ENABLED: u32 = 12;
 const SHORT_PACKET: u32 = 13;
+const RING_UNDERRUN: u32 = 14;
+const RING_OVERRUN: u32 = 15;
 const PARAMETER_ERROR: u32 = 17;
 const CONTEXT_STATE_ERROR: u32 = 19;
 const COMMAND_RING_STOPPED: u32 = 24;
@@ -948,6 +950,7 @@ impl Xhci {
         let address = endpoint_address(dci);
         let input = address & IN != 0;
         let mut taken = state.slots[id].taken.remove(&dci).unwrap_or_default();
+        let ran = !taken.is_empty();
         while state.interrupter.waiting.is_empty()
             && let Some(mut run) = device.finished(address)
         {
@@ -1003,6 +1006,12 @@ impl Xhci {
         }
         if !run.packets.is_empty() {
             device.queue(address, run);
+        }
+        // Windows queues nothing more after a pause until it learns that the
+        // ring ran empty.
+        if ran && taken.is_empty() {
+            let code = if input { RING_OVERRUN } else { RING_UNDERRUN };
+            self.transfer_event(state, id, dci, 0, code, 0, false);
         }
         state.slots[id].taken.insert(dci, taken);
     }

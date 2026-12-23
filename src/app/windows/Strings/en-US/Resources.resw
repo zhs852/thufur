@@ -772,7 +772,16 @@
     <value>USB devices</value>
   </data>
   <data name="UsbDevicesHint" xml:space="preserve">
-    <value>Virtual machines can use devices that have the WinUSB driver.</value>
+    <value>Windows may ask for permission to give a device to a virtual machine. To use the device on this PC again, clear its check box.</value>
+  </data>
+  <data name="UsbLeft" xml:space="preserve">
+    <value>“{name}” is unavailable to this PC</value>
+  </data>
+  <data name="UsbLeftDescription" xml:space="preserve">
+    <value>A virtual machine ended without giving the device back.</value>
+  </data>
+  <data name="UsbRestore" xml:space="preserve">
+    <value>Restore device</value>
   </data>
   <data name="UseCustomSetup" xml:space="preserve">
     <value>Use custom setup to create a virtual machine for this operating system.</value>

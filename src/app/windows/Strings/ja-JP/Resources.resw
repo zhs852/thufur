@@ -772,7 +772,16 @@
     <value>USB デバイス</value>
   </data>
   <data name="UsbDevicesHint" xml:space="preserve">
-    <value>仮想マシンでは、WinUSB ドライバーのデバイスを使用できます。</value>
+    <value>デバイスを仮想マシンに渡すとき、Windows が許可を求める場合があります。この PC でもう一度使用するには、デバイスのチェック ボックスをオフにします。</value>
+  </data>
+  <data name="UsbLeft" xml:space="preserve">
+    <value>この PC では “{name}” を使用できません</value>
+  </data>
+  <data name="UsbLeftDescription" xml:space="preserve">
+    <value>仮想マシンがデバイスを返さずに終了しました。</value>
+  </data>
+  <data name="UsbRestore" xml:space="preserve">
+    <value>デバイスを復元</value>
   </data>
   <data name="UseCustomSetup" xml:space="preserve">
     <value>このオペレーティング システムの仮想マシンは [カスタム セットアップ] で作成してください。</value>

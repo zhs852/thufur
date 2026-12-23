@@ -772,7 +772,16 @@
     <value>USB 设备</value>
   </data>
   <data name="UsbDevicesHint" xml:space="preserve">
-    <value>虚拟机可以使用采用 WinUSB 驱动程序的设备。</value>
+    <value>将设备交给虚拟机时，Windows 可能会请求许可。要在此电脑上重新使用该设备，请清除其复选框。</value>
+  </data>
+  <data name="UsbLeft" xml:space="preserve">
+    <value>此电脑无法使用“{name}”</value>
+  </data>
+  <data name="UsbLeftDescription" xml:space="preserve">
+    <value>虚拟机在结束时没有归还该设备。</value>
+  </data>
+  <data name="UsbRestore" xml:space="preserve">
+    <value>还原设备</value>
   </data>
   <data name="UseCustomSetup" xml:space="preserve">
     <value>请使用“自定义设置”为此操作系统创建虚拟机。</value>

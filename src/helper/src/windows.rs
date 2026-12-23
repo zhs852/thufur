@@ -1,4 +1,5 @@
-//! Only the process holding the Hyper-V switch port needs elevation.
+//! Only the process holding the Hyper-V switch port or a lent USB device
+//! needs elevation.
 use std::io;
 use windows_sys::Win32::{
     Foundation::RPC_E_CHANGED_MODE,
@@ -8,6 +9,7 @@ use windows_sys::Win32::{
 mod adapter;
 mod channel;
 mod switches;
+pub mod usb;
 
 pub use channel::{connect, run, worker};
 pub use switches::interfaces;

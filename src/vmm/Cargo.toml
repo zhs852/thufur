@@ -74,6 +74,8 @@ objc2-io-surface = { version = "0.3.2", default-features = false, features = [
 kvm-bindings = { version = "0.14", features = ["serde"] }
 kvm-ioctls = "0.25"
 rustix = { version = "1.1.5", features = ["fs", "net"] }
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
 thufur-helper = { path = "../helper" }
 
 [dev-dependencies]

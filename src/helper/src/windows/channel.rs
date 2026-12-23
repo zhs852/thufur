@@ -1,4 +1,4 @@
-use super::{adapter, switches, wide};
+use super::{adapter, switches, usb, wide};
 use std::{
     env,
     ffi::OsString,
@@ -30,6 +30,10 @@ use windows_sys::{
 
 const START: Duration = Duration::from_secs(30);
 
+/// The kinds of a request, its first byte.
+const BRIDGE: u8 = 0;
+pub(super) const USB: u8 = 1;
+
 fn launch(path: &Path) -> io::Result<OwnedHandle> {
     let exe = env::current_exe()?.with_file_name("thufur-helper.exe");
     let file: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
@@ -51,12 +55,12 @@ fn launch(path: &Path) -> io::Result<OwnedHandle> {
         if ShellExecuteExW(&mut info) == 0 {
             let error = io::Error::last_os_error();
             Err(if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
-                io::Error::other("Authorization to bridge the network was cancelled.")
+                io::Error::other("The request for permission was cancelled.")
             } else {
                 io::Error::other(format!("Cannot start thufur-helper.exe: {error}"))
             })
         } else if info.hProcess.is_null() {
-            Err(io::Error::other("No process for the network helper."))
+            Err(io::Error::other("No process for the helper."))
         } else {
             Ok(OwnedHandle::from_raw_handle(info.hProcess))
         }
@@ -64,6 +68,13 @@ fn launch(path: &Path) -> io::Result<OwnedHandle> {
 }
 
 pub fn connect(path: &Path, id: &Uuid, name: Option<&str>) -> io::Result<LocalStream> {
+    let mut request = id.as_bytes().to_vec();
+    request.extend_from_slice(name.unwrap_or_default().as_bytes());
+    ask(path, BRIDGE, &request)
+}
+
+/// Starts a helper, which does what is asked until the stream closes.
+pub(super) fn ask(path: &Path, kind: u8, request: &[u8]) -> io::Result<LocalStream> {
     let listener = listen(path)?;
     let _file = SocketFile::bound(path);
     listener.set_nonblocking(true)?;
@@ -83,9 +94,7 @@ pub fn connect(path: &Path, id: &Uuid, name: Option<&str>) -> io::Result<LocalSt
         }
         // SAFETY: The launch handle stays open while we wait for the first connection.
         if unsafe { WaitForSingleObject(helper.as_raw_handle(), 25) } == WAIT_OBJECT_0 {
-            return Err(io::Error::other(
-                "The network helper exited before connecting.",
-            ));
+            return Err(io::Error::other("The helper exited before connecting."));
         }
         if start.elapsed() >= START {
             return Err(io::ErrorKind::TimedOut.into());
@@ -93,9 +102,7 @@ pub fn connect(path: &Path, id: &Uuid, name: Option<&str>) -> io::Result<LocalSt
     };
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(START + switches::DISCOVERY))?;
-    let mut request = id.as_bytes().to_vec();
-    request.extend_from_slice(name.unwrap_or_default().as_bytes());
-    packet::send(&stream, &request)?;
+    packet::send(&stream, &[&[kind], request].concat())?;
     let mut buffer = [0; packet::MAX_FRAME];
     let reply = packet::receive(&stream, &mut buffer)?;
     if !reply.is_empty() {
@@ -172,21 +179,30 @@ pub fn run() -> io::Result<()> {
     let mut buffer = [0; packet::MAX_FRAME];
     let request = packet::receive(&stream, &mut buffer)?;
     stream.set_read_timeout(None)?;
+    match request.split_first().ok_or(io::ErrorKind::InvalidData)? {
+        (&BRIDGE, request) => answer(&stream, bridge(request))?.forward(stream),
+        (&USB, id) => {
+            let id = std::str::from_utf8(id).map_err(io::Error::other)?;
+            let _loan = answer(&stream, usb::Loan::new(id))?;
+            packet::receive(&stream, &mut buffer).map(drop)
+        }
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
+fn bridge(request: &[u8]) -> io::Result<adapter::Nic> {
     let (id, name) = request
         .split_at_checked(16)
         .ok_or(io::ErrorKind::InvalidData)?;
     let id = Uuid::from_slice(id).map_err(io::Error::other)?;
     let name = std::str::from_utf8(name).map_err(io::Error::other)?;
-    let nic = switches::select((!name.is_empty()).then_some(name))
-        .and_then(|switch| adapter::Nic::open(switch, id));
-    match nic {
-        Ok(nic) => {
-            packet::send(&stream, &[])?;
-            nic.forward(stream)
-        }
-        Err(error) => {
-            packet::send(&stream, error.to_string().as_bytes())?;
-            Err(error)
-        }
-    }
+    switches::select((!name.is_empty()).then_some(name))
+        .and_then(|switch| adapter::Nic::open(switch, id))
+}
+
+/// Tells the caller how the request went, in no words for a success.
+fn answer<T>(stream: &LocalStream, result: io::Result<T>) -> io::Result<T> {
+    let error = result.as_ref().err().map(io::Error::to_string);
+    packet::send(stream, error.unwrap_or_default().as_bytes())?;
+    result
 }

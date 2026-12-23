@@ -772,7 +772,16 @@
     <value>USB 裝置</value>
   </data>
   <data name="UsbDevicesHint" xml:space="preserve">
-    <value>虛擬機器可以使用採用 WinUSB 驅動程式的裝置。</value>
+    <value>將裝置交給虛擬機器時，Windows 可能會要求許可。若要在此電腦上重新使用該裝置，請清除其核取方塊。</value>
+  </data>
+  <data name="UsbLeft" xml:space="preserve">
+    <value>此電腦無法使用「{name}」</value>
+  </data>
+  <data name="UsbLeftDescription" xml:space="preserve">
+    <value>虛擬機器在結束時沒有歸還該裝置。</value>
+  </data>
+  <data name="UsbRestore" xml:space="preserve">
+    <value>還原裝置</value>
   </data>
   <data name="UseCustomSetup" xml:space="preserve">
     <value>請使用 [自訂設定] 為此作業系統建立虛擬機器。</value>

@@ -136,6 +136,15 @@ pub fn event(manual_reset: bool) -> io::Result<OwnedHandle> {
     }
 }
 
+/// The error of a call that returned no success.
+pub fn check(ok: i32) -> io::Result<()> {
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 pub type DirectoryLock = OwnedHandle;
 pub type FileId = (u64, u128);
 

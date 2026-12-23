@@ -218,10 +218,12 @@ impl Library {
                 .on_click(context.message(Message::Open))
                 .tooltip(format!("{} (Ctrl+O)", tr("OpenTitle"))),
         );
+        let mut children = usb_left(context);
+        children.push(StackPanel::new().spacing(4.0).children(links).into());
         page(
             self.narrow(),
             page_header(tr("NewVirtualMachine")),
-            vec![StackPanel::new().spacing(4.0).children(links).into()],
+            children,
         )
     }
 
@@ -250,6 +252,7 @@ impl Library {
                 .is_open(view.obstacle.is_some())
                 .into(),
         ];
+        children.extend(usb_left(context));
         children.extend(self.copy_view(view, context));
         children.extend(self.still_view(view.state.status));
         children.push(StackPanel::new().spacing(4.0).children(groups(view)).into());
@@ -284,6 +287,27 @@ impl Library {
                 .into(),
         )
     }
+}
+
+/// The devices that no machine gave back to this PC.
+fn usb_left(context: &ViewContext<Library>) -> Vec<View> {
+    let left = shared().usb_left.lock().unwrap();
+    let views = left.iter().flat_map(|device| {
+        [
+            InfoBar::new()
+                .title(tr_f("UsbLeft", &[("name", &device.name)]))
+                .message(tr("UsbLeftDescription"))
+                .severity(InfoBarSeverity::Warning)
+                .is_closable(false)
+                .is_open(true)
+                .into(),
+            Button::new()
+                .content(tr("UsbRestore"))
+                .on_click(context.message(Message::RestoreUsb(device.clone())))
+                .into(),
+        ]
+    });
+    views.collect()
 }
 
 fn guest_icon(view: &MachineView) -> &'static str {

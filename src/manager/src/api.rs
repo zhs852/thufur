@@ -349,8 +349,9 @@ pub struct UsbAccessory {
     pub product: u16,
     /// `low`, `full`, `high` or `super`.
     pub speed: String,
-    /// The XPC representation on macOS, the usbfs node on Linux or the
-    /// WinUSB device interface path on Windows. Paths are UTF-8.
+    /// The XPC representation on macOS, the usbfs node on Linux or, on
+    /// Windows, the path of the device's own WinUSB interface or else its
+    /// instance ID. Texts are UTF-8.
     pub accessory: Vec<u8>,
 }
 

@@ -18,7 +18,8 @@ use std::{
     time::Duration,
 };
 use thufur_manager::{
-    Library as Listing, MachineView, UnavailableMachine, storage::images::MediaSelection,
+    Library as Listing, MachineView, UnavailableMachine, UsbAccessory,
+    storage::images::MediaSelection,
 };
 use uuid::Uuid;
 use windows_reactor::*;
@@ -93,6 +94,7 @@ pub enum Message {
     Confirmed(ContentDialogResult),
     AlertClosed,
     Dismiss(Uuid),
+    RestoreUsb(UsbAccessory),
     ExitRequested,
     ExitClosed(ContentDialogResult),
     Exited(Result<(), String>),
@@ -550,6 +552,10 @@ impl Component for Library {
             }
             Message::AlertClosed => self.alert = None,
             Message::Dismiss(id) => shared().dismiss(id),
+            Message::RestoreUsb(device) => {
+                let _ =
+                    context.spawn_background(move |_| Message::Done(crate::usb::restore(&device)));
+            }
             Message::ExitRequested => self.asking_exit = !self.exiting,
             Message::ExitClosed(result) => self.exit(result, context),
             Message::Exited(Ok(())) => {

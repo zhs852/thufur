@@ -1063,7 +1063,8 @@ fn isochronous_packets_run_ahead_and_complete_in_order() {
         packet.moved = Some(3);
     }
     moved(run);
-    let done = [(out + 0x10, 1, 0, 2), (out + 0x20, 1, 0, 2)];
+    // Then the ring ran empty.
+    let done = [(out + 0x10, 1, 0, 2), (out + 0x20, 1, 0, 2), (0, 14, 0, 2)];
     assert_eq!(events(seen), done);
 
     // The second IN run starts while the host has the first.
@@ -1084,7 +1085,7 @@ fn isochronous_packets_run_ahead_and_complete_in_order() {
     run.packets[1].moved = Some(3);
     moved(run);
     let done = [(input, 4, 8, 3), (input + 0x10, 13, 5, 3)];
-    assert_eq!(events(seen + 2), done);
+    assert_eq!(events(seen + 3), done);
     let mut data = [0; 11];
     ram.read_slice(&mut data, GuestAddress(DATA)).unwrap();
     assert_eq!(&data, b"abcdef\0\0xyz");
@@ -1094,7 +1095,7 @@ fn isochronous_packets_run_ahead_and_complete_in_order() {
     command(3, 0, 15 << 10 | 1 << 24 | 3 << 16);
     assert_eq!(*host.aborted.lock().unwrap(), [IN | 1]);
     last_moved(last);
-    let events = events(seen + 4);
+    let events = events(seen + 5);
     assert_eq!((events.len(), events[0]), (2, (input + 0x20, 27, 0, 3)));
 }
 
