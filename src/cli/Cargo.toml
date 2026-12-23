@@ -19,6 +19,7 @@ thufur-svga-adapter = { path = "../graphics/adapter" }
 thufur-vmm = { path = "../vmm" }
 thufur-platform = { path = "../vmm/platform" }
 thufur-vmm-protocol = { path = "../vmm/protocol" }
+uuid = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

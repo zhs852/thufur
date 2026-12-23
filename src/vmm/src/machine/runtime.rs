@@ -148,21 +148,42 @@ impl<V: Vm + Send> Runtime<V> {
         })
     }
 
-    /// Writes the stopped machine to `path` and, for a machine snapshot,
-    /// takes the disk's internal snapshot `disk` to go with it. The vCPUs are
-    /// captured after the devices, which work on while the vCPUs are stopped:
-    /// an interrupt a device's state counts as sent must be in theirs.
-    fn write(
-        &self,
-        path: &Path,
-        disk: Option<&str>,
-        capture: &dyn Fn() -> Result<Resume>,
-    ) -> Result<()> {
-        let parts = &self.parts;
-        parts
+    /// Carries out `save` on the stopped machine.
+    fn write(&self, save: &Save, capture: &dyn Fn() -> Result<Resume>) -> Result<()> {
+        self.parts
             .disks
             .flush()
             .map_err(|e| Error::State(format!("flushing the disks: {e}")))?;
+        match save {
+            Save::State(path) => self.write_state(path, capture),
+            Save::Machine { path, name } => {
+                self.write_state(path, capture)?;
+                self.snapshot_disks(name).inspect_err(|_| {
+                    let _ = std::fs::remove_file(path);
+                })
+            }
+            Save::Disks { name, copies } => {
+                for (from, to) in copies {
+                    std::fs::copy(from, to)
+                        .map_err(|e| Error::State(format!("copying {}: {e}", from.display())))?;
+                }
+                self.snapshot_disks(name)
+            }
+        }
+    }
+
+    fn snapshot_disks(&self, name: &str) -> Result<()> {
+        self.parts
+            .disks
+            .snapshot(name)
+            .map_err(|e| Error::State(format!("taking the disk snapshot: {e}")))
+    }
+
+    /// Writes the stopped machine to `path`. The vCPUs are captured after the
+    /// devices, which work on while the vCPUs are stopped: an interrupt a
+    /// device's state counts as sent must be in theirs.
+    fn write_state(&self, path: &Path, capture: &dyn Fn() -> Result<Resume>) -> Result<()> {
+        let parts = &self.parts;
         let mut saving = parts.tree.save()?;
         let resume = capture().map_err(|e| Error::State(format!("capturing the machine: {e}")))?;
         let saved = Saved {
@@ -175,16 +196,7 @@ impl<V: Vm + Send> Runtime<V> {
             resume: &resume,
             sections: std::mem::take(&mut saving.sections),
         };
-        saved::write(path, &saved, &parts.ram, &saving.memory)?;
-        drop(saving);
-        let Some(name) = disk else { return Ok(()) };
-        parts
-            .disks
-            .snapshot(name)
-            .map_err(|e| Error::State(format!("taking the disk snapshot: {e}")))
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(path);
-            })
+        saved::write(path, &saved, &parts.ram, &saving.memory)
     }
 
     /// Keeps the stopped machine while it is paused, writing the saves asked
@@ -196,9 +208,9 @@ impl<V: Vm + Send> Runtime<V> {
         let end = loop {
             if let Some(save) = requests.save.take() {
                 drop(requests);
-                let result = self.write(&save.path, save.snapshot.as_deref(), capture);
+                let result = self.write(&save.what, capture);
                 requests = self.hold.requests.lock().unwrap();
-                if result.is_err() {
+                if result.is_err() || matches!(save.what, Save::Disks { .. }) {
                     requests.paused = save.paused;
                 }
                 let _ = save.reply.send(result);
@@ -431,20 +443,33 @@ struct Hold {
     changed: Condvar,
 }
 
+enum Save {
+    State(PathBuf),
+    /// The state and the disks' internal snapshot `name` to go with it.
+    Machine {
+        path: PathBuf,
+        name: String,
+    },
+    /// The disks' internal snapshot `name` alone, with copies of files the
+    /// machine writes.
+    Disks {
+        name: String,
+        copies: Vec<(PathBuf, PathBuf)>,
+    },
+}
+
 struct SaveRequest {
-    path: PathBuf,
-    /// The disk snapshot a machine snapshot takes.
-    snapshot: Option<String>,
+    what: Save,
     /// Whether the machine was paused before, as it stays should the save
-    /// fail.
+    /// fail or need no pause after it.
     paused: bool,
     reply: mpsc::Sender<Result<()>>,
 }
 
 /// Controls a running machine from another thread. A pause stops every vCPU
-/// and the virtual clock; a save or snapshot pauses the machine, writes it and
-/// leaves it paused, or, should writing fail, returns it to its previous
-/// state.
+/// and the virtual clock; a save or snapshot of the machine pauses it, writes
+/// it and leaves it paused, or, should writing fail, returns it to its
+/// previous state, as a snapshot of the disks alone always does.
 #[derive(Clone)]
 pub struct Control {
     hold: Arc<Hold>,
@@ -490,21 +515,27 @@ impl Control {
     }
 
     pub fn save(&self, path: PathBuf) -> Result<()> {
-        self.write(path, None)
+        self.write(Save::State(path))
     }
 
     /// Saves the machine to `path` and takes the disk's internal snapshot
     /// `name` of the same moment, returning once both are written.
     pub fn snapshot(&self, name: String, path: PathBuf) -> Result<()> {
-        self.write(path, Some(name))
+        self.write(Save::Machine { path, name })
     }
 
-    fn write(&self, path: PathBuf, snapshot: Option<String>) -> Result<()> {
+    /// Takes the disks' internal snapshot `name` and copies the files
+    /// `copies` names of the same moment, without the machine's memory, and
+    /// lets the machine go on as it was.
+    pub fn snapshot_disks(&self, name: String, copies: Vec<(PathBuf, PathBuf)>) -> Result<()> {
+        self.write(Save::Disks { name, copies })
+    }
+
+    fn write(&self, what: Save) -> Result<()> {
         let (reply, outcome) = mpsc::channel();
         drop(self.request(|requests| {
             requests.save = Some(SaveRequest {
-                path,
-                snapshot,
+                what,
                 paused: requests.paused,
                 reply,
             });

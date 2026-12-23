@@ -29,7 +29,11 @@ enum Operation: String, Encodable {
   case cancelState = "cancel_state"
   case waitSaved = "wait_saved"
   case discardState = "discard_state"
-  case restore
+  case restore, snapshots
+  case createSnapshot = "create_snapshot"
+  case restoreSnapshot = "restore_snapshot"
+  case renameSnapshot = "rename_snapshot"
+  case deleteSnapshot = "delete_snapshot"
   case agents
   case agentStatus = "agent_status"
   case disconnectAgent = "disconnect_agent"
@@ -107,6 +111,16 @@ struct InstalledSystem: Decodable {
 struct DiskInfo: Decodable, Sendable {
   var size: UInt64
   var allocated: UInt64
+}
+
+/// A snapshot of a machine, whose picture only one taken while it ran has.
+struct Snapshot: Decodable, Identifiable, Sendable {
+  var id: String
+  var name: String
+  /// Milliseconds since the Unix epoch.
+  var created: Double
+  var preview: String?
+  var date: Date { Date(timeIntervalSince1970: created / 1000) }
 }
 
 struct LogSession: Decodable, Identifiable, Sendable {

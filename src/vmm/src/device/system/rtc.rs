@@ -91,8 +91,8 @@ fn days(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
 }
 
-/// The civil date of `days` from 1970-01-01.
-fn date(days: i64) -> (i64, i64, i64) {
+/// The civil date of `days` from 1970-01-01: year, month and day.
+pub fn date(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = days.div_euclid(146_097);
     let of_era = days.rem_euclid(146_097);

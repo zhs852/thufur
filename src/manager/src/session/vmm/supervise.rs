@@ -2,6 +2,7 @@
 //! and, once the VMM ends, the session's state.
 use super::*;
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 /// The keys and buttons the guest holds, so that they can be released.
 #[derive(Default)]
@@ -505,6 +506,18 @@ impl<'a> Running<'a> {
                 };
                 let _ = reply.send(result);
             }
+            Action::Snapshot(name, reply) => {
+                let result = if self.usable() {
+                    self.snapshot(&name)
+                } else {
+                    Err(UNAVAILABLE.into())
+                };
+                let forced = matches!(&result, Err(error) if error == FORCED);
+                let _ = reply.send(result);
+                if forced {
+                    return Err(FORCED.into());
+                }
+            }
             Action::Pause => {
                 release(&mut self.connection, &mut self.held)?;
                 self.connection.request(Request::Pause)?;
@@ -613,6 +626,25 @@ impl<'a> Running<'a> {
         self.connection.send(Request::Quit)?;
         wait_exit(self.context.child, Duration::from_secs(5))?;
         Ok(true)
+    }
+
+    /// Takes the snapshot `name` while the machine holds still. One that
+    /// fails partway goes when the machine next starts.
+    fn snapshot(&mut self, name: &str) -> Result<Uuid, String> {
+        let staged = thufur_config::snapshot::begin(&self.package, name)?;
+        if let Some(frame) = self.context.display.primary() {
+            let picture = staged.preview();
+            // The snapshot is whole without its picture, but not with part of one.
+            if (crate::display::Preview::copy(&frame).write_png(&picture)).is_err() {
+                let _ = std::fs::remove_file(picture);
+            }
+        }
+        let id = staged.snapshot.id;
+        self.connection.request(Request::SnapshotDisks {
+            name: id.to_string(),
+            copies: staged.copies.clone(),
+        })?;
+        staged.commit().map(|()| id)
     }
 
     fn save_state(&mut self) -> Result<(), String> {

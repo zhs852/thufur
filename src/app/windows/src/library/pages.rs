@@ -8,6 +8,7 @@ use crate::{
     layout::{breadcrumb, command_header, enter, monospace, page, page_header, secondary},
     logs::{self, Logs},
     model::{self, Operation},
+    snapshots::{self, Snapshots},
 };
 use std::{path::Path, rc::Rc};
 use thufur_manager::{
@@ -177,6 +178,18 @@ impl Library {
         let narrow = self.narrow();
         let back = context.message(Message::Back);
         let (title, text) = match detail {
+            Detail::Snapshots => {
+                let Some(view) = self.selected_machine() else {
+                    return Border::new().into();
+                };
+                let config = &view.machine.config;
+                return View::component::<Snapshots>(snapshots::Input {
+                    machine: config.id,
+                    parent: config.name.clone(),
+                    narrow,
+                    on_back: back,
+                });
+            }
             Detail::Logs => {
                 let config = self.selected_machine().map(|view| &view.machine.config);
                 return View::component::<Logs>(logs::Input {

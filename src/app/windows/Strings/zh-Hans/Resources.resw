@@ -816,4 +816,43 @@
   <data name="Yaw" xml:space="preserve">
     <value>旋转</value>
   </data>
+  <data name="Snapshots" xml:space="preserve">
+    <value>快照</value>
+  </data>
+  <data name="NoSnapshots" xml:space="preserve">
+    <value>没有快照</value>
+  </data>
+  <data name="CreateSnapshot" xml:space="preserve">
+    <value>创建快照</value>
+  </data>
+  <data name="RenameSnapshot" xml:space="preserve">
+    <value>重命名快照</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>重命名</value>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>还原</value>
+  </data>
+  <data name="SnapshotName" xml:space="preserve">
+    <value>快照 {number}</value>
+  </data>
+  <data name="SnapshotOfRunning" xml:space="preserve">
+    <value>不包含内存内容。请先在虚拟机中保存工作。</value>
+  </data>
+  <data name="SnapshotNeedsNoState" xml:space="preserve">
+    <value>请先启动虚拟机或删除保存的状态。</value>
+  </data>
+  <data name="SnapshotNeedsShutDown" xml:space="preserve">
+    <value>还原前请先将虚拟机关机。</value>
+  </data>
+  <data name="ConfirmRestoreTitle" xml:space="preserve">
+    <value>要还原“{name}”吗？</value>
+  </data>
+  <data name="ConfirmRestore" xml:space="preserve">
+    <value>此后的更改都将丢失。</value>
+  </data>
+  <data name="ConfirmDeleteSnapshot" xml:space="preserve">
+    <value>快照删除后无法恢复。</value>
+  </data>
 </root>

@@ -28,23 +28,16 @@ struct PortMappingList: View {
       .accessibilityIdentifier("ports-list")
       Divider()
       HStack {
-        ControlGroup {
-          Button {
-            let used = Set(mappings.map(\.hostPort))
-            let port = (8080...65535).first { !used.contains($0) } ?? 8080
-            let mapping = PortMapping(protocol: .tcp, hostPort: port, guestPort: 80)
-            mappings.append(mapping)
-            selected = mapping.id
-          } label: {
-            Image(systemName: "plus")
-          }.help(L10n.add.text).disabled(mappings.count >= maximum)
-          Button {
-            mappings.removeAll { $0.id == selected }
-            selected = nil
-          } label: {
-            Image(systemName: "minus")
-          }.help(L10n.remove.text).disabled(selected == nil)
-        }.controlSize(.small)
+        AddRemoveButtons(canAdd: mappings.count < maximum, canRemove: selected != nil) {
+          let used = Set(mappings.map(\.hostPort))
+          let port = (8080...65535).first { !used.contains($0) } ?? 8080
+          let mapping = PortMapping(protocol: .tcp, hostPort: port, guestPort: 80)
+          mappings.append(mapping)
+          selected = mapping.id
+        } remove: {
+          mappings.removeAll { $0.id == selected }
+          selected = nil
+        }
         Spacer()
       }.padding(8)
     }

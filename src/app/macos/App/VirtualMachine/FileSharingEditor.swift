@@ -23,16 +23,10 @@ struct FileSharingSettings: View {
       }.tableStyle(.inset)
       Divider()
       HStack {
-        ControlGroup {
-          Button(action: add) { Image(systemName: "plus") }.help(L10n.add.text)
-          Button {
-            config.entries.removeAll { $0.id == selected }
-            selected = nil
-          } label: {
-            Image(systemName: "minus")
-          }
-          .help(L10n.remove.text).disabled(selected == nil)
-        }.controlSize(.small)
+        AddRemoveButtons(canRemove: selected != nil, add: add) {
+          config.entries.removeAll { $0.id == selected }
+          selected = nil
+        }
         Spacer()
       }.padding(12)
     }

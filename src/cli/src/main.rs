@@ -9,6 +9,7 @@ mod mcp;
 mod monitor;
 mod run;
 mod serial;
+mod snapshot;
 mod tools;
 mod window;
 #[cfg(windows)]
@@ -90,9 +91,9 @@ enum Command {
     /// Creates, inspects, grows and converts disk images.
     #[command(subcommand)]
     Disk(disk::Command),
-    /// Lists, takes, applies and deletes a stopped bundle's disk snapshots.
+    /// Lists, takes, restores, renames and deletes a stopped bundle's snapshots.
     #[command(subcommand)]
-    Snapshot(disk::Snapshot),
+    Snapshot(snapshot::Command),
     /// Serves agents over the Model Context Protocol on standard input and
     /// output.
     Mcp,
@@ -136,7 +137,7 @@ fn main() -> ExitCode {
             gdb,
         } => run::flat(image, cpus, memory, restore, monitor, gdb),
         Command::Disk(command) => disk::disk(command),
-        Command::Snapshot(command) => disk::snapshot(command),
+        Command::Snapshot(command) => snapshot::run(command),
         Command::Mcp => mcp::serve(),
         Command::Licenses => about::licenses(),
         Command::Completion { shell } => {

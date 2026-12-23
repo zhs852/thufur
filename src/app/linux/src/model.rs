@@ -26,6 +26,7 @@ pub enum Operation {
     Trash,
     Duplicate,
     Move,
+    Snapshots,
 }
 
 impl Operation {
@@ -42,14 +43,17 @@ impl Operation {
             Self::Restore => Request::Restore { id },
             Self::DiscardState => Request::DiscardState { id },
             Self::Trash => Request::Delete { id },
-            Self::Duplicate | Self::Move => return None,
+            Self::Duplicate | Self::Move | Self::Snapshots => return None,
         })
     }
 
     /// Whether it changes the library rather than a run, so that its
     /// failure is the library's to tell.
     pub fn library(self) -> bool {
-        matches!(self, Self::Trash | Self::Duplicate | Self::Move)
+        matches!(
+            self,
+            Self::Trash | Self::Duplicate | Self::Move | Self::Snapshots
+        )
     }
 
     /// Whether it copies the machine's package, which shows its progress.

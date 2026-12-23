@@ -963,3 +963,60 @@ msgstr "播放"
 
 msgid "Pause"
 msgstr "暫停"
+
+msgid "Snapshots"
+msgstr "快照"
+
+msgid "S_napshots"
+msgstr "快照(_N)"
+
+msgid "Create Snapshot"
+msgstr "建立快照"
+
+msgid "_Create Snapshot…"
+msgstr "建立快照(_C)…"
+
+msgid "No Snapshots"
+msgstr "沒有快照"
+
+msgid "Memory isn’t included. Save your work in the virtual machine first."
+msgstr "不包含記憶體內容。請先在虛擬機中儲存工作。"
+
+msgid "Snapshot {number}"
+msgstr "快照 {number}"
+
+msgid "Restore or discard the saved state first."
+msgstr "請先還原或捨棄已儲存的狀態。"
+
+msgid "Shut down the virtual machine before restoring."
+msgstr "還原前請先將虛擬機關機。"
+
+msgid "Rename Snapshot"
+msgstr "重新命名快照"
+
+msgid "_Rename"
+msgstr "重新命名(_R)"
+
+msgid "Re_name…"
+msgstr "重新命名(_N)…"
+
+msgid "_Restore…"
+msgstr "還原(_R)…"
+
+msgid "_Delete…"
+msgstr "刪除(_D)…"
+
+msgid "_Delete"
+msgstr "刪除(_D)"
+
+msgid "Restore “{name}”?"
+msgstr "要還原「{name}」嗎？"
+
+msgid "Delete “{name}”?"
+msgstr "要刪除「{name}」嗎？"
+
+msgid "Changes made since then will be lost."
+msgstr "之後的變更將會遺失。"
+
+msgid "The snapshot can’t be recovered."
+msgstr "快照刪除後無法復原。"

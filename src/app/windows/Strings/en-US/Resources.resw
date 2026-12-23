@@ -816,4 +816,43 @@
   <data name="Yaw" xml:space="preserve">
     <value>Yaw</value>
   </data>
+  <data name="Snapshots" xml:space="preserve">
+    <value>Snapshots</value>
+  </data>
+  <data name="NoSnapshots" xml:space="preserve">
+    <value>No snapshots</value>
+  </data>
+  <data name="CreateSnapshot" xml:space="preserve">
+    <value>Create snapshot</value>
+  </data>
+  <data name="RenameSnapshot" xml:space="preserve">
+    <value>Rename snapshot</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="SnapshotName" xml:space="preserve">
+    <value>Snapshot {number}</value>
+  </data>
+  <data name="SnapshotOfRunning" xml:space="preserve">
+    <value>Memory isn’t included. Save your work in the virtual machine first.</value>
+  </data>
+  <data name="SnapshotNeedsNoState" xml:space="preserve">
+    <value>Start the virtual machine or delete its saved state first.</value>
+  </data>
+  <data name="SnapshotNeedsShutDown" xml:space="preserve">
+    <value>Shut down the virtual machine before restoring.</value>
+  </data>
+  <data name="ConfirmRestoreTitle" xml:space="preserve">
+    <value>Restore “{name}”?</value>
+  </data>
+  <data name="ConfirmRestore" xml:space="preserve">
+    <value>Changes made since then will be lost.</value>
+  </data>
+  <data name="ConfirmDeleteSnapshot" xml:space="preserve">
+    <value>The snapshot can’t be recovered.</value>
+  </data>
 </root>

@@ -48,6 +48,8 @@ mod sharing;
 #[cfg(windows)]
 mod shell;
 #[cfg(windows)]
+mod snapshots;
+#[cfg(windows)]
 mod usb;
 #[cfg(windows)]
 mod window;

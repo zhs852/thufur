@@ -174,6 +174,10 @@ pub fn run(path: &Path, mut options: Options, resources: &ResourceArgs) -> Resul
     // The app's workers inherit the limit its manager raised; a run here
     // starts from the shell's, too few for the user network's sockets.
     thufur_config::host::prepare_file_limits()?;
+    if thufur_config::snapshot::pending(path)? {
+        let _lock = thufur_config::bundle::lock(path)?;
+        crate::snapshot::recover(path)?;
+    }
     while let Some(setting) = run_once(path, options.clone(), resources)? {
         let _lock = thufur_config::bundle::lock(path)?;
         match setting {

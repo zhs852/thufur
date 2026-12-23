@@ -299,6 +299,10 @@ fn requests() -> Vec<Request> {
             vertical: -300,
             horizontal: 7,
         },
+        Request::SnapshotDisks {
+            name: "after".into(),
+            copies: vec![(path("/b/vars.fd"), path("/b/Snapshots/vars.fd"))],
+        },
     ]
 }
 

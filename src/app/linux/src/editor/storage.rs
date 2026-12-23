@@ -145,17 +145,12 @@ impl Editor {
         let this = Rc::clone(self);
         glib::spawn_future_local(async move {
             if saved {
-                let alert = adw::AlertDialog::new(
-                    Some(&heading),
-                    Some(gettext("It will be moved to the trash when you save.")),
+                let alert = crate::dialogs::destructive(
+                    &heading,
+                    gettext("It will be moved to the trash when you save."),
+                    gettext("_Remove"),
                 );
-                alert.add_responses(&[
-                    ("cancel", gettext("_Cancel")),
-                    ("remove", gettext("_Remove")),
-                ]);
-                alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-                alert.set_default_response(Some("cancel"));
-                if alert.choose_future(Some(&this.dialog)).await != "remove" {
+                if alert.choose_future(Some(&this.dialog)).await != "confirm" {
                     return;
                 }
             }
@@ -201,10 +196,7 @@ impl Editor {
                 preset.disk_max_mib / 1024,
                 1,
             );
-            let list = gtk::ListBox::builder()
-                .selection_mode(gtk::SelectionMode::None)
-                .css_classes(["boxed-list"])
-                .build();
+            let list = crate::dialogs::boxed_list();
             list.append(&size);
             if let Some(used) = number("allocated") {
                 let row = adw::ActionRow::builder()
@@ -218,12 +210,8 @@ impl Editor {
                 None => (gettext("New Disk"), gettext("_Create")),
                 Some(_) => (gettext("Change Size"), gettext("_Save")),
             };
-            let alert = adw::AlertDialog::new(Some(heading), None);
-            alert.set_extra_child(Some(&list));
-            alert.add_responses(&[("cancel", gettext("_Cancel")), ("save", confirm)]);
-            alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-            alert.set_default_response(Some("save"));
-            if alert.choose_future(Some(&this.dialog)).await != "save" {
+            let alert = crate::dialogs::form(heading, &list, confirm);
+            if alert.choose_future(Some(&this.dialog)).await != "confirm" {
                 return;
             }
             let mib = (size.value().round() as u32) << 10;

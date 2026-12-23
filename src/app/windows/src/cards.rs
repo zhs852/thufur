@@ -55,6 +55,18 @@ pub fn card(
                 .into(),
         );
     }
+    card_border(
+        Grid::new()
+            .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+            .rows([GridLength::Auto, GridLength::Auto])
+            .vertical_alignment(VerticalAlignment::Center)
+            .children(children),
+    )
+    .into()
+}
+
+/// The surface of a card.
+pub fn card_border(content: impl Into<View>) -> Border {
     Border::new()
         .background(ThemeBrush::CardBackground)
         .border_brush(ThemeBrush::CardStroke)
@@ -62,14 +74,7 @@ pub fn card(
         .corner_radius(CornerRadius::uniform(4.0))
         .padding(Thickness::new(16.0, 12.0, 16.0, 12.0))
         .min_height(68.0)
-        .content(
-            Grid::new()
-                .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
-                .rows([GridLength::Auto, GridLength::Auto])
-                .vertical_alignment(VerticalAlignment::Center)
-                .children(children),
-        )
-        .into()
+        .content(content)
 }
 
 /// A card that leads to a page or a dialog.

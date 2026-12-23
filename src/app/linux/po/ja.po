@@ -963,3 +963,60 @@ msgstr "再生"
 
 msgid "Pause"
 msgstr "一時停止"
+
+msgid "Snapshots"
+msgstr "スナップショット"
+
+msgid "S_napshots"
+msgstr "スナップショット(_N)"
+
+msgid "Create Snapshot"
+msgstr "スナップショットを作成"
+
+msgid "_Create Snapshot…"
+msgstr "スナップショットを作成(_C)…"
+
+msgid "No Snapshots"
+msgstr "スナップショットがありません"
+
+msgid "Memory isn’t included. Save your work in the virtual machine first."
+msgstr "メモリの内容は含まれません。先に仮想マシンで作業を保存してください。"
+
+msgid "Snapshot {number}"
+msgstr "スナップショット {number}"
+
+msgid "Restore or discard the saved state first."
+msgstr "先に保存した状態を復元または破棄してください。"
+
+msgid "Shut down the virtual machine before restoring."
+msgstr "復元する前に仮想マシンをシャットダウンしてください。"
+
+msgid "Rename Snapshot"
+msgstr "スナップショットの名前を変更"
+
+msgid "_Rename"
+msgstr "変更(_R)"
+
+msgid "Re_name…"
+msgstr "名前を変更(_N)…"
+
+msgid "_Restore…"
+msgstr "復元(_R)…"
+
+msgid "_Delete…"
+msgstr "削除(_D)…"
+
+msgid "_Delete"
+msgstr "削除(_D)"
+
+msgid "Restore “{name}”?"
+msgstr "“{name}”を復元しますか?"
+
+msgid "Delete “{name}”?"
+msgstr "“{name}”を削除しますか?"
+
+msgid "Changes made since then will be lost."
+msgstr "それ以降の変更は失われます。"
+
+msgid "The snapshot can’t be recovered."
+msgstr "削除したスナップショットは復元できません。"

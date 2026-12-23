@@ -16,6 +16,7 @@ const VK_UP: u32 = 0x26;
 const VK_DOWN: u32 = 0x28;
 
 const CONNECT: &str = "connect";
+const SNAPSHOTS: &str = "snapshots";
 const SHOW: &str = "show";
 const LOGS: &str = "logs";
 const DUPLICATE: &str = "duplicate";
@@ -223,6 +224,7 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
             can(Operation::DeleteSavedState),
         ));
     }
+    more.push(MenuItem::item(SNAPSHOTS, tr("Snapshots")));
     more.push(MenuItem::item(SHOW, tr("CommandShowLocation")));
     more.push(MenuItem::item(LOGS, tr("CommandShowLogs")));
     if Operation::Delete.allowed(status) {
@@ -257,6 +259,7 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
 fn menu_command(key: Key) -> Message {
     match key.as_str() {
         Some(CONNECT) => Message::Connect,
+        Some(SNAPSHOTS) => Message::Detail(Detail::Snapshots),
         Some(SHOW) => Message::Show,
         Some(LOGS) => Message::Detail(Detail::Logs),
         Some(DUPLICATE) => Message::Perform(Operation::Duplicate),

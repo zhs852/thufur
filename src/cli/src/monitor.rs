@@ -32,6 +32,9 @@ Monitor requests (--monitor), one per line, each answered with a line of JSON:
   pause, resume                  Pause or resume the machine
   save PATH                      Save the machine state to PATH
   snapshot NAME PATH             Snapshot the machine and its disks
+  snapshot-disks NAME [[FROM, TO], …]
+                                 Snapshot the disks alone and copy files of the same moment, then
+                                 go on
   key, type, down USAGE, up USAGE, pointer, scroll
                                  Keyboard and pointer input
   screenshot                     Capture the display
@@ -591,6 +594,14 @@ fn command(line: &str, send: &mut impl FnMut(Request)) -> Result<(), String> {
                 state: PathBuf::from(path.trim()),
             }),
             None => return Err("snapshot takes a name and a path".into()),
+        },
+        "snapshot-disks" => match rest.trim().split_once(' ') {
+            Some((name, copies)) => send(Request::SnapshotDisks {
+                name: name.into(),
+                copies: serde_json::from_str(copies)
+                    .map_err(|e| format!("not the files to copy: {e}"))?,
+            }),
+            None => return Err("snapshot-disks takes a name and the files to copy".into()),
         },
         "screenshot" => send(Request::Screenshot {
             path: PathBuf::from(rest.trim()),

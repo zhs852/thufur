@@ -30,6 +30,7 @@ use std::{
 use thufur_guest::protocol::message::FirmwareSetting;
 use thufur_network::{Bridge, Bridged};
 use thufur_vmm_protocol::Severity;
+use uuid::Uuid;
 
 /// What the manager does once a guest that asked to restart with a firmware
 /// setting changed has shut down.
@@ -44,6 +45,8 @@ pub enum Action {
         std::sync::mpsc::SyncSender<Result<crate::peripherals::Peripherals, String>>,
     ),
     Usb(Usb, std::sync::mpsc::SyncSender<Result<(), String>>),
+    /// Takes the named snapshot of the machine as it runs.
+    Snapshot(String, std::sync::mpsc::SyncSender<Result<Uuid, String>>),
     Pause,
     Resume,
     Stop,
@@ -436,7 +439,7 @@ impl Session {
     pub fn action(&self, action: Action) -> Result<(), String> {
         let status = self.state().status;
         let valid = match action {
-            Action::Peripheral(_, _) | Action::Usb(_, _) => {
+            Action::Peripheral(_, _) | Action::Usb(_, _) | Action::Snapshot(_, _) => {
                 matches!(status, Status::Running | Status::Paused)
             }
             Action::Pause => status == Status::Running,
@@ -509,6 +512,15 @@ impl Session {
         receiver
             .recv_timeout(std::time::Duration::from_secs(30))
             .map_err(|_| "The USB request did not complete.")?
+    }
+
+    pub(crate) fn snapshot(&self, name: String) -> Result<Uuid, String> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        self.action(Action::Snapshot(name, sender))?;
+        // The VMM bounds how long the machine's disks may take.
+        receiver
+            .recv()
+            .map_err(|_| "The virtual machine stopped before the snapshot was complete.")?
     }
 
     pub(crate) fn peripherals(

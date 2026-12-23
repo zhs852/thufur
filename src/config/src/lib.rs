@@ -10,6 +10,7 @@ pub mod host;
 pub mod keys;
 pub mod machine;
 pub mod sharing;
+pub mod snapshot;
 
 use crate::host::Resources as HostResources;
 pub use clipboard::Clipboard;

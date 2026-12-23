@@ -1,7 +1,7 @@
 //! What the editor asks over its window.
 use super::{Editor, rows};
 use crate::{
-    dialog::paragraph,
+    dialog::{destructive, paragraph},
     i18n::{tr, tr_f},
     layout::secondary,
     model,
@@ -49,9 +49,7 @@ pub enum Question {
 
 impl Editor {
     pub(super) fn dialog(&self, context: &ViewContext<Self>) -> View {
-        let dialog = ContentDialog::new()
-            .is_open(self.question.is_some())
-            .on_closed(context.callback(super::Message::Answered));
+        let dialog = ContentDialog::new();
         let dialog = match &self.question {
             None => dialog,
             Some(Question::Alert { title, text }) => dialog
@@ -144,12 +142,11 @@ impl Editor {
                     .close_button_text(tr("Cancel"))
                     .default_button(ContentDialogButton::Primary)
             }
-            Some(Question::Remove { name, .. }) => dialog
-                .title(tr_f("ConfirmRemoveTitle", &[("name", name)]))
-                .content(paragraph(tr("ConfirmRemove")))
-                .primary_button_text(tr("Remove"))
-                .close_button_text(tr("Cancel"))
-                .default_button(ContentDialogButton::Close),
+            Some(Question::Remove { name, .. }) => destructive(
+                tr_f("ConfirmRemoveTitle", &[("name", name)]),
+                tr("ConfirmRemove"),
+                tr("Remove"),
+            ),
             Some(Question::Floppy { paths, unsure, .. }) => {
                 let name = (unsure.first())
                     .and_then(|floppy| paths[floppy.index].file_name())
@@ -165,7 +162,11 @@ impl Editor {
                     .close_button_text(tr("Cancel"))
             }
         };
-        Border::new().content_dialog(dialog)
+        Border::new().content_dialog(
+            dialog
+                .is_open(self.question.is_some())
+                .on_closed(context.callback(super::Message::Answered)),
+        )
     }
 
     pub(super) fn answered(&mut self, result: ContentDialogResult) {

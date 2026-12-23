@@ -2,7 +2,7 @@
 //! the chosen record's whole text below them.
 use crate::{
     app::shared,
-    dialog::paragraph,
+    dialog::{destructive, paragraph},
     i18n::{tr, tr_f},
     icons,
     layout::{breadcrumb, centered, command_header, filled_page, monospace, secondary},
@@ -322,12 +322,7 @@ impl Component for Logs {
                 ))
                 .into(),
         };
-        let clear = ContentDialog::new()
-            .title(tr("ClearLogsTitle"))
-            .content(paragraph(tr("ClearLogsMessage")))
-            .primary_button_text(tr("Clear"))
-            .close_button_text(tr("Cancel"))
-            .default_button(ContentDialogButton::Close)
+        let clear = destructive(tr("ClearLogsTitle"), tr("ClearLogsMessage"), tr("Clear"))
             .is_open(self.clearing)
             .on_closed(context.callback(Message::ClearClosed));
         let alert = ContentDialog::new()

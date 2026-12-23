@@ -1,6 +1,6 @@
 use crate::{
     config::{Architecture, Config, Guest},
-    session::State,
+    session::{State, Status},
     storage::{DiskEntry, ImageSource, Machine, setup::Setup},
     ves,
 };
@@ -62,6 +62,23 @@ impl MachineView {
                 && state.tools.is_some()
                 && !state.native_display_active)
     }
+
+    /// Whether a snapshot can be taken now, which needs a disk.
+    pub fn can_take_snapshot(&self) -> bool {
+        matches!(
+            self.state.status,
+            Status::Stopped | Status::Running | Status::Paused | Status::Saved
+        ) && self.machine.config.storage.disks().next().is_some()
+    }
+}
+
+/// A snapshot as the app lists it.
+#[derive(Deserialize, Serialize)]
+pub struct SnapshotView {
+    #[serde(flatten)]
+    pub snapshot: thufur_config::snapshot::Snapshot,
+    /// The picture of its screen, which only one of a running machine has.
+    pub preview: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -222,6 +239,31 @@ pub enum Request {
     },
     DiscardState {
         id: Uuid,
+    },
+    /// The machine's snapshots, the newest first.
+    Snapshots {
+        id: Uuid,
+    },
+    /// Takes a snapshot of a machine, stopped or running, which then goes on.
+    CreateSnapshot {
+        id: Uuid,
+        name: String,
+    },
+    /// Returns a stopped machine to `snapshot`.
+    RestoreSnapshot {
+        id: Uuid,
+        snapshot: Uuid,
+    },
+    RenameSnapshot {
+        id: Uuid,
+        snapshot: Uuid,
+        name: String,
+    },
+    /// Deletes a snapshot; a running machine's disks give up its space once
+    /// it stopped.
+    DeleteSnapshot {
+        id: Uuid,
+        snapshot: Uuid,
     },
     /// A key going down or up, by its USB HID keyboard usage.
     Key {

@@ -623,6 +623,18 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func snapshots(id: String) async throws -> [Snapshot] {
+    try await send(.snapshots, id: id, as: [Snapshot].self)
+  }
+
+  func changeSnapshots(_ operation: Operation, id: String, _ fields: SnapshotRequest) async throws {
+    guard !unavailable(id: id) else { throw ManagerFailure(message: L10n.operationFailed.text) }
+    operations[id] = operation
+    defer { operations[id] = nil }
+    let _: Empty = try await send(operation, id: id, fields, as: Empty.self)
+    try await refresh()
+  }
+
   private func commitSavedState(_ machine: Machine) {
     guard !committingStates.contains(machine.id) else { return }
     committingStates.insert(machine.id)

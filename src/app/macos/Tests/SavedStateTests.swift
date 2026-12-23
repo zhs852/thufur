@@ -87,6 +87,10 @@ import XCTest
       XCTAssertFalse(FileManager.default.fileExists(atPath: image.path))
       XCTAssertFalse(FileManager.default.fileExists(atPath: hardware.path))
       try await wait("restored display") { model.frame(id: id) != nil }
+      try await model.changeSnapshots(
+        .createSnapshot, id: id, SnapshotRequest(name: "While running"))
+      let preview = try await model.snapshots(id: id).first?.preview
+      XCTAssertNotNil(PreviewImage.load(from: URL(fileURLWithPath: try XCTUnwrap(preview))))
       var quitResult: Bool?
       model.saveAndQuit { quitResult = $0 }
       try await wait("save and quit", seconds: 180) { quitResult != nil }

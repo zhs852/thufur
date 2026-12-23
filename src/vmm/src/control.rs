@@ -493,6 +493,9 @@ fn apply(current: &Arc<Current>, events: &Events, request: Request) -> Result<()
             controls.control.snapshot(name, state)?;
             events(Event::Paused);
         }
+        Request::SnapshotDisks { name, copies } => {
+            controls.control.snapshot_disks(name, copies)?;
+        }
         Request::Key { usage, down } => input(&inputs.keyboard, "keyboard")?.key(usage, down),
         Request::Pointer { x, y, buttons } => {
             input(&inputs.tablet, "tablet")?.pointer(x, y, buttons)

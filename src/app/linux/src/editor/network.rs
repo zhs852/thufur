@@ -156,10 +156,7 @@ impl Editor {
             gettext("Virtual Machine Port"),
             mapping.as_ref().map_or(80, |m| m.guest_port),
         );
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .build();
+        let list = crate::dialogs::boxed_list();
         list.append(&protocol);
         list.append(&host);
         list.append(&guest);
@@ -167,11 +164,7 @@ impl Editor {
             None => (gettext("Add Port"), gettext("_Add")),
             Some(_) => (gettext("Edit Port"), gettext("_Save")),
         };
-        let alert = adw::AlertDialog::new(Some(heading), None);
-        alert.set_extra_child(Some(&list));
-        alert.add_responses(&[("cancel", gettext("_Cancel")), ("save", confirm)]);
-        alert.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-        alert.set_default_response(Some("save"));
+        let alert = crate::dialogs::form(heading, &list, confirm);
         let hook = self.hook(true, move |this, ()| {
             let mapping = PortMapping {
                 protocol: PROTOCOLS[protocol.selected() as usize],
@@ -186,7 +179,7 @@ impl Editor {
                 }
             });
         });
-        alert.connect_response(Some("save"), move |_, _| hook(()));
+        alert.connect_response(Some("confirm"), move |_, _| hook(()));
         alert.present(Some(&self.dialog));
     }
 

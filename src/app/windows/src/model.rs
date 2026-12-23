@@ -28,6 +28,7 @@ pub enum Operation {
     Delete,
     Duplicate,
     Move,
+    Snapshots,
 }
 
 impl Operation {
@@ -61,6 +62,7 @@ impl Operation {
             Self::Delete => "delete",
             Self::Duplicate => "duplicate",
             Self::Move => "move",
+            Self::Snapshots => "snapshots",
         }
     }
 
@@ -83,13 +85,16 @@ impl Operation {
             Self::Restore => Request::Restore { id },
             Self::DeleteSavedState => Request::DiscardState { id },
             Self::Delete => Request::Delete { id },
-            Self::Duplicate | Self::Move => return None,
+            Self::Duplicate | Self::Move | Self::Snapshots => return None,
         })
     }
 
     /// Its failure is the library's to tell, not the run's.
     pub fn library(self) -> bool {
-        matches!(self, Self::Delete | Self::Duplicate | Self::Move)
+        matches!(
+            self,
+            Self::Delete | Self::Duplicate | Self::Move | Self::Snapshots
+        )
     }
 
     /// Whether it copies the machine's package, which shows its progress.
@@ -130,6 +135,7 @@ impl Operation {
             Self::Save => matches!(status, Status::Running | Status::Paused),
             Self::TurnOff => status.active() && status != Status::Saving,
             Self::Delete | Self::Duplicate | Self::Move => !status.active(),
+            Self::Snapshots => true,
         }
     }
 }

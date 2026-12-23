@@ -42,6 +42,8 @@ mod sharing;
 #[cfg(target_os = "linux")]
 mod shortcuts;
 #[cfg(target_os = "linux")]
+mod snapshots;
+#[cfg(target_os = "linux")]
 mod symbol;
 #[cfg(target_os = "linux")]
 mod usb;

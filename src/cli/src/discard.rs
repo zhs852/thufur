@@ -136,7 +136,7 @@ fn clone_file(source: &Path, target: &Path) -> Result<(), String> {
 pub fn takes(envelope: &Envelope, events: &dyn Fn(Event)) -> bool {
     let saves = matches!(
         envelope.request,
-        Request::Save(_) | Request::Snapshot { .. }
+        Request::Save(_) | Request::Snapshot { .. } | Request::SnapshotDisks { .. }
     );
     if saves {
         events(Event::Done {

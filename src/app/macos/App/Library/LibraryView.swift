@@ -30,18 +30,10 @@ struct LibraryView: View {
       } message: {
         Text(L10n.packageConflictMessage.text)
       }
-      .alert(
-        L10n.deleteTitle(deleting?.config.name ?? "").text,
-        isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-      ) {
-        Button(L10n.cancel.text, role: .cancel) { deleting = nil }
-        Button(L10n.deleteAction.text, role: .destructive) {
-          if let deleting { model.perform(.delete, id: deleting.id) }
-          deleting = nil
-        }
-      } message: {
-        Text(L10n.deleteWarning.text)
-      }
+      .destructiveAlert(
+        $deleting, title: { .deleteTitle($0.config.name) }, message: .deleteWarning,
+        action: .deleteAction, perform: { model.perform(.delete, id: $0.id) }
+      )
   }
 
   private var library: some View {
@@ -87,6 +79,7 @@ struct LibraryView: View {
       .contextMenu(forSelectionType: String.self) { ids in
         if let id = ids.first, let machine = model.machine(id: id) {
           Button(L10n.open.text) { model.showDisplay(id: machine.id) }
+          Divider()
           Button(L10n.editMenu.text) {
             let preset = model.presets[machine.config.guest.kind]
             model.sheet = .editor(
@@ -95,6 +88,7 @@ struct LibraryView: View {
           .disabled(
             machine.state.status.active || machine.state.status == .saved
               || model.unavailable(id: machine.id) || model.busy)
+          Button(L10n.snapshots.text) { openWindow(id: "snapshots", value: machine.id) }
           Button(L10n.showLogs.text) { openWindow(id: "machine-logs", value: machine.id) }
           Divider()
           Button(L10n.showInFinder.text) { showInFinder(machine.path) }

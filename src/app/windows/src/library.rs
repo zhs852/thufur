@@ -121,6 +121,7 @@ pub enum Message {
 /// A page within the selected item's, beside its editor.
 #[derive(Clone)]
 pub enum Detail {
+    Snapshots,
     Logs,
     Licenses(Arc<str>),
     PrivacyPolicy,

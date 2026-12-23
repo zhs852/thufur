@@ -110,6 +110,60 @@ fn save_and_restore(manager: &Manager, id: Uuid, display: bool) {
     wait(manager, id, Status::Stopped);
 }
 
+/// Returns the stopped machine to its snapshot "Running" and starts it.
+fn restore_snapshot(manager: &Manager, id: Uuid) {
+    let snapshots = || manager.request(Request::Snapshots { id }).unwrap();
+    let taken = snapshots();
+    assert_eq!(taken[0]["name"], "Running");
+    assert!(PathBuf::from(taken[0]["preview"].as_str().unwrap()).is_file());
+    let snapshot = serde_json::from_value(taken[0]["id"].clone()).unwrap();
+
+    let machine = view(manager, id).machine;
+    let mut config = machine.config.clone();
+    config.hardware.memory += 256;
+    let update = |disk| {
+        manager.request(Request::Update {
+            config: config.clone(),
+            images: Vec::new(),
+            floppies: Vec::new(),
+            disks: vec![DiskEntry {
+                name: "Disks/Disk.qcow2".into(),
+                disk,
+            }],
+        })
+    };
+    let refused = update(Some(DiskSource::New { size_mib: 1 << 10 })).unwrap_err();
+    assert!(refused.contains("“Running”"), "{refused}");
+    update(Some(DiskSource::Resize { size_mib: 2 << 10 })).unwrap();
+
+    let name = "--Before".into();
+    let created = manager
+        .request(Request::CreateSnapshot { id, name })
+        .unwrap();
+    manager
+        .request(Request::RestoreSnapshot { id, snapshot })
+        .unwrap();
+    let restored = view(manager, id).machine.config;
+    assert_eq!(restored.hardware.memory, machine.config.hardware.memory);
+    assert_eq!(snapshots()[0]["name"], "--Before");
+    assert_eq!(snapshots()[0]["id"], created["id"]);
+    manager.request(Request::Start { id }).unwrap();
+    wait(manager, id, Status::Running);
+
+    // Deleted while the machine runs, it leaves the disks at the next start.
+    manager
+        .request(Request::DeleteSnapshot { id, snapshot })
+        .unwrap();
+    assert_eq!(snapshots().as_array().unwrap().len(), 1);
+    manager.request(Request::ForceStop { id }).unwrap();
+    wait(manager, id, Status::Stopped);
+    manager.request(Request::Start { id }).unwrap();
+    wait(manager, id, Status::Running);
+    assert!(!thufur_config::snapshot::pending(&machine.path).unwrap());
+    manager.request(Request::ForceStop { id }).unwrap();
+    wait(manager, id, Status::Stopped);
+}
+
 #[test]
 #[ignore = "requires make build-macos-cli"]
 fn two_native_sessions_run_and_save_independently() {
@@ -377,6 +431,11 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     for (name, arguments) in gestures {
         assert_eq!(call(name, arguments)["isError"], false);
     }
+    let taken = call("snapshot", json!({"name": "Running"}));
+    assert_eq!(taken["isError"], false, "{taken}");
+    let taken = taken["content"][0]["text"].as_str().unwrap();
+    assert!(Uuid::parse_str(taken).is_ok(), "{taken}");
+    assert_eq!(call("screenshot", json!({}))["isError"], false);
     let connected = agents.status(&manager);
     assert_eq!(connected["connected"][0]["name"], "Thufur Test");
     let connection = serde_json::from_value(connected["connected"][0]["id"].clone()).unwrap();
@@ -438,6 +497,7 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     client.wait().unwrap();
     drop(agents);
     save_and_restore(&manager, id, true);
+    restore_snapshot(&manager, id);
     manager.shutdown();
     drop(manager);
     fs::remove_dir_all(library).unwrap();

@@ -816,4 +816,43 @@
   <data name="Yaw" xml:space="preserve">
     <value>ヨー</value>
   </data>
+  <data name="Snapshots" xml:space="preserve">
+    <value>スナップショット</value>
+  </data>
+  <data name="NoSnapshots" xml:space="preserve">
+    <value>スナップショットがありません</value>
+  </data>
+  <data name="CreateSnapshot" xml:space="preserve">
+    <value>スナップショットの作成</value>
+  </data>
+  <data name="RenameSnapshot" xml:space="preserve">
+    <value>スナップショットの名前の変更</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>名前の変更</value>
+  </data>
+  <data name="Restore" xml:space="preserve">
+    <value>復元</value>
+  </data>
+  <data name="SnapshotName" xml:space="preserve">
+    <value>スナップショット {number}</value>
+  </data>
+  <data name="SnapshotOfRunning" xml:space="preserve">
+    <value>メモリの内容は含まれません。先に仮想マシンで作業を保存してください。</value>
+  </data>
+  <data name="SnapshotNeedsNoState" xml:space="preserve">
+    <value>先に仮想マシンを起動するか、保存状態を削除してください。</value>
+  </data>
+  <data name="SnapshotNeedsShutDown" xml:space="preserve">
+    <value>復元する前に仮想マシンをシャットダウンしてください。</value>
+  </data>
+  <data name="ConfirmRestoreTitle" xml:space="preserve">
+    <value>「{name}」を復元しますか?</value>
+  </data>
+  <data name="ConfirmRestore" xml:space="preserve">
+    <value>それ以降の変更はすべて失われます。</value>
+  </data>
+  <data name="ConfirmDeleteSnapshot" xml:space="preserve">
+    <value>削除したスナップショットは復元できません。</value>
+  </data>
 </root>

@@ -31,7 +31,7 @@ pub use thufur_desktop as desktop;
 
 pub use api::{
     Drag, GuestApplication, GuestTrayIcon, GuestWindowIcon, MachineView, Request, Resources,
-    UsbAccessory, WindowControl,
+    SnapshotView, UsbAccessory, WindowControl,
 };
 pub use manager::{Library, Manager, Resolution, UnavailableMachine};
 /// What the guest's Tools report and take, as seamless mode shows it.

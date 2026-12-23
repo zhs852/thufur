@@ -563,6 +563,15 @@ pub enum Request {
         vertical: i16,
         horizontal: i16,
     },
+    /// Takes the internal snapshot `name` of every disk without the
+    /// machine's memory, and copies the files `copies` names, each a source
+    /// and a new file, of the same moment. The machine holds still
+    /// meanwhile and then goes on as it was, so its guest finds the
+    /// snapshot as after a power loss.
+    SnapshotDisks {
+        name: String,
+        copies: Vec<(PathBuf, PathBuf)>,
+    },
 }
 
 /// The viewport a fresh machine's first head starts with, in pixels, where

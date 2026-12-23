@@ -2,7 +2,7 @@
 //! buttons name: `machine.NAME` for a machine, `package.NAME` for a package
 //! that could not be read. A group reads the item's state when it is made,
 //! and the operation checks it again when it runs.
-use crate::{app::App, i18n::gettext, model::Operation};
+use crate::{app::App, i18n::gettext, model::Operation, snapshots::Snapshots};
 use gtk::{gio, prelude::*};
 use std::{path::Path, rc::Rc};
 use thufur_manager::{MachineView, UnavailableMachine, session::Status};
@@ -70,6 +70,11 @@ pub fn machine(app: &Rc<App>, view: &MachineView) -> gio::SimpleActionGroup {
         "show-in-files",
         true,
         Box::new(move |app| app.library.show_in_files(&path)),
+    );
+    add(
+        "snapshots",
+        true,
+        Box::new(move |app| Snapshots::present(app, id, &app.library.parent())),
     );
     add("logs", true, Box::new(move |app| app.logs(Some(id))));
     add("duplicate", stopped, Box::new(move |app| app.duplicate(id)));
@@ -169,6 +174,7 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
             None,
             &items(&[
                 (gettext("Settin_gs"), "machine.settings"),
+                (gettext("S_napshots"), "machine.snapshots"),
                 (gettext("Show _Logs"), "machine.logs"),
             ]),
         );
@@ -178,6 +184,7 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
         None,
         &items(&[
             (gettext("Settin_gs"), "machine.settings"),
+            (gettext("S_napshots"), "machine.snapshots"),
             (gettext("Show in _Files"), "machine.show-in-files"),
             (gettext("Show _Logs"), "machine.logs"),
         ]),

@@ -402,19 +402,23 @@ impl Drop for RuntimeDirectory {
     }
 }
 
-pub fn runtime_directory(longest_socket: &str) -> Result<RuntimeDirectory, String> {
+/// Creates a directory only this user can open.
+pub(crate) fn private_directory(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
-    use std::os::unix::fs::DirBuilderExt;
+    let created =
+        std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(path);
+    #[cfg(not(unix))]
+    let created = fs::create_dir(path);
+    created.map_err(|e| e.to_string())
+}
+
+pub fn runtime_directory(longest_socket: &str) -> Result<RuntimeDirectory, String> {
     let id = Uuid::new_v4().as_u128() as u64;
     let mut runtime = thufur_platform::socket_path(&format!("{id:016x}/{longest_socket}"))
         .map_err(|e| e.to_string())?;
     runtime.pop();
     // Limit local passwordless sockets and temporary files to this user.
-    #[cfg(unix)]
-    let created = fs::DirBuilder::new().mode(0o700).create(&runtime);
-    #[cfg(not(unix))]
-    let created = fs::create_dir(&runtime);
-    created.map_err(|e| e.to_string())?;
+    private_directory(&runtime)?;
     Ok(RuntimeDirectory(runtime))
 }
 

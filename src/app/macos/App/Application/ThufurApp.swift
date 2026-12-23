@@ -56,6 +56,18 @@ struct ThufurApp: App {
       .defaultSize(width: 900, height: 600)
       .windowToolbarStyle(.unified(showsTitle: true))
       .commandsRemoved()
+      WindowGroup(L10n.snapshots.text, id: "snapshots", for: String.self) { $id in
+        if let id {
+          SnapshotsView(model: model, id: id).frame(minWidth: 420, minHeight: 300)
+            .onAppear {
+              delegate.model = model
+              model.open()
+            }
+        }
+      }
+      .defaultSize(width: 560, height: 440)
+      .windowToolbarStyle(.unified(showsTitle: true))
+      .commandsRemoved()
       Settings {
         AppSettingsView(model: model)
       }

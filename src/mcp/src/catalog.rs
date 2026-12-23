@@ -102,6 +102,34 @@ pub fn machine_tools() -> Vec<Value> {
             Destructive,
         ),
         tool(
+            "snapshot",
+            "Take Snapshot",
+            "Takes a named snapshot of a machine's disks, firmware and hardware settings, running \
+             or stopped. It leaves out the guest's memory: save work in the guest first. \
+             Returns the snapshot's ID.",
+            json!({"path": path, "name": {"type": "string"}}),
+            &["path", "name"],
+            Action,
+        ),
+        tool(
+            "snapshots",
+            "List Snapshots",
+            "Lists a machine's snapshots, the newest first: the ID, the time and the name of \
+             each.",
+            json!({"path": path}),
+            &["path"],
+            ReadOnly,
+        ),
+        tool(
+            "restore_snapshot",
+            "Restore Snapshot",
+            "Returns a stopped machine to a snapshot. What changed since is lost.",
+            json!({"path": path,
+                "snapshot": {"type": "string", "description": "A snapshot's ID or name."}}),
+            &["path", "snapshot"],
+            Destructive,
+        ),
+        tool(
             "screenshot",
             "Take Screenshot",
             "Returns the machine's display as a PNG image, scaled down to at most 1568 pixels on \
@@ -297,6 +325,7 @@ mod tests {
     #[test]
     fn machine_tools_carry_their_hints() {
         let looking = [
+            "snapshots",
             "screenshot",
             "windows",
             "applications",

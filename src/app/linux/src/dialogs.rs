@@ -35,6 +35,34 @@ pub fn image_chooser(title: &str, kind: &str, suffixes: &[&str]) -> gtk::FileDia
         .build()
 }
 
+/// An alert whose `action`, the response `confirm`, loses something.
+pub fn destructive(heading: &str, body: &str, action: &str) -> adw::AlertDialog {
+    let alert = adw::AlertDialog::new(Some(heading), Some(body));
+    alert.add_responses(&[("cancel", gettext("_Cancel")), ("confirm", action)]);
+    alert.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+    alert.set_default_response(Some("cancel"));
+    alert.set_close_response("cancel");
+    alert
+}
+
+/// An alert that asks for `rows`, with `action` as the response `confirm`.
+pub fn form(heading: &str, rows: &gtk::ListBox, action: &str) -> adw::AlertDialog {
+    let alert = adw::AlertDialog::new(Some(heading), None);
+    alert.set_extra_child(Some(rows));
+    alert.add_responses(&[("cancel", gettext("_Cancel")), ("confirm", action)]);
+    alert.set_response_appearance("confirm", adw::ResponseAppearance::Suggested);
+    alert.set_default_response(Some("confirm"));
+    alert
+}
+
+/// The rows an alert asks with.
+pub fn boxed_list() -> gtk::ListBox {
+    gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build()
+}
+
 impl Library {
     pub fn alert(&self, error: &str) {
         self.alert_over(&self.parent(), error);
@@ -88,12 +116,7 @@ impl Library {
             ),
             _ => return app.perform(operation, id),
         };
-        let alert = adw::AlertDialog::new(Some(&heading), Some(body));
-        alert.add_response("cancel", gettext("_Cancel"));
-        alert.add_response("confirm", action);
-        alert.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
-        alert.set_default_response(Some("cancel"));
-        alert.set_close_response("cancel");
+        let alert = destructive(&heading, body, action);
         let parent = self.parent();
         let app = Rc::downgrade(&app);
         alert.connect_response(Some("confirm"), move |_, _| {

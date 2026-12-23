@@ -110,6 +110,12 @@ struct SavedStateRequest: Encodable, Sendable {
   var error: String?
 }
 
+/// For the operations that change a machine's snapshots: which one, and the name it takes.
+struct SnapshotRequest: Encodable, Sendable {
+  var snapshot: String?
+  var name: String?
+}
+
 struct WaitSavedRequest: Encodable, Sendable { var ids: [String] }
 
 struct SelectRequest: Encodable, Sendable {

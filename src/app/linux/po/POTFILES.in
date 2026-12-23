@@ -26,6 +26,7 @@ src/preferences.rs
 src/quit.rs
 src/sharing.rs
 src/shortcuts.rs
+src/snapshots.rs
 src/usb.rs
 data/moe.zhs.thufur.desktop.in
 data/moe.zhs.thufur.metainfo.xml.in

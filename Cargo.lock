@@ -2604,6 +2604,7 @@ dependencies = [
  "thufur-svga-adapter",
  "thufur-vmm",
  "thufur-vmm-protocol",
+ "uuid",
  "windows-sys 0.61.2",
  "winit",
 ]

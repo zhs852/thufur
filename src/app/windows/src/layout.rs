@@ -91,6 +91,15 @@ pub fn page(narrow: bool, header: impl Into<View>, children: Vec<View>) -> View 
     frame(narrow, header, body)
 }
 
+/// A page that shows only `content`, in its middle.
+pub fn centered_page(narrow: bool, header: impl Into<View>, content: impl Into<View>) -> View {
+    let side = page_side(narrow);
+    let body = Border::new()
+        .margin(Thickness::new(side, 0.0, side, 36.0))
+        .content(centered(content));
+    frame(narrow, header, body)
+}
+
 /// A page whose content fills it.
 pub fn filled_page(narrow: bool, header: impl Into<View>, content: impl Into<View>) -> View {
     let side = page_side(narrow);

@@ -41,18 +41,6 @@ pub enum Command {
     },
 }
 
-#[derive(Subcommand)]
-pub enum Snapshot {
-    /// Lists the snapshots of a bundle's disks.
-    List { bundle: PathBuf },
-    /// Takes a snapshot of every disk of a stopped bundle.
-    Create { bundle: PathBuf, name: String },
-    /// Returns every disk of a stopped bundle to a snapshot.
-    Apply { bundle: PathBuf, name: String },
-    /// Deletes a snapshot from every disk of a stopped bundle.
-    Delete { bundle: PathBuf, name: String },
-}
-
 /// A disk's size in bytes, with an optional K, M, G or T suffix of powers
 /// of 1024, rounded up to whole 512-byte sectors.
 pub fn size(text: &str) -> Result<u64, String> {
@@ -110,61 +98,6 @@ pub fn disk(command: Command) -> Result<(), String> {
                 })
             })
         }
-    };
-    result.map_err(|e| e.to_string())
-}
-
-pub fn snapshot(command: Snapshot) -> Result<(), String> {
-    let bundle = match &command {
-        Snapshot::List { bundle }
-        | Snapshot::Create { bundle, .. }
-        | Snapshot::Apply { bundle, .. }
-        | Snapshot::Delete { bundle, .. } => bundle,
-    };
-    let _lock = thufur_config::bundle::lock(bundle)?;
-    let config = thufur_config::bundle::read_config(bundle)?;
-    let read_only = matches!(command, Snapshot::List { .. });
-    let images = thufur_config::bundle::disks(bundle, &config)?
-        .iter()
-        .map(|disk| Qcow2::open(disk, read_only))
-        .collect::<std::io::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())?;
-    // Every disk has the snapshot before any returns to it or loses it.
-    if let Snapshot::Apply { name, .. } | Snapshot::Delete { name, .. } = &command {
-        for image in &images {
-            let snapshots = image.info().map_err(|e| e.to_string())?.snapshots;
-            if !snapshots.iter().any(|snapshot| &snapshot.name == name) {
-                return Err(format!("not every disk has the snapshot {name}"));
-            }
-        }
-    }
-    let result = match &command {
-        // The data disks take the same snapshots as the system disk.
-        Snapshot::List { .. } => images[0].info().map(|info| {
-            for snapshot in info.snapshots {
-                println!("{}\t{}", snapshot.id, snapshot.name);
-            }
-        }),
-        Snapshot::Create { name, .. } => {
-            let mut taken = 0;
-            let result = images.iter().try_for_each(|image| {
-                image.create_snapshot(name)?;
-                taken += 1;
-                Ok(())
-            });
-            if result.is_err() {
-                for image in &images[..taken] {
-                    let _ = image.delete_snapshot(name);
-                }
-            }
-            result
-        }
-        Snapshot::Apply { name, .. } => images
-            .iter()
-            .try_for_each(|image| image.apply_snapshot(name)),
-        Snapshot::Delete { name, .. } => images
-            .iter()
-            .try_for_each(|image| image.delete_snapshot(name)),
     };
     result.map_err(|e| e.to_string())
 }

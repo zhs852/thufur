@@ -409,8 +409,8 @@ impl Console {
         self.window.insert_action_group("machine", Some(&group));
         // As the macOS app's Virtual Machine menu: Simulate, Disks (the fixed
         // disks, the drives, then File Sharing), USB Devices and Power, then
-        // View, whose check items indent only it; the Tools stand apart
-        // below. A section nested in another shows no separator.
+        // View, whose check items indent only it; Snapshots and the Tools
+        // stand apart below. A section nested in another shows no separator.
         self.tools.follow(&app, view);
         self.ves.follow(&app, view);
         self.media.follow(&app, view);
@@ -428,7 +428,10 @@ impl Console {
         items.append_submenu(Some(gettext("_View")), &view_menu(can));
         let menu = gio::Menu::new();
         menu.append_section(None, &items);
-        menu.append_section(None, &self.tools.menu);
+        let last = gio::Menu::new();
+        last.append(Some(gettext("S_napshots")), Some("machine.snapshots"));
+        last.append_section(None, &self.tools.menu);
+        menu.append_section(None, &last);
         self.more.set_menu_model(Some(&menu));
         true
     }

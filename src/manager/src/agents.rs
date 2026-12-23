@@ -355,6 +355,10 @@ impl Tools for AppTools {
         if let Some(holder) = self.holder(&connections, &view) {
             return Err(format!("{holder} is using this machine in the app."));
         }
+        if matches!(name, "snapshot" | "snapshots" | "restore_snapshot") {
+            drop(connections);
+            return snapshot(&manager, &view, name, arguments);
+        }
         if name == "run" {
             if view.state.status.active() {
                 return Err("The machine is already running in the app.".into());
@@ -669,6 +673,33 @@ fn usb_devices(manager: &Manager) -> String {
             .into(),
         false => lines.join("\n"),
     }
+}
+
+fn snapshot(
+    manager: &Manager,
+    view: &MachineView,
+    operation: &str,
+    arguments: &Value,
+) -> Result<Vec<Value>, String> {
+    let id = view.machine.config.id;
+    let string = |key: &str| arguments[key].as_str().map(str::to_owned);
+    let request = match operation {
+        "snapshots" => return pretty(&manager.request(Request::Snapshots { id })?),
+        "snapshot" => Request::CreateSnapshot {
+            id,
+            name: string("name").ok_or("name is required")?,
+        },
+        _ => {
+            let wanted = string("snapshot").ok_or("snapshot is required")?;
+            let found = thufur_config::snapshot::find(&view.machine.path, &wanted)?;
+            Request::RestoreSnapshot {
+                id,
+                snapshot: found.ok_or("The machine has no such snapshot.")?,
+            }
+        }
+    };
+    let answer = manager.request(request)?;
+    Ok(answer["id"].as_str().map_or_else(thufur_mcp::done, text))
 }
 
 fn pretty(value: &impl serde::Serialize) -> Result<Vec<Value>, String> {

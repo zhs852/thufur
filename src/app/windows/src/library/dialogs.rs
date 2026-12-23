@@ -1,6 +1,6 @@
 use super::{Library, Message};
 use crate::{
-    dialog::{confirmation, paragraph},
+    dialog::{confirmation, destructive, paragraph},
     i18n::{tr, tr_f},
 };
 use windows_reactor::*;
@@ -9,12 +9,8 @@ impl Library {
     pub(super) fn dialogs(&self, context: &ViewContext<Self>) -> View {
         let deleting = self.deleting.and_then(|id| self.machine(id));
         let name = deleting.map_or("", |view| view.machine.config.name.as_str());
-        let delete = ContentDialog::new()
-            .title(tr_f("ConfirmDeleteTitle", &[("name", name)]))
-            .content(paragraph(tr("ConfirmDelete")))
-            .primary_button_text(tr("CommandDelete"))
-            .close_button_text(tr("Cancel"))
-            .default_button(ContentDialogButton::Close)
+        let title = tr_f("ConfirmDeleteTitle", &[("name", name)]);
+        let delete = destructive(title, tr("ConfirmDelete"), tr("CommandDelete"))
             .is_open(deleting.is_some())
             .on_closed(context.callback(Message::DeleteClosed));
         let exit = ContentDialog::new()

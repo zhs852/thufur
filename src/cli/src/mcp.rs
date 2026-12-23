@@ -156,6 +156,17 @@ impl Server {
         Some(content.first()?["text"].as_str()?.to_owned())
     }
 
+    /// Whether the app allows agents and has the bundle at `path` in its
+    /// library.
+    fn in_app(&mut self, path: &Path) -> bool {
+        self.app_library().is_some_and(|library| {
+            library.lines().any(|line| {
+                let bundle = line.rsplit_once(" (").map_or(line, |(bundle, _)| bundle);
+                canonical(Path::new(bundle)).is_ok_and(|bundle| bundle == path)
+            })
+        })
+    }
+
     /// Calls a tool of the app's for a machine this server does not run.
     fn forward(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
         self.app_call(name, arguments).unwrap_or_else(|| {
@@ -235,15 +246,6 @@ impl Tools for Server {
                 &["path"],
                 Kind::Action,
             ),
-            tool(
-                "snapshot",
-                "Save Snapshot",
-                "Saves a machine this server runs, with its disk, as a named snapshot in the \
-                 bundle, then continues it.",
-                json!({"path": path, "name": {"type": "string"}}),
-                &["path", "name"],
-                Kind::Action,
-            ),
         ];
         tools.extend(thufur_mcp::machine_tools());
         tools
@@ -258,6 +260,8 @@ impl Tools for Server {
     }
 
     fn call(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
+        // A guest may have shut down since the last call.
+        (self.machines).retain(|_, machine| !matches!(machine.child.try_wait(), Ok(Some(_))));
         if name == "batch" {
             let path = canonical(Path::new(arguments["path"].as_str().unwrap_or_default()))?;
             if !self.machines.contains_key(&path) {
@@ -320,13 +324,7 @@ impl Tools for Server {
                 if self.machines.contains_key(&path) {
                     return Err("The machine is already running.".into());
                 }
-                let in_app = self.app_library().is_some_and(|library| {
-                    library.lines().any(|line| {
-                        let bundle = line.rsplit_once(" (").map_or(line, |(bundle, _)| bundle);
-                        canonical(Path::new(bundle)).ok().as_ref() == Some(&path)
-                    })
-                });
-                if in_app {
+                if self.in_app(&path) {
                     let show = arguments["show"].as_bool().unwrap_or(false);
                     return self.forward(name, &json!({"path": path, "show": show}));
                 }
@@ -335,9 +333,13 @@ impl Tools for Server {
                 self.machines.insert(path.clone(), machine);
                 Ok(text(format!("Running {}.", path.display())))
             }
+            "snapshots" => Ok(text(crate::snapshot::list(&path()?)?)),
             _ => {
                 let path = canonical(&path()?)?;
                 let Some(machine) = self.machines.get_mut(&path) else {
+                    if matches!(name, "snapshot" | "restore_snapshot") && !self.in_app(&path) {
+                        return operate_stopped(&path, name, arguments);
+                    }
                     // The app runs it, if anyone does.
                     let mut arguments = arguments.clone();
                     arguments["path"] = json!(path);
@@ -347,14 +349,22 @@ impl Tools for Server {
                     self.machines.remove(&path);
                     return Ok(text("Stopped."));
                 }
-                let result = operate(machine, &path, name, arguments);
-                if matches!(machine.child.try_wait(), Ok(Some(_))) {
-                    self.machines.remove(&path);
-                }
-                result
+                operate(machine, &path, name, arguments)
             }
         }
     }
+}
+
+/// Takes or restores a snapshot of a bundle no one runs.
+fn operate_stopped(path: &Path, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
+    let string = |key: &str| arguments[key].as_str();
+    if name == "snapshot" {
+        let id = crate::snapshot::create(path, string("name").ok_or("name is required")?)?;
+        return Ok(text(id.to_string()));
+    }
+    let snapshot = string("snapshot").ok_or("snapshot is required")?;
+    crate::snapshot::restore(path, snapshot)?;
+    Ok(thufur_mcp::done())
 }
 
 fn operate(
@@ -495,14 +505,18 @@ fn operate(
             machine.request(&format!("scroll {vertical} {horizontal}"))?;
             done()
         }
+        "restore_snapshot" => Err("Shut down the machine before restoring a snapshot.".into()),
         "snapshot" => {
-            let name = string("name")?;
-            let folder = path.join(thufur_config::bundle::SNAPSHOTS);
-            fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-            let state = folder.join(format!("{name}.vmstate"));
-            machine.request(&format!("snapshot {name} {}", state.display()))?;
-            machine.request("resume")?;
-            done()
+            let staged = thufur_config::snapshot::begin(path, string("name")?)?;
+            let picture = staged.preview();
+            // A machine without a display has no picture, and part of one is of no use.
+            if (machine.request(&format!("screenshot {}", picture.display()))).is_err() {
+                let _ = std::fs::remove_file(picture);
+            }
+            let (id, copies) = (staged.snapshot.id, json!(staged.copies));
+            machine.request(&format!("snapshot-disks {id} {copies}"))?;
+            staged.commit()?;
+            Ok(text(id.to_string()))
         }
         _ => Err(format!("unknown tool {name}")),
     }

@@ -10,6 +10,7 @@ use crate::{
     model::{Key, Operation},
     preferences::Preferences,
     settings::Settings,
+    snapshots::Snapshots,
 };
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -49,6 +50,7 @@ button.play image { -gtk-icon-size: 32px; }
 .status-light.paused { background: @warning_bg_color; }
 .status-light.failed { background: @error_bg_color; }
 .artwork { border-radius: 4px; }
+.snapshot { border-radius: 6px; background: alpha(currentColor, 0.1); }
 box.now-playing > .artwork { border-radius: 10px; background: alpha(currentColor, 0.1); }
 menubutton.now-playing > button { padding: 6px; }
 box.now-playing { padding: 6px; }
@@ -125,6 +127,8 @@ pub struct App {
     pub library: Library,
     consoles: RefCell<HashMap<Uuid, Console>>,
     logs: RefCell<HashMap<Option<Uuid>, Rc<Logs>>>,
+    /// The snapshots dialog that shows, if any.
+    pub snapshots: RefCell<std::rc::Weak<Snapshots>>,
     /// The operation each machine runs, which keeps others off it.
     operations: RefCell<HashMap<Uuid, Operation>>,
     /// Why each machine's last operation on its run failed, until another
@@ -181,6 +185,7 @@ impl App {
             manager,
             consoles: RefCell::default(),
             logs: RefCell::default(),
+            snapshots: RefCell::default(),
             operations: RefCell::default(),
             errors: RefCell::default(),
             cancelled: RefCell::default(),
@@ -296,6 +301,9 @@ impl App {
             let view = (library.machines.iter()).find(|view| view.machine.config.id == *id);
             console.update(view)
         });
+        if let Some(snapshots) = self.snapshots.borrow().upgrade() {
+            snapshots.update(self);
+        }
         for view in &library.machines {
             if view.state.save_ready {
                 self.commit(view.machine.config.id, view.state.save_generation);
@@ -593,7 +601,7 @@ impl App {
     /// shows as the machine's activity meanwhile; then `done` with the
     /// answer. A failure is the library's to tell for an operation on the
     /// library, and the machine's otherwise.
-    fn run(
+    pub fn run(
         self: &Rc<Self>,
         operation: Operation,
         id: Uuid,

@@ -8,6 +8,7 @@ struct VirtualMachineMenu: View {
   let id: String
   /// Where the Power menu's confirmations show.
   let confirmation: Binding<Operation?>
+  @Environment(\.openWindow) private var openWindow
   var body: some View {
     if let machine = model.machine(id: id) {
       let insertTools = model.insertGuestTools(machine)
@@ -41,8 +42,9 @@ struct VirtualMachineMenu: View {
       Menu(L10n.power.text) {
         VMControls(model: model, machine: machine, menu: true, confirmation: confirmation)
       }
+      Divider()
+      Button(L10n.snapshots.text) { openWindow(id: "snapshots", value: id) }
       if machine.state.tools == nil, let insertTools {
-        Divider()
         Button(L10n.installGuestTools.text) { Self.install(insertTools) }
       }
     }

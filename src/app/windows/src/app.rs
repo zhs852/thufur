@@ -242,6 +242,12 @@ impl Shared {
         self.selection.lock().unwrap().take()
     }
 
+    /// Has the library tell `error`.
+    pub fn alert(&self, error: String) {
+        self.runs.lock().unwrap().alerts.push(error);
+        self.notify(false);
+    }
+
     pub fn take_alerts(&self) -> Vec<String> {
         std::mem::take(&mut self.runs.lock().unwrap().alerts)
     }
@@ -275,7 +281,7 @@ impl Shared {
         self.run(Operation::Move, id, Request::Move { id, destination });
     }
 
-    fn run(&'static self, operation: Operation, id: Uuid, request: Request) {
+    pub fn run(&'static self, operation: Operation, id: Uuid, request: Request) {
         if !self.view(id).is_some_and(|view| self.can(operation, &view)) {
             return;
         }

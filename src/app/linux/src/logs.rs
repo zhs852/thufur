@@ -509,16 +509,13 @@ impl Logs {
     }
 
     fn confirm_clear(self: &Rc<Self>) {
-        let alert = adw::AlertDialog::new(
-            Some(gettext("Clear Logs?")),
-            Some(gettext("The records can’t be recovered.")),
+        let alert = crate::dialogs::destructive(
+            gettext("Clear Logs?"),
+            gettext("The records can’t be recovered."),
+            gettext("_Clear"),
         );
-        alert.add_response("cancel", gettext("_Cancel"));
-        alert.add_response("clear", gettext("_Clear"));
-        alert.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
-        alert.set_default_response(Some("cancel"));
         let this = Rc::clone(self);
-        alert.connect_response(Some("clear"), move |_, _| {
+        alert.connect_response(Some("confirm"), move |_, _| {
             let Some(app) = this.app.upgrade() else {
                 return;
             };

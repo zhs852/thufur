@@ -53,6 +53,7 @@ pub fn update(
     )?;
     check_floppies(&floppies)?;
     match_disks(&config, &disks)?;
+    check_covered(&machine.path, &disks)?;
     config.validate()?;
     config.check_host()?;
     check_blackberry(&config, &disks)?;
@@ -191,6 +192,26 @@ fn check_resize(resources: &Resources, package: &Path, source: &DiskEntry) -> Re
         }
     }
     Ok(())
+}
+
+/// Refuses to remove or replace a disk of the package's that one of its
+/// snapshots covers, which could then not be restored.
+fn check_covered(package: &Path, sources: &[DiskEntry]) -> Result<(), String> {
+    let kept = |disk: &String| {
+        sources.iter().any(|source| {
+            source.name == *disk && matches!(source.disk, None | Some(DiskSource::Resize { .. }))
+        })
+    };
+    let covering = thufur_config::snapshot::list(package)?
+        .into_iter()
+        .find(|snapshot| !snapshot.disks.iter().all(kept));
+    match covering {
+        Some(snapshot) => Err(format!(
+            "The snapshot “{}” needs a disk you are removing or replacing. Delete the virtual machine’s snapshots first.",
+            snapshot.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Where an update puts the new configuration until it commits.

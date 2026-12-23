@@ -214,16 +214,47 @@ pub(crate) fn package_path(
 
 /// Runs a `thufur disk` operation and returns what it prints.
 fn image_command(resources: &Resources, arguments: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
-    let result = resources
-        .vmm_command()
-        .arg("disk")
-        .args(arguments)
-        .output()
-        .map_err(|e| format!("Cannot run the bundled VMM: {e}"))?;
-    command_output(result)
+    let mut command = resources.vmm_command();
+    run(command.arg("disk").args(arguments)).and_then(disk_output)
 }
 
-/// What a `thufur disk` operation printed, or why it failed.
+/// Runs a `thufur snapshot` operation on the stopped `package`, whose lock it
+/// takes, and returns what it prints.
+pub fn snapshot_command(
+    resources: &Resources,
+    operation: &str,
+    package: &Path,
+    arguments: &[&str],
+) -> Result<String, String> {
+    let mut command = resources.vmm_command();
+    command
+        .args(["snapshot", operation])
+        .arg("--")
+        .arg(package)
+        .args(arguments);
+    let printed = run(&mut command).and_then(command_output)?;
+    Ok(String::from_utf8_lossy(&printed).trim_end().into())
+}
+
+/// Completes what a crash interrupted of the stopped package's snapshots.
+pub fn recover_snapshots(resources: &Resources, package: &Path) -> Result<(), String> {
+    if !thufur_config::snapshot::pending(package)? {
+        return Ok(());
+    }
+    snapshot_command(resources, "recover", package, &[]).map(drop)
+}
+
+fn run(command: &mut std::process::Command) -> Result<Output, String> {
+    command
+        .output()
+        .map_err(|e| format!("Cannot run the bundled VMM: {e}"))
+}
+
+fn disk_output(result: Output) -> Result<Vec<u8>, String> {
+    command_output(result).map_err(|error| format!("Disk operation failed: {error}"))
+}
+
+/// What an operation of the VMM's command line printed, or why it failed.
 fn command_output(result: Output) -> Result<Vec<u8>, String> {
     if !result.status.success() {
         let error = String::from_utf8_lossy(&result.stderr);
@@ -234,7 +265,7 @@ fn command_output(result: Output) -> Result<Vec<u8>, String> {
         } else {
             error.strip_prefix("thufur: ").unwrap_or(error).to_string()
         };
-        return Err(format!("Disk operation failed: {error}"));
+        return Err(error);
     }
     Ok(result.stdout)
 }
@@ -403,7 +434,7 @@ fn prepare_disk(
             transfer
                 .import(&mut import, bytes)
                 .map_err(|e| format!("Cannot run the bundled VMM: {e}"))
-                .and_then(command_output)
+                .and_then(disk_output)
                 .map(drop)
                 .map_err(|error| transfer.failure(error))
         }

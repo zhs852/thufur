@@ -3,7 +3,7 @@
 //! may copy or convert disks for minutes, while listing, other VMs and its
 //! running session's controls stay available.
 use crate::{
-    MachineView, Request, Resources, display,
+    MachineView, Request, Resources, SnapshotView, display,
     links::Links,
     logs,
     session::{self, Action, Session},
@@ -23,6 +23,12 @@ use thufur_config::bundle;
 use thufur_guest::protocol::message::FirmwareSetting;
 use thufur_vmm_protocol::Severity;
 use uuid::Uuid;
+
+/// The session of a machine that runs, or still stops.
+fn active(vm: &Vm) -> Option<Arc<Session>> {
+    vm.session()
+        .filter(|session| session.state().status.active())
+}
 
 /// A package of the library's, or one opened elsewhere, that could not be
 /// read, and why.
@@ -234,8 +240,11 @@ impl Manager {
             return Err("VM package must be a directory, without a symlink.".into());
         }
         // Another session or application running it keeps it as it is.
-        if let Ok(_lock) = storage::lock(path) {
+        if let Ok(lock) = storage::lock(path) {
             storage::recover(path, &self.resources)?;
+            drop(lock);
+            // A failure keeps the machine from starting, which tells it.
+            let _ = storage::recover_snapshots(&self.resources, path);
         }
         let config = storage::read_config(path)?;
         thufur_config::bundle::disks(path, &config)?;
@@ -697,6 +706,49 @@ impl Manager {
                 let _ = fs::remove_file(path.join(bundle::SAVED_HARDWARE));
                 Ok(())
             })?,
+            Request::Snapshots { id } => {
+                let path = self.vm(id)?.machine().path;
+                let snapshots = thufur_config::snapshot::list(&path)?
+                    .into_iter()
+                    .map(|snapshot| SnapshotView {
+                        preview: thufur_config::snapshot::preview(&path, snapshot.id),
+                        snapshot,
+                    });
+                return serde_json::to_value(snapshots.collect::<Vec<_>>())
+                    .map_err(|e| e.to_string());
+            }
+            Request::CreateSnapshot { id, name } => {
+                let snapshot = self.operate(id, |vm| {
+                    if let Some(session) = active(vm) {
+                        return session.snapshot(name).map(|id| id.to_string());
+                    }
+                    self.ensure_stopped(id, vm)?;
+                    let path = vm.machine().path;
+                    storage::snapshot_command(&self.resources, "create", &path, &[&name])
+                })?;
+                return Ok(json!({"id": snapshot}));
+            }
+            Request::RestoreSnapshot { id, snapshot } => self.operate(id, |vm| {
+                self.ensure_stopped(id, vm)?;
+                let path = vm.machine().path;
+                let snapshot = snapshot.to_string();
+                let result =
+                    storage::snapshot_command(&self.resources, "restore", &path, &[&snapshot]);
+                vm.machine.lock().unwrap().config = storage::read_config(&path)?;
+                result.map(drop)
+            })?,
+            Request::RenameSnapshot { id, snapshot, name } => self.operate(id, |vm| {
+                thufur_config::snapshot::rename(&vm.machine().path, snapshot, &name)
+            })?,
+            Request::DeleteSnapshot { id, snapshot } => self.operate(id, |vm| {
+                let path = vm.machine().path;
+                if active(vm).is_some() {
+                    // The next start takes it off the disks.
+                    return thufur_config::snapshot::retire(&path, snapshot);
+                }
+                let snapshot = snapshot.to_string();
+                storage::snapshot_command(&self.resources, "delete", &path, &[&snapshot]).map(drop)
+            })?,
             Request::Key { .. }
             | Request::Pointer { .. }
             | Request::Wheel { .. }
@@ -784,10 +836,7 @@ impl Manager {
                                 .into(),
                         );
                     }
-                    let result = match vm
-                        .session()
-                        .filter(|session| session.state().status.active())
-                    {
+                    let result = match active(vm) {
                         Some(session) => session.sharing(&path, config),
                         None => {
                             self.ensure_stopped(id, vm)?;
@@ -994,6 +1043,7 @@ impl Manager {
     fn launch(&self, id: Uuid, vm: &Vm, restore: bool) -> Result<(), String> {
         self.ensure_stopped(id, vm)?;
         let mut machine = vm.machine();
+        storage::recover_snapshots(&self.resources, &machine.path)?;
         // A session may have changed the file since: Thufur's display driver
         // took the adapter's identity, or the guest ejected its answer disk.
         machine.config = storage::read_config(&machine.path)?;
