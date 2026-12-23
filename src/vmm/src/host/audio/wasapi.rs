@@ -4,21 +4,22 @@ use crate::{
     report::{self, Source},
 };
 use std::{
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsRawHandle, OwnedHandle},
     ptr, slice,
-    sync::{Arc, mpsc},
+    sync::Arc,
     thread::{self, JoinHandle},
 };
+use thufur_platform::event;
 use windows::{
     Win32::{
-        Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0},
+        Foundation::{HANDLE, PROPERTYKEY, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT},
         Media::{Audio::*, Multimedia::WAVE_FORMAT_IEEE_FLOAT},
         System::{
             Com::*,
-            Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects},
+            Threading::{SetEvent, WaitForMultipleObjects},
         },
     },
-    core::Result as WinResult,
+    core::{PCWSTR, Result as WinResult, implement},
 };
 
 const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
@@ -31,29 +32,29 @@ const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     cbSize: 0,
 };
 
+/// How soon, in milliseconds, a device that failed opens again, unless the
+/// default changes.
+const REOPEN: u32 = 1000;
+const WAIT_CHANGED: WAIT_EVENT = WAIT_EVENT(WAIT_OBJECT_0.0 + 1);
+const WAIT_READY: WAIT_EVENT = WAIT_EVENT(WAIT_OBJECT_0.0 + 2);
+
+/// Plays or records on the default device, whichever that is, until dropped.
 pub struct Stream {
-    stop: OwnedHandle,
+    stop: Arc<OwnedHandle>,
     worker: Option<JoinHandle<()>>,
 }
 
-fn event() -> WinResult<OwnedHandle> {
-    // SAFETY: Each successful call returns a new unnamed event.
-    unsafe {
-        Ok(OwnedHandle::from_raw_handle(
-            CreateEventW(None, false, false, None)?.0,
-        ))
-    }
+fn raw(event: &OwnedHandle) -> HANDLE {
+    HANDLE(event.as_raw_handle())
 }
 
 impl Stream {
-    fn open<F>(
+    fn open<F: FnMut(&IAudioClient) -> WinResult<()>>(
         flow: EDataFlow,
-        setup: impl FnOnce(&IAudioClient) -> WinResult<F> + Send + 'static,
-    ) -> Result<Self>
-    where
-        F: FnMut(&IAudioClient) -> WinResult<()>,
-    {
-        let (started, ready) = mpsc::sync_channel(0);
+        setup: impl Fn(&IAudioClient) -> WinResult<F> + Send + 'static,
+    ) -> Result<Self> {
+        let stop = Arc::new(event(true).map_err(|e| Error::Config(e.to_string()))?);
+        let stopped = Arc::clone(&stop);
         let worker = thread::Builder::new()
             .name("audio".into())
             .spawn(move || {
@@ -62,19 +63,16 @@ impl Stream {
                     CoInitializeEx(None, COINIT_MULTITHREADED)
                         .ok()
                         .and_then(|_| {
-                            let result = run(flow, setup, &started);
+                            let result = follow(flow, setup, &stopped);
                             CoUninitialize();
                             result
                         })
                 };
-                if let Err(error) = result
-                    && started.send(Err(Error::Config(error.to_string()))).is_err()
-                {
+                if let Err(error) = result {
                     report::warning(Source::Vmm, format!("Audio stream stopped: {error}"));
                 }
             })
             .map_err(|e| Error::Config(e.to_string()))?;
-        let stop = ready.recv().map_err(|e| Error::Config(e.to_string()))??;
         Ok(Self {
             stop,
             worker: Some(worker),
@@ -84,24 +82,88 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        // SAFETY: The stop event remains open until the worker returns.
-        let _ = unsafe { SetEvent(HANDLE(self.stop.as_raw_handle())) };
+        // SAFETY: The stream keeps its event open.
+        let _ = unsafe { SetEvent(raw(&self.stop)) };
         let _ = self.worker.take().unwrap().join();
     }
 }
 
-fn run<F: FnMut(&IAudioClient) -> WinResult<()>>(
+/// Sets its event when `flow` has another default device.
+#[implement(IMMNotificationClient)]
+struct Defaults {
     flow: EDataFlow,
-    setup: impl FnOnce(&IAudioClient) -> WinResult<F>,
-    started: &mpsc::SyncSender<Result<OwnedHandle>>,
+    changed: Arc<OwnedHandle>,
+}
+
+impl IMMNotificationClient_Impl for Defaults_Impl {
+    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> WinResult<()> {
+        if (flow, role) == (self.flow, eConsole) {
+            // SAFETY: The client keeps its event open.
+            unsafe { SetEvent(raw(&self.changed))? };
+        }
+        Ok(())
+    }
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> WinResult<()> {
+        Ok(())
+    }
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> WinResult<()> {
+        Ok(())
+    }
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> WinResult<()> {
+        Ok(())
+    }
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> WinResult<()> {
+        Ok(())
+    }
+}
+
+/// Streams with one default device after another until `stop`.
+fn follow<F: FnMut(&IAudioClient) -> WinResult<()>>(
+    flow: EDataFlow,
+    setup: impl Fn(&IAudioClient) -> WinResult<F>,
+    stop: &OwnedHandle,
 ) -> WinResult<()> {
-    let stop = event()?;
-    let ready = event()?;
-    let events = [HANDLE(stop.as_raw_handle()), HANDLE(ready.as_raw_handle())];
-    // SAFETY: COM is initialized. Both events outlive the client and only
-    // the worker accesses the buffers while the endpoint is active.
+    let (changed, ready) = (Arc::new(event(false)?), event(false)?);
+    let events = [stop, &changed, &ready].map(raw);
+    let defaults: IMMNotificationClient = Defaults {
+        flow,
+        changed: Arc::clone(&changed),
+    }
+    .into();
+    // SAFETY: COM is initialized, and the events outlive what sets them.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        devices.RegisterEndpointNotificationCallback(&defaults)?;
+        let mut failed = false;
+        loop {
+            let result = stream(&devices, flow, &setup, &events);
+            if let Err(error) = &result
+                && !failed
+            {
+                report::warning(Source::Vmm, format!("No audio device: {error}"));
+            }
+            failed = result.is_err();
+            let delay = if failed { REOPEN } else { 0 };
+            if WaitForMultipleObjects(&events[..2], false, delay) == WAIT_OBJECT_0 {
+                return devices.UnregisterEndpointNotificationCallback(&defaults);
+            }
+        }
+    }
+}
+
+/// Streams with the default device until the first or second of `events`,
+/// moving frames at each third.
+///
+/// # Safety
+/// COM is initialized and the events are open.
+unsafe fn stream<F: FnMut(&IAudioClient) -> WinResult<()>>(
+    devices: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+    setup: impl Fn(&IAudioClient) -> WinResult<F>,
+    events: &[HANDLE; 3],
+) -> WinResult<()> {
+    // SAFETY: Only this thread accesses the buffers while the endpoint is active.
+    unsafe {
         let device = devices.GetDefaultAudioEndpoint(flow, eConsole)?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         client.Initialize(
@@ -112,19 +174,17 @@ fn run<F: FnMut(&IAudioClient) -> WinResult<()>>(
             &FORMAT,
             None,
         )?;
-        client.SetEventHandle(events[1])?;
+        client.SetEventHandle(events[2])?;
         let mut next = setup(&client)?;
         client.Start()?;
-        if started.send(Ok(stop)).is_ok() {
-            loop {
-                match WaitForMultipleObjects(&events, false, INFINITE) {
-                    WAIT_OBJECT_0 => break,
-                    WAIT_FAILED => return Err(windows::core::Error::from_thread()),
-                    _ => next(&client)?,
-                }
+        loop {
+            match WaitForMultipleObjects(events, false, REOPEN) {
+                WAIT_OBJECT_0 | WAIT_CHANGED => return client.Stop(),
+                // A device that failed may set no event, but says so.
+                WAIT_READY | WAIT_TIMEOUT => next(&client)?,
+                _ => return Err(windows::core::Error::from_thread()),
             }
         }
-        client.Stop()
     }
 }
 
@@ -134,6 +194,7 @@ impl super::Output for Stream {
         Self::open(eRender, move |client| unsafe {
             let output: IAudioRenderClient = client.GetService()?;
             let capacity = client.GetBufferSize()?;
+            let rings = rings.clone();
             Ok(move |client: &IAudioClient| {
                 let count = capacity - client.GetCurrentPadding()?;
                 if count == 0 {
@@ -156,6 +217,7 @@ impl super::Input for Stream {
         // SAFETY: Each non-silent packet holds count stereo frames until ReleaseBuffer.
         Self::open(eCapture, move |client| unsafe {
             let input: IAudioCaptureClient = client.GetService()?;
+            let ring = Arc::clone(&ring);
             Ok(move |_: &IAudioClient| {
                 while input.GetNextPacketSize()? != 0 {
                     let (mut data, mut count, mut flags) = (ptr::null_mut(), 0, 0);

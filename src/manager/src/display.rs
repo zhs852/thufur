@@ -4,6 +4,8 @@ mod scene;
 mod transport;
 use scene::Scene;
 pub use scene::Snapshot;
+#[cfg(windows)]
+pub use thufur_vmm_protocol::display::BUFFERS;
 pub use transport::{Frame, Pointer, Surface};
 use transport::{Receive, Received, Receiver, Wake};
 

@@ -28,6 +28,11 @@ impl Surface {
     pub(super) fn bytes(&self) -> u64 {
         self.0.bytes as u64
     }
+
+    /// The memory for a GPU to read.
+    pub fn memory(&self) -> &Mapping {
+        &self.0
+    }
 }
 
 pub(super) struct Ack {

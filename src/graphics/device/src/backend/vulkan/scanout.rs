@@ -92,11 +92,6 @@ unsafe fn rows<'a>(lease: *const c_void) -> Option<(&'a Image, usize)> {
 }
 
 impl Vulkan {
-    #[cfg(not(target_os = "linux"))]
-    fn lease_buffer(&self, _lease: &Image) -> Option<vk::Buffer> {
-        None
-    }
-
     /// Starts copying the 2D BGRA or RGBA image in `slot` into the lease,
     /// its alpha kept with `alpha` and of no meaning otherwise, and calls
     /// `done` with `data` once the lease shows it.

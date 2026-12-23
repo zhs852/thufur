@@ -9,6 +9,8 @@ const PLAIN: [u8; 0x59] = [
 ];
 
 pub const R: u8 = 0x15;
+pub const CTRL: [u8; 2] = [0xe0, 0xe4];
+pub const ALT: [u8; 2] = [0xe2, 0xe6];
 const VK_PAUSE: u32 = 0x13;
 pub const VK_RETURN: u32 = 0x0d;
 
@@ -20,6 +22,8 @@ pub fn usage(scan: u32, extended: bool, virtual_key: u32) -> Option<u8> {
         (true, 0x1c) => 0x58,
         (true, 0x1d) => 0xe4,
         (true, 0x35) => 0x54,
+        // A keyboard hook has the right Shift extended.
+        (true, 0x36) => 0xe5,
         (true, 0x37) => 0x46,
         (true, 0x38) => 0xe6,
         (true, 0x47) => 0x4a,

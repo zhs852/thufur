@@ -27,7 +27,7 @@ pub(super) struct Segment {
     pub(super) memory: (vk::DeviceMemory, u32),
     /// A buffer over all of it, for stores.
     pub(super) whole: Staging,
-    /// The host allocation imported, or none for mapped device memory.
+    /// The host allocation it owns, if any.
     layout: Option<Layout>,
 }
 
@@ -155,9 +155,31 @@ impl Vulkan {
         if data.is_null() {
             return None;
         }
+        // SAFETY: The segment frees its imports before the allocation.
+        let Some(segment) = (unsafe { self.import_at(data, bytes) }) else {
+            // SAFETY: Nothing imported the allocation, made with `layout`.
+            unsafe { std::alloc::dealloc(data, layout) };
+            return None;
+        };
+        Some(Segment {
+            layout: Some(layout),
+            ..segment
+        })
+    }
+
+    /// Imports `bytes` of host memory at `data`, or nothing where the device
+    /// takes no such memory.
+    ///
+    /// # Safety
+    /// The memory is live and outlives the segment.
+    pub(super) unsafe fn import_at(&self, data: *mut u8, bytes: u64) -> Option<Segment> {
+        let host = self.context.host_memory.as_ref()?;
+        if !(data as u64 | bytes).is_multiple_of(host.alignment) {
+            return None;
+        }
         let kind = vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT;
         let mut properties = vk::MemoryHostPointerPropertiesEXT::default();
-        // SAFETY: The allocation is live and aligned as the device asks.
+        // SAFETY: The memory is live and aligned as the device asks.
         let found = unsafe {
             (host.commands.fp().get_memory_host_pointer_properties_ext)(
                 self.device().handle(),
@@ -171,56 +193,45 @@ impl Vulkan {
             vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
         let types =
             &self.context.memory.memory_types[..self.context.memory.memory_type_count as usize];
-        let index = found.ok().and_then(|()| {
-            types.iter().enumerate().position(|(index, t)| {
-                properties.memory_type_bits & 1 << index != 0 && t.property_flags.contains(coherent)
-            })
-        });
-        let memory = index.and_then(|index| {
-            let mut import = vk::ImportMemoryHostPointerInfoEXT::default()
-                .handle_type(kind)
-                .host_pointer(data.cast());
-            // Windows of D3D12 address spaces bind its pages, and shaders
-            // read them by device address.
-            let mut flags = vk::MemoryAllocateFlagsInfo::default();
-            if self.context.features.spaces {
-                flags = flags.flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-            }
-            let info = vk::MemoryAllocateInfo::default()
-                .allocation_size(bytes)
-                .memory_type_index(index as u32)
-                .push_next(&mut import)
-                .push_next(&mut flags);
-            // SAFETY: The allocation outlives the memory, which `free`
-            // releases first.
-            let memory = unsafe { self.device().allocate_memory(&info, None) }.ok()?;
-            Some((memory, index as u32))
-        });
-        let whole = memory.and_then(|memory| {
-            let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
-            let whole = Staging::placed(
-                &self.context,
-                memory,
-                0,
-                data,
-                bytes as usize,
-                usage,
-                self.segment_handles(),
-            );
-            // SAFETY: Nothing uses the memory yet.
-            whole
-                .inspect_err(|_| unsafe { self.device().free_memory(memory.0, None) })
-                .ok()
-        });
-        let Some(whole) = whole else {
-            // SAFETY: Nothing imported the allocation, made with `layout`.
-            unsafe { std::alloc::dealloc(data, layout) };
-            return None;
-        };
+        found.ok()?;
+        let index = types.iter().enumerate().position(|(index, t)| {
+            properties.memory_type_bits & 1 << index != 0 && t.property_flags.contains(coherent)
+        })?;
+        let mut import = vk::ImportMemoryHostPointerInfoEXT::default()
+            .handle_type(kind)
+            .host_pointer(data.cast());
+        // Windows of D3D12 address spaces bind its pages, and shaders
+        // read them by device address.
+        let mut flags = vk::MemoryAllocateFlagsInfo::default();
+        if self.context.features.spaces {
+            flags = flags.flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        }
+        let info = vk::MemoryAllocateInfo::default()
+            .allocation_size(bytes)
+            .memory_type_index(index as u32)
+            .push_next(&mut import)
+            .push_next(&mut flags);
+        // SAFETY: The host memory outlives the import.
+        let memory = unsafe { self.device().allocate_memory(&info, None) }.ok()?;
+        let memory = (memory, index as u32);
+        let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST;
+        let whole = Staging::placed(
+            &self.context,
+            memory,
+            0,
+            data,
+            bytes as usize,
+            usage,
+            Some(kind),
+        );
+        // SAFETY: Nothing uses the memory yet.
+        let whole = whole
+            .inspect_err(|_| unsafe { self.device().free_memory(memory.0, None) })
+            .ok()?;
         Some(Segment {
-            memory: memory?,
+            memory,
             whole,
-            layout: Some(layout),
+            layout: None,
         })
     }
 }

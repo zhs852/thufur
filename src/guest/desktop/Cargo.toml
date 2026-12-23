@@ -66,5 +66,15 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
     "UTType",
 ] }
 
+[target.'cfg(windows)'.dependencies]
+thufur-platform = { path = "../../vmm/platform" }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 thufur-agent = { path = "../agent" }
+thufur-platform = { path = "../../vmm/platform" }

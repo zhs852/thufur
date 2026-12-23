@@ -1,5 +1,5 @@
 use std::{
-    os::windows::io::{FromRawHandle, OwnedHandle},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     ptr,
 };
 use windows_sys::Win32::{
@@ -11,7 +11,7 @@ pub struct Mapping {
     pub id: u128,
     pub bytes: usize,
     view: MEMORY_MAPPED_VIEW_ADDRESS,
-    _handle: OwnedHandle,
+    handle: OwnedHandle,
 }
 
 // SAFETY: A mapped view is process-wide. Access through the pointer stays unsafe.
@@ -29,6 +29,8 @@ impl Mapping {
     }
 
     fn map(id: u128, bytes: usize, create: bool) -> Option<Self> {
+        // GPUs take host memory in pages of up to this size.
+        let bytes = bytes.next_multiple_of(1 << 16);
         let name: Vec<_> = format!("Local\\Thufur-{id:032x}\0")
             .encode_utf16()
             .collect();
@@ -52,7 +54,8 @@ impl Mapping {
                 )
             } else {
                 (
-                    OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr()),
+                    // Direct3D takes the memory only with every right.
+                    OpenFileMappingW(FILE_MAP_ALL_ACCESS, 0, name.as_ptr()),
                     FILE_MAP_READ,
                 )
             }
@@ -75,12 +78,18 @@ impl Mapping {
             id,
             bytes,
             view,
-            _handle: handle,
+            handle,
         })
     }
 
     pub fn pixels(&self) -> *mut u8 {
         self.view.Value.cast()
+    }
+}
+
+impl AsRawHandle for Mapping {
+    fn as_raw_handle(&self) -> RawHandle {
+        self.handle.as_raw_handle()
     }
 }
 

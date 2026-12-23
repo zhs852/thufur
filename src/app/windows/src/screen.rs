@@ -1,5 +1,9 @@
+mod upload;
+
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use thufur_manager::display::{Frame, Snapshot};
+use upload::Uploads;
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows_canvas::{AlphaMode, ColorF, DrawContext, Rect};
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -59,6 +63,9 @@ pub struct Screen {
     pub metrics: Metrics,
     pub viewport: Option<Viewport>,
     scratch: Vec<u8>,
+    /// What draws on the GPU alone, unless this PC's refused.
+    uploads: Option<Uploads>,
+    refused: bool,
 }
 
 pub type Shared = Rc<RefCell<Screen>>;
@@ -149,6 +156,7 @@ impl Screen {
         let Some(snapshot) = self.snapshot.clone() else {
             return Ok(resized);
         };
+        self.prepare(context, &snapshot);
         for frame in &snapshot.frames {
             if frame.off() || frame.surface().is_none() || frame.width() == 0 {
                 continue;
@@ -156,6 +164,22 @@ impl Screen {
             let Some(placed) = self.placed(frame) else {
                 continue;
             };
+            let [left, top, across, down] = placed;
+            let [left, top, right, bottom] =
+                [left, top, left + across, top + down].map(|edge| edge as f32);
+            if let Some(uploads) = &mut self.uploads {
+                let target = D2D_RECT_F {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                };
+                if uploads.draw(context, frame, &target).is_ok() {
+                    continue;
+                }
+                self.uploads = None;
+                self.refused = true;
+            }
             let (width, height, stride) = (frame.width(), frame.height(), frame.stride());
             let row = width as usize * 4;
             let pixels = if stride as usize == row {
@@ -169,11 +193,22 @@ impl Screen {
             };
             let bitmap =
                 context.create_bitmap_with_alpha(pixels, width, height, AlphaMode::Ignore)?;
-            let [left, top, across, down] = placed;
-            let [right, bottom] = [left + across, top + down];
-            let dest = Rect::new(left as f32, top as f32, right as f32, bottom as f32);
-            context.draw_bitmap(&bitmap, &dest, 1.0);
+            context.draw_bitmap(&bitmap, &Rect::new(left, top, right, bottom), 1.0);
         }
         Ok(resized)
+    }
+
+    /// Readies the GPU's own copies for the canvas's device.
+    fn prepare(&mut self, context: &DrawContext<'_>, snapshot: &Snapshot) {
+        if (self.uploads.as_ref()).is_some_and(|uploads| !uploads.serve(context)) {
+            self.uploads = None;
+        }
+        if self.uploads.is_none() && !self.refused {
+            self.uploads = Uploads::new(context).ok();
+            self.refused = self.uploads.is_none();
+        }
+        if let Some(uploads) = &mut self.uploads {
+            uploads.keep(|head| snapshot.frames.iter().any(|frame| frame.head() == head));
+        }
     }
 }

@@ -154,7 +154,7 @@ build() {
         manifest=$stage/tests.json
         cargo test --offline --locked --release --jobs "$jobs" --target "$target" --tests --no-run \
             -p thufur-vmm -p thufur-platform -p thufur-config -p thufur-manager -p thufur-mcp -p thufur-device-host \
-            -p thufur-helper -p thufur-network \
+            -p thufur-helper -p thufur-network -p thufur-desktop \
             --message-format json-render-diagnostics >"$manifest"
         suites=$stage/$2
         mkdir -p "$suites/formats/1"

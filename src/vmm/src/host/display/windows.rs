@@ -17,7 +17,6 @@ pub(super) struct Surface {
     pub(super) image: Box<Image>,
     pub(super) width: u32,
     pub(super) height: u32,
-    memory: Arc<Mapping>,
 }
 
 // SAFETY: The lease keeps the mapping alive and gives one writer access.
@@ -31,19 +30,18 @@ impl Surface {
         let memory = Mapping::create(u128::from_le_bytes(key), stride as usize * height as usize)?;
         Some(Self {
             image: Box::new(Image {
-                pixels: memory.pixels(),
                 stride,
                 width,
                 height,
+                memory: Arc::new(memory),
             }),
             width,
             height,
-            memory: Arc::new(memory),
         })
     }
 
     pub(super) fn locked<R>(&self, _lock: Lock, access: impl FnOnce(*mut u8, usize) -> R) -> R {
-        access(self.image.pixels, self.image.stride as usize)
+        access(self.image.pixels(), self.image.stride as usize)
     }
 }
 
@@ -102,7 +100,7 @@ impl Transport for HostTransport {
     }
 
     fn frame(&self, surface: &Surface, lease: &Lease) -> bool {
-        self.send(lease.message(FRAME_MESSAGE), surface.memory.id)
+        self.send(lease.message(FRAME_MESSAGE), surface.image.memory.id)
     }
 
     fn pointer(&self, surface: &Surface, lease: &Lease) -> bool {
@@ -111,9 +109,9 @@ impl Transport for HostTransport {
         if pending.len() >= HEADS as usize * 2 {
             return false;
         }
-        pending.insert(lease.sequence, Arc::clone(&surface.memory));
+        pending.insert(lease.sequence, Arc::clone(&surface.image.memory));
         drop(pending);
-        self.send(lease.message(POINTER_MESSAGE), surface.memory.id)
+        self.send(lease.message(POINTER_MESSAGE), surface.image.memory.id)
     }
 
     fn removed(&self, lease: &Lease) -> bool {

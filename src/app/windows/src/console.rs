@@ -1,4 +1,5 @@
 mod bar;
+mod capture;
 mod devices;
 mod display;
 mod drag;
@@ -597,6 +598,8 @@ impl Component for Console {
                 self.sense(self.sensors.all(), context);
             }
         }
+        let alone = self.full_screen && !self.revealed && self.question.is_none();
+        self.input.capture(alone);
     }
 
     fn view(&self, _id: &Uuid, context: &mut ViewContext<Self>) -> View {

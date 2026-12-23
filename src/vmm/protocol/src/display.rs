@@ -23,6 +23,7 @@ pub mod shared;
 #[cfg(not(target_os = "macos"))]
 #[repr(C)]
 pub struct Image {
+    #[cfg(target_os = "linux")]
     pub pixels: *mut u8,
     pub stride: u32,
     pub width: u32,
@@ -30,6 +31,8 @@ pub struct Image {
     /// The memory the GPU gave the lease, which then holds its pixels.
     #[cfg(target_os = "linux")]
     pub gpu: std::sync::OnceLock<std::sync::Arc<thufur_platform::Mapping>>,
+    #[cfg(windows)]
+    pub memory: std::sync::Arc<thufur_platform::Mapping>,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -41,9 +44,8 @@ impl Image {
 
     pub fn pixels(&self) -> *mut u8 {
         #[cfg(target_os = "linux")]
-        if let Some(memory) = self.gpu.get() {
-            return memory.pixels();
-        }
-        self.pixels
+        return (self.gpu.get()).map_or(self.pixels, |memory| memory.pixels());
+        #[cfg(windows)]
+        self.memory.pixels()
     }
 }

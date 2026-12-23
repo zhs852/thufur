@@ -2,7 +2,7 @@
 //! program holds its own pointer, as a game does, and for a guest that reads
 //! no tablet, such as DOS, the console holds this PC's and gives the guest
 //! its motion, until Ctrl+Alt+R or the window loses focus.
-use super::Message;
+use super::{Message, capture::Capture};
 use crate::{
     keys,
     pointer::{self, Cursor},
@@ -65,6 +65,9 @@ pub struct Input {
     /// The element that shows the guest's picture, once it had the focus.
     element: RefCell<Option<Element>>,
     focus: RefCell<Option<FocusWatch>>,
+    /// The console shows nothing but the guest, which has all the keys.
+    alone: Cell<bool>,
+    capture: RefCell<Option<Capture>>,
 }
 
 impl Input {
@@ -94,6 +97,8 @@ impl Input {
             empty: Cursor::empty(),
             element: RefCell::default(),
             focus: RefCell::default(),
+            alone: Cell::default(),
+            capture: RefCell::default(),
         })
     }
 
@@ -188,7 +193,7 @@ impl Input {
     }
 
     /// Follows whether the user is in the guest, through `window`.
-    pub fn activate(&self, window: usize, active: bool) {
+    pub fn activate(self: &Rc<Self>, window: usize, active: bool) {
         if active {
             pointer::follow(window);
         }
@@ -200,8 +205,34 @@ impl Input {
             self.take(false);
             super::send(Request::Release { id: self.id });
         }
+        self.follow_capture();
         self.send_focus();
         self.update();
+    }
+
+    /// Gives the guest this PC's own shortcuts too while the console is
+    /// `alone` on the screen.
+    pub fn capture(self: &Rc<Self>, alone: bool) {
+        self.alone.set(alone);
+        self.follow_capture();
+    }
+
+    fn follow_capture(self: &Rc<Self>) {
+        let captures = self.alone.get() && self.active.get();
+        if captures == self.capture.borrow().is_some() {
+            return;
+        }
+        let capture = captures.then(|| {
+            let input = Rc::downgrade(self);
+            Capture::new(move |usage, down, release| {
+                let input = input.upgrade().filter(|input| !input.looks_on());
+                input.is_some_and(|input| {
+                    input.press(Some(usage), down, release);
+                    true
+                })
+            })
+        });
+        drop(self.capture.replace(capture.flatten()));
     }
 
     fn send_focus(&self) {
@@ -262,7 +293,7 @@ impl Input {
         self.update();
     }
 
-    pub fn pointer(&self, info: &PointerEventInfo) {
+    pub fn pointer(self: &Rc<Self>, info: &PointerEventInfo) {
         let buttons = u8::from(info.is_left_button_pressed)
             | u8::from(info.is_middle_button_pressed) << 1
             | u8::from(info.is_right_button_pressed) << 2;

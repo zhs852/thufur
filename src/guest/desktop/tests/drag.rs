@@ -3,7 +3,6 @@
 use std::{
     fs,
     io::{Cursor, Read, Write},
-    os::unix::net::UnixStream,
     path::Path,
     sync::{Arc, Mutex, mpsc},
     thread,
@@ -19,6 +18,7 @@ use thufur_agent::{
 };
 use thufur_desktop::{DragEvent, Event, Tools};
 use thufur_guest::{Policy, folders};
+use thufur_platform::LocalStream;
 
 /// What the guest saw, and the files it offers by place.
 #[derive(Default)]
@@ -79,7 +79,7 @@ fn connect(socket: &Path, guest: Shared) -> Connected {
     });
     let agent = Arc::new(Mutex::new(Agent::new(guest, "Test", "1", features.into())));
     agent.lock().unwrap().restart();
-    let stream = UnixStream::connect(socket).unwrap();
+    let stream = LocalStream::connect(socket).unwrap();
     let mut reader = stream.try_clone().unwrap();
     let reading = Arc::clone(&agent);
     thread::spawn(move || {
@@ -161,7 +161,7 @@ fn folders_cross_the_view_each_way() {
     let guest = Shared::default();
     let agent = connect(&root.join("g.sock"), guest.clone());
     wait(|| tools.agent());
-    let mut vmport = UnixStream::connect(root.join("v.sock")).unwrap();
+    let mut vmport = LocalStream::connect(root.join("v.sock")).unwrap();
 
     // The host's folder into the guest.
     let at = Position {
