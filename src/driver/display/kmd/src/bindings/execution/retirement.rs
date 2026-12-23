@@ -20,10 +20,8 @@ impl Runtime {
     }
 
     fn try_service(&self) -> Option<Service<'_>> {
-        self.servicing
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Service(self))
+        // A failed compare_exchange would not publish wake_pending to drop.
+        (!self.servicing.swap(true, Ordering::AcqRel)).then(|| Service(self))
     }
 
     pub(in crate::bindings) fn service(&self, from_irq: bool) {
@@ -249,7 +247,7 @@ impl Service<'_> {
 
 impl Drop for Service<'_> {
     fn drop(&mut self) {
-        self.0.servicing.store(false, Ordering::Release);
+        self.0.servicing.swap(false, Ordering::AcqRel);
         if self.0.wake_pending.load(Ordering::Acquire) {
             self.0.request_service();
         }
