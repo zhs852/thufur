@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", ".github/*_TEMPLATE/**", ".github/FUNDING.yml"]
   pull_request:
+    paths-ignore: ["**.md", ".github/*_TEMPLATE/**", ".github/FUNDING.yml"]
   workflow_dispatch:
 
 permissions:
@@ -68,3 +70,39 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() }}
         run: cargo test --workspace --tests --offline --locked --no-fail-fast
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep the line endings a build script and a test expect
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          rustup toolchain install --no-self-update
+          cargo fetch --locked
+      # The drivers need the EWDK.
+      - name: Run Clippy
+        run: >
+          cargo clippy --workspace --all-targets --offline --locked
+          --exclude thufur-kmd --exclude thufur-umd --exclude thufur-net
+          -- -D warnings
+      - name: Put the samples where the tests look
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p target/debug/tests
+          cp -r tests/formats target/debug/tests/
+      # The VMM and what links it also need libtpms.
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        run: >
+          cargo test --workspace --tests --offline --locked --no-fail-fast
+          --exclude thufur-kmd --exclude thufur-umd --exclude thufur-net
+          --exclude thufur-vmm --exclude thufur-svga-adapter --exclude thufur
