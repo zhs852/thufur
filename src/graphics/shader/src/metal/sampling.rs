@@ -151,9 +151,21 @@ pub(super) fn expression(
             format!(", {dx}, {dy}, {bias}")
         }
         _ => {
-            function = "thufur_sample_gradient";
-            let dx = super::gradients::read(p, i, 'x')
-                .unwrap_or_else(|| super::derivative(p, &coordinates, 'x'));
+            let captured = super::gradients::read(p, i, 'x');
+            // Implicit derivatives need one choice across the quad.
+            function = if p.stage == Stage::Fragment
+                && kind == 2
+                && captured.is_none()
+                && i.lod_clamp.is_none()
+                && a[2].relative.is_none()
+                && i.sampler_relative.is_none()
+                && (i.token >> 16) & 255 != 2
+            {
+                "thufur_sample_implicit"
+            } else {
+                "thufur_sample_gradient"
+            };
+            let dx = captured.unwrap_or_else(|| super::derivative(p, &coordinates, 'x'));
             let dy = super::gradients::read(p, i, 'y')
                 .unwrap_or_else(|| super::derivative(p, &coordinates, 'y'));
             let bias = if (i.token >> 16) & 255 == 2 {

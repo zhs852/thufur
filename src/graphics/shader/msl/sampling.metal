@@ -607,6 +607,23 @@ float4 thufur_sample_gradient(texture2d<float> texture, sampler sampling,
     return thufur_mip_mag(texture, uv, lod, state, sampled, border);
 }
 
+/* Faster than passing the same derivatives in. */
+float4 thufur_sample_implicit(texture2d<float> texture, sampler sampling,
+                              texture2d<float> coverage, float2 uv, float2 dx,
+                              float2 dy, float biasValue, uint4 state,
+                              float4 border)
+{
+    if (biasValue != 0.0f || state.x || state.z == 5 || state.w == 5) {
+        return thufur_sample_gradient(texture, sampling, coverage, uv, dx, dy,
+                                      biasValue, state, border);
+    }
+    float4 sampled = texture.sample(sampling, uv);
+    if (thufur_border_enabled(state, border)) {
+        sampled += border * (1.0f - coverage.sample(sampling, uv).r);
+    }
+    return sampled;
+}
+
 template <typename Image>
 float4 thufur_shadow_gradient(Image image, float2 uv, float2 dx, float2 dy,
                               float biasValue, uint4 state, float4 border,

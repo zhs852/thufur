@@ -42,6 +42,22 @@ fn captures_share_lanes_and_only_compute_requested_axes() {
 }
 
 #[test]
+fn only_uniform_samples_take_implicit_derivatives() {
+    for (token, coordinate, call) in [
+        (0x03000042, 0x80e40000, "thufur_sample_implicit(t0,"),
+        (0x03020042, 0x80e40000, "thufur_sample_gradient(t0,"), // Biased.
+        (0x03000042, 0x90e40000, "thufur_sample_gradient(t0,"), // Captured.
+    ] {
+        let bytes = fragment(&[
+            0x0200001f, 0x90000000, 0xa00f0800, 0x02000001, 0x80030000, 0x90e40000, 0x02000001,
+            0x800c0000, 0xa0000000, token, 0x800f0001, coordinate, 0xa0e40800,
+        ]);
+        let metal = crate::metal::translate(&bytes, 1).unwrap().0;
+        assert!(metal.contains(call), "{token:x} {coordinate:x}");
+    }
+}
+
+#[test]
 fn computed_controls_track_lanes_calls_and_loop_back_writes() {
     let setup = [
         0x02000001, 0x80030000, 0x90e40000, 0x03000002, 0x80030004, 0xa0e40000, 0xa1e40000,
