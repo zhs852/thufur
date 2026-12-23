@@ -120,7 +120,7 @@ unsafe fn visible_heap(d: &Device, bytes: u64) -> Result<(u32, u64, *mut u8), HR
     // SAFETY: The runtime retains the device; the allocation is owned here.
     unsafe {
         let kernel = d.services();
-        let allocation = kernel.allocate_heap(bytes, core::ptr::null_mut())?;
+        let allocation = kernel.allocate(bytes, core::ptr::null_mut())?;
         let paging = kernel.resident(&[allocation], false)?;
         let (va, mapped) = kernel.map_in_window(allocation, bytes, d.window_bits)?;
         let fence = paging.max(mapped);

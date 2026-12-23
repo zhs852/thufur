@@ -255,19 +255,7 @@ int prepare_expansion(MetalContext *r, MetalShader *vs, MetalShader *gs,
                        length:textures->classesVertex.length
                       atIndex:15];
         }
-        if (vs->samplerMask) {
-            [compute setBytes:&textures->params
-                       length:sizeof(textures->params)
-                      atIndex:9];
-            for (unsigned i = 0; i < 4; i++) {
-                if (!(vs->samplerMask & (1u << i))) {
-                    continue;
-                }
-                [compute setTexture:textures->images[i] atIndex:i];
-                [compute setTexture:textures->coverage[i] atIndex:i + 4];
-                [compute setSamplerState:textures->samplers[i] atIndex:i];
-            }
-        }
+        bind_vertex_textures(compute, vs, textures);
         if (vs->booleanMask) {
             [compute setBytes:&raster->vertex_booleans length:4 atIndex:4];
         }

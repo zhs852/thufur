@@ -2,8 +2,7 @@
 //! bytes between the agent and a session as a carrier would.
 use std::{
     collections::BTreeMap,
-    io::{self, Cursor, Read, Write},
-    sync::{Arc, Mutex},
+    io::{Cursor, Read},
 };
 use thufur_guest::{
     Agent as Connected, Desktop, Fault, Session,
@@ -68,21 +67,6 @@ impl Desktop for Recorder {
 
     fn fetched(&mut self, stream: StreamId, outcome: Outcome) {
         self.events.push(Event::Fetched(stream, outcome));
-    }
-}
-
-/// A sink the test reads back.
-#[derive(Clone, Default)]
-pub struct Shared(pub Arc<Mutex<Vec<u8>>>);
-
-impl Write for Shared {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 

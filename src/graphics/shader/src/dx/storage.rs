@@ -163,7 +163,8 @@ impl Parser<'_> {
             self.at * 4,
         ))
     }
-    fn storage_address(&mut self) -> Result<Operand, Error> {
+    /// A source of one component, or one that selects one.
+    pub(super) fn scalar_source(&mut self) -> Result<Operand, Error> {
         let token = *self
             .words
             .get(self.at)
@@ -389,9 +390,9 @@ impl Parser<'_> {
             }
             operands.push(dest);
         }
-        operands.push(self.storage_address()?);
+        operands.push(self.scalar_source()?);
         if structured {
-            operands.push(self.storage_address()?);
+            operands.push(self.scalar_source()?);
         }
         let (value, memory_stride) = if store {
             (self.source()?, None)

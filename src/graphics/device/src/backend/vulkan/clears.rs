@@ -71,20 +71,8 @@ impl Vulkan {
         samples: vk::SampleCountFlags,
         usage: vk::ImageUsageFlags,
     ) -> bool {
-        // SAFETY: `physical` is the instance's device.
-        unsafe {
-            self.context
-                .instance
-                .get_physical_device_image_format_properties(
-                    self.context.physical,
-                    format,
-                    vk::ImageType::TYPE_2D,
-                    vk::ImageTiling::OPTIMAL,
-                    usage,
-                    vk::ImageCreateFlags::empty(),
-                )
-        }
-        .is_ok_and(|p| p.sample_counts.contains(samples))
+        self.sample_counts(format, usage)
+            .is_some_and(|counts| counts.contains(samples))
     }
 
     /// Copies `pixel` over the rectangles of `count` layers from `first` of

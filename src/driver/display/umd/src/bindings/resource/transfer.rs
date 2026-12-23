@@ -298,14 +298,8 @@ pub(in crate::bindings) unsafe extern "system" fn resolve(
     // copied metadata and retained allocation handles enter native execution.
     unsafe {
         let result = (|| {
-            let source = Storage::pointer(source.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
-            let destination = Storage::pointer(destination.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
+            let source = Storage::snapshot_of(source)?;
+            let destination = Storage::snapshot_of(destination)?;
             let format = format::native(resolve_format)?;
             if source.mapped != 0
                 || destination.mapped != 0
@@ -463,14 +457,8 @@ pub(in crate::bindings) unsafe extern "system" fn copy_region(
         let result = (|| {
             super::ring::settle_handle(device, source)?;
             super::ring::settle_handle(device, destination)?;
-            let source = Storage::pointer(source.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
-            let destination = Storage::pointer(destination.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
+            let source = Storage::snapshot_of(source)?;
+            let destination = Storage::snapshot_of(destination)?;
             if ![0, THUFUR_UMD_COPY_NO_OVERWRITE, THUFUR_UMD_COPY_DISCARD]
                 .contains(&(flags & !THUFUR_UMD_COPY_TILEABLE))
             {

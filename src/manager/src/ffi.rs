@@ -192,6 +192,10 @@ struct AcquiredPreview {
     _owner: Arc<Preview>,
 }
 
+fn machine_id(id: &CStr) -> Option<Uuid> {
+    Uuid::parse_str(id.to_str().ok()?).ok()
+}
+
 /// # Safety
 /// handle and id follow frame_acquire's lifetime contract. This buffer owns copied
 /// pixels and retains no source IOSurface; release it with preview_free.
@@ -204,11 +208,8 @@ pub unsafe extern "C" fn thufur_preview_acquire(
         return std::ptr::null_mut();
     }
     catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: The caller borrows a valid C string and live handle.
-        let id = unsafe { CStr::from_ptr(id) }
-            .to_str()
-            .ok()
-            .and_then(|s| Uuid::parse_str(s).ok())?;
+        // SAFETY: The caller borrows a valid C string.
+        let id = machine_id(unsafe { CStr::from_ptr(id) })?;
         // SAFETY: handle remains live during the acquisition.
         let owner = unsafe { &*handle }.manager.preview(id)?;
         let buffer = FrameBuffer {
@@ -258,11 +259,8 @@ pub unsafe extern "C" fn thufur_frame_acquire(
         return std::ptr::null_mut();
     }
     catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: The caller borrows a C string and live handle.
-        let id = unsafe { CStr::from_ptr(id) }
-            .to_str()
-            .ok()
-            .and_then(|s| Uuid::parse_str(s).ok())?;
+        // SAFETY: The caller borrows a valid C string.
+        let id = machine_id(unsafe { CStr::from_ptr(id) })?;
         // SAFETY: The caller keeps handle alive until the call completes.
         let owner = unsafe { &*handle }.manager.frame(id, after)?;
         let head = |f: &Arc<crate::display::Frame>| FrameHead {

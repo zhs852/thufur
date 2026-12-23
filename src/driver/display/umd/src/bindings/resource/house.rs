@@ -136,22 +136,16 @@ pub(super) unsafe fn take(
                     .map(|(page, offset)| (page.allocation, page.id, page.mob, offset)))
             })?;
             if let Some((allocation, id, mob, offset)) = slot {
-                return Ok(Some(Resource {
+                return Ok(Some(Resource::new(
                     runtime,
                     allocation,
-                    metadata: metadata::Resource {
+                    metadata::Resource {
                         id,
                         mob,
                         ..requested
                     },
-                    map_access: 0,
-                    mapped: 0,
-                    usage: 0,
-                    generate_mips: false,
-                    presentation_address: 0,
-                    presentation_writable: false,
-                    slot: Some(offset),
-                }));
+                    Some(offset),
+                )));
             }
             let page = metadata::Resource {
                 description: allocation::Description {

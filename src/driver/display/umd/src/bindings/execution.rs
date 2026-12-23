@@ -306,7 +306,8 @@ impl Execution {
             // Every packet comes through here, and slots are only added.
             while let Some(slot) = self.slots.get_mut(self.ready) {
                 if slot.allocation == 0 {
-                    slot.allocation = kernel.allocate()?;
+                    slot.allocation =
+                        kernel.allocate(crate::batch::BATCH_BYTES, core::ptr::null_mut())?;
                 }
                 if !slot.resident {
                     let paging = kernel.resident(&[slot.allocation], false)?;

@@ -182,12 +182,6 @@ static int dispatch_now(void *opaque, const ThufurSM5Dispatch *d)
 {
     @autoreleasepool {
         MetalContext *r = (__bridge MetalContext *)opaque;
-        if (!r || !d || !d->shader || d->constant_count > 256 ||
-            (d->constant_count && !d->constants) ||
-            (d->resource_count && (!d->resources || !d->samplers)) ||
-            (d->memory_count && !d->memory)) {
-            return -1;
-        }
         MetalShader *shader = (__bridge MetalShader *)d->shader;
         /* A root-bound shader finds its bindings through the root block. */
         if (!shader->computeGroup[0] ||

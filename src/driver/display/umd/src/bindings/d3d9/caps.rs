@@ -179,6 +179,20 @@ fn d3d9_caps(c: &[u32]) -> D3DCAPS9 {
     caps
 }
 
+/// # Safety
+/// `data` is writable storage of `size` bytes, which `words` fit.
+unsafe fn fill(data: *mut core::ffi::c_void, size: u32, words: &[u32]) {
+    // SAFETY: As this function's.
+    unsafe {
+        core::ptr::write_bytes(data.cast::<u8>(), 0, size as usize);
+        core::ptr::copy_nonoverlapping(
+            words.as_ptr().cast::<u8>(),
+            data.cast(),
+            size_of_val(words),
+        );
+    }
+}
+
 /// D3DHAL_GLOBALDRIVERDATA: the legacy hardware device description that
 /// tells the runtime a HAL exists.
 ///
@@ -228,14 +242,7 @@ unsafe fn d3d3(data: *mut core::ffi::c_void, size: u32, c: &[u32]) -> HRESULT {
     d[39] = 0x400 | 0x100;
     d[40] = 0x400 | 0x200 | 0x100;
     // SAFETY: Checked above.
-    unsafe {
-        core::ptr::write_bytes(data.cast::<u8>(), 0, size as usize);
-        core::ptr::copy_nonoverlapping(
-            words.as_ptr().cast::<u8>(),
-            data.cast(),
-            size_of_val(&words),
-        );
-    }
+    unsafe { fill(data, size, &words) };
     THUFUR_OK
 }
 
@@ -262,14 +269,7 @@ unsafe fn d3d7(data: *mut core::ffi::c_void, size: u32, c: &[u32]) -> HRESULT {
         caps.MaxTextureAspectRatio,
     ];
     // SAFETY: Checked above.
-    unsafe {
-        core::ptr::write_bytes(data.cast::<u8>(), 0, size as usize);
-        core::ptr::copy_nonoverlapping(
-            words.as_ptr().cast::<u8>(),
-            data.cast(),
-            size_of_val(&words),
-        );
-    }
+    unsafe { fill(data, size, &words) };
     THUFUR_OK
 }
 

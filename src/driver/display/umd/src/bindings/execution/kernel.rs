@@ -82,36 +82,8 @@ impl Kernel {
         }
     }
     /// # Safety
-    /// The runtime retains this device, callback table and all supplied handles.
-    pub(super) unsafe fn allocate(&self) -> Result<D3DKMT_HANDLE, HRESULT> {
-        // SAFETY: Only the stack-owned SDK arguments cross the callback.
-        unsafe {
-            let callback = (*self.callbacks).pfnAllocateCb.ok_or(THUFUR_NOTIMPL)?;
-            let mut metadata = allocation::Description {
-                flags: allocation::CPU_VISIBLE,
-                bytes: crate::batch::BATCH_BYTES,
-                ..allocation::Description::default()
-            }
-            .encode();
-            let mut info: D3DDDI_ALLOCATIONINFO2 = core::mem::zeroed();
-            info.pPrivateDriverData = metadata.as_mut_ptr().cast();
-            info.PrivateDriverDataSize = metadata.len() as u32;
-            let mut args: D3DDDICB_ALLOCATE = core::mem::zeroed();
-            args.NumAllocations = 1;
-            args.__bindgen_anon_1.pAllocationInfo2 = &mut info;
-            success(callback(self.runtime, &mut args))?;
-            if info.hAllocation == 0 {
-                return Err(THUFUR_FAIL);
-            }
-            Ok(info.hAllocation)
-        }
-    }
-    /// A heap of `bytes` in the segment, all of which the CPU can reach.
-    ///
-    /// # Safety
     /// The runtime retains this device and the caller owns the result.
-    #[cfg(target_pointer_width = "64")]
-    pub(in crate::bindings) unsafe fn allocate_heap(
+    pub(in crate::bindings) unsafe fn allocate(
         &self,
         bytes: u64,
         resource: HANDLE,

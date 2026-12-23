@@ -2,7 +2,6 @@ use super::{Frame, HEADS, Pointer, Receive, Received, Wake};
 use std::{
     cell::RefCell,
     io::{Read, Write},
-    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -109,14 +108,6 @@ pub(in crate::display) struct Receiver {
 
 impl Receive for Receiver {
     type Waker = Waker;
-
-    fn service(runtime: &Path) -> Result<String, String> {
-        runtime
-            .join("display")
-            .into_os_string()
-            .into_string()
-            .map_err(|_| "The runtime directory is not valid UTF-8.".into())
-    }
 
     fn open(service: &str) -> Result<Self, String> {
         let failed = |error| format!("Cannot open the display receiver: {error}");

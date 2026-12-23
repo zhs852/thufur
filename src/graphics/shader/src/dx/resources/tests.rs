@@ -53,7 +53,16 @@ fn sample_level_offsets_preserve_signed_texels_and_ignore_unused_axes() {
         empty.truncate(empty.len() - 3);
         empty.push(0x0100003e);
         empty[1] = empty.len() as u32;
-        assert!(crate::metal::translate(&bytes(&empty), 1).is_ok());
+        // The dimension names the function called, so its definition is easy
+        // to take for unused.
+        let mut level = words.clone();
+        level[13] = 1;
+        for words in [&level, &empty] {
+            let (source, _) = crate::metal::translate(&bytes(words), 1).unwrap();
+            let (_, call) = source.rsplit_once("thufur_reconstruct_normal(").unwrap();
+            let name = call.split('(').next().unwrap();
+            assert!(source.contains(&format!("float4 {name}(")), "{name}");
+        }
         // With an offset, the implicit gradients pick the level.
         empty[13] |= 1 << 9;
         let (offset, _) = crate::metal::translate(&bytes(&empty), 1).unwrap();

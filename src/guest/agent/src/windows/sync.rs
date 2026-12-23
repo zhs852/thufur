@@ -15,7 +15,7 @@ use super::{
 use std::{
     collections::HashSet,
     fs::{self, File, OpenOptions},
-    io::{self, Read},
+    io::Read,
     os::windows::{
         ffi::OsStringExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -32,6 +32,7 @@ use std::{
 };
 use thufur_guest_protocol::{
     message::{FolderAnswer, FolderChange, Shared},
+    transfer::Bytes,
     tree::{self, Entry, Kind},
 };
 use windows::{
@@ -450,32 +451,15 @@ fn metadata(entry: &Entry, read_only: bool) -> CF_FS_METADATA {
 
 fn list(path: &str) -> Option<Vec<Entry>> {
     let (shared, guest) = AGENT.get()?;
-    let bytes = Arc::new(Mutex::new(Vec::new()));
-    let sink = Box::new(Collect(Arc::clone(&bytes)));
+    let listing = Bytes::new(usize::MAX);
+    let sink = Box::new(listing.clone());
     let start = |agent: &mut crate::Agent<_>| agent.folder_read(path, None, sink);
     let deadline = Instant::now() + ANSWER;
     let outcome = guest.wait(shared, start, || Instant::now() < deadline)?;
     if outcome != thufur_guest_protocol::message::Outcome::Complete {
         return None;
     }
-    let bytes = bytes.lock().unwrap_or_else(|p| p.into_inner());
-    tree::decode(&bytes).ok()
-}
-
-struct Collect(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Collect {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    tree::decode(&listing.take()).ok()
 }
 
 /// Placeholders for a listing's entries, with the names they point at.

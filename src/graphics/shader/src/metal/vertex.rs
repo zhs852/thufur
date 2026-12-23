@@ -464,18 +464,20 @@ fn producer(
     } else {
         ""
     };
+    let mut constants = String::new();
+    if has_uniforms {
+        constants.push_str("constant MetalUniforms &uniforms [[buffer(0)]], ");
+    }
+    if p.boolean_uniforms != 0 {
+        constants.push_str("constant uint &booleans [[buffer(4)]], ");
+    }
+    if p.integer_uniforms != 0 {
+        constants.push_str("constant MetalIntegers &integers [[buffer(6)]], ");
+    }
     let transform_start = text.len();
     text.push_str("kernel void thufur_transform(");
     text.push_str(&bound_sampling);
-    if has_uniforms {
-        text.push_str("constant MetalUniforms &uniforms [[buffer(0)]], ");
-    }
-    if p.boolean_uniforms != 0 {
-        text.push_str("constant uint &booleans [[buffer(4)]], ");
-    }
-    if p.integer_uniforms != 0 {
-        text.push_str("constant MetalIntegers &integers [[buffer(6)]], ");
-    }
+    text.push_str(&constants);
     text.push_str("device const float4 *attributes [[buffer(1)]], device float4 *positions [[buffer(2)]], constant MetalVertexParams &params [[buffer(3)]], ");
     text.push_str("device MetalOutput *outputs [[buffer(5)]], ");
     text.push_str("uint vertex_index [[thread_position_in_grid]]) {\nMetalInput input;\n");
@@ -527,15 +529,7 @@ fn producer(
     let direct_start = text.len();
     text.push_str("vertex MetalOutput thufur_direct(");
     text.push_str(&bound_sampling);
-    if has_uniforms {
-        text.push_str("constant MetalUniforms &uniforms [[buffer(0)]], ");
-    }
-    if p.boolean_uniforms != 0 {
-        text.push_str("constant uint &booleans [[buffer(4)]], ");
-    }
-    if p.integer_uniforms != 0 {
-        text.push_str("constant MetalIntegers &integers [[buffer(6)]], ");
-    }
+    text.push_str(&constants);
     let packed_input =
         "device const float4 *attributes [[buffer(1)]], uint vertex_index [[vertex_id]], ";
     if p.major >= 4 {

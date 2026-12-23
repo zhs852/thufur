@@ -376,12 +376,14 @@ impl State {
         self.screens_update(x, y, w, h);
     }
 
-    pub fn copy_rect(&mut self, [x0, y0, x1, y1, w, h]: [u32; 6]) -> bool {
-        let Some(stride) = self
-            .check_size()
+    fn checked_stride(&mut self) -> Option<u32> {
+        self.check_size()
             .then(|| self.framebuffer_stride())
             .flatten()
-        else {
+    }
+
+    pub fn copy_rect(&mut self, [x0, y0, x1, y1, w, h]: [u32; 6]) -> bool {
+        let Some(stride) = self.checked_stride() else {
             return false;
         };
         let size = [self.new_width as u32, self.new_height as u32];
@@ -395,11 +397,7 @@ impl State {
     }
 
     pub fn fill_rect(&mut self, color: u32, [x, y, w, h]: [u32; 4]) -> bool {
-        let Some(stride) = self
-            .check_size()
-            .then(|| self.framebuffer_stride())
-            .flatten()
-        else {
+        let Some(stride) = self.checked_stride() else {
             return false;
         };
         let size = [self.new_width as u32, self.new_height as u32];

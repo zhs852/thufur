@@ -137,6 +137,18 @@ pub fn gmrfb_plan(
     Ok(plan)
 }
 
+fn sized(layout: &Layout) -> bool {
+    [
+        layout.image_width,
+        layout.image_height,
+        layout.framebuffer_width,
+        layout.framebuffer_height,
+    ]
+    .iter()
+    .all(|v| (1..=crate::screen::DIMENSION).contains(v))
+        && u64::from(layout.framebuffer_stride) >= u64::from(layout.framebuffer_width) * 4
+}
+
 pub fn screen_plan(
     w: &[u32],
     layout: &Layout,
@@ -151,16 +163,7 @@ pub fn screen_plan(
     {
         return Err(c"invalid screen coordinate translation");
     }
-    if [
-        layout.image_width,
-        layout.image_height,
-        layout.framebuffer_width,
-        layout.framebuffer_height,
-    ]
-    .iter()
-    .any(|v| !(1..=crate::screen::DIMENSION).contains(v))
-        || u64::from(layout.framebuffer_stride) < u64::from(layout.framebuffer_width) * 4
-    {
+    if !sized(layout) {
         return Err(c"invalid screen blit layout");
     }
     let signed = |v: u32| i64::from(v as i32);
@@ -247,21 +250,13 @@ pub fn screen_blit(
 ) -> Result<(), &'static CStr> {
     let [sx, sy, sw, sh] = plan.crop.map(u64::from);
     let stride = u64::from(layout.framebuffer_stride);
-    if [
-        layout.image_width,
-        layout.image_height,
-        layout.framebuffer_width,
-        layout.framebuffer_height,
-    ]
-    .iter()
-    .any(|v| !(1..=crate::screen::DIMENSION).contains(v))
+    if !sized(layout)
         || sw == 0
         || sh == 0
         || sx + sw > u64::from(layout.image_width)
         || sy + sh > u64::from(layout.image_height)
         || (source.len() as u64)
             < u64::from(layout.image_width) * u64::from(layout.image_height) * 4
-        || stride < u64::from(layout.framebuffer_width) * 4
         || (output.len() as u64) < stride * u64::from(layout.framebuffer_height)
         || plan.width == 0
         || plan.height == 0
@@ -365,15 +360,7 @@ pub fn present_plan(
     if boxes.is_empty()
         || boxes.len() > RECTS * 6
         || !boxes.len().is_multiple_of(6)
-        || [
-            layout.image_width,
-            layout.image_height,
-            layout.framebuffer_width,
-            layout.framebuffer_height,
-        ]
-        .iter()
-        .any(|v| !(1..=crate::screen::DIMENSION).contains(v))
-        || u64::from(layout.framebuffer_stride) < u64::from(layout.framebuffer_width) * 4
+        || !sized(layout)
         || u64::from(source_stride) < u64::from(layout.image_width) * 4
         || translation
             .iter()

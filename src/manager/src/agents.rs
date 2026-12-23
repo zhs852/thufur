@@ -341,31 +341,7 @@ impl Tools for AppTools {
             let lines: Vec<_> = manager
                 .views()
                 .iter()
-                .map(|view| {
-                    let status = serde_json::to_value(view.state.status).unwrap_or_default();
-                    let status = status.as_str().unwrap_or("unknown");
-                    let path = plain_path(&view.machine.path);
-                    let mut about = vec![status.to_owned()];
-                    if let Some(tools) = &view.state.tools {
-                        about.push(format!("Thufur Tools {} connected", tools.version));
-                    }
-                    // What the guest says of itself, from either set of tools.
-                    let vmware = view.state.vmware_tools.as_ref();
-                    let system = view.state.tools.as_ref().map(|tools| tools.system.clone());
-                    let system = system.or_else(|| vmware.and_then(|tools| tools.system.clone()));
-                    let address = view
-                        .state
-                        .tools
-                        .as_ref()
-                        .and_then(|t| t.addresses.first().cloned());
-                    let address =
-                        address.or_else(|| vmware.and_then(|tools| tools.address.clone()));
-                    about.extend(system.into_iter().chain(address));
-                    if let Some(holder) = self.holder(&connections, view) {
-                        about.push(format!("used by {holder}"));
-                    }
-                    format!("{} ({})", path.display(), about.join(", "))
-                })
+                .map(|view| describe(view, self.holder(&connections, view)))
                 .collect();
             return Ok(text(lines.join("\n")));
         }
@@ -654,8 +630,29 @@ fn window_picture(manager: &Manager, id: Uuid, head: u32) -> Result<Vec<Value>, 
     Err("The window's picture did not arrive.".into())
 }
 
-/// The USB tools of the app's agents, which only the app has: it alone
-/// receives the devices the user gives it.
+/// What `list` says of a machine, which `holder` uses.
+fn describe(view: &MachineView, holder: Option<String>) -> String {
+    let status = serde_json::to_value(view.state.status).unwrap_or_default();
+    let mut about = vec![status.as_str().unwrap_or("unknown").to_owned()];
+    // What the guest says of itself, from either set of tools.
+    let tools = view.state.tools.as_ref();
+    let vmware = view.state.vmware_tools.as_ref();
+    about.extend(tools.map(|tools| format!("Thufur Tools {} connected", tools.version)));
+    about.extend(
+        tools
+            .map(|tools| tools.system.clone())
+            .or_else(|| vmware.and_then(|tools| tools.system.clone())),
+    );
+    about.extend(
+        tools
+            .and_then(|tools| tools.addresses.first().cloned())
+            .or_else(|| vmware.and_then(|tools| tools.address.clone())),
+    );
+    about.extend(holder.map(|holder| format!("used by {holder}")));
+    let path = plain_path(&view.machine.path);
+    format!("{} ({})", path.display(), about.join(", "))
+}
+
 /// The `usb_devices` answer, one device a line.
 fn usb_devices(manager: &Manager) -> String {
     let views = manager.views();

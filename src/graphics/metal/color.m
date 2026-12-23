@@ -149,6 +149,25 @@ static int color_logic_capture(MetalContext *r, MetalSurface *target,
     return 0;
 }
 
+static MTLTextureDescriptor *capture_texture(MetalSurface *target,
+                                             MTLPixelFormat format)
+{
+    MTLTextureDescriptor *d =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                                           width:target.width
+                                                          height:target.height
+                                                       mipmapped:NO];
+    if (target.samples > 1) {
+        d.textureType = MTLTextureType2DMultisampleArray;
+        d.sampleCount = target.samples;
+    } else {
+        d.textureType = MTLTextureType2DArray;
+    }
+    d.arrayLength = MAX(1u, target.volume);
+    d.storageMode = MTLStorageModePrivate;
+    return d;
+}
+
 int color_capture(MetalContext *r, MetalSurface *target, uint32_t mask,
                   const MetalTargets *targets, BOOL dual, BOOL early,
                   uint32_t forced, uint64_t staging, MetalColorCapture *capture)
@@ -210,19 +229,8 @@ int color_capture(MetalContext *r, MetalSurface *target, uint32_t mask,
         if (!capture->program[i]) {
             return -4;
         }
-        MTLTextureDescriptor *d = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:view.texture.pixelFormat
-                                         width:target.width
-                                        height:target.height
-                                     mipmapped:NO];
-        if (target.samples > 1) {
-            d.textureType = MTLTextureType2DMultisampleArray;
-            d.sampleCount = target.samples;
-        } else {
-            d.textureType = MTLTextureType2DArray;
-        }
-        d.arrayLength = capture->layout[3];
-        d.storageMode = MTLStorageModePrivate;
+        MTLTextureDescriptor *d =
+            capture_texture(target, view.texture.pixelFormat);
         d.usage = MTLTextureUsageShaderRead |
                   (view.samples > 1 ? MTLTextureUsageRenderTarget : 0);
         id<MTLTexture> texture = [r->device newTextureWithDescriptor:d];
@@ -237,19 +245,7 @@ int color_capture(MetalContext *r, MetalSurface *target, uint32_t mask,
         capture->destination[i] = texture;
     }
     {
-        MTLTextureDescriptor *d = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Uint
-                                         width:target.width
-                                        height:target.height
-                                     mipmapped:NO];
-        if (target.samples > 1) {
-            d.textureType = MTLTextureType2DMultisampleArray;
-            d.sampleCount = target.samples;
-        } else {
-            d.textureType = MTLTextureType2DArray;
-        }
-        d.arrayLength = capture->layout[3];
-        d.storageMode = MTLStorageModePrivate;
+        MTLTextureDescriptor *d = capture_texture(target, MTLPixelFormatR8Uint);
         d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget |
                   (forced ? MTLTextureUsageShaderWrite : 0);
         capture->coverage = [r->device newTextureWithDescriptor:d];

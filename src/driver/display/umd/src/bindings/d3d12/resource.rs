@@ -248,7 +248,7 @@ unsafe fn heap_create(
         let cpu_visible = args.CPUPageProperty
             != D3D12DDI_CPU_PAGE_PROPERTY_D3D12DDI_CPU_PAGE_PROPERTY_NOT_AVAILABLE
             || args.MemoryPool == D3D12DDI_MEMORY_POOL_D3D12DDI_MEMORY_POOL_L0;
-        let allocation = kernel.allocate_heap(bytes, runtime)?;
+        let allocation = kernel.allocate(bytes, runtime)?;
         let paging = kernel.resident(&[allocation], false)?;
         let (va, mapped) = kernel.map_in_window(allocation, bytes, d.window_bits)?;
         let fence = paging.max(mapped);

@@ -166,6 +166,8 @@ typedef struct MetalFetch MetalFetch;
 int fetch_pull(MetalContext *, const ThufurGeometryDraw *, MetalFetch *,
                id<MTLComputeCommandEncoder>, id<MTLBuffer>, NSUInteger,
                id<MTLBuffer>, NSUInteger, uint32_t, uint32_t);
+void bind_vertex_textures(id<MTLComputeCommandEncoder>, MetalShader *,
+                          const MetalVertexTextures *);
 int finish_geometry(MetalContext *, MetalShader *, uint32_t,
                     const ThufurRasterState *, const float[4], uint32_t width,
                     uint32_t height, BOOL, BOOL, MetalGeometry *);

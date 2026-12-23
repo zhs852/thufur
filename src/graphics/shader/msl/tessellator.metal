@@ -19,13 +19,6 @@ namespace thufur_tess
 
 #define D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR 64
 
-#define MAX_POINT_COUNT                                                        \
-    ((D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR + 1) *                         \
-     (D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR + 1))
-#define MAX_INDEX_COUNT                                                        \
-    (D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR *                               \
-     D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR * 2 * 3)
-
 enum D3D11_TESSELLATOR_PARTITIONING {
     D3D11_TESSELLATOR_PARTITIONING_INTEGER,
     D3D11_TESSELLATOR_PARTITIONING_POW2,
@@ -312,19 +305,13 @@ float d3d_max(float a, float b)
     return _a >= _b ? a : b;
 }
 
-#define FXP_INTEGER_BITS 15
 #define FXP_FRACTION_BITS 16
 #define FXP_FRACTION_MASK 0x0000ffff
 #define FXP_INTEGER_MASK 0x7fff0000
-#define FXP_THREE (3 << FXP_FRACTION_BITS)
 #define FXP_ONE (1 << FXP_FRACTION_BITS)
 #define FXP_ONE_THIRD 0x00005555
 #define FXP_TWO_THIRDS 0x0000aaaa
 #define FXP_ONE_HALF 0x00008000
-
-#define FXP_MAX_INPUT_TESS_FACTOR_BEFORE_TRIPLE_AVERAGE 0x55540000
-
-#define FXP_MAX_INPUT_TESS_FACTOR_BEFORE_PAIR_AVERAGE 0x7FFF0000
 
 constant FXP
     s_fixedReciprocal[D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR + 1] = {
@@ -339,7 +326,6 @@ constant FXP
         0x400,
 };
 
-#define FLOAT_THREE 3.0f
 #define FLOAT_ONE 1.0f
 
 FXP floatToFixed(thread const float &input)
@@ -1542,22 +1528,6 @@ int RemoveMSB(int val)
     for (int i = 0; i < 8; i++, check >>= 1) {
         if (val & check) {
             return (val & ~check);
-        }
-    }
-    return 0;
-}
-
-int GetMSB(int val)
-{
-    int check;
-    if (val <= 0x0000ffff) {
-        check = (val <= 0x000000ff) ? 0x00000080 : 0x00008000;
-    } else {
-        check = (val <= 0x00ffffff) ? 0x00800000 : 0x80000000;
-    }
-    for (int i = 0; i < 8; i++, check >>= 1) {
-        if (val & check) {
-            return check;
         }
     }
     return 0;

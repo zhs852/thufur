@@ -39,6 +39,25 @@ pub(super) struct Resource {
     pub(super) slot: Option<u32>,
 }
 impl Resource {
+    fn new(
+        runtime: HANDLE,
+        allocation: D3DKMT_HANDLE,
+        metadata: metadata::Resource,
+        slot: Option<u32>,
+    ) -> Self {
+        Self {
+            runtime,
+            allocation,
+            metadata,
+            map_access: 0,
+            mapped: 0,
+            usage: 0,
+            generate_mips: false,
+            presentation_address: 0,
+            presentation_writable: false,
+            slot,
+        }
+    }
     /// The byte offset of a buffer's contents in its surface.
     pub(super) fn base(self) -> u32 {
         self.slot.unwrap_or(0)
@@ -164,6 +183,14 @@ impl Storage {
     }
     pub(super) fn snapshot(&self) -> Resource {
         self.info.get()
+    }
+    /// # Safety
+    /// The runtime retains the resource through this DDI.
+    unsafe fn snapshot_of(handle: D3D10DDI_HRESOURCE) -> Result<Resource, HRESULT> {
+        // SAFETY: As this function's.
+        unsafe { Self::pointer(handle.pDrvPrivate)?.as_ref() }
+            .map(Self::snapshot)
+            .ok_or(THUFUR_INVALIDARG)
     }
     /// The allocation, surface and byte offset a constant binding reads now.
     pub(super) fn constant(&self) -> (D3DKMT_HANDLE, u32, u32) {
@@ -300,18 +327,7 @@ pub(in crate::bindings) unsafe fn allocate(
             );
             return Err(if cleanup < 0 { cleanup } else { THUFUR_FAIL });
         };
-        Ok(Resource {
-            runtime,
-            allocation: info.hAllocation,
-            metadata,
-            map_access: 0,
-            mapped: 0,
-            usage: 0,
-            generate_mips: false,
-            presentation_address: 0,
-            presentation_writable: false,
-            slot: None,
-        })
+        Ok(Resource::new(runtime, info.hAllocation, metadata, None))
     }
 }
 
@@ -447,18 +463,12 @@ pub(super) unsafe extern "system" fn open(
             {
                 return Err(THUFUR_NOTIMPL);
             }
-            storage.write(Storage::new(Resource {
-                runtime: runtime.handle,
-                allocation: info.hAllocation,
+            storage.write(Storage::new(Resource::new(
+                runtime.handle,
+                info.hAllocation,
                 metadata,
-                map_access: 0,
-                mapped: 0,
-                usage: 0,
-                generate_mips: false,
-                presentation_address: 0,
-                presentation_writable: false,
-                slot: None,
-            }));
+                None,
+            )));
             Ok(())
         })();
         if let Err(result) = result {
@@ -564,14 +574,8 @@ pub(super) unsafe extern "system" fn copy(
         let result = (|| {
             ring::settle_handle(device, source)?;
             ring::settle_handle(device, destination)?;
-            let source = Storage::pointer(source.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
-            let destination = Storage::pointer(destination.pDrvPrivate)?
-                .as_ref()
-                .map(Storage::snapshot)
-                .ok_or(THUFUR_INVALIDARG)?;
+            let source = Storage::snapshot_of(source)?;
+            let destination = Storage::snapshot_of(destination)?;
             if source.mapped != 0
                 || destination.mapped != 0
                 || destination.usage == THUFUR_UMD_IMMUTABLE

@@ -793,28 +793,29 @@ void dx_compute_table(id<MTLComputeCommandEncoder> encoder, MetalDXTable *table,
     }
 }
 
-void dx_use_bindings(id<MTLRenderCommandEncoder> encoder,
-                     NSArray<id<MTLResource>> *resources)
+static void use_resources(id<MTLRenderCommandEncoder> encoder,
+                          NSArray<id<MTLResource>> *resources,
+                          MTLResourceUsage usage)
 {
     if (resources.count) {
         id<MTLResource> __unsafe_unretained values[resources.count];
         [resources getObjects:values range:NSMakeRange(0, resources.count)];
         [encoder useResources:values
                         count:resources.count
-                        usage:MTLResourceUsageRead
+                        usage:usage
                        stages:MTLRenderStageVertex | MTLRenderStageFragment];
     }
+}
+
+void dx_use_bindings(id<MTLRenderCommandEncoder> encoder,
+                     NSArray<id<MTLResource>> *resources)
+{
+    use_resources(encoder, resources, MTLResourceUsageRead);
 }
 
 void dx_use_writes(id<MTLRenderCommandEncoder> encoder,
                    NSArray<id<MTLResource>> *resources)
 {
-    if (resources.count) {
-        id<MTLResource> __unsafe_unretained values[resources.count];
-        [resources getObjects:values range:NSMakeRange(0, resources.count)];
-        [encoder useResources:values
-                        count:resources.count
-                        usage:MTLResourceUsageRead | MTLResourceUsageWrite
-                       stages:MTLRenderStageVertex | MTLRenderStageFragment];
-    }
+    use_resources(encoder, resources,
+                  MTLResourceUsageRead | MTLResourceUsageWrite);
 }

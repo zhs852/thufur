@@ -35,7 +35,7 @@ impl Vulkan {
     }
 
     /// The sample counts a 2D image of `format` with `usage` may have.
-    fn sample_counts(
+    pub(super) fn sample_counts(
         &self,
         format: vk::Format,
         usage: vk::ImageUsageFlags,

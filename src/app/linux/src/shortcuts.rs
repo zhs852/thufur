@@ -2,41 +2,40 @@ use crate::i18n::gettext;
 use gtk::prelude::*;
 
 pub fn window() -> gtk::ShortcutsWindow {
+    let shortcut = gtk::ShortcutsShortcut::builder;
+    let action = |name: &str, title| shortcut().action_name(name).title(title).build();
+    let keys = |accelerator: &str, title| shortcut().accelerator(accelerator).title(title).build();
     let section = gtk::ShortcutsSection::builder().build();
     for (title, shortcuts) in [
         (
             gettext("General"),
             vec![
-                ("<Control>n", gettext("New Virtual Machine")),
-                ("<Control>o", gettext("Open")),
-                ("<Control>f", gettext("Search")),
-                ("<Alt>Up", gettext("Move Up")),
-                ("<Alt>Down", gettext("Move Down")),
-                ("<Control>comma", gettext("Preferences")),
-                ("<Control>question", gettext("Keyboard Shortcuts")),
-                ("<Control>q", gettext("Quit")),
+                action("app.new", gettext("New Virtual Machine")),
+                action("app.open", gettext("Open")),
+                keys("<Control>f", gettext("Search")),
+                keys("<Alt>Up", gettext("Move Up")),
+                keys("<Alt>Down", gettext("Move Down")),
+                action("app.preferences", gettext("Preferences")),
+                action("win.show-help-overlay", gettext("Keyboard Shortcuts")),
+                action("app.quit", gettext("Quit")),
             ],
         ),
         (
             gettext("Virtual Machine Window"),
-            vec![("<Control><Alt>r", gettext("Release Pointer"))],
+            vec![keys("<Control><Alt>r", gettext("Release Pointer"))],
         ),
         (
             gettext("Logs"),
             vec![
-                ("<Control>f", gettext("Search")),
-                ("<Control>c", gettext("Copy")),
-                ("<Control>w", gettext("Close Window")),
+                keys("<Control>f", gettext("Search")),
+                keys("<Control>c", gettext("Copy")),
+                keys("<Control>w", gettext("Close Window")),
             ],
         ),
     ] {
         let group = gtk::ShortcutsGroup::builder().title(title).build();
-        for (accelerator, title) in shortcuts {
-            let shortcut = gtk::ShortcutsShortcut::builder()
-                .accelerator(accelerator)
-                .title(title)
-                .build();
-            group.add_shortcut(&shortcut);
+        for shortcut in &shortcuts {
+            group.add_shortcut(shortcut);
         }
         section.add_group(&group);
     }

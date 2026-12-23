@@ -28,7 +28,13 @@ pub(super) trait Receive: Sized {
     type Waker: Wake;
     /// A new name for the receiver of a session whose runtime directory is
     /// `runtime`.
-    fn service(runtime: &Path) -> Result<String, String>;
+    fn service(runtime: &Path) -> Result<String, String> {
+        runtime
+            .join("display")
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "The runtime directory is not valid UTF-8.".into())
+    }
     /// Registers the receiver as `service`, which the VM connects to.
     fn open(service: &str) -> Result<Self, String>;
     /// Blocks for the next event; `None` reports a receiver failure.

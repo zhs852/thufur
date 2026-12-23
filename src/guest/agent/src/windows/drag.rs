@@ -11,15 +11,15 @@ use super::{
 use crate::Drag;
 use std::{
     cell::Cell,
-    io::{self, Write},
+    sync::Arc,
     sync::atomic::{AtomicU8, AtomicU32, Ordering},
-    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 use thufur_guest_protocol::{
     listing::Listing,
     message::{self, Item, Outcome, Position, Purpose},
+    transfer::Bytes,
     tree,
 };
 use windows::{
@@ -266,23 +266,6 @@ fn events() {
     }
 }
 
-#[derive(Clone, Default)]
-struct Bytes(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Bytes {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Drags the host's files in the guest from where the host's drag
 /// entered, until the host's drag drops or leaves.
 fn inject(drag: message::Drag) {
@@ -292,7 +275,7 @@ fn inject(drag: message::Drag) {
     if guest.state().host_drag != Some(drag.offer) {
         return;
     }
-    let listing = Bytes::default();
+    let listing = Bytes::new(usize::MAX);
     let deadline = Instant::now() + LISTING;
     let outcome = guest.fetch(
         shared,
@@ -301,9 +284,8 @@ fn inject(drag: message::Drag) {
         Box::new(listing.clone()),
         || Instant::now() < deadline,
     );
-    let bytes = std::mem::take(&mut *listing.0.lock().unwrap_or_else(|p| p.into_inner()));
     let entries = match outcome {
-        Some(Outcome::Complete) => tree::decode(&bytes).ok(),
+        Some(Outcome::Complete) => tree::decode(&listing.take()).ok(),
         _ => None,
     };
     let position = Position {

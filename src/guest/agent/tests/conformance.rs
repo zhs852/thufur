@@ -3,10 +3,7 @@
 #[path = "../../../vmm/protocol/tests/support/random.rs"]
 mod random;
 use random::XorShift;
-use std::{
-    io::{self, Cursor, Read, Write},
-    sync::{Arc, Mutex},
-};
+use std::io::{self, Cursor, Read};
 use thufur_agent::{
     Agent, Desktop as GuestDesktop, Drag as GuestDrag, Fault,
     protocol::{
@@ -15,8 +12,9 @@ use thufur_agent::{
         message::{
             Answer, Capability, Drag, Feature, FolderAnswer, FolderChange, Hold, Item,
             MediaCommand, Message, Offer, Outcome, Player, PointerShape, Position, Purpose, Query,
-            Rect, Representation, Shared as Item_, Window, WindowControl, WindowKind,
+            Rect, Representation, Shared, Window, WindowControl, WindowKind,
         },
+        transfer::Bytes,
         tree::{self, Entry, Kind},
     },
 };
@@ -55,7 +53,7 @@ enum Event {
     Opened(u32, u16),
     Fetched(StreamId, Outcome),
     Dragged(String),
-    Shared(Vec<Item_>),
+    Shared(Vec<Shared>),
     Changed(Vec<String>),
     Answer(u32, FolderAnswer),
     Media(String),
@@ -73,7 +71,7 @@ struct Recorder {
     /// The files of the side's tree offer, by place.
     files: Vec<Vec<u8>>,
     /// A file the host wrote, as it is written and once whole.
-    writing: Option<(String, Shared)>,
+    writing: Option<(String, Bytes)>,
     written: Option<(String, Vec<u8>)>,
 }
 
@@ -114,7 +112,7 @@ impl GuestDesktop for Recorder {
         self.events
             .push(Event::Dragged(format!("Query({position:?})")));
     }
-    fn shared(&mut self, items: &[Item_]) {
+    fn shared(&mut self, items: &[Shared]) {
         self.events.push(Event::Shared(items.to_vec()));
     }
     fn changed(&mut self, paths: &[String]) {
@@ -152,7 +150,7 @@ impl GuestDesktop for Recorder {
     }
     fn wrote_file(&mut self, path: &str, complete: bool) -> Result<u64, String> {
         let (_, shared) = self.writing.take().ok_or("nothing written")?;
-        let bytes = shared.0.lock().unwrap().clone();
+        let bytes = shared.take();
         let size = bytes.len() as u64;
         if complete {
             self.written = Some((path.into(), bytes));
@@ -202,20 +200,6 @@ impl HostDesktop for Recorder {
         let titles =
             windows.map(|windows| windows.iter().map(|w| w.title.clone()).collect::<Vec<_>>());
         self.events.push(Event::Windows(format!("{titles:?}")));
-    }
-}
-
-/// A sink the test reads back.
-#[derive(Clone, Default)]
-struct Shared(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Shared {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -315,13 +299,13 @@ fn offers_cross_each_way_beyond_the_initial_credit() {
     let offer = pair.host.announce(text(large.len())).unwrap().unwrap();
     pair.carry().unwrap();
     assert!(matches!(pair.agent.desktop().events.last(), Some(Event::Offer(o)) if o.id == offer));
-    let sink = Shared::default();
+    let sink = Bytes::new(usize::MAX);
     let stream = pair
         .agent
         .fetch(offer, Item::Representation(0), Box::new(sink.clone()))
         .unwrap();
     pair.carry().unwrap();
-    assert_eq!(*sink.0.lock().unwrap(), large);
+    assert_eq!(sink.take(), large);
     assert_eq!(
         pair.agent.desktop().events.last(),
         Some(&Event::Fetched(stream, Outcome::Complete))
@@ -331,13 +315,13 @@ fn offers_cross_each_way_beyond_the_initial_credit() {
     pair.agent.desktop_mut().content = vec![large.clone()];
     let offer = pair.agent.announce(text(large.len())).unwrap().unwrap();
     pair.carry().unwrap();
-    let sink = Shared::default();
+    let sink = Bytes::new(usize::MAX);
     let stream = pair
         .host
         .fetch(offer, Item::Representation(0), Box::new(sink.clone()))
         .unwrap();
     pair.carry().unwrap();
-    assert_eq!(*sink.0.lock().unwrap(), large);
+    assert_eq!(sink.take(), large);
     assert_eq!(
         pair.host.desktop().events.last(),
         Some(&Event::Fetched(stream, Outcome::Complete))
@@ -443,8 +427,8 @@ fn folder() -> (Vec<Entry>, Vec<Vec<u8>>) {
     (entries, files)
 }
 
-fn sink() -> (Shared, Box<Shared>) {
-    let sink = Shared::default();
+fn sink() -> (Bytes, Box<Bytes>) {
+    let sink = Bytes::new(usize::MAX);
     (sink.clone(), Box::new(sink))
 }
 
@@ -480,7 +464,7 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
     let (listing, sink_box) = sink();
     pair.agent.fetch(offer, Item::Tree, sink_box).unwrap();
     pair.carry().unwrap();
-    let received = tree::decode(&listing.0.lock().unwrap()).unwrap();
+    let received = tree::decode(&listing.take()).unwrap();
     assert_eq!(received, entries);
     for (index, entry) in received.iter().enumerate() {
         let (bytes, sink_box) = sink();
@@ -498,7 +482,7 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
             Some(&Event::Fetched(stream, outcome))
         );
         if entry.kind == Kind::File {
-            assert_eq!(*bytes.0.lock().unwrap(), files[index]);
+            assert_eq!(bytes.take(), files[index]);
         }
     }
 
@@ -526,7 +510,7 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
     let (bytes, sink_box) = sink();
     pair.host.fetch(offer, Item::File(1), sink_box).unwrap();
     pair.carry().unwrap();
-    assert_eq!(*bytes.0.lock().unwrap(), files[1]);
+    assert_eq!(bytes.take(), files[1]);
     let dragged = pair
         .host
         .desktop()
@@ -590,7 +574,7 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
     let (listing, sink_box) = sink();
     pair.agent.folder_read("Work/docs", None, sink_box).unwrap();
     pair.carry().unwrap();
-    let entries = tree::decode(&listing.0.lock().unwrap()).unwrap();
+    let entries = tree::decode(&listing.take()).unwrap();
     assert_eq!(entries[0].path, "big.bin");
     let (bytes, sink_box) = sink();
     let range = Some((100, 500 * 1024));
@@ -598,7 +582,7 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
         .folder_read("Work/docs/big.bin", range, sink_box)
         .unwrap();
     pair.carry().unwrap();
-    assert_eq!(*bytes.0.lock().unwrap(), big[100..100 + 500 * 1024]);
+    assert_eq!(bytes.take(), big[100..100 + 500 * 1024]);
 
     // A write over the version the guest saw, and one into a read-only item.
     let answer = |pair: &Pair| match pair.agent.desktop().events.last() {
@@ -697,7 +681,7 @@ fn the_guest_player_and_its_artwork_cross_and_commands_return() {
         .fetch(artwork.unwrap(), Item::Representation(0), sink_box)
         .unwrap();
     pair.carry().unwrap();
-    assert_eq!(bytes.0.lock().unwrap().len(), 90 * 1024);
+    assert_eq!(bytes.take().len(), 90 * 1024);
 
     // The host's controls reach the player, and its end reaches the host.
     pair.host.media_command(MediaCommand::Seek(30_000_000));
@@ -963,7 +947,7 @@ fn files_cross_each_way_where_allowed() {
     let get = pair.host.get_file("/etc/a.bin", sunk).unwrap();
     pair.carry().unwrap();
     assert_eq!(get.try_recv(), Ok(Ok(400_000)));
-    assert_eq!(*sink.0.lock().unwrap(), content(400_000));
+    assert_eq!(sink.take(), content(400_000));
 
     // A file the guest refuses is answered with why, both ways.
     let get = pair.host.get_file("missing", Box::new(io::sink())).unwrap();

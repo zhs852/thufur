@@ -13,6 +13,7 @@ use thufur_agent::{
     protocol::{
         StreamId,
         message::{self, Capability, Feature, Item, Offer, Outcome, Position, Purpose},
+        transfer::Bytes,
         tree::{self, Entry, Kind},
     },
 };
@@ -55,20 +56,6 @@ impl Desktop for Shared {
     }
 }
 
-/// Bytes a fetch fills.
-#[derive(Clone, Default)]
-struct Bytes(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Bytes {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 type Connected = Arc<Mutex<Agent<Shared>>>;
 
 /// Connects an agent to the session at `socket` and carries bytes both ways.
@@ -105,7 +92,7 @@ fn connect(socket: &Path, guest: Shared) -> Connected {
 
 /// Fetches `item` of the host's `offer` and waits for its bytes.
 fn fetch(agent: &Connected, guest: &Shared, offer: u32, item: Item) -> Vec<u8> {
-    let bytes = Bytes::default();
+    let bytes = Bytes::new(usize::MAX);
     let stream = agent
         .lock()
         .unwrap()
@@ -122,7 +109,7 @@ fn fetch(agent: &Connected, guest: &Shared, offer: u32, item: Item) -> Vec<u8> {
             .map(|&(_, outcome)| outcome)
     });
     assert_eq!(outcome, Outcome::Complete);
-    bytes.0.lock().unwrap().clone()
+    bytes.take()
 }
 
 fn wait<T>(mut check: impl FnMut() -> Option<T>) -> T {

@@ -14,12 +14,7 @@ use rustix::{
         listen, send, socket_with,
     },
 };
-use std::{
-    cell::RefCell,
-    io::ErrorKind,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{cell::RefCell, io::ErrorKind, path::PathBuf, sync::Arc};
 use thufur_platform::Mapping;
 pub(super) use thufur_vmm_protocol::display::shared::Message;
 use thufur_vmm_protocol::display::{
@@ -144,14 +139,6 @@ impl Receiver {
 
 impl Receive for Receiver {
     type Waker = Waker;
-
-    fn service(runtime: &Path) -> Result<String, String> {
-        runtime
-            .join("display")
-            .into_os_string()
-            .into_string()
-            .map_err(|_| "The runtime directory is not valid UTF-8.".into())
-    }
 
     fn open(service: &str) -> Result<Self, String> {
         let failed = |error: Errno| format!("Cannot open the display receiver: {error}");

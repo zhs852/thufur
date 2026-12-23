@@ -6,7 +6,7 @@ mod random;
 mod support;
 
 use random::XorShift;
-use support::{Agent, Event, Recorder, Shared, exchange, hello};
+use support::{Agent, Event, Recorder, exchange, hello};
 use thufur_guest::{
     Clipboard, ClipboardFetch, ClipboardRead, Policy, Session,
     protocol::{
@@ -168,7 +168,7 @@ fn nothing_crosses_while_unfocused_or_disabled() {
     );
     assert!(
         session
-            .fetch(1, Item::Representation(0), Box::new(Shared::default()))
+            .fetch(1, Item::Representation(0), Box::new(std::io::sink()))
             .is_none()
     );
 

@@ -22,6 +22,25 @@ static BOOL expands_lines(const ThufurRasterState *raster, uint32_t vertexCount)
     return NO;
 }
 
+void bind_vertex_textures(id<MTLComputeCommandEncoder> compute, MetalShader *vs,
+                          const MetalVertexTextures *textures)
+{
+    if (!vs->samplerMask) {
+        return;
+    }
+    [compute setBytes:&textures->params
+               length:sizeof(textures->params)
+              atIndex:9];
+    for (unsigned i = 0; i < THUFUR_VERTEX_SAMPLERS; i++) {
+        if (!(vs->samplerMask & (1u << i))) {
+            continue;
+        }
+        [compute setTexture:textures->images[i] atIndex:i];
+        [compute setTexture:textures->coverage[i] atIndex:i + 4];
+        [compute setSamplerState:textures->samplers[i] atIndex:i];
+    }
+}
+
 /* Run the vertex shader in compute when the draw needs its outputs. */
 int prepare_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
                      const float *values, size_t packedBytes,
@@ -129,19 +148,7 @@ int prepare_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
         [compute setComputePipelineState:vs.transform];
         dx_compute_table(compute, textures->dxVertex, 9);
         dx_compute_table(compute, textures->memoryVertex, 14);
-        if (vs->samplerMask) {
-            [compute setBytes:&textures->params
-                       length:sizeof(textures->params)
-                      atIndex:9];
-            for (unsigned i = 0; i < THUFUR_VERTEX_SAMPLERS; i++) {
-                if (!(vs->samplerMask & (1u << i))) {
-                    continue;
-                }
-                [compute setTexture:textures->images[i] atIndex:i];
-                [compute setTexture:textures->coverage[i] atIndex:i + 4];
-                [compute setSamplerState:textures->samplers[i] atIndex:i];
-            }
-        }
+        bind_vertex_textures(compute, vs, textures);
         if (vs->booleanMask) {
             [compute setBytes:&booleans length:sizeof(booleans) atIndex:4];
         }

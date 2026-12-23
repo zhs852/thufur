@@ -263,9 +263,9 @@ impl Surface {
             }
             if let Some(cursor) = &picture.cursor {
                 if cursor.xor {
-                    invert(cursor, output, size, stride);
+                    compose(cursor, output, size, stride, invert);
                 } else {
-                    over(cursor, output, size, stride);
+                    compose(cursor, output, size, stride, over);
                 }
             }
             stride as u32
@@ -301,8 +301,13 @@ fn pointer_surface(pointer: &Pointer) -> Option<SentPointer> {
     })
 }
 
-/// Composes a premultiplied cursor over BGRA pixels.
-fn over(cursor: &Cursor, output: &mut [u8], [width, height]: [u32; 2], stride: usize) {
+fn compose(
+    cursor: &Cursor,
+    output: &mut [u8],
+    [width, height]: [u32; 2],
+    stride: usize,
+    blend: impl Fn(u32, &mut [u8; 4]),
+) {
     let Some(within) = cursor.within(width, height) else {
         return;
     };
@@ -311,43 +316,34 @@ fn over(cursor: &Cursor, output: &mut [u8], [width, height]: [u32; 2], stride: u
         for column in columns.clone() {
             let at = (row as i64 - i64::from(cursor.y)) * i64::from(cursor.width) + column as i64
                 - i64::from(cursor.x);
-            let pixel = cursor.pixels[at as usize].to_le_bytes();
-            let target = &mut output[row * stride + column * 4..][..4];
-            let keep = 255 - u32::from(pixel[3]);
-            for (target, source) in target.iter_mut().zip(pixel).take(3) {
-                // The kept share of the pixel below, divided by 255 rounding.
-                let kept = u32::from(*target) * keep + 128;
-                let kept = (kept + (kept >> 8)) >> 8;
-                *target = (u32::from(source) + kept).min(255) as u8;
-            }
+            let target = (&mut output[row * stride + column * 4..][..4])
+                .try_into()
+                .unwrap();
+            blend(cursor.pixels[at as usize], target);
         }
     }
 }
 
-/// Composes a canonical masked cursor onto BGRA pixels: opaque pixels
-/// replace and zero-alpha pixels XOR what is under them.
-fn invert(cursor: &Cursor, output: &mut [u8], [width, height]: [u32; 2], stride: usize) {
-    let Some(within) = cursor.within(width, height) else {
-        return;
-    };
-    let (columns, rows) = within.clip(width, height);
-    for row in rows {
-        for column in columns.clone() {
-            let at = (row as i64 - i64::from(cursor.y)) * i64::from(cursor.width) + column as i64
-                - i64::from(cursor.x);
-            let pixel = cursor.pixels[at as usize];
-            let target: &mut [u8; 4] = (&mut output[row * stride + column * 4..][..4])
-                .try_into()
-                .unwrap();
-            let below = u32::from_le_bytes(*target);
-            let value = if pixel >> 24 == 0 {
-                below ^ pixel
-            } else {
-                pixel
-            };
-            *target = value.to_le_bytes();
-        }
+/// `pixel` is premultiplied.
+fn over(pixel: u32, target: &mut [u8; 4]) {
+    let pixel = pixel.to_le_bytes();
+    let keep = 255 - u32::from(pixel[3]);
+    for (target, source) in target.iter_mut().zip(pixel).take(3) {
+        // The kept share of the pixel below, divided by 255 rounding.
+        let kept = u32::from(*target) * keep + 128;
+        let kept = (kept + (kept >> 8)) >> 8;
+        *target = (u32::from(source) + kept).min(255) as u8;
     }
+}
+
+fn invert(pixel: u32, target: &mut [u8; 4]) {
+    let below = u32::from_le_bytes(*target);
+    let value = if pixel >> 24 == 0 {
+        below ^ pixel
+    } else {
+        pixel
+    };
+    *target = value.to_le_bytes();
 }
 
 #[derive(Default)]
@@ -940,7 +936,7 @@ mod tests {
             y: 1,
             xor: true,
         };
-        invert(&cursor, &mut output, [3, 3], 16);
+        compose(&cursor, &mut output, [3, 3], 16, invert);
         let expected = [
             0xff12_3456u32,
             0xff12_3456,

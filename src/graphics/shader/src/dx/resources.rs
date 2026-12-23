@@ -254,14 +254,7 @@ impl Parser<'_> {
             value: texture,
             ..
         } = self.raw_operand()?;
-        let token = *self
-            .words
-            .get(self.at)
-            .ok_or(self.error(ErrorKind::Framing))?;
-        if token & 3 != 1 && !(token & 3 == 2 && (token >> 2) & 3 == 2) {
-            return Err(self.error(ErrorKind::Operands));
-        }
-        let sample = self.source()?;
+        let sample = self.scalar_source()?;
         if resource != 7 || texel_offset[2] != 0 || texture.token & 0x0f000000 != 0 {
             return Err(self.error(ErrorKind::Domain));
         }
@@ -425,14 +418,7 @@ impl Parser<'_> {
             109 => Opcode::Gather4,
             127 => Opcode::Gather4Offset,
             126 | 128 => {
-                let token = *self
-                    .words
-                    .get(self.at)
-                    .ok_or(self.error(ErrorKind::Framing))?;
-                if token & 3 != 1 && !(token & 3 == 2 && (token >> 2) & 3 == 2) {
-                    return Err(self.error(ErrorKind::Operands));
-                }
-                a.push(self.source()?);
+                a.push(self.scalar_source()?);
                 if opcode == 126 {
                     Opcode::Gather4Compare
                 } else {
@@ -447,14 +433,7 @@ impl Parser<'_> {
             }
             // The reference takes operand 3; sample_c_lz samples level zero.
             70 | 71 => {
-                let token = *self
-                    .words
-                    .get(self.at)
-                    .ok_or(self.error(ErrorKind::Framing))?;
-                if token & 3 != 1 && !(token & 3 == 2 && (token >> 2) & 3 == 2) {
-                    return Err(self.error(ErrorKind::Operands));
-                }
-                a.push(self.source()?);
+                a.push(self.scalar_source()?);
                 if opcode == 70 && derivatives {
                     Opcode::TexLd
                 } else {
