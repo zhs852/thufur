@@ -1,7 +1,7 @@
 //! The order of the machines, which the user drags or moves by keys.
 use super::{Item, Library, Message};
 use crate::app::shared;
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc};
 use uuid::Uuid;
 use windows_reactor::*;
 
@@ -28,6 +28,7 @@ impl Library {
 
     pub(super) fn grab(&mut self, id: Uuid, at: PointerEventInfo) {
         self.dragged = self.place_of(id).map(|place| (id, at, place));
+        self.held.set(true);
     }
 
     pub(super) fn drag(&mut self, to: PointerEventInfo) {
@@ -52,8 +53,10 @@ impl Library {
     }
 }
 
-pub(super) fn dragging(sender: LocalSender<Message>) -> RoutedCallback<PointerEventInfo> {
-    let held = Cell::new(false);
+pub(super) fn dragging(
+    sender: LocalSender<Message>,
+    held: Rc<Cell<bool>>,
+) -> RoutedCallback<PointerEventInfo> {
     RoutedCallback::new(move |info: PointerEventInfo| {
         // The first move after the button came up ends the drag.
         let pressed = info.is_left_button_pressed;

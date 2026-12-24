@@ -15,7 +15,7 @@ use crate::{
     ir::{Array, Atomic, Binary, Condition, CryptoOp, Type, Unary},
     os::{self, Feature},
 };
-use std::mem::offset_of;
+use std::{mem::offset_of, sync::LazyLock};
 pub use vector::{control, exceptions};
 
 pub(crate) type Enter = extern "C" fn(*mut Head, *const u8) -> u64;
@@ -141,9 +141,9 @@ pub fn callee_saved(reg: Reg) -> bool {
 }
 
 /// Whether the host has what TSO ordering needs: LDAPR, from FEAT_LRCPC,
-/// and FEAT_LSE2, under which it and STLR may be unaligned within 16 bytes.
+/// and FEAT_LSE's atomics.
 pub fn probe() -> Result<(), String> {
-    for feature in [Feature::Lrcpc, Feature::Lse, Feature::Lse2] {
+    for feature in [Feature::Lrcpc, Feature::Lse] {
         if !os::has(feature) {
             return Err(format!("TSO ordering needs {}", feature.name()));
         }
@@ -750,8 +750,9 @@ impl Asm {
     /// The TLB entry of the access of `size` bytes at `address`, with the
     /// branch to the slow path on a miss; leaves the entry's addend in S1.
     /// The next page's tag never matches an entry indexed by this one, so a
-    /// page-crossing access misses; with `granule`, an access that crosses
-    /// 16 bytes, which LDAPR and STLR cannot make, takes the slow path too.
+    /// page-crossing access misses; with `granule`, an access that LDAPR and
+    /// STLR cannot make takes the slow path too: with FEAT_LSE2 one that
+    /// crosses 16 bytes, else any unaligned one.
     fn lookup(&mut self, address: Reg, size: u8, write: bool, granule: bool) -> Label {
         let tlb = self.tlb;
         let tag = match write {
@@ -763,10 +764,14 @@ impl Asm {
         let shift = size_of::<[Entry; TLBS]>().trailing_zeros();
         let granule = granule && size > 1;
         if granule {
-            // Whether the access stays within its 16 bytes, which the tag's
-            // comparison below joins; within them it stays within the page.
-            self.emit(0x9240_0c00 | r(address) << 5 | r(S2));
-            self.emit(0xf100_0000 | (16 - u32::from(size)) << 10 | r(S2) << 5 | r(ZR));
+            static LSE2: LazyLock<bool> = LazyLock::new(|| os::has(Feature::Lse2));
+            // Whether the access stays within its 16 bytes or its own size,
+            // which the tag's comparison below joins; it then stays within
+            // the page.
+            let bytes = if *LSE2 { 16 } else { u32::from(size) };
+            let bits = bytes.trailing_zeros();
+            self.emit(0x9240_0000 | (bits - 1) << 10 | r(address) << 5 | r(S2));
+            self.emit(0xf100_0000 | (bytes - u32::from(size)) << 10 | r(S2) << 5 | r(ZR));
             self.bitfield(false, true, S0, address, PAGE_BITS, 63);
         } else if size > 1 {
             self.add_imm(S0, address, u64::from(size) - 1);

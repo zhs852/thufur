@@ -590,7 +590,7 @@ impl Component for Console {
     }
 
     fn view(&self, _id: &Uuid, context: &mut ViewContext<Self>) -> View {
-        context.window_visuals(WindowVisuals::new().backdrop(SystemBackdrop::Mica));
+        context.window_visuals(WindowVisuals::new().backdrop(window::backdrop()));
         let view = self.view.as_ref();
         let name = view.map_or(tr("AppName"), |view| view.machine.config.name.as_str());
         let screen: View = if self.seamless.shows() {

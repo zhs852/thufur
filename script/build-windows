@@ -64,7 +64,8 @@ package() {
     app=src/app/windows
     tree=$stage/$1-package
     mkdir -p "$tree/bin" "$tree/share/thufur" "$tree/Assets"
-    cp "$root/$1"/bin/*.exe "$tree/bin/"
+    # The package's thufur-mcp alias starts thufur.exe.
+    rsync -a --exclude thufur-mcp.exe "$root/$1/bin/" "$tree/bin/"
     for file in "$stage"/share/*; do
         cp -L "$file" "$tree/share/thufur/$(basename "$file" | sed 's/ /%20/g')"
     done

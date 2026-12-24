@@ -34,12 +34,28 @@ impl Lookup {
     }
 }
 
+/// The answer of a resolver that gives all records at once, or `None` if it
+/// failed. Nothing follows, so aliases alone mean the type has no records.
+#[cfg(not(target_os = "macos"))]
+fn answer(records: Option<Vec<Record>>) -> Results {
+    Results {
+        negative: records.is_some().then_some(false),
+        failed: records.is_none(),
+        records: records.unwrap_or_default(),
+        more: false,
+    }
+}
+
+/// The largest message offered with EDNS, and the OPT record that offers it.
+pub(super) const EDNS: usize = 4096;
+pub(super) const OPT_RECORD: [u8; 11] = [0, 0, 41, (EDNS >> 8) as u8, EDNS as u8, 0, 0, 0, 0, 0, 0];
+
 pub(super) fn word(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(*bytes.get(at..)?.first_chunk()?))
 }
 
 /// The resolver's escaped presentation name as uncompressed DNS labels.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub(super) fn encode(name: &[u8]) -> Option<Vec<u8>> {
     let mut wire = vec![0u8];
     if name == b"." {

@@ -115,6 +115,10 @@ fn command() -> clap::Command {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if windows::started_as_helper() {
+        return thufur_mcp::windows::main();
+    }
     let cli = Cli::from_arg_matches(&command().get_matches()).unwrap_or_else(|e| e.exit());
     let result = match cli.command {
         Command::Create { path, blank } => bundle::create(&path, &blank),

@@ -86,16 +86,7 @@ fn query(name: &CString, kind: u16, class: u16) -> Results {
     let Ok(length) = usize::try_from(length) else {
         // SAFETY: The location is this thread's.
         let error = unsafe { *__h_errno_location() };
-        return match error {
-            HOST_NOT_FOUND | NO_DATA => Results {
-                negative: Some(false),
-                ..Results::default()
-            },
-            _ => Results {
-                failed: true,
-                ..Results::default()
-            },
-        };
+        return super::answer(matches!(error, HOST_NOT_FOUND | NO_DATA).then(Vec::new));
     };
-    super::wire::response(&answer[..length.min(answer.len())])
+    super::answer(super::wire::records(&answer[..length.min(answer.len())]))
 }

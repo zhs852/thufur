@@ -59,6 +59,9 @@ fn main() {
     )
     .unwrap();
     if env::var("TARGET").is_ok_and(|target| target.ends_with("windows-msvc")) {
+        // Windows 10 lacks this library, which only an unpackaged app calls.
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-appmodel-runtime-l1-1-5.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
         resources();
     }
 }

@@ -1,14 +1,13 @@
 //! Windows: the helper reads the app's settings beside its agent socket,
 //! and starts the app installed beside it.
-use crate::helper;
+use crate::{access::Access, helper};
 use std::{
     os::windows::process::CommandExt,
     process::{Command, ExitCode, Stdio},
 };
-use thufur_mcp::access::Access;
 
 pub fn main() -> ExitCode {
-    helper::main(|| Access::stored(thufur_mcp::package::settings()), open_app)
+    helper::main(|| Access::stored(crate::package::settings()), open_app)
 }
 
 /// Starts the app in the background, detached from the client's console, so

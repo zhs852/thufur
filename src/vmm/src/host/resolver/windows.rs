@@ -1,10 +1,19 @@
-use super::{Results, wire};
-use crate::host::windows::{Completion, Replies, replies};
-use std::{ffi::c_void, io, net::IpAddr, ptr};
+use super::{EDNS, OPT_RECORD, Record, Results, answer, encode, wire};
+use crate::host::windows::{Replies, replies};
+use std::{
+    ffi::{CStr, CString},
+    io, iter,
+    net::{IpAddr, UdpSocket},
+    ptr, slice, thread,
+    time::Duration,
+};
 use windows_sys::Win32::{
-    Foundation::{DNS_ERROR_RCODE_NAME_ERROR, DNS_INFO_NO_RECORDS, DNS_REQUEST_PENDING},
+    Foundation::{DNS_ERROR_RCODE_NAME_ERROR, DNS_INFO_NO_RECORDS},
     NetworkManagement::Dns::*,
 };
+
+const CAA: u16 = 257;
+const NO_RECORDS: u32 = DNS_INFO_NO_RECORDS as u32;
 
 pub struct Lookup {
     pub(super) answer: Replies<Results>,
@@ -13,29 +22,14 @@ pub struct Lookup {
 
 impl Lookup {
     pub fn start(name: &str, kind: u16, class: u16) -> io::Result<Self> {
-        if class != 1 || name.contains('\0') {
+        if class != 1 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut name: Vec<_> = name.encode_utf16().chain([0]).collect();
+        let name = CString::new(name)?;
         let (completion, answer) = replies(1)?;
-        let context = Box::into_raw(Box::new(completion));
-        let request = DNS_QUERY_RAW_REQUEST {
-            version: DNS_QUERY_RAW_REQUEST_VERSION1,
-            resultsVersion: DNS_QUERY_RAW_RESULTS_VERSION1,
-            dnsQueryName: name.as_mut_ptr(),
-            dnsQueryType: kind,
-            protocol: DNS_PROTOCOL_UDP,
-            queryContext: context.cast(),
-            queryCompletionCallback: Some(complete),
-            ..Default::default()
-        };
-        // SAFETY: The resolver copies the request and takes the context only for pending queries.
-        let status = unsafe { DnsQueryRaw(&request, &mut DNS_QUERY_RAW_CANCEL::default()) };
-        if status != DNS_REQUEST_PENDING {
-            // SAFETY: No callback will run for this request.
-            drop(unsafe { Box::from_raw(context) });
-            return Err(io::Error::from_raw_os_error(status));
-        }
+        thread::Builder::new()
+            .name("resolver".into())
+            .spawn(move || completion.send(query(&name, kind)))?;
         Ok(Self {
             answer,
             results: Results::default(),
@@ -50,36 +44,140 @@ impl Lookup {
     }
 }
 
-unsafe extern "system" fn complete(context: *const c_void, result: *const DNS_QUERY_RAW_RESULT) {
-    // SAFETY: The resolver calls back once with the box handed to DnsQueryRaw.
-    let completion = unsafe { Box::from_raw(context.cast_mut().cast::<Completion<Results>>()) };
-    // SAFETY: A non-null result belongs to this callback until freed below.
-    let answer = match unsafe { result.as_ref() } {
-        Some(r) if r.queryStatus == 0 && !r.queryRawResponse.is_null() => {
-            // SAFETY: The response contains the reported number of wire bytes.
-            wire::response(unsafe {
-                std::slice::from_raw_parts(r.queryRawResponse, r.queryRawResponseSize as usize)
-            })
-        }
-        Some(r)
-            if r.queryStatus == DNS_INFO_NO_RECORDS
-                || r.queryStatus as u32 == DNS_ERROR_RCODE_NAME_ERROR =>
-        {
-            Results {
-                negative: Some(false),
-                ..Results::default()
-            }
-        }
-        _ => Results {
-            failed: true,
-            ..Results::default()
-        },
+/// `DnsQueryRaw` would give the records in wire form, but Windows 10 lacks it.
+fn query(name: &CStr, kind: u16) -> Results {
+    let mut list = ptr::null_mut();
+    // SAFETY: The name is terminated and `list` receives the records.
+    let status = unsafe {
+        DnsQuery_UTF8(
+            name.as_ptr().cast(),
+            kind,
+            DNS_QUERY_STANDARD,
+            ptr::null_mut(),
+            &mut list,
+            ptr::null_mut(),
+        )
     };
-    if !result.is_null() {
-        // SAFETY: The answer now owns its data.
-        unsafe { DnsQueryRawResultFree(result) };
+    // SAFETY: Each record links to the next until freed below.
+    let records = iter::successors(unsafe { list.as_ref() }, |r| unsafe { r.pNext.as_ref() })
+        // Records from the hosts file name no section.
+        // SAFETY: The section is in the flags' low bits.
+        .filter(|r| unsafe { r.Flags.DW } & DNSREC_SECTION <= DNSREC_ANSWER)
+        // SAFETY: The records are DnsQuery's.
+        .map(|r| unsafe { record(r) });
+    let records = match status {
+        // Windows leaves out records it cannot decode. An address query can
+        // also find nothing but aliases.
+        0 => records
+            .collect::<Option<Vec<_>>>()
+            .filter(|records| {
+                matches!(kind, DNS_TYPE_A | DNS_TYPE_AAAA) || records.iter().any(|r| r.kind == kind)
+            })
+            .or_else(|| ask(name, kind)),
+        DNS_ERROR_RCODE_NAME_ERROR | NO_RECORDS => Some(Vec::new()),
+        _ => None,
+    };
+    // SAFETY: The list is DnsQuery's or null, and `records` owns its data.
+    unsafe { DnsFree(list.cast(), DnsFreeRecordList) };
+    answer(records)
+}
+
+/// Asks the host's name server itself.
+fn ask(name: &CStr, kind: u16) -> Option<Vec<Record>> {
+    const RECURSE: u8 = 1;
+    const TRUNCATED: u8 = 2;
+    const NO_NAME: u8 = 3;
+    let id = getrandom::u32().ok()?.to_ne_bytes();
+    let mut message = vec![id[0], id[1], RECURSE, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+    message.extend(encode(name.to_bytes())?);
+    message.extend([kind.to_be_bytes(), [0, 1]].concat());
+    message.extend(OPT_RECORD);
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    socket.connect((nameserver()?, 53)).ok()?;
+    socket.send(&message).ok()?;
+    let mut reply = [0; EDNS];
+    let length = socket.recv(&mut reply).ok()?;
+    let reply = &reply[..length];
+    let valid = length >= 12 && reply[..2] == id[..2] && reply[2] & TRUNCATED == 0;
+    (valid && matches!(reply[3] & 15, 0 | NO_NAME)).then(|| wire::records(reply))?
+}
+
+/// The record in wire form, unless its type is one this cannot encode.
+///
+/// # Safety
+/// The record came from `DnsQuery_UTF8`.
+unsafe fn record(record: *const DNS_RECORDA) -> Option<Record> {
+    // SAFETY: The type names the live member of the union, and its strings are terminated.
+    unsafe {
+        let text = |text: *mut u8| CStr::from_ptr(text.cast()).to_bytes();
+        let name = |name| encode(text(name));
+        let DNS_RECORDA {
+            pName,
+            wType,
+            wDataLength,
+            dwTtl,
+            Data,
+            ..
+        } = *record;
+        let data = match wType {
+            DNS_TYPE_A => Data.A.IpAddress.to_ne_bytes().to_vec(),
+            DNS_TYPE_AAAA => Data.AAAA.Ip6Address.IP6Byte.to_vec(),
+            DNS_TYPE_NS | DNS_TYPE_CNAME | DNS_TYPE_PTR => name(Data.PTR.pNameHost)?,
+            DNS_TYPE_SOA => {
+                let soa = Data.SOA;
+                let numbers = [
+                    soa.dwSerialNo,
+                    soa.dwRefresh,
+                    soa.dwRetry,
+                    soa.dwExpire,
+                    soa.dwDefaultTtl,
+                ];
+                [
+                    name(soa.pNamePrimaryServer)?,
+                    name(soa.pNameAdministrator)?,
+                    numbers.map(u32::to_be_bytes).concat(),
+                ]
+                .concat()
+            }
+            DNS_TYPE_MX => {
+                let mx = Data.MX;
+                [&mx.wPreference.to_be_bytes()[..], &name(mx.pNameExchange)?].concat()
+            }
+            DNS_TYPE_SRV => {
+                let srv = Data.SRV;
+                let numbers = [srv.wPriority, srv.wWeight, srv.wPort];
+                [
+                    numbers.map(u16::to_be_bytes).concat(),
+                    name(srv.pNameTarget)?,
+                ]
+                .concat()
+            }
+            DNS_TYPE_TEXT => {
+                let strings = (&raw const (*record).Data.TXT.pStringArray).cast();
+                slice::from_raw_parts(strings, Data.TXT.dwStringCount as usize)
+                    .iter()
+                    .flat_map(|&string| {
+                        let string = text(string);
+                        iter::once(string.len() as u8).chain(string.iter().copied())
+                    })
+                    .collect()
+            }
+            // Windows leaves these as they came.
+            DNS_TYPE_SVCB | DNS_TYPE_HTTPS | CAA => {
+                let data = (&raw const (*record).Data).cast();
+                slice::from_raw_parts(data, wDataLength.into()).to_vec()
+            }
+            _ => return None,
+        };
+        Some(Record {
+            name: name(pName)?,
+            kind: wType,
+            class: 1,
+            ttl: dwTtl,
+            data,
+        })
     }
-    completion.send(answer);
 }
 
 pub fn nameserver() -> Option<IpAddr> {

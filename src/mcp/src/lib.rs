@@ -10,12 +10,15 @@ mod batch;
 mod catalog;
 #[cfg(target_os = "linux")]
 pub mod freedesktop;
+pub mod helper;
 mod input;
 #[cfg(windows)]
 pub mod package;
 mod picture;
 #[cfg_attr(windows, path = "socket/windows.rs")]
 pub mod socket;
+#[cfg(windows)]
+pub mod windows;
 
 pub use app::{app_instructions, app_tools};
 pub use batch::batch;

@@ -1,12 +1,14 @@
 //! macOS: the helper finds the app through its App Group and Launch
 //! Services.
-use crate::helper::{self, LAUNCH};
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
 use objc2_foundation::{NSError, NSString, NSURL, NSUserDefaults, ns_string};
 use std::{path::Path, process::ExitCode, sync::mpsc};
-use thufur_mcp::access::Access;
+use thufur_mcp::{
+    access::Access,
+    helper::{self, LAUNCH},
+};
 
 pub fn main() -> ExitCode {
     helper::main(stored, open_app)

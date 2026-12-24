@@ -7,7 +7,7 @@
 //! The resolver tells no missing name from a name without that type, so a
 //! negative answer is an empty NOERROR, which leaves the guest's cache of the
 //! name's other types alone.
-use crate::host::resolver::{Lookup, Record, Results, word};
+use crate::host::resolver::{EDNS, Lookup, OPT_RECORD, Record, Results, word};
 use std::time::{Duration, Instant};
 
 /// The longest wait for the resolver, after which the guest hears SERVFAIL.
@@ -15,9 +15,8 @@ const TIMEOUT: Duration = Duration::from_secs(4);
 /// How long a negative answer from the resolver's cache waits for a fresh
 /// one, which mDNSResponder may send right after it.
 const GRACE: Duration = Duration::from_millis(250);
-/// The answer size every resolver takes, and the largest offered with EDNS.
+/// The answer size every resolver takes.
 const CLASSIC: usize = 512;
-const EDNS: usize = 4096;
 
 const CNAME: u16 = 5;
 const OPT: u16 = 41;
@@ -230,8 +229,7 @@ fn answer(question: &Question, rcode: u8, records: &[Record]) -> Vec<u8> {
 /// size the guest takes, with the truncation bit if that left records out.
 pub(super) fn reply(question: &Question, flags: u16, records: &[Record]) -> Vec<u8> {
     let edns = question.size > CLASSIC;
-    let opt: &[u8] = &[0, 0, 41, (EDNS >> 8) as u8, EDNS as u8, 0, 0, 0, 0, 0, 0];
-    let room = question.size - if edns { opt.len() } else { 0 };
+    let room = question.size - if edns { OPT_RECORD.len() } else { 0 };
     let mut message = question.id.to_be_bytes().to_vec();
     message.extend(flags.to_be_bytes());
     message.extend(1u16.to_be_bytes());
@@ -275,7 +273,7 @@ pub(super) fn reply(question: &Question, flags: u16, records: &[Record]) -> Vec<
     }
     message[6..8].copy_from_slice(&count.to_be_bytes());
     if edns {
-        message.extend(opt);
+        message.extend(OPT_RECORD);
     }
     message
 }

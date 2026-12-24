@@ -1,5 +1,14 @@
-use std::{io, os::windows::io::AsRawHandle, sync::Mutex};
+use std::{io, os::windows::io::AsRawHandle, path::Path, sync::Mutex};
 use windows_sys::Win32::System::Console::*;
+
+/// Whether the `thufur-mcp` alias started this process: all aliases of a
+/// packaged application start one executable.
+pub fn started_as_helper() -> bool {
+    let name = std::env::args_os().next().unwrap_or_default();
+    Path::new(&name)
+        .file_stem()
+        .is_some_and(|name| name.eq_ignore_ascii_case("thufur-mcp"))
+}
 
 pub fn watch() {
     unsafe extern "system" fn interrupt(event: u32) -> i32 {

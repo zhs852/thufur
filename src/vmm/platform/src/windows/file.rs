@@ -21,8 +21,11 @@ use windows_sys::Win32::{
 
 pub fn allocated(file: &File) -> io::Result<u64> {
     // SAFETY: The class fills this structure.
-    let info: FILE_COMPRESSION_INFO = unsafe { information(file, FileCompressionInfo) }?;
-    Ok(info.CompressedFileSize as u64)
+    match unsafe { information::<FILE_COMPRESSION_INFO>(file, FileCompressionInfo) } {
+        Ok(info) => Ok(info.CompressedFileSize as u64),
+        // exFAT and FAT32 refuse the class.
+        Err(_) => Ok(file.metadata()?.len()),
+    }
 }
 
 fn control<T>(file: &File, code: u32, input: &T) -> io::Result<()> {
@@ -47,12 +50,12 @@ fn control<T>(file: &File, code: u32, input: &T) -> io::Result<()> {
 
 pub fn create_sparse(path: &Path) -> io::Result<File> {
     let file = File::create_new(path)?;
-    let sparse = FILE_SET_SPARSE_BUFFER { SetSparse: true };
-    if let Err(error) = control(&file, FSCTL_SET_SPARSE, &sparse) {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
+    // exFAT and FAT32 have no sparse files.
+    let _ = control(
+        &file,
+        FSCTL_SET_SPARSE,
+        &FILE_SET_SPARSE_BUFFER { SetSparse: true },
+    );
     Ok(file)
 }
 

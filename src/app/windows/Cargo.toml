@@ -30,6 +30,7 @@ windows = { version = "0.62", default-features = false, features = [
     "Data_Xml_Dom",
     "Foundation",
     "Foundation_Collections",
+    "Foundation_Metadata",
     "Globalization",
     "Media",
     "Storage_Streams",

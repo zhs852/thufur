@@ -20,11 +20,8 @@ use windows_sys::Win32::{
         Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject},
         Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
     },
-    UI::{
-        Shell::SetCurrentProcessExplicitAppUserModelID,
-        WindowsAndMessaging::{
-            ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MB_OK, MessageBoxW,
-        },
+    UI::WindowsAndMessaging::{
+        ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MB_OK, MessageBoxW,
     },
 };
 
@@ -109,18 +106,9 @@ pub fn execution_alias(name: &str) -> Option<PathBuf> {
     Some(data.join(r"Microsoft\WindowsApps").join(name))
 }
 
-/// The packaged app's identity, which `thufur-mcp` replaces with its own
-/// when it starts the app.
+/// The packaged app's identity.
 pub fn app_id() -> Option<String> {
     Some(format!("{}!App", package_family()?))
-}
-
-/// Groups the app's windows under its own icon.
-pub fn claim_identity() {
-    if let Some(id) = app_id() {
-        // SAFETY: The name ends in a nul and outlives the call.
-        unsafe { SetCurrentProcessExplicitAppUserModelID(wide(&id).as_ptr()) };
-    }
 }
 
 /// `milliseconds` since 1970 as the user writes a date and time.

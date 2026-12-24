@@ -8,13 +8,10 @@
 //! decides what that call does when the app is not serving agents: with
 //! Always it opens the app in the background, and otherwise it answers
 //! with the reason.
-mod helper;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(windows)]
-mod windows;
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
@@ -28,5 +25,5 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
-    windows::main()
+    thufur_mcp::windows::main()
 }

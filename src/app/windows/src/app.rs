@@ -138,7 +138,6 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    shell::claim_identity();
     instance.watch(|| shared().present());
     let commits = committer();
     let updates = state.manager.updates();

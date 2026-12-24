@@ -1,11 +1,10 @@
 //! Linux: the helper reads the app's settings where the XDG base
 //! directories put them, and starts the app installed beside it.
-use crate::helper;
 use std::{
     os::unix::process::CommandExt,
     process::{Command, ExitCode, Stdio},
 };
-use thufur_mcp::access::Access;
+use thufur_mcp::{access::Access, helper};
 
 pub fn main() -> ExitCode {
     helper::main(

@@ -1,5 +1,6 @@
 //! What the helper does on every host: answer the handshake and the tool
 //! list itself, and relay the first tool call and all after it to the app.
+use crate::access::Access;
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, BufReader, Write},
@@ -10,7 +11,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use thufur_mcp::access::Access;
 use thufur_platform::LocalStream;
 
 /// How long the app has to open its socket after the helper opens it.
@@ -24,7 +24,7 @@ pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> Exi
     if access() == Access::Never {
         return refuse(OFF);
     }
-    let Some(socket) = thufur_mcp::socket::agents() else {
+    let Some(socket) = crate::socket::agents() else {
         return refuse("Thufur's agent socket has no home folder.");
     };
     let (sender, requests) = mpsc::channel();
@@ -36,7 +36,7 @@ pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> Exi
             }
         }
     });
-    let instructions = thufur_mcp::app_instructions();
+    let instructions = crate::app_instructions();
     let mut output = io::stdout().lock();
     let mut handshake = None;
     while let Ok(line) = requests.recv() {
@@ -50,7 +50,7 @@ pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> Exi
                 let mut reply = match method {
                     "tools/call" => match connect(&socket, access(), open_app) {
                         Ok(stream) => return relay(stream, handshake, line, requests, output),
-                        Err(reason) => json!({"result": thufur_mcp::result(Err(reason))}),
+                        Err(reason) => json!({"result": crate::result(Err(reason))}),
                     },
                     _ => answer(method, &instructions),
                 };
@@ -76,9 +76,9 @@ pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> Exi
 /// The answer to a request other than a tool call, which needs no app.
 fn answer(method: &str, instructions: &str) -> Value {
     match method {
-        "initialize" => json!({"result": thufur_mcp::handshake(instructions)}),
+        "initialize" => json!({"result": crate::handshake(instructions)}),
         "ping" => json!({"result": {}}),
-        "tools/list" => json!({"result": {"tools": thufur_mcp::app_tools()}}),
+        "tools/list" => json!({"result": {"tools": crate::app_tools()}}),
         method => json!({"error": {"code": -32601, "message": format!("unknown method {method}")}}),
     }
 }
@@ -92,7 +92,7 @@ fn connect(
     if access == Access::Never {
         return Err(OFF.into());
     }
-    match thufur_mcp::socket::connect(socket) {
+    match crate::socket::connect(socket) {
         Ok(stream) => Ok(stream),
         Err(_) if access == Access::WhileOpen => Err("Thufur isn't open.".into()),
         Err(_) => (open_app().and_then(|()| wait(socket)))
@@ -174,7 +174,7 @@ fn refuse(reason: &str) -> ExitCode {
 fn wait(socket: &Path) -> Result<LocalStream, String> {
     let deadline = Instant::now() + LAUNCH;
     loop {
-        match thufur_mcp::socket::connect(socket) {
+        match crate::socket::connect(socket) {
             Ok(stream) => return Ok(stream),
             Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
             Err(error) => return Err(format!("it served no agents in time ({error})")),

@@ -12,8 +12,10 @@ use crate::{
     window::{self, Event},
 };
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     path::PathBuf,
+    rc::Rc,
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
@@ -141,6 +143,8 @@ pub struct Library {
     window: usize,
     shortcuts: RoutedCallback<KeyEventInfo>,
     dragging: RoutedCallback<PointerEventInfo>,
+    /// Set until `dragging` sees the button up.
+    held: Rc<Cell<bool>>,
     /// Set while the app runs for agents without having shown its window.
     background: bool,
     hide: Option<ComponentTimer>,
@@ -361,6 +365,7 @@ impl Component for Library {
         let pending = Pending::default();
         let watch = shared().watch(pending.notify(&context.completion(), Message::State), None);
         let _ = context.run_window(|window| Message::Window(window.as_raw() as usize));
+        let held = Rc::<Cell<bool>>::default();
         let mut library = Self {
             listing: shared().manager.library(),
             selected: None,
@@ -374,7 +379,8 @@ impl Component for Library {
             packages: packages::Packages::default(),
             window: 0,
             shortcuts: shortcuts(context.sender()),
-            dragging: dragging(context.sender()),
+            dragging: dragging(context.sender(), held.clone()),
+            held,
             background: std::env::var_os("THUFUR_BACKGROUND").is_some(),
             hide: None,
             leave: None,
@@ -574,7 +580,7 @@ impl Component for Library {
     fn view(&self, _input: &(), context: &mut ViewContext<Self>) -> View {
         context.window_visuals(
             WindowVisuals::new()
-                .backdrop(SystemBackdrop::Mica)
+                .backdrop(window::backdrop())
                 .client_size(1100.0, 720.0)
                 .constraints(WindowConstraints {
                     min_width: Some(400.0),

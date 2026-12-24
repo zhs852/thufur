@@ -1,24 +1,7 @@
-use super::{Record, Results, word};
-
-pub(super) fn response(message: &[u8]) -> Results {
-    match records(message) {
-        Some(records) if records.is_empty() => Results {
-            negative: Some(false),
-            ..Results::default()
-        },
-        Some(records) => Results {
-            records,
-            ..Results::default()
-        },
-        None => Results {
-            failed: true,
-            ..Results::default()
-        },
-    }
-}
+use super::{Record, word};
 
 /// The answer section of a response.
-fn records(message: &[u8]) -> Option<Vec<Record>> {
+pub(super) fn records(message: &[u8]) -> Option<Vec<Record>> {
     let questions = word(message, 4)?;
     let answers = word(message, 6)?;
     let mut at = 12;

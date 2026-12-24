@@ -53,10 +53,10 @@ pub fn has(feature: super::Feature) -> bool {
     use std::arch::is_aarch64_feature_detected as detected;
     match feature {
         Feature::Afp => field(c"CP 4039", 44),
-        Feature::Lrcpc => detected!("rcpc"),
         Feature::Lse => detected!("lse"),
-        // Windows can leave PF_ARM_LSE2_AVAILABLE clear even when every
-        // processor reports FEAT_LSE2 in ID_AA64MMFR2_EL1.AT.
+        // Windows can leave its flags for these clear even when every
+        // processor's ID registers report them.
+        Feature::Lrcpc => detected!("rcpc") || field(c"CP 4031", 20),
         Feature::Lse2 => detected!("lse2") || field(c"CP 403A", 32),
     }
 }
@@ -90,6 +90,6 @@ fn field(register: &std::ffi::CStr, shift: u32) -> bool {
                     &mut size,
                 )
             };
-            status == 0 && size == 8 && (value >> shift) & 15 == 1
+            status == 0 && size == 8 && (value >> shift) & 15 != 0
         })
 }

@@ -4,6 +4,8 @@ use crate::{
     shell::wide,
 };
 use std::ffi::c_void;
+use windows::{Foundation::Metadata::ApiInformation, core::h};
+use windows_reactor::SystemBackdrop;
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
@@ -17,6 +19,15 @@ use windows_sys::Win32::{
         },
     },
 };
+
+/// Mica came with Windows 11, whose API contract is version 14.
+pub fn backdrop() -> SystemBackdrop {
+    let contract = h!("Windows.Foundation.UniversalApiContract");
+    match ApiInformation::IsApiContractPresentByMajor(contract, 14) {
+        Ok(true) => SystemBackdrop::Mica,
+        _ => SystemBackdrop::Acrylic,
+    }
+}
 
 pub fn activate(window: usize) {
     let window = window as *mut c_void;
