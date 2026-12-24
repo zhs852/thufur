@@ -28,6 +28,7 @@ message Request.HostPointer 06000000f9d587091201
 message Request.DesktopPaced 06000000bcdac4091300
 message Request.NetworkCable 06000000ffde810a1401
 message Request.Reclaim 0b000000c2e3be0a15018080808018
+message Request.Wheel 0800000085e8fb0a16d7040e
 message Event.Done 0400000000ac0200
 message Event.Done.2 1c00000000ad020117746865206d616368696e65206861732073746f70706564
 message Event.Running 0100000001
@@ -71,7 +72,7 @@ message FileRelay.Answer.Entries 19000000010300020105612e74787400058180c2e4e0c4a
 message FileRelay.Answer.Bytes 090000000104000304686f7374
 message FileRelay.Answer.Usage 110000000105000480808080018080408080208020
 message FileRelay.Answer.Err 0400000001060103
-enum Request PowerButton Pause Resume Reset Quit Save Snapshot Key Pointer Motion Scroll Battery Screenshot Optical Floppy UsbAttach UsbDetach Viewport HostPointer DesktopPaced NetworkCable Reclaim
+enum Request PowerButton Pause Resume Reset Quit Save Snapshot Key Pointer Motion Scroll Battery Screenshot Optical Floppy UsbAttach UsbDetach Viewport HostPointer DesktopPaced NetworkCable Reclaim Wheel
 enum Event Done Running Paused Reset NativeDisplay AbsolutePointer OpticalEjected RemovableEjected UsbRemoved Notice Report Exited Asleep
 enum Exit PowerOff Quit Failed
 enum Relay Opened Closed Request Result Reply Command

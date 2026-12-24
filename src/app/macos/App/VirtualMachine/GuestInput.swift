@@ -23,18 +23,13 @@ extension AppModel {
       fields: PointerRequest(x: x, y: y, dx: dx, dy: dy, buttons: buttons, relative: relative))
   }
 
-  /// Turns the wheel as `event` does, at `x` and `y`: its button pressed and let go beside the
-  /// `buttons` held. A scroll that moves neither way sends nothing.
+  /// Turns the wheel at `x` and `y`, with the `buttons` held.
   func scroll(
-    _ event: NSEvent, id: String, x: Int, y: Int, buttons: UInt8, relative: Bool = false
+    _ turn: GuestWheel.Turn, id: String, x: Int, y: Int, buttons: UInt8, relative: Bool = false
   ) {
-    guard event.scrollingDeltaY != 0 || event.scrollingDeltaX != 0 else { return }
-    let wheel: UInt8 =
-      event.scrollingDeltaY != 0
-      ? (event.scrollingDeltaY > 0 ? 8 : 16) : (event.scrollingDeltaX > 0 ? 32 : 64)
-    for held in [buttons | wheel, buttons] {
-      pointer(id: id, x: x, y: y, buttons: held, relative: relative)
-    }
+    guard turn != .init() else { return }
+    pointer(id: id, x: x, y: y, buttons: buttons, relative: relative)
+    input(.wheel, id: id, fields: turn)
   }
 
   /// Offers head `head` the mode of the window or display that shows it: its size in pixels and

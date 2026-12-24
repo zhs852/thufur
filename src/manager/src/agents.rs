@@ -8,7 +8,7 @@
 //! starts a machine in the background, or opens its window when the agent
 //! asks.
 use crate::{
-    MachineView, Manager, Request,
+    DETENT, MachineView, Manager, Request,
     display::{Frame, Snapshot},
 };
 use serde_json::{Value, json};
@@ -280,11 +280,11 @@ impl AppTools {
             .ok_or_else(|| "The app's library has no machine at that path.".into())
     }
 
-    /// Moves the pointer with the tablet's buttons held (left, right and
-    /// middle from bit 0) or the app's wheel bits above them.
+    /// Moves the pointer with the tablet's buttons held: left, right and
+    /// middle from bit 0.
     fn pointer(manager: &Manager, id: Uuid, (x, y): (u16, u16), buttons: u8) -> Result<(), String> {
         // The app's buttons are left, middle and right from bit 0.
-        let buttons = buttons & !6 | (buttons & 2) << 1 | (buttons & 4) >> 1;
+        let buttons = buttons & 1 | (buttons & 2) << 1 | (buttons & 4) >> 1;
         manager.request(Request::Pointer {
             id,
             x,
@@ -566,19 +566,12 @@ impl Tools for AppTools {
             "scroll" => {
                 let size = self.sizes.get(&id).copied().unwrap_or((1920, 1080));
                 let (x, y, vertical, horizontal) = thufur_mcp::scroll(arguments, size)?;
-                // Each press of a wheel bit is one detent: up 8, down 16, left
-                // 32 and right 64.
-                let (bit, count) = match (vertical.signum(), horizontal.signum()) {
-                    (1, _) => (8, vertical),
-                    (-1, _) => (16, -vertical),
-                    (_, -1) => (32, -horizontal),
-                    _ => (64, horizontal),
-                };
                 Self::pointer(&manager, id, (x, y), 0)?;
-                for _ in 0..count {
-                    Self::pointer(&manager, id, (x, y), bit)?;
-                    Self::pointer(&manager, id, (x, y), 0)?;
-                }
+                manager.request(Request::Wheel {
+                    id,
+                    vertical: i16::from(vertical) * DETENT,
+                    horizontal: i16::from(horizontal) * DETENT,
+                })?;
             }
             _ => return Err(format!("unknown tool {name}")),
         }

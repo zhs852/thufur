@@ -13,8 +13,8 @@ enum Operation: String, Encodable {
   case diskInfo = "disk_info"
   case displayInfo = "display_info"
   case inspectMedia = "inspect_media"
-  case start, pause, resume, stop, restart, key, pointer, release, shutdown, ves, logs, focus, drag
-  case seamless, window, media, artwork, applications, launch
+  case start, pause, resume, stop, restart, key, pointer, wheel, release, shutdown, ves, logs, focus
+  case drag, seamless, window, media, artwork, applications, launch
   case windowIcons = "window_icons"
   case tray
   case trayClick = "tray_click"

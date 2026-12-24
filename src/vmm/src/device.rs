@@ -27,6 +27,7 @@ use crate::{
     tree::{Describe, Section},
 };
 use std::sync::Arc;
+use thufur_vmm_protocol::DETENT;
 
 /// A device on a system bus, at the base its board gives it: its register
 /// windows at offsets from that base, its section in the machine tree at
@@ -86,6 +87,20 @@ pub fn value(data: &[u8]) -> u64 {
 pub fn reply(data: &mut [u8], value: u64) {
     let len = data.len();
     data.copy_from_slice(&value.to_le_bytes()[..len]);
+}
+
+/// Adds a wheel's turns up to whole detents.
+#[derive(Clone, Copy, Default)]
+struct Detents(i16);
+
+impl Detents {
+    /// The detents complete with `turn`, in parts of a [`DETENT`].
+    fn add(&mut self, turn: i16) -> i16 {
+        let sum = i32::from(self.0) + i32::from(turn);
+        let detent = i32::from(DETENT);
+        self.0 = (sum % detent) as i16;
+        (sum / detent) as i16
+    }
 }
 
 /// Splits an access of `len` bytes at `offset` into the registers it

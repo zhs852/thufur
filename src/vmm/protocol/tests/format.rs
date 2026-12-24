@@ -295,6 +295,10 @@ fn requests() -> Vec<Request> {
         Request::DesktopPaced(false),
         Request::NetworkCable(true),
         Request::Reclaim(Some(6 << 30)),
+        Request::Wheel {
+            vertical: -300,
+            horizontal: 7,
+        },
     ]
 }
 

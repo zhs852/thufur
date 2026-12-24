@@ -186,6 +186,7 @@ final class DisplayView: NSView {
   }
   private(set) var buttons: UInt8 = 0
   private var keys = GuestKeys()
+  private var wheel = GuestWheel()
   private(set) var captured = false
   /// A click inside an agent-held console, from its press until it takes
   /// the machine over, which needs the app active and the window key.
@@ -816,7 +817,7 @@ final class DisplayView: NSView {
       !hovers || pointerInsideDisplay
     else { return }
     let (x, y) = pointerPosition(point)
-    model?.scroll(event, id: vmID, x: x, y: y, buttons: buttons, relative: holding)
+    model?.scroll(wheel.turn(event), id: vmID, x: x, y: y, buttons: buttons, relative: holding)
   }
   override func keyDown(with event: NSEvent) {
     guard acceptsInput, captured, let vmID, !event.isARepeat else { return }

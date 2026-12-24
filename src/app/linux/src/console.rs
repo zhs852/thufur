@@ -43,7 +43,7 @@ use std::{
     sync::Arc,
 };
 use takeover::Takeover;
-use thufur_manager::{MachineView, Manager, Request, session::Status};
+use thufur_manager::{DETENT, MachineView, Manager, Request, session::Status};
 use tools::Tools;
 use usb::Usb;
 use uuid::Uuid;
@@ -81,7 +81,7 @@ const REVEAL: f64 = 2.0;
 const CONCEAL: f64 = 96.0;
 
 /// What the pointer holds, as the manager numbers its buttons: left 1,
-/// middle 2 and right 4, then the wheel's up 8, down 16, left 32 and right 64.
+/// middle 2 and right 4.
 #[derive(Default)]
 struct Pointing {
     buttons: Cell<u8>,
@@ -663,22 +663,18 @@ impl Console {
             }
         });
         self.screen.add_controller(click);
-        let scroll = gtk::EventControllerScroll::new(
-            gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
-        );
         let takeover = Rc::clone(&self.takeover);
-        scroll.connect_scroll(move |_, dx, dy| {
-            if !takeover.driving() {
-                return glib::Propagation::Stop;
-            }
-            let held = pointing.buttons.get();
-            notches(dx, dy, |wheel| {
-                point(held | wheel);
-                point(held);
-            });
-            glib::Propagation::Stop
-        });
-        self.screen.add_controller(scroll);
+        self.screen
+            .add_controller(wheel(move |vertical, horizontal| {
+                if takeover.driving() {
+                    point(pointing.buttons.get());
+                    send(Request::Wheel {
+                        id,
+                        vertical,
+                        horizontal,
+                    });
+                }
+            }));
     }
 }
 
@@ -692,14 +688,28 @@ fn button(click: &gtk::GestureClick) -> u8 {
     }
 }
 
-/// Calls `turn` with the wheel's bit for each notch of a scroll.
-fn notches(dx: f64, dy: f64, turn: impl Fn(u8)) {
-    for (delta, forward, back) in [(dy, 16, 8), (dx, 64, 32)] {
-        let wheel = if delta > 0.0 { forward } else { back };
-        for _ in 0..delta.abs().round() as u32 {
-            turn(wheel);
+/// Calls `turn` with each scroll as the guest's wheel turns: up, then right.
+fn wheel(turn: impl Fn(i16, i16) + 'static) -> gtk::EventControllerScroll {
+    /// A touchpad's units for one detent. GTK scrolls 2.5 points for each,
+    /// and a guest's program about 80 for a detent.
+    const UNITS: f64 = 32.0;
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+    let rest = Cell::new((0.0, 0.0));
+    scroll.connect_scroll(move |scroll, dx, dy| {
+        let detent = match scroll.unit() {
+            gdk::ScrollUnit::Surface => UNITS,
+            _ => 1.0,
+        };
+        let parts = f64::from(DETENT) / detent;
+        let (up, right) = (rest.get().0 - dy * parts, rest.get().1 + dx * parts);
+        rest.set((up.fract(), right.fract()));
+        let (up, right) = (up as i16, right as i16);
+        if (up, right) != (0, 0) {
+            turn(up, right);
         }
-    }
+        glib::Propagation::Stop
+    });
+    scroll
 }
 
 /// Who gets a window's keys.

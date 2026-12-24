@@ -5,7 +5,7 @@
 use crate::{
     Result,
     bus::Device,
-    device::{Platform, reply},
+    device::{Detents, Platform, reply},
     irq::Line,
     snapshot::Snapshot,
     tree::{Section, Snap},
@@ -149,6 +149,8 @@ pub struct State {
     /// The last three sample rates, which switch on the wheel.
     rates: [u8; 3],
     wheel: bool,
+    #[serde(skip)]
+    turned: Detents,
 }
 
 pub struct I8042 {
@@ -237,6 +239,15 @@ impl I8042 {
             if dx == 0 && dy == 0 && dz == 0 {
                 break;
             }
+        }
+    }
+
+    /// Turns the wheel as [`Mouse`](crate::control::Mouse) does, though PS/2
+    /// carries only whole detents.
+    pub fn scroll(&self, turn: i16) {
+        let detents = self.state.lock().unwrap().turned.add(turn);
+        if detents != 0 {
+            self.mouse(0, 0, detents.into(), 0);
         }
     }
 

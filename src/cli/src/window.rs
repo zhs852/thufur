@@ -18,7 +18,7 @@ use std::sync::{
     mpsc::Sender,
 };
 use thufur_vmm::host::display::Shown;
-use thufur_vmm_protocol::{Envelope, Request};
+use thufur_vmm_protocol::{DETENT, Envelope, Request};
 
 /// A slow event loop must not hold the entire pool. Queue one redraw and
 /// replace its picture until the window takes it. A pending None clears it.
@@ -44,6 +44,8 @@ pub struct Input {
     requests: Mutex<Sender<Envelope>>,
     next: AtomicU64,
     closes: AtomicU32,
+    /// Scrolling too small to send, up and to the right.
+    wheel: Mutex<(f64, f64)>,
     /// Where the window's focus goes: the Thufur Tools session.
     pub focused: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
 }
@@ -54,6 +56,7 @@ impl Input {
             requests: Mutex::new(requests),
             next: AtomicU64::new(IDENTITY),
             closes: AtomicU32::new(0),
+            wheel: Mutex::default(),
             focused: OnceLock::new(),
         }
     }
@@ -80,11 +83,19 @@ impl Input {
         self.send(Request::Pointer { x, y, buttons });
     }
 
-    fn scroll(&self, vertical: i8, horizontal: i8) {
-        self.send(Request::Scroll {
-            vertical,
-            horizontal,
-        });
+    /// Turns the wheel by detents, whole or not, `up` and to the `right`.
+    fn scroll(&self, up: f64, right: f64) {
+        let mut rest = self.wheel.lock().unwrap();
+        let up = rest.0 + up * f64::from(DETENT);
+        let right = rest.1 + right * f64::from(DETENT);
+        *rest = (up.fract(), right.fract());
+        let (vertical, horizontal) = (up as i16, right as i16);
+        if (vertical, horizontal) != (0, 0) {
+            self.send(Request::Wheel {
+                vertical,
+                horizontal,
+            });
+        }
     }
 
     /// Gives the guest its initial display size in pixels, at the main

@@ -699,6 +699,7 @@ impl Manager {
             })?,
             Request::Key { .. }
             | Request::Pointer { .. }
+            | Request::Wheel { .. }
             | Request::Release { .. }
             | Request::DisplayInfo { .. } => {
                 unreachable!()
@@ -1135,6 +1136,17 @@ pub(crate) fn shared_request(
                 dy: *dy,
                 buttons: *buttons,
                 relative: *relative,
+            },
+        ),
+        Request::Wheel {
+            id,
+            vertical,
+            horizontal,
+        } => (
+            *id,
+            Event::Wheel {
+                vertical: *vertical,
+                horizontal: *horizontal,
             },
         ),
         Request::Release { id } => (*id, Event::Release),

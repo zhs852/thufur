@@ -46,7 +46,11 @@ impl Commands {
             *previous = *info;
             return Ok(());
         }
-        let motion = matches!(&action, Action::Input(Event::Pointer { buttons, .. }) if *buttons == pending.buttons);
+        let motion = match &action {
+            Action::Input(Event::Pointer { buttons, .. }) => *buttons == pending.buttons,
+            Action::Input(Event::Wheel { .. }) => true,
+            _ => false,
+        };
         if motion {
             if let Action::Input(Event::Pointer {
                 x,

@@ -31,8 +31,8 @@ use windows_sys::Win32::{
 pub struct Motion {
     pub dx: i32,
     pub dy: i32,
-    pub up: i32,
-    pub right: i32,
+    pub up: i16,
+    pub right: i16,
 }
 
 /// Sends the mouse's own reports to `window`, which has to be active.
@@ -87,7 +87,7 @@ pub fn motion(report: isize) -> Option<Motion> {
     }
     // SAFETY: Both views of the union are plain numbers.
     let buttons = unsafe { mouse.Anonymous.Anonymous };
-    let turned = i32::from(buttons.usButtonData as i16);
+    let turned = buttons.usButtonData as i16;
     let wheel = |bit: u32| {
         if u32::from(buttons.usButtonFlags) & bit != 0 {
             turned

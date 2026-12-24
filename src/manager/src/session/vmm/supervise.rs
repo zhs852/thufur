@@ -14,8 +14,6 @@ struct Held {
 }
 
 impl Held {
-    /// The requests for `event`: USB keyboard usages, and tablet positions
-    /// with wheel presses turned into detents.
     fn requests(&mut self, event: Event) -> Result<Vec<Request>, String> {
         let mut requests = Vec::new();
         match event {
@@ -48,6 +46,13 @@ impl Held {
                 self.position = (x, y);
                 self.pointer(buttons, &mut requests);
             }
+            Event::Wheel {
+                vertical,
+                horizontal,
+            } => requests.push(Request::Wheel {
+                vertical,
+                horizontal,
+            }),
             Event::Release => {
                 for usage in std::mem::take(&mut self.keys) {
                     requests.push(Request::Key { usage, down: false });
@@ -60,10 +65,9 @@ impl Held {
         Ok(requests)
     }
 
-    /// The manager's buttons are left, middle and right from bit 0, then the wheel
-    /// up, down, left and right; the tablet's are left, right and middle.
+    /// The manager's buttons are left, middle and right from bit 0; the
+    /// tablet's are left, right and middle.
     fn pointer(&mut self, buttons: u8, requests: &mut Vec<Request>) {
-        let pressed = buttons & !self.buttons;
         self.buttons = buttons;
         let (x, y) = self.position;
         let buttons = buttons & 1 | (buttons & 4) >> 1 | (buttons & 2) << 1;
@@ -71,14 +75,6 @@ impl Held {
             Some((dx, dy)) => Request::Motion { dx, dy, buttons },
             None => Request::Pointer { x, y, buttons },
         });
-        let detent = |up: u8, down: u8| i8::from(pressed & up != 0) - i8::from(pressed & down != 0);
-        let (vertical, horizontal) = (detent(8, 16), detent(64, 32));
-        if vertical != 0 || horizontal != 0 {
-            requests.push(Request::Scroll {
-                vertical,
-                horizontal,
-            });
-        }
     }
 }
 

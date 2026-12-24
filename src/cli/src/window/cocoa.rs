@@ -33,6 +33,10 @@ use std::{
 };
 use thufur_vmm::host::display::{PointerImage, Shown};
 
+/// A trackpad's points for one detent, about what a guest's program scrolls
+/// for it.
+const POINTS: CGFloat = 80.0;
+
 /// The device-dependent modifier bit of each modifier's Apple key code.
 fn modifier(code: u16) -> NSEventModifierFlags {
     NSEventModifierFlags(match code {
@@ -52,8 +56,6 @@ fn modifier(code: u16) -> NSEventModifierFlags {
 struct View {
     input: Arc<Input>,
     buttons: Cell<u8>,
-    /// Wheel movement short of a detent.
-    wheel: Cell<(CGFloat, CGFloat)>,
     /// The shown surface's size, which the layer fits into the view.
     picture: Cell<Option<(CGFloat, CGFloat)>>,
     /// The guest's pointer, which the Mac's shows over the view.
@@ -212,21 +214,24 @@ define_class!(
             self.press(event, 4, false);
         }
 
-        /// Turns wheel movement into detents, ten points of a trackpad's each.
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
-            let step = if event.hasPreciseScrollingDeltas() { 10.0 } else { 1.0 };
-            let (mut x, mut y) = self.ivars().wheel.get();
-            x += event.scrollingDeltaX() / step;
-            y += event.scrollingDeltaY() / step;
-            let vertical = y.trunc().clamp(-127.0, 127.0) as i8;
-            let horizontal = (-x).trunc().clamp(-127.0, 127.0) as i8;
-            self.ivars()
-                .wheel
-                .set((x + CGFloat::from(horizontal), y - CGFloat::from(vertical)));
-            if vertical != 0 || horizontal != 0 {
-                self.ivars().input.scroll(vertical, horizontal);
+            let (right, up) = (-event.scrollingDeltaX(), event.scrollingDeltaY());
+            // A swipe is never quite straight, and the guest would drift.
+            let vertical = up.abs() >= right.abs();
+            let delta = if vertical { up } else { right };
+            if delta == 0.0 {
+                return;
             }
+            let turn = if event.hasPreciseScrollingDeltas() {
+                delta / POINTS
+            } else {
+                // The delta is accelerated, down to a tenth for a slow notch,
+                // while the guest expects its own mouse's notches.
+                delta.signum()
+            };
+            let (up, right) = if vertical { (turn, 0.0) } else { (0.0, turn) };
+            self.ivars().input.scroll(up, right);
         }
 
         #[unsafe(method(updateTrackingAreas))]
@@ -265,7 +270,6 @@ impl ThufurView {
         let this = Self::alloc(main).set_ivars(View {
             input,
             buttons: Cell::new(0),
-            wheel: Cell::new((0.0, 0.0)),
             picture: Cell::new(None),
             look: RefCell::new(Look::Arrow),
             cursor: RefCell::new(None),

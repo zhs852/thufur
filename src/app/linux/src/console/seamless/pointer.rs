@@ -1,6 +1,6 @@
 //! The pointer in the guest's windows.
 use super::{RAISE, Seamless, Shown, holds, whole};
-use crate::console::{button, notches};
+use crate::console::{button, wheel};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use std::{rc::Rc, time::Duration};
@@ -93,18 +93,15 @@ impl Seamless {
         });
         shown.pane.add_controller(click);
 
-        let scroll = gtk::EventControllerScroll::new(
-            gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
-        );
-        scroll.connect_scroll(move |_, dx, dy| {
+        let scroll = wheel(move |vertical, horizontal| {
             if let Some((this, shown)) = both() {
-                let held = this.pointing.buttons.get();
-                notches(dx, dy, |wheel| {
-                    this.send_pointer(&shown, held | wheel);
-                    this.send_pointer(&shown, held);
+                this.send_pointer(&shown, this.pointing.buttons.get());
+                (this.send)(Request::Wheel {
+                    id: this.id,
+                    vertical,
+                    horizontal,
                 });
             }
-            glib::Propagation::Stop
         });
         shown.pane.add_controller(scroll);
     }

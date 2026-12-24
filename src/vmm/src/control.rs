@@ -31,7 +31,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     thread,
 };
-use thufur_vmm_protocol::{self as protocol, Envelope, Event, Exit, Request, Start};
+use thufur_vmm_protocol::{self as protocol, DETENT, Envelope, Event, Exit, Request, Start};
 
 pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
 pub type Log = Arc<dyn Fn() -> Box<dyn Write + Send> + Send + Sync>;
@@ -93,9 +93,9 @@ pub trait Pointing: Send + Sync {
     /// Moves to `x` and `y` in 0..=0x7fff with `buttons` held, left, right
     /// and middle from bit 0.
     fn pointer(&self, x: u16, y: u16, buttons: u8);
-    /// Scrolls by detents, vertically away from the user and horizontally
-    /// to the right.
-    fn scroll(&self, vertical: i8, horizontal: i8);
+    /// Scrolls by parts of a [`DETENT`], vertically away from the user and
+    /// horizontally to the right.
+    fn scroll(&self, vertical: i16, horizontal: i16);
     fn reading(&self) -> bool;
     /// Says whom to tell whether the guest reads them, now and on each
     /// change.
@@ -107,7 +107,7 @@ impl<const MOUSE: bool> Pointing for hid::Hid<hid::Pointer<MOUSE>> {
         hid::Hid::pointer(self, x, y, buttons);
     }
 
-    fn scroll(&self, vertical: i8, horizontal: i8) {
+    fn scroll(&self, vertical: i16, horizontal: i16) {
         hid::Hid::scroll(self, vertical, horizontal);
     }
 
@@ -125,8 +125,8 @@ pub trait Mouse: Send + Sync {
     /// Moves by `dx` and `dy`, `dy` growing downward, with the tablet's
     /// buttons.
     fn motion(&self, dx: i32, dy: i32, buttons: u8);
-    /// Scrolls by `vertical` detents away from the user.
-    fn scroll(&self, vertical: i8);
+    /// Scrolls by `vertical` parts of a [`DETENT`] away from the user.
+    fn scroll(&self, vertical: i16);
 }
 
 impl Mouse for hid::TabletMouse {
@@ -134,7 +134,7 @@ impl Mouse for hid::TabletMouse {
         hid::TabletMouse::motion(self, dx, dy, buttons);
     }
 
-    fn scroll(&self, vertical: i8) {
+    fn scroll(&self, vertical: i16) {
         hid::TabletMouse::scroll(self, vertical, 0);
     }
 }
@@ -144,8 +144,8 @@ impl Mouse for I8042 {
         self.mouse(dx, dy, 0, buttons);
     }
 
-    fn scroll(&self, vertical: i8) {
-        self.mouse(0, 0, vertical.into(), 0);
+    fn scroll(&self, vertical: i16) {
+        I8042::scroll(self, vertical);
     }
 }
 
@@ -190,6 +190,15 @@ fn input<'a, T>(device: &'a Option<T>, what: &str) -> Result<&'a T> {
     device
         .as_ref()
         .ok_or_else(|| Error::Config(format!("the machine has no {what}")))
+}
+
+/// Turns the wheel of the device the guest reads.
+fn scroll(inputs: &Inputs, vertical: i16, horizontal: i16) -> Result<()> {
+    match (&inputs.tablet, &inputs.mouse) {
+        (Some(tablet), Some(mouse)) if !tablet.reading() => mouse.scroll(vertical),
+        _ => input(&inputs.tablet, "tablet")?.scroll(vertical, horizontal),
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -443,6 +452,7 @@ fn apply(current: &Arc<Current>, events: &Events, request: Request) -> Result<()
                     | Request::Pointer { .. }
                     | Request::Motion { .. }
                     | Request::Scroll { .. }
+                    | Request::Wheel { .. }
                     | Request::Viewport { .. }
                     | Request::HostPointer(_)
                     | Request::DesktopPaced(_)
@@ -490,14 +500,18 @@ fn apply(current: &Arc<Current>, events: &Events, request: Request) -> Result<()
         Request::Motion { dx, dy, buttons } => {
             input(&inputs.mouse, "mouse")?.motion(dx, dy, buttons)
         }
-        // The wheel turns on the device the guest reads.
         Request::Scroll {
             vertical,
             horizontal,
-        } => match (&inputs.tablet, &inputs.mouse) {
-            (Some(tablet), Some(mouse)) if !tablet.reading() => mouse.scroll(vertical),
-            _ => input(&inputs.tablet, "tablet")?.scroll(vertical, horizontal),
-        },
+        } => scroll(
+            inputs,
+            i16::from(vertical) * DETENT,
+            i16::from(horizontal) * DETENT,
+        )?,
+        Request::Wheel {
+            vertical,
+            horizontal,
+        } => scroll(inputs, vertical, horizontal)?,
         Request::Battery(battery) => input(&inputs.battery, "battery")?.set(status(battery))?,
         Request::Screenshot { path, head } => display(&controls)?
             .frame(head)

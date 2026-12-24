@@ -170,6 +170,11 @@ fn the_keyboard_controller_translates_and_gates() {
     keyboard.mouse(-1, 0, 1, 0);
     let packet: Vec<u8> = (0..4).map(|_| read(&keyboard)).collect();
     assert_eq!(packet, [0x18, 0xff, 0, 0xff]);
+    // Turns short of a detent add up to one.
+    keyboard.scroll(-70);
+    keyboard.scroll(-70);
+    let packet: Vec<u8> = (0..4).map(|_| read(&keyboard)).collect();
+    assert_eq!(packet, [0x08, 0, 0, 1]);
 }
 
 const BOOTED: &[u8] = b"THUFUR FLOPPY BOOTED\n\0";

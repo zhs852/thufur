@@ -5,7 +5,9 @@
 //! programs that hold the pointer read. The two are interfaces, not
 //! collections of one, because Linux makes one input device of an
 //! interface, and a device with both kinds of axes is a mouse to it, whose
-//! positions it ignores. A device says whether the guest reads its first
+//! positions it ignores. The wheels report whole detents until the guest sets
+//! their resolution multipliers, as one that does not would take each part of
+//! a detent for a whole. A device says whether the guest reads its first
 //! interface, which a host without it captures the pointer for. The host's
 //! input queues reports,
 //! which each endpoint returns in order; between changes it has nothing to
@@ -13,12 +15,13 @@
 //! polling slower than the host's pointer moves sees where it is now, not a
 //! backlog that grows as long as the motion lasts.
 use super::{Descriptors, IN, Reply, Setup, Speed, Standard, UsbDevice, Wake, reply};
-use crate::{Result, snapshot::Snapshot};
+use crate::{Result, device::Detents, snapshot::Snapshot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
+use thufur_vmm_protocol::DETENT;
 
 /// Told whether the guest reads a device's first interface.
 pub type Reading = Arc<dyn Fn(bool) + Send + Sync>;
@@ -31,6 +34,8 @@ const SET_IDLE: u8 = 0x0a;
 const SET_PROTOCOL: u8 = 0x0b;
 const HID: u8 = 0x21;
 const REPORT: u8 = 0x22;
+/// A feature report's type, in the high byte of a report request's value.
+const FEATURE: u16 = 3;
 /// Reports kept for a guest that is not polling.
 const QUEUE: usize = 64;
 /// The bytes of an interface in the configuration descriptor: its own, its
@@ -59,6 +64,11 @@ pub trait Model: Clone + Default + DeserializeOwned + Send + Serialize + 'static
     fn merge(_interface: usize, _older: &mut [u8], _newer: &[u8]) -> bool {
         false
     }
+    /// The feature report of an `interface` that has one, zero after a reset.
+    fn feature(&self, _interface: usize) -> Option<u8> {
+        None
+    }
+    fn set_feature(&mut self, _interface: usize, _value: u8) {}
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -180,9 +190,17 @@ impl<M: Model> Hid<M> {
                 0x22 => reply(report, data),
                 _ => None,
             },
+            (0xa1, GET_REPORT) if setup.value >> 8 == FEATURE => {
+                reply(&[state.model.feature(interface)?], data)
+            }
             (0xa1, GET_REPORT) => reply(&state.model.report(interface), data),
             (0xa1, GET_IDLE) => reply(&[state.idle], data),
             (0xa1, GET_PROTOCOL) => reply(&[u8::from(state.report_protocol)], data),
+            (0x21, SET_REPORT) if setup.value >> 8 == FEATURE => {
+                state.model.feature(interface)?;
+                state.model.set_feature(interface, *data.first()?);
+                Some(data.len())
+            }
             // An output report, the keyboard's LEDs, has nothing on the host
             // to light, and is taken as sent.
             (0x21, SET_REPORT) => Some(data.len()),
@@ -237,7 +255,10 @@ impl<M: Model> UsbDevice for Hid<M> {
 
     fn reset(&self) {
         let mut state = self.state.lock().unwrap();
-        let (model, reading) = (state.model.clone(), state.reading);
+        let (mut model, reading) = (state.model.clone(), state.reading);
+        for interface in 0..M::INTERFACES.len() {
+            model.set_feature(interface, 0);
+        }
         *state = State {
             report_protocol: true,
             model,
@@ -330,6 +351,8 @@ impl Keyboard {
 /// with `WITH_MOUSE`, it has the interface for the motion.
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Pointer<const WITH_MOUSE: bool> {
+    /// The buttons held, and above them a [`fine`] bit for each wheel, which
+    /// older saves have as zeros.
     buttons: u8,
     x: u16,
     y: u16,
@@ -339,40 +362,59 @@ pub struct Pointer<const WITH_MOUSE: bool> {
     relative: bool,
     dx: i16,
     dy: i16,
+    /// The vertical and horizontal turns short of a detent.
+    #[serde(skip)]
+    turned: [Detents; 2],
 }
 
 /// The pointer's interfaces.
 const ABSOLUTE: usize = 0;
 const RELATIVE: usize = 1;
 
+const BUTTONS: u8 = 0b111;
+
+/// The bit of [`Pointer::buttons`] that says whether `interface` reports parts
+/// of a detent on `axis`, 0 for its wheel and 1 for its pan.
+const fn fine(interface: usize, axis: usize) -> u8 {
+    1 << (4 + 2 * interface + axis)
+}
+
 /// A tablet, where the board has a PS/2 mouse for motion.
 pub type Tablet = Hid<Pointer<false>>;
 /// A tablet with a mouse interface, where the board has no other mouse.
 pub type TabletMouse = Hid<Pointer<true>>;
 
-const TABLET: &[u8] = &[
-    0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, // A mouse
-    0x09, 0x01, 0xa1, 0x00, // whose pointer has
-    0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, // three buttons
-    0x95, 0x03, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x05, 0x81, 0x01, // padded,
-    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x26, 0xff, 0x7f, // absolute X
-    0x35, 0x00, 0x46, 0xff, 0x7f, 0x75, 0x10, 0x95, 0x02, 0x81, 0x02, // and Y,
-    0x09, 0x38, 0x15, 0x81, 0x25, 0x7f, 0x35, 0x00, 0x45, 0x00, // relative wheel
-    0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // and
-    0x05, 0x0c, 0x0a, 0x38, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // pan.
-    0xc0, 0xc0,
+/// The report descriptor of a mouse whose X and Y the items given describe.
+macro_rules! pointer {
+    ($($axes:literal),* $(,)?) => {
+        &[
+            0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, // A mouse
+            0x09, 0x01, 0xa1, 0x00, // whose pointer has
+            0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, // three buttons
+            0x95, 0x03, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x05, 0x81, 0x01, // padded,
+            0x05, 0x01, 0x09, 0x30, 0x09, 0x31, $($axes,)* // X and Y,
+            0xa1, 0x02, // a wheel with a
+            0x09, 0x48, 0x15, 0x00, 0x25, 0x01, 0x35, 0x01, 0x45, 0x78, // multiplier of 120
+            0x75, 0x02, 0x95, 0x01, 0xb1, 0x02, // as a feature
+            0x09, 0x38, 0x15, 0x81, 0x25, 0x7f, 0x35, 0x00, 0x45, 0x00, // and
+            0x75, 0x08, 0x81, 0x06, 0xc0, // relative turns,
+            0xa1, 0x02, // and a pan with
+            0x09, 0x48, 0x15, 0x00, 0x25, 0x01, 0x35, 0x01, 0x45, 0x78, // its own,
+            0x75, 0x02, 0xb1, 0x02, 0x35, 0x00, 0x45, 0x00, 0x75, 0x04, 0xb1, 0x01, // padded.
+            0x05, 0x0c, 0x0a, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7f, 0x75, 0x08, 0x81, 0x06, 0xc0,
+            0xc0, 0xc0,
+        ]
+    };
+}
+
+const TABLET: &[u8] = pointer![
+    0x15, 0x00, 0x26, 0xff, 0x7f, 0x35, 0x00, 0x46, 0xff, 0x7f, // Positive
+    0x75, 0x10, 0x95, 0x02, 0x81, 0x02, // and absolute.
 ];
 
-const MOUSE: &[u8] = &[
-    0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, // A mouse
-    0x09, 0x01, 0xa1, 0x00, // whose pointer has
-    0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, // three buttons
-    0x95, 0x03, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x05, 0x81, 0x01, // padded,
-    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x01, 0x80, 0x26, 0xff, 0x7f, // relative
-    0x75, 0x10, 0x95, 0x02, 0x81, 0x06, // X and Y, its own wheel
-    0x09, 0x38, 0x15, 0x81, 0x25, 0x7f, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // and
-    0x05, 0x0c, 0x0a, 0x38, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // pan.
-    0xc0, 0xc0,
+const MOUSE: &[u8] = pointer![
+    0x16, 0x01, 0x80, 0x26, 0xff, 0x7f, // Signed
+    0x75, 0x10, 0x95, 0x02, 0x81, 0x06, // and relative.
 ];
 
 impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
@@ -395,7 +437,7 @@ impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
         };
         // The interface that moved last holds the buttons and the wheels.
         let (buttons, wheel, pan) = match interface == self.active() {
-            true => (self.buttons, self.wheel, self.pan),
+            true => (self.buttons & BUTTONS, self.wheel, self.pan),
             false => (0, 0, 0),
         };
         let mut report = vec![buttons];
@@ -430,7 +472,10 @@ impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
                 axis(older, 3).checked_add(axis(newer, 3)),
             ),
         };
-        let wheel = |at: usize| (older[at] as i8).checked_add(newer[at] as i8);
+        let wheel = |at: usize| {
+            let sum = i16::from(older[at] as i8) + i16::from(newer[at] as i8);
+            (sum.abs() <= DETENT).then_some(sum as i8)
+        };
         let (Some(x), Some(y), Some(wheel), Some(pan)) = (x, y, wheel(5), wheel(6)) else {
             return false;
         };
@@ -438,6 +483,23 @@ impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
         older[3..5].copy_from_slice(&y.to_le_bytes());
         (older[5], older[6]) = (wheel as u8, pan as u8);
         true
+    }
+
+    /// Each wheel's multiplier in two bits, set or not.
+    fn feature(&self, interface: usize) -> Option<u8> {
+        let set = |axis| u8::from(self.buttons & fine(interface, axis) != 0);
+        Some(set(0) | set(1) << 2)
+    }
+
+    fn set_feature(&mut self, interface: usize, value: u8) {
+        for axis in 0..2 {
+            let bit = fine(interface, axis);
+            self.buttons &= !bit;
+            if value >> (2 * axis) & 0b11 != 0 {
+                self.buttons |= bit;
+            }
+        }
+        self.turned = Default::default();
     }
 }
 
@@ -449,7 +511,7 @@ impl<const WITH_MOUSE: bool> Hid<Pointer<WITH_MOUSE>> {
         self.update(false, |pointer| {
             pointer.relative = false;
             (pointer.x, pointer.y) = (x.min(0x7fff), y.min(0x7fff));
-            pointer.buttons = buttons & 0b111;
+            pointer.hold(buttons);
         });
     }
 
@@ -460,21 +522,42 @@ impl<const WITH_MOUSE: bool> Hid<Pointer<WITH_MOUSE>> {
     fn hand_over(&self, relative: bool) {
         let held = {
             let state = self.state.lock().unwrap();
-            state.model.relative != relative && state.model.buttons != 0
+            state.model.relative != relative && state.model.buttons & BUTTONS != 0
         };
         if held {
-            self.update(false, |pointer| pointer.buttons = 0);
+            self.update(false, |pointer| pointer.hold(0));
         }
     }
 
     /// Scrolls by `vertical` (positive away from the user) and `horizontal`
-    /// (positive to the right) detents.
-    pub fn scroll(&self, vertical: i8, horizontal: i8) {
+    /// (positive to the right) parts of a [`DETENT`]. A report turns a wheel by
+    /// one detent at most, for programs that count messages.
+    pub fn scroll(&self, vertical: i16, horizontal: i16) {
+        let [mut wheel, mut pan] = {
+            let pointer = &mut self.state.lock().unwrap().model;
+            [pointer.turn(0, vertical), pointer.turn(1, horizontal)]
+        };
         // Each interface has a wheel, so scrolling leaves the pointer alone.
-        if vertical != 0 || horizontal != 0 {
+        while wheel != 0 || pan != 0 {
+            let [up, right] = [wheel, pan].map(|turn| turn.clamp(-DETENT, DETENT));
             self.update(true, |pointer| {
-                (pointer.wheel, pointer.pan) = (vertical, horizontal)
+                (pointer.wheel, pointer.pan) = (up as i8, right as i8);
             });
+            (wheel, pan) = (wheel - up, pan - right);
+        }
+    }
+}
+
+impl<const WITH_MOUSE: bool> Pointer<WITH_MOUSE> {
+    fn hold(&mut self, buttons: u8) {
+        self.buttons = self.buttons & !BUTTONS | buttons & BUTTONS;
+    }
+
+    /// What a turn of the wheel on `axis` reports, in the units the guest set.
+    fn turn(&mut self, axis: usize, turn: i16) -> i16 {
+        match self.buttons & fine(self.active(), axis) != 0 {
+            true => turn,
+            false => self.turned[axis].add(turn),
         }
     }
 }
@@ -491,7 +574,7 @@ impl TabletMouse {
             self.update(false, |pointer| {
                 pointer.relative = true;
                 (pointer.dx, pointer.dy) = (x as i16, y as i16);
-                pointer.buttons = buttons & 0b111;
+                pointer.hold(buttons);
             });
             (dx, dy) = (dx - x, dy - y);
             if dx == 0 && dy == 0 {
@@ -510,7 +593,7 @@ mod tests {
         let tablet = TabletMouse::default();
         tablet.pointer(10, 20, 1);
         tablet.motion(0x7fff + 3, -2, 1);
-        tablet.scroll(1, 0);
+        tablet.scroll(DETENT, 0);
         tablet.pointer(11, 20, 0);
         let reports: Vec<_> = tablet.state.lock().unwrap().queue.iter().cloned().collect();
         let absolute = |buttons| (ABSOLUTE, vec![buttons, 10, 0, 20, 0, 0, 0]);
@@ -538,6 +621,56 @@ mod tests {
         assert_eq!(report[..7], [1, 0xff, 0x7f, 0xfe, 0xff, 0, 0]);
         assert_eq!(tablet.transfer(IN | 1, &mut report), Reply::Done(7));
         assert_eq!(report[..3], [1, 10, 0]);
+    }
+
+    #[test]
+    fn wheels_report_parts_of_a_detent_once_the_guest_asks() {
+        let tablet = TabletMouse::default();
+        tablet.state.lock().unwrap().standard.configuration = 1;
+        let request = |request_type, request| Setup {
+            request_type,
+            request,
+            value: FEATURE << 8,
+            index: ABSOLUTE as u16,
+            length: 1,
+        };
+        let wheels = || {
+            let mut reports = Vec::new();
+            let mut report = [0; 8];
+            while tablet.transfer(IN | 1, &mut report) == Reply::Done(7) {
+                reports.push((report[0], report[5] as i8, report[6] as i8));
+            }
+            reports
+        };
+        tablet.pointer(0, 0, 1);
+        tablet.scroll(100, 0);
+        assert_eq!(wheels(), [(1, 0, 0)]);
+        tablet.scroll(20, -DETENT);
+        assert_eq!(wheels(), [(1, 1, -1)]);
+
+        // The wheel alone, so the pan still counts detents.
+        assert_eq!(
+            tablet.control(&request(0x21, SET_REPORT), &mut [0b0001]),
+            Reply::Done(1)
+        );
+        tablet.scroll(-7, 130);
+        tablet.scroll(-290, 0);
+        assert_eq!(
+            wheels(),
+            [(1, -7, 1), (1, -120, 0), (1, -120, 0), (1, -50, 0)]
+        );
+
+        // The guest's choice outlives a save, and a reset takes it back.
+        let restored = TabletMouse::default();
+        restored.restore(tablet.save()).unwrap();
+        let feature = |tablet: &TabletMouse| {
+            let mut value = [0xff];
+            tablet.control(&request(0xa1, GET_REPORT), &mut value);
+            value[0]
+        };
+        assert_eq!(feature(&restored), 0b0001);
+        restored.reset();
+        assert_eq!(feature(&restored), 0);
     }
 
     #[test]

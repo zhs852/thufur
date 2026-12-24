@@ -18,6 +18,9 @@ use winit::{
     window::{Cursor, CustomCursor, Window, WindowId},
 };
 
+/// A touchpad's pixels for one detent.
+const PIXELS: f64 = 32.0;
+
 struct GuestPointer {
     rgba: Vec<u8>,
     width: u16,
@@ -65,7 +68,6 @@ pub fn run(
         picture: None,
         at: (0, 0),
         buttons: 0,
-        wheel: (0.0, 0.0),
     };
     let result = events.0.run_app(&mut app);
     PROXY.lock().unwrap().take();
@@ -124,8 +126,6 @@ struct App {
     /// The pointer's last position over the picture.
     at: (u16, u16),
     buttons: u8,
-    /// Pixel scrolling not yet sent as detents.
-    wheel: (f64, f64),
 }
 
 impl App {
@@ -302,18 +302,10 @@ impl ApplicationHandler<Message> for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (f64::from(x), f64::from(y)),
-                    // Ten pixels of a touchpad's a detent.
-                    MouseScrollDelta::PixelDelta(at) => (at.x / 10.0, at.y / 10.0),
+                    MouseScrollDelta::PixelDelta(at) => (at.x / PIXELS, at.y / PIXELS),
                 };
-                let (mut sx, mut sy) = self.wheel;
-                sx += x;
-                sy += y;
-                let vertical = sy.trunc().clamp(-127.0, 127.0) as i8;
-                let horizontal = sx.trunc().clamp(-127.0, 127.0) as i8;
-                self.wheel = (sx - f64::from(horizontal), sy - f64::from(vertical));
-                if vertical != 0 || horizontal != 0 {
-                    self.input.scroll(vertical, horizontal);
-                }
+                // winit counts a scroll to the left as positive.
+                self.input.scroll(y, -x);
             }
             _ => {}
         }

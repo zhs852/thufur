@@ -22,8 +22,6 @@ use windows_reactor::{InputModifiers, KeyEventInfo, LocalSender, PointerEventInf
 /// bar, and how far below it the bar hides again.
 const REVEAL: f64 = 2.0;
 const CONCEAL: f64 = 96.0;
-/// What Windows counts for a notch of the wheel.
-const NOTCH: i32 = 120;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Out {
@@ -38,10 +36,8 @@ pub struct Input {
     sender: LocalSender<Message>,
     window: Cell<usize>,
     position: Cell<(u16, u16)>,
-    /// Left 1, middle 2 and right 4, as the manager numbers them, then the
-    /// wheel's up 8, down 16, left 32 and right 64.
+    /// Left 1, middle 2 and right 4, as the manager numbers them.
     buttons: Cell<u8>,
-    wheel: Cell<(i32, i32)>,
     active: Cell<bool>,
     /// Whether the machine has a session, which hears of the console anew
     /// each time it starts.
@@ -79,7 +75,6 @@ impl Input {
             window: Cell::default(),
             position: Cell::default(),
             buttons: Cell::default(),
-            wheel: Cell::default(),
             active: Cell::default(),
             running: Cell::default(),
             inside: Cell::default(),
@@ -366,21 +361,17 @@ impl Input {
         }
     }
 
-    /// Turns the wheel, in Windows' parts of a notch.
-    pub fn turn(&self, up: i32, right: i32) {
-        if self.looks_on() {
+    /// Turns the wheel, in Windows' parts of a notch, which are the guest's.
+    pub fn turn(&self, up: i16, right: i16) {
+        if self.looks_on() || (up, right) == (0, 0) {
             return;
         }
-        let (up, right) = (self.wheel.get().0 + up, self.wheel.get().1 + right);
-        self.wheel.set((up % NOTCH, right % NOTCH));
-        let held = self.buttons.get();
-        for (turned, forward, back) in [(up, 8, 16), (right, 64, 32)] {
-            let wheel = if turned > 0 { forward } else { back };
-            for _ in 0..(turned / NOTCH).abs() {
-                self.point(held | wheel, (0, 0));
-                self.point(held, (0, 0));
-            }
-        }
+        self.point(self.buttons.get(), (0, 0));
+        super::send(Request::Wheel {
+            id: self.id,
+            vertical: up,
+            horizontal: right,
+        });
     }
 
     /// Starts or ends the hold as things now stand. It changes only with no

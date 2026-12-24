@@ -22,6 +22,9 @@ use std::{
 /// released one it still serves beside it.
 pub const VERSION: u32 = 1;
 
+/// A wheel detent in [`Request::Wheel`]'s units, as HID and Windows count it.
+pub const DETENT: i16 = 120;
+
 /// The largest message either side accepts.
 pub const MAX_MESSAGE: usize = 1 << 20;
 
@@ -554,6 +557,12 @@ pub enum Request {
     /// or lets that follow how short of memory the host is again, as it
     /// does from the start.
     Reclaim(Option<u64>),
+    /// The wheel's turn in parts of a [`DETENT`], positive away from the user
+    /// and to the right.
+    Wheel {
+        vertical: i16,
+        horizontal: i16,
+    },
 }
 
 /// The viewport a fresh machine's first head starts with, in pixels, where

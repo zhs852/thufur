@@ -242,6 +242,12 @@ pub enum Request {
         #[serde(default)]
         relative: bool,
     },
+    /// The wheel's turn, as the VMM's request has it.
+    Wheel {
+        id: Uuid,
+        vertical: i16,
+        horizontal: i16,
+    },
     Release {
         id: Uuid,
     },

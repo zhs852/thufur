@@ -516,8 +516,8 @@ impl Seamless {
             | WM_MBUTTONDOWN | WM_MBUTTONUP => {
                 self.point(window, wparam, (low, high));
             }
-            WM_MOUSEWHEEL => self.input.turn(i32::from((wparam >> 16) as i16), 0),
-            WM_MOUSEHWHEEL => self.input.turn(0, i32::from((wparam >> 16) as i16)),
+            WM_MOUSEWHEEL => self.input.turn((wparam >> 16) as i16, 0),
+            WM_MOUSEHWHEEL => self.input.turn(0, (wparam >> 16) as i16),
             WM_INPUT => {
                 if let Some(motion) = pointer::motion(lparam) {
                     self.input.mouse(Motion {

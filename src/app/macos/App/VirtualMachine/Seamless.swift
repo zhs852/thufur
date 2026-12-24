@@ -24,6 +24,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   private var pointerMonitors: [Any] = []
   private var buttons: UInt8 = 0
   private var keys = GuestKeys()
+  private var wheel = GuestWheel()
   private var cursor = NSCursor.arrow
   private var focused = false
   /// Set while the app moves a window, so the move is not sent back.
@@ -875,7 +876,8 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     guard let (x, y) = position(window.convertPoint(toScreen: event.locationInWindow)) else {
       return
     }
-    model?.scroll(event, id: id, x: x, y: y, buttons: buttons, relative: holder != nil)
+    model?.scroll(
+      wheel.turn(event), id: id, x: x, y: y, buttons: buttons, relative: holder != nil)
   }
 
   func key(_ code: UInt16, down: Bool) {

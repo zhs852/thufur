@@ -14,5 +14,9 @@ pub enum Event {
         buttons: u8,
         relative: bool,
     },
+    Wheel {
+        vertical: i16,
+        horizontal: i16,
+    },
     Release,
 }

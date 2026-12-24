@@ -828,7 +828,7 @@ impl SessionHandle {
             Event::Key { usage, .. } if !input::KEYBOARD_USAGES.contains(usage) => {
                 return Err("This key is unsupported.".into());
             }
-            Event::Pointer { buttons, .. } if buttons & !0x7f != 0 => {
+            Event::Pointer { buttons, .. } if buttons & !7 != 0 => {
                 Err("Unsupported pointer button mask.".into())
             }
             _ => self.commands.send(Action::Input(event)),
