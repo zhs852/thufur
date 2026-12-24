@@ -90,7 +90,10 @@ impl Lower<'_> {
                     (self.block.binary(Binary::Add, base, offset), None)
                 } else {
                     let mode = i.field(10, 2);
-                    if mode == 2 || (mode != 0 && !vector && i.rn() == i.rd() && i.rn() != 31) {
+                    // Windows 10's NTFS writes back to the register it stores,
+                    // which the architecture leaves open. The old value goes out.
+                    let loaded = !vector && op != 0 && i.rn() == i.rd() && i.rn() != 31;
+                    if mode == 2 || (mode != 0 && loaded) {
                         return None;
                     }
                     let adjusted = self.imm(Binary::Add, base, i.signed(12, 9));
@@ -278,7 +281,7 @@ impl Lower<'_> {
         if scale == 3
             || (!vector && scale == 1 && (!load || mode == 0))
             || (load && rt == rt2)
-            || (!vector && update && rn != 31 && (rn == rt || rn == rt2))
+            || (!vector && load && update && rn != 31 && (rn == rt || rn == rt2))
         {
             return None;
         }
@@ -327,7 +330,7 @@ impl State {
     /// LDTR and STTR use EL0 permissions even when the fault is taken
     /// from EL1. A cross-page store checks both mappings before writing.
     pub(super) fn unprivileged(&mut self, memory: &Memory, i: Insn) -> Result<(), (u64, u64)> {
-        let base = self.x.get(i.rn() as usize).copied().unwrap_or(self.sp);
+        let base = self.base(i.rn());
         let address = base.wrapping_add(i.signed(12, 9));
         let len = 1 << i.field(30, 2);
         let op = i.field(22, 2);

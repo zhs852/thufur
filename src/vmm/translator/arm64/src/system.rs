@@ -303,7 +303,7 @@ impl Arm64 {
                 || (i.bit(30) && i.casp()) =>
             {
                 if let Err(fault) = state.exclusive_pair(memory, i) {
-                    let address = state.x.get(i.rn() as usize).copied().unwrap_or(state.sp);
+                    let address = state.base(i.rn());
                     state.fault(fault, address);
                     return Ok(false);
                 }
@@ -427,7 +427,11 @@ impl Arm64 {
             0xc681 => r.context,
             0xc684 => r.tpidr,
             0xc708 => r.cntkctl,
-            0xc800 | 0xc801 | 0xc807 => 0, // No data cache hierarchy
+            // One level of 64 KiB, 4-way instruction and data caches. Windows
+            // 10's ReFS stops the system when a processor reports none.
+            0xc800 if r.csselr < 2 => 0x001f_e01a,
+            0xc801 => 0x0100_0003,
+            0xc800 | 0xc807 => 0,
             0xd000 => r.csselr,
             0xd801 => 0xb444_c004, // CTR_EL0, 64-byte lines, coherent I-cache
             0xd807 => {

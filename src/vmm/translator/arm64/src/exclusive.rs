@@ -27,7 +27,9 @@ impl Insn {
         } else if rt2 != 31 {
             return false;
         }
-        status == 31 || (!load && !ordered && ![self.rn(), rt, rt2].contains(&status))
+        // Windows 10 stores with the base as the status register, which the
+        // architecture leaves open. The store uses the base's old value.
+        status == 31 || (!load && !ordered)
     }
 }
 
@@ -135,7 +137,7 @@ impl Lower<'_> {
             let resized = self.block.compare(Condition::Ne, bytes, length);
             let miss = self.block.binary(Binary::Or, different, resized);
             // A failed reservation must not even touch the destination.
-            self.block.check(miss, MISSED | u64::from(rs));
+            self.block.check(miss, MISSED | u64::from(i.0));
             let new = if pair {
                 self.read_words(rt, rt2)
             } else {
@@ -152,8 +154,26 @@ impl Lower<'_> {
 }
 
 impl State {
+    pub(super) fn missed(&mut self, i: Insn) {
+        let address = self.base(i.rn());
+        let bytes = 1 << (i.field(30, 2) + u32::from(i.bit(21)));
+        let offset = address.wrapping_sub(self.exclusive_address);
+        if offset < self.exclusive_bytes && bytes < self.exclusive_bytes {
+            // Processors accept a store to part of what the load reserved, and
+            // Windows' x86 emulation relies on it. Narrow the reservation and
+            // run the store again.
+            self.exclusive_address = address;
+            self.exclusive_bytes = bytes;
+            self.exclusive_value >>= 8 * offset;
+            return;
+        }
+        self.exclusive_bytes = 0;
+        self.write(i.rm(), 1);
+        self.pc = self.pc.wrapping_add(4);
+    }
+
     pub(super) fn exclusive_pair(&mut self, memory: &Memory, i: Insn) -> Result<(), u64> {
-        let address = self.x.get(i.rn() as usize).copied().unwrap_or(self.sp);
+        let address = self.base(i.rn());
         let (rt, rt2) = (i.rd(), i.field(10, 5));
         let casp = i.casp();
         let load = i.bit(22) && !casp;

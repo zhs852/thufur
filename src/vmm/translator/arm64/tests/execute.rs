@@ -399,3 +399,54 @@ fn arithmetic_retires_up_to_a_reserved_encoding() {
         assert_eq!(cpu.state.nzcv(), 0x9000_0000);
     });
 }
+
+#[test]
+fn stores_that_overwrite_their_base_use_its_old_value() {
+    let code = [
+        0xf801_0d29, // str x9, [x9, #16]!
+        0xa9bf_0821, // stp x1, x2, [x1, #-16]!
+        0x885f_fc87, // ldaxr w7, [x4]
+        0x8804_fc82, // stlxr w4, w2, [x4]
+        0xf841_0d29, // reserved: ldr x9, [x9, #16]!
+    ];
+    guest(0x1000, &code, |vm, cpu| {
+        cpu.state.x[1] = 0x2110;
+        cpu.state.x[2] = 7;
+        cpu.state.x[4] = 0x2200;
+        cpu.state.x[9] = 0x2000;
+        let error = vm.run(cpu, &mut ()).unwrap_err();
+        assert!(error.0.contains("0xf8410d29"), "{error}");
+        assert_eq!(
+            [1, 4, 9].map(|register| cpu.state.x[register]),
+            [0x2100, 0, 0x2010]
+        );
+        for (address, expected) in [(0x2010, 0x2000), (0x2100, 0x2110), (0x2108, 7), (0x2200, 7)] {
+            let mut data = [0; 8];
+            assert!(vm.peek(address, &mut data));
+            assert_eq!(u64::from_le_bytes(data), expected);
+        }
+    });
+}
+
+#[test]
+fn an_exclusive_store_may_cover_part_of_the_reservation() {
+    let code = [
+        0xc87f_1881, // ldxp x1, x6, [x4]
+        0x8808_7ca2, // stxr w8, w2, [x5]
+        0xc85f_7c81, // ldxr x1, [x4]
+        0x8809_7ca2, // stxr w9, w2, [x5]
+        0xd440_0000, // hlt #0
+    ];
+    guest(0x1000, &code, |vm, cpu| {
+        put(vm, 0x2000, &[1, 2, 3, 4]);
+        cpu.state.x[2] = 7;
+        cpu.state.x[4] = 0x2000;
+        cpu.state.x[5] = 0x200c;
+        assert_eq!(vm.run(cpu, &mut ()).unwrap(), HLT);
+        assert_eq!(cpu.state.x[8..10], [0, 1]);
+        let mut data = [0; 16];
+        assert!(vm.peek(0x2000, &mut data));
+        let expected = 1 | 2 << 32 | 3 << 64 | 7 << 96;
+        assert_eq!(u128::from_le_bytes(data), expected);
+    });
+}

@@ -63,6 +63,10 @@ pub struct State {
 }
 
 impl State {
+    fn base(&self, register: u32) -> u64 {
+        self.x.get(register as usize).copied().unwrap_or(self.sp)
+    }
+
     pub fn cpu(&self) -> u32 {
         self.cpu
     }
@@ -354,9 +358,7 @@ impl Frontend for Arm64 {
         } else if fault == debug::HIT {
             state.enter(0, state.pc);
         } else if fault & exclusive::MISSED != 0 {
-            state.exclusive_bytes = 0;
-            state.write(fault as u32, 1);
-            state.pc = state.pc.wrapping_add(4);
+            state.missed(Insn(fault as u32));
         } else {
             state.fault(fault, address);
         }

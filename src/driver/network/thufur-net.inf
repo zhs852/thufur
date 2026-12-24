@@ -11,9 +11,9 @@ PnpLockdown=1
 ExcludeFromSelect=*
 
 [Manufacturer]
-%Provider%=Models,NTarm64.10.0...22000
+%Provider%=Models,NTarm64.10.0...19041
 
-[Models.NTarm64.10.0...22000]
+[Models.NTarm64.10.0...19041]
 %Device%=Install,PCI\VEN_15AD&DEV_07B0
 
 [SourceDisksNames]

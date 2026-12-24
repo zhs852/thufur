@@ -12,9 +12,9 @@ PnpLockdown=1
 ExcludeFromSelect=*
 
 [Manufacturer]
-%Provider%=Models,NTarm64.10.0...22000,NTamd64.10.0...19041
+%Provider%=Models,NTarm64.10.0...19041,NTamd64.10.0...19041
 
-[Models.NTarm64.10.0...22000]
+[Models.NTarm64.10.0...19041]
 %Device%=Install,PCI\VEN_5448&DEV_0406
 %Device%=Install,PCI\VEN_15AD&DEV_0406
 

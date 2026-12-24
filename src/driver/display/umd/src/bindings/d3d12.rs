@@ -69,9 +69,11 @@ unsafe extern "system" fn close_adapter(adapter: D3D12DDI_HADAPTER) -> HRESULT {
 /// DDI 0094, the first whose enhanced barriers runtimes of SDK 614 and later
 /// report to applications, and 0089 for a runtime that predates it. Both share
 /// 0089's tables but for 0094's barrier, which the list table's size tells.
-const DDI_VERSIONS: [u64; 2] = [
+/// 0075 is the newest that Windows 10's own runtime knows.
+const DDI_VERSIONS: [u64; 3] = [
     (12 << 16 | 80) << 32 | 94 << 16,
     (12 << 16 | 80) << 32 | 9 << 16,
+    (12 << 16 | 70) << 32 | 5 << 16,
 ];
 /// DDI 0102 alone, offered only to a runtime that knows it: its device table
 /// is 0089's size with other arguments, so the table cannot tell a
@@ -171,16 +173,19 @@ unsafe extern "system" fn caps(
                 }
                 // The structure grew with the DDI, and the runtime asks for
                 // the size its version reads.
-                if a.DataSize as usize >= size_of::<D3D12DDI_D3D12_OPTIONS_DATA_0089>() {
-                    let w = &mut *a.pData.cast::<D3D12DDI_D3D12_OPTIONS_DATA_0089>();
-                    w.WriteBufferImmediateQueueFlags = 7 as _;
-                    w.EnhancedBarriersSupported = 1;
+                if a.DataSize as usize >= size_of::<D3D12DDI_D3D12_OPTIONS_DATA_0033>() {
+                    let o = &mut *a.pData.cast::<D3D12DDI_D3D12_OPTIONS_DATA_0033>();
+                    o.WriteBufferImmediateQueueFlags = 7 as _;
+                    // View instancing needs SV_ViewID (SM 6.1). Without wave
+                    // operations we expose only SM 5.1.
+                    if waves {
+                        o.ViewInstancingTier =
+                            D3D12DDI_VIEW_INSTANCING_TIER_D3D12DDI_VIEW_INSTANCING_TIER_1;
+                    }
                 }
-                // View instancing needs SV_ViewID (SM 6.1). Without wave
-                // operations we expose only SM 5.1.
-                if waves && a.DataSize as usize >= size_of::<D3D12DDI_D3D12_OPTIONS_DATA_0033>() {
-                    (*a.pData.cast::<D3D12DDI_D3D12_OPTIONS_DATA_0033>()).ViewInstancingTier =
-                        D3D12DDI_VIEW_INSTANCING_TIER_D3D12DDI_VIEW_INSTANCING_TIER_1;
+                if a.DataSize as usize >= size_of::<D3D12DDI_D3D12_OPTIONS_DATA_0089>() {
+                    (*a.pData.cast::<D3D12DDI_D3D12_OPTIONS_DATA_0089>())
+                        .EnhancedBarriersSupported = 1;
                 }
             }
             1078 => {
@@ -276,7 +281,7 @@ unsafe extern "system" fn caps(
                 c.Flags = D3D12DDI_ROW_MAJOR_LAYOUT_FLAGS_D3D12DDI_ROW_MAJOR_LAYOUT_FLAG_FLEXIBLE_DEPTH_PITCH;
             }
             1004 => {
-                let s = &mut *a.pData.cast::<D3D12DDI_SHADER_CAPS_0084>();
+                let s = &mut *a.pData.cast::<D3D12DDI_SHADER_CAPS_0042>();
                 s.TypedUAVLoadAdditionalFormats = adapter.additional_loads().into();
                 // The runtime validates the SIMD width even for SM 5.1,
                 // independently of whether shaders can use wave operations.
@@ -296,18 +301,19 @@ unsafe extern "system" fn caps(
                 // of words.
                 s.WaveOps = 1;
                 s.Int64Ops = 1;
+                // Native 16-bit values live in 32-bit lanes, each f16 result
+                // rounded to f16 and each i16 one truncated where the UMD
+                // lowers DXIL.
+                s.Native16BitOps = 1;
                 // A typed UAV is bound only through a descriptor table, which
                 // the runtime counts as a descriptor heap resource.
-                if sm66 {
+                if sm66 && a.DataSize as usize >= size_of::<D3D12DDI_SHADER_CAPS_0084>() {
+                    let s = &mut *a.pData.cast::<D3D12DDI_SHADER_CAPS_0084>();
                     s.AtomicInt64OnTypedResource =
                         (adapter.features & D3D12_ATOMIC64_TYPED != 0).into();
                     s.AtomicInt64OnGroupShared = 1;
                     s.AtomicInt64OnDescriptorHeapResource = 1;
                 }
-                // Native 16-bit values live in 32-bit lanes, each f16 result
-                // rounded to f16 and each i16 one truncated where the UMD
-                // lowers DXIL.
-                s.Native16BitOps = 1;
             }
             _ => {}
         }
@@ -381,12 +387,19 @@ unsafe extern "system" fn fill_table(
         match kind as u32 {
             0 => {
                 fill_device(&mut *table.cast());
+                if bytes as usize >= size_of::<D3D12DDI_DEVICE_FUNCS_CORE_0088>() {
+                    fill_device_0088(&mut *table.cast());
+                }
                 if vulkan {
                     fill_device_0102(&mut *table.cast());
                 }
             }
             1 => {
                 fill_list(&mut *table.cast());
+                if bytes as usize >= size_of::<D3D12DDI_COMMAND_LIST_FUNCS_3D_0088>() {
+                    (*table.cast::<D3D12DDI_COMMAND_LIST_FUNCS_3D_0088>()).pfnBarrier =
+                        Some(list::enhanced_barrier);
+                }
                 if bytes as usize >= size_of::<D3D12DDI_COMMAND_LIST_FUNCS_3D_0094>() {
                     (*table.cast::<D3D12DDI_COMMAND_LIST_FUNCS_3D_0094>()).pfnBarrier =
                         Some(list::enhanced_barrier_0094);
@@ -470,7 +483,7 @@ pub unsafe extern "system" fn OpenAdapter12(args: *mut D3D12DDIARG_OPENADAPTER) 
     THUFUR_OK
 }
 
-fn fill_device(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0088) {
+fn fill_device(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0075) {
     t.pfnGetImplicitPhysicalAdapterMask = Some(device::adapter_mask);
     t.pfnQueryNodeMap = Some(device::node_map);
     t.pfnCheckFormatSupport = Some(device::format_support);
@@ -504,12 +517,12 @@ fn fill_device(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0088) {
     t.pfnCopyDescriptors = Some(descriptors::copy_descriptors);
     t.pfnCopyDescriptorsSimple = Some(descriptors::copy_descriptors_simple);
     t.pfnCalcPrivateHeapAndResourceSizes = Some(resource::calc_sizes);
-    t.pfnCreateHeapAndResource = Some(resource::create);
+    t.pfnCreateHeapAndResource = Some(resource::create_0075);
     t.pfnDestroyHeapAndResource = Some(resource::destroy);
     t.pfnMapHeap = Some(resource::map);
     t.pfnUnmapHeap = Some(resource::unmap);
     t.pfnCheckResourceVirtualAddress = Some(resource::virtual_address);
-    t.pfnCheckResourceAllocationInfo = Some(resource::allocation_info);
+    t.pfnCheckResourceAllocationInfo = Some(resource::allocation_info_0075);
     t.pfnCheckExistingResourceAllocationInfo = Some(resource::existing_allocation_info);
     t.pfnCheckSubresourceInfo = Some(resource::subresource_info);
     t.pfnGetMipPacking = Some(resource::mip_packing);
@@ -555,6 +568,12 @@ fn fill_device(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0088) {
     t.pfnDestroyCommandSignature = Some(pipeline::destroy_signature);
 }
 
+/// The entries that read the resource description, which DDI 0088 changed.
+fn fill_device_0088(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0088) {
+    t.pfnCreateHeapAndResource = Some(resource::create);
+    t.pfnCheckResourceAllocationInfo = Some(resource::allocation_info);
+}
+
 /// The entries whose arguments DDI 0095 to 0102 changed.
 fn fill_device_0102(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0102) {
     t.pfnCalcPrivateDepthStencilStateSize = Some(pipeline::depth_size_0095);
@@ -568,7 +587,7 @@ fn fill_device_0102(t: &mut D3D12DDI_DEVICE_FUNCS_CORE_0102) {
     t.pfnCreateRootSignature = Some(pipeline::create_root_0100);
 }
 
-fn fill_list(t: &mut D3D12DDI_COMMAND_LIST_FUNCS_3D_0088) {
+fn fill_list(t: &mut D3D12DDI_COMMAND_LIST_FUNCS_3D_0074) {
     t.pfnCloseCommandList = Some(list::close);
     t.pfnResetCommandList = Some(list::reset);
     t.pfnDrawInstanced = Some(list::draw_instanced);
@@ -614,7 +633,6 @@ fn fill_list(t: &mut D3D12DDI_COMMAND_LIST_FUNCS_3D_0088) {
     t.pfnResolveQueryData = Some(list::resolve_query);
     t.pfnCopyTiles = Some(list::copy_tiles);
     t.pfnSOSetTargets = Some(list::set_stream_targets);
-    t.pfnBarrier = Some(list::enhanced_barrier);
     t.pfnClearRootArguments = Some(list::clear_root_arguments);
     t.pfnSetMarker = Some(list::set_marker);
     t.pfnPresent = Some(list::present);

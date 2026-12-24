@@ -105,6 +105,39 @@ fn placement(d: &Device, args: &D3D12DDIARG_CREATERESOURCE_0088) -> Result<Place
     })
 }
 
+/// DDI 0075's description as 0088's. Nothing reads the initial state.
+fn widen(args: &D3D12DDIARG_CREATERESOURCE_0075) -> D3D12DDIARG_CREATERESOURCE_0088 {
+    D3D12DDIARG_CREATERESOURCE_0088 {
+        ReuseBufferGPUVA: args.ReuseBufferGPUVA,
+        ResourceType: args.ResourceType,
+        Width: args.Width,
+        Height: args.Height,
+        DepthOrArraySize: args.DepthOrArraySize,
+        MipLevels: args.MipLevels,
+        Format: args.Format,
+        SampleDesc: args.SampleDesc,
+        Layout: args.Layout,
+        Flags: args.Flags,
+        InitialBarrierLayout: D3D12DDI_BARRIER_LAYOUT_D3D12DDI_BARRIER_LAYOUT_UNDEFINED,
+        pRowMajorLayout: args.pRowMajorLayout,
+        SamplerFeedbackMipRegion: args.SamplerFeedbackMipRegion,
+        NumCastableFormats: 0,
+        pCastableFormats: core::ptr::null(),
+    }
+}
+
+pub(super) unsafe extern "system" fn allocation_info_0075(
+    device: D3D12DDI_HDEVICE,
+    args: *const D3D12DDIARG_CREATERESOURCE_0075,
+    flags: D3D12DDI_RESOURCE_OPTIMIZATION_FLAGS,
+    alignment: u32,
+    nodes: u32,
+    info: *mut D3D12DDI_RESOURCE_ALLOCATION_INFO_0022,
+) {
+    // SAFETY: The runtime's arguments, as for the newer form.
+    unsafe { allocation_info(device, &widen(&*args), flags, alignment, nodes, info) }
+}
+
 pub(super) unsafe extern "system" fn allocation_info(
     hdevice: D3D12DDI_HDEVICE,
     args: *const D3D12DDIARG_CREATERESOURCE_0088,
@@ -161,10 +194,11 @@ pub(super) unsafe extern "system" fn subresource_info(
     unsafe { *info = core::mem::zeroed() };
 }
 
+/// Serves every DDI: the description, which DDI 0088 changed, is not read.
 pub(super) extern "system" fn calc_sizes(
     _device: D3D12DDI_HDEVICE,
     _heap: *const D3D12DDIARG_CREATEHEAP_0001,
-    _resource: *const D3D12DDIARG_CREATERESOURCE_0088,
+    _resource: *const D3D12DDIARG_CREATERESOURCE_0075,
     _session: D3D12DDI_HPROTECTEDRESOURCESESSION_0030,
 ) -> D3D12DDI_HEAP_AND_RESOURCE_SIZES {
     D3D12DDI_HEAP_AND_RESOURCE_SIZES {
@@ -294,6 +328,26 @@ fn place(d: &Device, resource: &mut Resource) -> Result<(), HRESULT> {
         ],
     );
     Ok(())
+}
+
+pub(super) unsafe extern "system" fn create_0075(
+    device: D3D12DDI_HDEVICE,
+    heap_args: *const D3D12DDIARG_CREATEHEAP_0001,
+    heap: D3D12DDI_HHEAP,
+    runtime: D3D12DDI_HRTRESOURCE,
+    resource_args: *const D3D12DDIARG_CREATERESOURCE_0075,
+    clear: *const D3D12DDI_CLEAR_VALUES,
+    session: D3D12DDI_HPROTECTEDRESOURCESESSION_0030,
+    resource: D3D12DDI_HRESOURCE,
+) -> HRESULT {
+    // SAFETY: The runtime's arguments, as for the newer form.
+    unsafe {
+        let wide = resource_args.as_ref().map(widen);
+        let wide = wide.as_ref().map_or(core::ptr::null(), core::ptr::from_ref);
+        create(
+            device, heap_args, heap, runtime, wide, clear, session, resource,
+        )
+    }
 }
 
 pub(super) unsafe extern "system" fn create(
