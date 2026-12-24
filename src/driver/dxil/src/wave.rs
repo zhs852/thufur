@@ -1,5 +1,5 @@
 //! Wave and quad operations, as the device's private wave instruction.
-use crate::lower::{Location, Lower, temp_read, temp_write};
+use crate::lower::{Arguments, Location, Lower, temp_read, temp_write};
 use crate::module::ValueId;
 use crate::tokens::{Operand, op};
 use crate::wide::Pair;
@@ -16,20 +16,15 @@ impl Lower<'_> {
         &mut self,
         number: u32,
         result: Option<ValueId>,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
         let result = result.ok_or(Error::Malformed("wave operation without a result"))?;
-        let arg = |at: usize| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("wave operation argument"))
-        };
         let kind = |at: usize| -> Result<u32> {
-            self.constant_int(arg(at)?)
+            self.constant_int(args.at(at)?)
                 .map(|value| value as u32)
                 .ok_or(Error::Malformed("wave operation kind"))
         };
-        if matches!(number, 115 | 117..=123) && self.is_wide(arg(1)?)? {
+        if matches!(number, 115 | 117..=123) && self.is_wide(args.at(1)?)? {
             return self.wide_wave(number, result, args);
         }
         let operation = match number {
@@ -42,13 +37,13 @@ impl Lower<'_> {
             }
             113 => Operation::AnyTrue,
             114 => Operation::AllTrue,
-            115 if self.is_float(arg(1)?)? => Operation::AllEqualFloat,
+            115 if self.is_float(args.at(1)?)? => Operation::AllEqualFloat,
             115 => Operation::AllEqual,
-            116 => return self.ballot(result, arg(1)?),
+            116 => return self.ballot(result, args.at(1)?),
             117 => Operation::ReadLane,
             118 => Operation::ReadFirst,
             119 => {
-                let float = self.is_float(arg(1)?)?;
+                let float = self.is_float(args.at(1)?)?;
                 let unsigned = kind(3)? == 1;
                 match (kind(2)?, float, unsigned) {
                     (0, true, _) => Operation::SumFloat,
@@ -70,7 +65,7 @@ impl Lower<'_> {
                 2 => Operation::Xor,
                 _ => return Err(Error::Malformed("wave bit operation kind")),
             },
-            121 => match (kind(2)?, self.is_float(arg(1)?)?) {
+            121 => match (kind(2)?, self.is_float(args.at(1)?)?) {
                 (0, true) => Operation::PrefixSumFloat,
                 (0, false) => Operation::PrefixSum,
                 (1, true) => Operation::PrefixProductFloat,
@@ -86,14 +81,14 @@ impl Lower<'_> {
             },
             135 => {
                 // The ballot's set lanes.
-                let ballot = self.ballot_register(arg(1)?)?;
+                let ballot = self.ballot_register(args.at(1)?)?;
                 let dest = self.define(result);
                 self.out
                     .emit(op::COUNTBITS, &[&dest, &Operand::temp_lane(ballot, 0)]);
                 return Ok(());
             }
             136 => Operation::PrefixCount,
-            165 => return self.wave_match(result, arg(1)?),
+            165 => return self.wave_match(result, args.at(1)?),
             166 => return self.multi_prefix(result, args),
             167 => return self.multi_prefix_count(result, args),
             221 => Operation::IsHelper,
@@ -103,9 +98,9 @@ impl Lower<'_> {
         for at in 1..=operation.sources() {
             // A signed reduction reads an i16 as signed.
             sources.push(if matches!(operation, Operation::IMin | Operation::IMax) {
-                self.signed_source(arg(at)?)?
+                self.signed_source(args.at(at)?)?
             } else {
-                self.source(arg(at)?)?
+                self.source(args.at(at)?)?
             });
         }
         let dest = self.define(result);
@@ -154,21 +149,17 @@ impl Lower<'_> {
     /// A wave operation over 64-bit values: word by word where the words
     /// stay apart, otherwise a loop over the active lanes, lowest first,
     /// that folds each lane's value read from it.
-    fn wide_wave(&mut self, number: u32, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let arg = |at: usize| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("wave operation argument"))
-        };
+    fn wide_wave(&mut self, number: u32, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let kinds: Vec<Option<u32>> = (0..4)
             .map(|at| {
-                args.get(at)
-                    .and_then(|&id| self.constant_int(id))
+                args.at(at)
+                    .ok()
+                    .and_then(|id| self.constant_int(id))
                     .map(|value| value as u32)
             })
             .collect();
         let kind = |at: usize| kinds[at].ok_or(Error::Malformed("wave operation kind"));
-        let value = self.wide(arg(1)?)?;
+        let value = self.wide(args.at(1)?)?;
         let words = |this: &mut Self, operation: Operation, extra: &[&Operand]| -> Pair {
             value.clone().map(|word| {
                 let mut sources = vec![&word];
@@ -184,7 +175,7 @@ impl Lower<'_> {
                 return Ok(());
             }
             117 => {
-                let lane = self.source(arg(2)?)?;
+                let lane = self.source(args.at(2)?)?;
                 words(self, Operation::ReadLane, &[&lane])
             }
             118 => words(self, Operation::ReadFirst, &[]),
@@ -198,7 +189,7 @@ impl Lower<'_> {
                 words(self, operation, &[])
             }
             122 => {
-                let lane = self.source(arg(2)?)?;
+                let lane = self.source(args.at(2)?)?;
                 words(self, Operation::QuadReadLane, &[&lane])
             }
             123 => {
@@ -362,19 +353,14 @@ impl Lower<'_> {
 
     /// `WaveMultiPrefixOp`: a prefix over the lower lanes in this lane's
     /// partition, whose first word holds the 32 lanes a wave has.
-    fn multi_prefix(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let arg = |at: usize| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("wave operation argument"))
-        };
+    fn multi_prefix(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let kind = self
-            .constant_int(arg(6)?)
+            .constant_int(args.at(6)?)
             .ok_or(Error::Malformed("wave operation kind"))?;
-        let partition = self.source(arg(2)?)?;
+        let partition = self.source(args.at(2)?)?;
         let lanes = Lanes::BelowIn(partition);
-        if self.is_wide(arg(1)?)? {
-            let value = self.wide(arg(1)?)?;
+        if self.is_wide(args.at(1)?)? {
+            let value = self.wide(args.at(1)?)?;
             let identity = match kind {
                 1 => [u32::MAX; 2],
                 4 => [1, 0],
@@ -398,7 +384,7 @@ impl Lower<'_> {
             self.store_pair(&dest, &[folded[0].clone(), folded[1].clone()]);
             return Ok(());
         }
-        let float = self.is_float(arg(1)?)?;
+        let float = self.is_float(args.at(1)?)?;
         let (opcode, identity) = match (kind, float) {
             (0, true) => (op::ADD, 0),
             (0, false) => (op::IADD, 0),
@@ -409,7 +395,7 @@ impl Lower<'_> {
             (4, false) => (op::IMUL, 1),
             _ => return Err(Error::Malformed("wave prefix kind")),
         };
-        let value = self.source(arg(1)?)?;
+        let value = self.source(args.at(1)?)?;
         let folded = self.fold_active(&[identity], &[value], lanes, |this, acc, other| {
             vec![if opcode == op::IMUL {
                 // `imul` writes the high word first.
@@ -430,14 +416,9 @@ impl Lower<'_> {
 
     /// `WaveMultiPrefixCountBits`: the lower lanes in this lane's partition
     /// where the condition holds.
-    fn multi_prefix_count(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let [condition, partition] = [1, 2].map(|at| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("wave operation argument"))
-        });
-        let condition = self.source(condition?)?;
-        let partition = self.source(partition?)?;
+    fn multi_prefix_count(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let condition = self.source(args.at(1)?)?;
+        let partition = self.source(args.at(2)?)?;
         let ballot = Operand::temp_lane(self.ballot_of(&condition), 0);
         let own = self.wave_lane(Operation::LaneIndex, &[]);
         let bit = self.compute(op::ISHL, &[&Operand::literal(1), &own]);

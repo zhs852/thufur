@@ -1,27 +1,9 @@
 //! `dx.op` calls that compute, or that read and write a stage's interface.
 use crate::entry::{Class, Element};
-use crate::lower::{Location, Lower, temp_read, temp_write};
+use crate::lower::{Arguments, Location, Lower, temp_read, temp_write};
 use crate::module::{Constant, Definition, Type, ValueId};
 use crate::tokens::{Components, Index, Operand, kind, op};
 use crate::{Error, Result};
-
-/// The fewest operands, its number among them, of an operation that indexes
-/// them unchecked.
-fn operands(number: u32) -> usize {
-    match number {
-        71 | 76 => 2,
-        59 | 70 | 72 | 75 => 3,
-        68 | 89 | 139 => 4,
-        54 | 88 => 5,
-        87 => 6,
-        55 | 78 | 79 | 81 => 7,
-        56 | 66 | 67 | 69 | 140 => 9,
-        60 | 73 => 10,
-        61 | 62 | 64 | 65 | 74 => 11,
-        63 => 16,
-        _ => 0,
-    }
-}
 
 impl Lower<'_> {
     /// A call: every one in DXIL is `dx.op`, with its number first.
@@ -43,24 +25,21 @@ impl Lower<'_> {
         if !name.starts_with("dx.op.") {
             return Err(Error::Unsupported("call of a function outside dx.op"));
         }
-        let number = args
-            .first()
-            .and_then(|&id| self.constant_int(id))
+        let args = Arguments::new(args);
+        let number = self
+            .constant_int(args.at(0)?)
             .ok_or(Error::Malformed("dx.op without its number"))?;
         self.operation(number as u32, result, args)
     }
 
-    fn operation(&mut self, number: u32, result: Option<ValueId>, args: &[ValueId]) -> Result<()> {
-        let arg = |at: usize| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("dx.op argument"))
-        };
+    fn operation(
+        &mut self,
+        number: u32,
+        result: Option<ValueId>,
+        args: Arguments<'_>,
+    ) -> Result<()> {
         let out = || result.ok_or(Error::Malformed("dx.op without a result"));
-        if args.len() < operands(number) {
-            return Err(Error::Malformed("dx.op argument"));
-        }
-        if matches!(number, 30..=34 | 37..=40 | 48 | 49) && self.is_wide(arg(1)?)? {
+        if matches!(number, 30..=34 | 37..=40 | 48 | 49) && self.is_wide(args.at(1)?)? {
             return self.wide_operation(number, out()?, args);
         }
         // The ones that map to a single instruction, over scalars.
@@ -101,16 +80,16 @@ impl Lower<'_> {
         };
         let short = self.native16
             && matches!(number, 30 | 33 | 34 | 37 | 38)
-            && matches!(self.ty(arg(1)?)?, Type::Integer(16));
+            && matches!(self.ty(args.at(1)?)?, Type::Integer(16));
         if let Some((opcode, count)) = single {
             let mut sources = Vec::with_capacity(count);
             for at in 1..=count {
                 // Signed minimum, maximum and first set bit read an i16 as
                 // signed.
                 sources.push(if short && matches!(number, 34 | 37 | 38) {
-                    self.signed_source(arg(at)?)?
+                    self.signed_source(args.at(at)?)?
                 } else {
-                    self.source(arg(at)?)?
+                    self.source(args.at(at)?)?
                 });
             }
             let dest = self.define(out()?);
@@ -126,37 +105,37 @@ impl Lower<'_> {
             4 => self.load_input(out()?, args),
             5 | 106 => self.store_output(number == 106, args),
             6 => {
-                let source = self.source(arg(1)?)?.with_modifier(2);
+                let source = self.source(args.at(1)?)?.with_modifier(2);
                 let dest = self.define(out()?);
                 self.out.emit(op::MOV, &[&dest, &source]);
                 Ok(())
             }
             7 => {
-                let source = self.source(arg(1)?)?;
+                let source = self.source(args.at(1)?)?;
                 let dest = self.define(out()?);
                 self.out.control(op::MOV, 1 << 2, &[&dest, &source]);
                 Ok(())
             }
-            8..=11 => self.classify(number, out()?, arg(1)?),
-            12..=14 => self.trigonometry(number, out()?, arg(1)?),
-            41..=45 => self.two_results(number, out()?, arg(1)?, arg(2)?),
-            54..=56 => self.dot(number - 52, out()?, &args[1..]),
+            8..=11 => self.classify(number, out()?, args.at(1)?),
+            12..=14 => self.trigonometry(number, out()?, args.at(1)?),
+            41..=45 => self.two_results(number, out()?, args.at(1)?, args.at(2)?),
+            54..=56 => self.dot(number - 52, out()?, args),
             57 => self.create_handle(out()?, args),
             82 => {
-                let condition = self.source(arg(1)?)?;
+                let condition = self.source(args.at(1)?)?;
                 self.out.control(op::DISCARD, 1 << 7, &[&condition]);
                 Ok(())
             }
             87..=89 => self.evaluate(number, out()?, args),
-            80 => self.barrier(arg(1)?),
+            80 => self.barrier(args.at(1)?),
             110..=123 | 135 | 136 | 165..=167 | 221 => self.wave(number, result, args),
             // A handle's properties restate what the resource's metadata says.
             216 => self.annotate_handle(out()?, args),
             217 => self.handle_from_binding(out()?, args),
             218 => {
-                let index = self.index(arg(1)?, 0)?;
+                let index = self.index(args.at(1)?, 0)?;
                 let sampler = self
-                    .constant_int(arg(2)?)
+                    .constant_int(args.at(2)?)
                     .ok_or(Error::Malformed("heap handle"))?;
                 let location = Location::HeapHandle {
                     index,
@@ -184,7 +163,9 @@ impl Lower<'_> {
                 self.out.emit(op::MOV, &[&dest, &words]);
                 Ok(())
             }
-            163 | 164 => self.packed_dot(number == 163, out()?, arg(1)?, arg(2)?, arg(3)?),
+            163 | 164 => {
+                self.packed_dot(number == 163, out()?, args.at(1)?, args.at(2)?, args.at(3)?)
+            }
             90 => self.alias(
                 out()?,
                 Operand::register(
@@ -199,7 +180,7 @@ impl Lower<'_> {
             ),
             93..=95 => {
                 let lane =
-                    self.constant_int(arg(1)?)
+                    self.constant_int(args.at(1)?)
                         .ok_or(Error::Malformed("thread ID component"))? as u32;
                 let register = match number {
                     93 => kind::THREAD_ID,
@@ -217,7 +198,7 @@ impl Lower<'_> {
             ),
             97..=99 => {
                 let stream = self
-                    .constant_int(arg(1)?)
+                    .constant_int(args.at(1)?)
                     .ok_or(Error::Malformed("stream"))? as u32;
                 let opcode = match number {
                     97 => op::EMIT_STREAM,
@@ -235,7 +216,7 @@ impl Lower<'_> {
             103 | 104 => self.load_patch(number == 103, out()?, args),
             105 => {
                 let lane = self
-                    .constant_int(arg(1)?)
+                    .constant_int(args.at(1)?)
                     .ok_or(Error::Malformed("domain component"))? as u32;
                 self.alias(
                     out()?,
@@ -251,7 +232,7 @@ impl Lower<'_> {
                 Operand::new(kind::PRIMITIVE_ID, Components::One, Vec::new()),
             ),
             124..=129 => {
-                let source = self.source(arg(1)?)?;
+                let source = self.source(args.at(1)?)?;
                 let dest = self.define(out()?);
                 self.out.emit(op::MOV, &[&dest, &source]);
                 Ok(())
@@ -342,10 +323,10 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn dot(&mut self, lanes: u32, result: ValueId, args: &[ValueId]) -> Result<()> {
+    fn dot(&mut self, lanes: u32, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let lanes = lanes as usize;
-        let a = self.vector_of(&args[..lanes])?;
-        let b = self.vector_of(&args[lanes..lanes * 2])?;
+        let a = self.vector_of(args.range(1..1 + lanes)?)?;
+        let b = self.vector_of(args.range(1 + lanes..1 + 2 * lanes)?)?;
         let opcode = match lanes {
             2 => op::DP2,
             3 => op::DP3,
@@ -383,10 +364,9 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn create_handle(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
+    fn create_handle(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let word = |at: usize| {
-            args.get(at)
-                .and_then(|&id| self.constant_int(id))
+            self.constant_int(args.at(at)?)
                 .ok_or(Error::Malformed("handle"))
         };
         let class = match word(1)? {
@@ -397,7 +377,7 @@ impl Lower<'_> {
             _ => return Err(Error::Malformed("handle class")),
         };
         let id = word(2)? as u32;
-        let register = *args.get(3).ok_or(Error::Malformed("handle"))?;
+        let register = args.at(3)?;
         let index = self.index(register, 0)?;
         self.locations.insert(
             result,
@@ -408,8 +388,8 @@ impl Lower<'_> {
 
     /// `createHandleFromBinding`: a resource named by its class, space and
     /// first register, as shader model 6.6 names every bound one.
-    fn handle_from_binding(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let bind = *args.get(1).ok_or(Error::Malformed("handle"))?;
+    fn handle_from_binding(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let bind = args.at(1)?;
         let [lower, _, space, class] = match self.constant(bind) {
             Some(Constant::Null) => [0; 4],
             Some(Constant::Aggregate(fields)) if fields.len() == 4 => {
@@ -438,7 +418,7 @@ impl Lower<'_> {
             .find(|r| r.class == class && r.space == space && r.lower == lower)
             .ok_or(Error::Malformed("binding of no resource"))?
             .id;
-        let register = *args.get(2).ok_or(Error::Malformed("handle"))?;
+        let register = args.at(2)?;
         let index = self.index(register, 0)?;
         self.locations.insert(
             result,
@@ -450,8 +430,8 @@ impl Lower<'_> {
     /// `annotateHandle`: a bound resource's handle as it is, or a heap's
     /// descriptor typed by the properties, as a register of the heap range of
     /// that type. Kinds the device has no view for are refused.
-    fn annotate_handle(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = *args.get(1).ok_or(Error::Malformed("annotation"))?;
+    fn annotate_handle(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = args.at(1)?;
         let (index, sampler) = match self.locations.get(&handle) {
             Some(Location::HeapHandle { index, sampler }) => (index.clone(), *sampler),
             _ => {
@@ -460,7 +440,7 @@ impl Lower<'_> {
                 return Ok(());
             }
         };
-        let properties = *args.get(2).ok_or(Error::Malformed("annotation"))?;
+        let properties = args.at(2)?;
         let [basic, typed] = match self.constant(properties) {
             Some(Constant::Null) => [0; 2],
             Some(Constant::Aggregate(fields)) if fields.len() == 2 => {
@@ -540,9 +520,9 @@ impl Lower<'_> {
     }
 
     /// `unpack_u8u32` and `unpack_s8s32`: a word's four bytes, extended.
-    fn unpack(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
+    fn unpack(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let signed = self
-            .constant_int(*args.get(1).ok_or(Error::Malformed("unpack"))?)
+            .constant_int(args.at(1)?)
             .ok_or(Error::Malformed("unpack mode"))?
             == 1;
         if !matches!(self.ty(result)?, Type::Struct { elements, .. } if elements.len() == 4
@@ -550,7 +530,7 @@ impl Lower<'_> {
         {
             return Err(Error::Unsupported("16-bit types"));
         }
-        let packed = self.source(*args.get(2).ok_or(Error::Malformed("unpack"))?)?;
+        let packed = self.source(args.at(2)?)?;
         let extract = if signed { op::IBFE } else { op::UBFE };
         let fields = (0..4)
             .map(|byte| {
@@ -564,9 +544,9 @@ impl Lower<'_> {
 
     /// `pack_u8`, `pack_clamp_u8` and `pack_clamp_s8`: four values' low
     /// bytes in one word, truncated or clamped first.
-    fn pack(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
+    fn pack(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let mode = self
-            .constant_int(*args.get(1).ok_or(Error::Malformed("pack"))?)
+            .constant_int(args.at(1)?)
             .ok_or(Error::Malformed("pack mode"))?;
         let range = match mode {
             0 => None,
@@ -576,7 +556,7 @@ impl Lower<'_> {
         };
         let mut word = Operand::literal(0);
         for byte in 0..4 {
-            let value = *args.get(2 + byte).ok_or(Error::Malformed("pack"))?;
+            let value = args.at(2 + byte)?;
             if !matches!(self.ty(value)?, Type::Integer(32)) {
                 return Err(Error::Unsupported("16-bit types"));
             }
@@ -653,16 +633,13 @@ impl Lower<'_> {
         self.alias(result, source)
     }
 
-    fn load_input(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let &[_, id, row, column, vertex] = args else {
-            return Err(Error::Malformed("loadInput"));
-        };
-        let element = Self::element(&self.entry.inputs, id, self)?.clone();
-        let (register, lane) = self.place(&element, row, column)?;
+    fn load_input(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let element = Self::element(&self.entry.inputs, args.at(1)?, self)?.clone();
+        let (register, lane) = self.place(&element, args.at(2)?, args.at(3)?)?;
         let select = Components::Select(lane);
         let source = match self.kind {
             2..=4 => {
-                let vertex = self.index(vertex, 0)?;
+                let vertex = self.index(args.at(4)?, 0)?;
                 let file = if self.kind == 2 || self.kind == 3 && !self.in_patch_function {
                     kind::INPUT
                 } else {
@@ -675,22 +652,22 @@ impl Lower<'_> {
         self.read_interface(result, source)
     }
 
-    fn load_patch(&mut self, control_point: bool, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let (id, row, column) = match args {
-            &[_, id, row, column, ..] => (id, row, column),
-            _ => return Err(Error::Malformed("patch load")),
-        };
+    fn load_patch(
+        &mut self,
+        control_point: bool,
+        result: ValueId,
+        args: Arguments<'_>,
+    ) -> Result<()> {
         let elements = if control_point {
             &self.entry.outputs
         } else {
             &self.entry.patch
         };
-        let element = Self::element(elements, id, self)?.clone();
-        let (register, lane) = self.place(&element, row, column)?;
+        let element = Self::element(elements, args.at(1)?, self)?.clone();
+        let (register, lane) = self.place(&element, args.at(2)?, args.at(3)?)?;
         let select = Components::Select(lane);
         let source = if control_point {
-            let vertex = *args.get(4).ok_or(Error::Malformed("patch load"))?;
-            let vertex = self.index(vertex, 0)?;
+            let vertex = self.index(args.at(4)?, 0)?;
             Operand::new(kind::OUTPUT_CONTROL_POINT, select, vec![vertex, register])
         } else {
             Operand::new(kind::PATCH_CONSTANT, select, vec![register])
@@ -698,10 +675,8 @@ impl Lower<'_> {
         self.read_interface(result, source)
     }
 
-    fn store_output(&mut self, patch: bool, args: &[ValueId]) -> Result<()> {
-        let &[_, id, row, column, value] = args else {
-            return Err(Error::Malformed("storeOutput"));
-        };
+    fn store_output(&mut self, patch: bool, args: Arguments<'_>) -> Result<()> {
+        let value = args.at(4)?;
         // An undefined value leaves the register as it is.
         if self.is_undef(value) {
             return Ok(());
@@ -711,9 +686,9 @@ impl Lower<'_> {
         } else {
             &self.entry.outputs
         };
-        let element = Self::element(elements, id, self)?.clone();
+        let element = Self::element(elements, args.at(1)?, self)?.clone();
         let semantic = element.semantic;
-        let (register, lane) = self.place(&element, row, column)?;
+        let (register, lane) = self.place(&element, args.at(2)?, args.at(3)?)?;
         let dest = match semantic {
             14 => Operand::new(kind::OUTPUT_COVERAGE, Components::One, Vec::new()),
             17 => Operand::new(kind::OUTPUT_DEPTH, Components::One, Vec::new()),
@@ -731,13 +706,13 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn evaluate(&mut self, number: u32, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let element = Self::element(&self.entry.inputs, args[1], self)?.clone();
-        let (register, lane) = self.place(&element, args[2], args[3])?;
+    fn evaluate(&mut self, number: u32, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let element = Self::element(&self.entry.inputs, args.at(1)?, self)?.clone();
+        let (register, lane) = self.place(&element, args.at(2)?, args.at(3)?)?;
         let input = Operand::new(kind::INPUT, Components::Select(lane), vec![register]);
         match number {
             87 => {
-                let offset = self.vector_of(&args[4..6])?;
+                let offset = self.vector_of(args.range(4..6)?)?;
                 let dest = self.define(result);
                 self.out.emit(
                     op::EVAL_SNAPPED,
@@ -745,7 +720,7 @@ impl Lower<'_> {
                 );
             }
             88 => {
-                let sample = self.source(args[4])?;
+                let sample = self.source(args.at(4)?)?;
                 let dest = self.define(result);
                 self.out
                     .emit(op::EVAL_SAMPLE_INDEX, &[&dest, &input, &sample]);

@@ -9,7 +9,6 @@ use thufur_driver_protocol::dx12::{
 };
 
 const ENTRY_WORDS: usize = 7;
-/// The words a root block holds for the shader.
 pub(crate) const ROOT_BLOCK_WORDS: u32 = (ROOT_WORDS + VIEW_WORDS) as u32;
 /// The operand kinds of resource ranges.
 const SAMPLER: u32 = 6;

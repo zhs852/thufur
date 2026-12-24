@@ -1,7 +1,7 @@
 //! 64-bit integers, as two lanes, low word first, on the 32-bit instructions
 //! the device already runs: carry and borrow forms, 32-bit high products and
 //! `movc`, with division a 64-step loop.
-use crate::lower::{Location, Lower, Pointer, temp_read, temp_write};
+use crate::lower::{Arguments, Location, Lower, Pointer, temp_read, temp_write};
 use crate::module::{BinaryOp, CastOp, Constant, Type, ValueId};
 use crate::tokens::{Index, Operand, op};
 use crate::{Error, Result};
@@ -464,14 +464,9 @@ impl Lower<'_> {
         &mut self,
         number: u32,
         result: ValueId,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
-        let arg = |at: usize| {
-            args.get(at)
-                .copied()
-                .ok_or(Error::Malformed("dx.op argument"))
-        };
-        let a = self.wide(arg(1)?)?;
+        let a = self.wide(args.at(1)?)?;
         match number {
             30 => {
                 let low = self.compute(op::BFREV, &[&a[1]]);
@@ -512,7 +507,7 @@ impl Lower<'_> {
                 self.out.emit(op::MOVC, &[&dest, &empty, &other, &found]);
             }
             37..=40 => {
-                let b = self.wide(arg(2)?)?;
+                let b = self.wide(args.at(2)?)?;
                 let less = self.below(&a, &b, number <= 38);
                 let take_a = if matches!(number, 37 | 39) {
                     self.compute(op::NOT, &[&less])
@@ -524,7 +519,7 @@ impl Lower<'_> {
                 self.store_pair(&dest, &value);
             }
             48 | 49 => {
-                let (b, c) = (self.wide(arg(2)?)?, self.wide(arg(3)?)?);
+                let (b, c) = (self.wide(args.at(2)?)?, self.wide(args.at(3)?)?);
                 let product = self.multiply_pairs(&a, &b);
                 let value = self.add_pairs(&product, &c);
                 let dest = self.define_wide(result);

@@ -10,6 +10,7 @@ use crate::structure::{Label, Statement, structure};
 use crate::tokens::{Components, Index, Operand, Writer, kind, op};
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use thufur_driver_protocol::dx12::atomic::Operation;
 
 const MAX_POINTER_DEPTH: u32 = 16;
@@ -64,6 +65,27 @@ impl Shared {
         Ok(id)
     }
 }
+
+/// A `dx.op` call's operands, its number first. Reads are only checked ones,
+/// since a module can give any number of them.
+#[derive(Clone, Copy)]
+pub(crate) struct Arguments<'a>(&'a [ValueId]);
+
+impl<'a> Arguments<'a> {
+    pub fn new(values: &'a [ValueId]) -> Self {
+        Self(values)
+    }
+
+    pub fn at(self, at: usize) -> Result<ValueId> {
+        self.0.get(at).copied().ok_or(MISSING)
+    }
+
+    pub fn range(self, range: Range<usize>) -> Result<&'a [ValueId]> {
+        self.0.get(range).ok_or(MISSING)
+    }
+}
+
+const MISSING: Error = Error::Malformed("dx.op argument");
 
 /// A resource a handle names: its range, and its register there.
 #[derive(Clone, Debug, PartialEq)]

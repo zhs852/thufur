@@ -1,5 +1,5 @@
 use crate::entry::{Class, Resource};
-use crate::lower::{Handle, Location, Lower, temp_read};
+use crate::lower::{Arguments, Handle, Location, Lower, temp_read};
 use crate::module::{Type, ValueId};
 use crate::tokens::{Components, Index, Operand, kind, op};
 use crate::wide::Pair;
@@ -57,29 +57,34 @@ impl Lower<'_> {
         &mut self,
         number: u32,
         result: Option<ValueId>,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
         let out = || result.ok_or(Error::Malformed("dx.op without a result"));
         match number {
             59 => self.cbuffer_load(out()?, args),
-            60 => self.sample(out()?, args, Sampling::Plain, args.get(10)),
-            61 => self.sample(out()?, args, Sampling::Bias(args[10]), args.get(11)),
-            62 => self.sample(out()?, args, Sampling::Level(args[10]), None),
+            60 => self.sample(out()?, args, Sampling::Plain, args.at(10).ok()),
+            61 => self.sample(out()?, args, Sampling::Bias(args.at(10)?), args.at(11).ok()),
+            62 => self.sample(out()?, args, Sampling::Level(args.at(10)?), None),
             63 => self.sample(
                 out()?,
                 args,
-                Sampling::Gradients(args[10..16].to_vec()),
-                args.get(16),
+                Sampling::Gradients(args.range(10..16)?.to_vec()),
+                args.at(16).ok(),
             ),
-            64 => self.sample(out()?, args, Sampling::Compare(args[10]), args.get(11)),
-            65 => self.sample(out()?, args, Sampling::CompareLevelZero(args[10]), None),
+            64 => self.sample(
+                out()?,
+                args,
+                Sampling::Compare(args.at(10)?),
+                args.at(11).ok(),
+            ),
+            65 => self.sample(out()?, args, Sampling::CompareLevelZero(args.at(10)?), None),
             66 => self.texture_load(out()?, args),
             67 => self.texture_store(args),
             68 | 139 => self.buffer_load(out()?, args),
             69 | 140 => self.buffer_store(args),
             70 => self.update_counter(out()?, args),
             71 => {
-                let status = self.source(args[1])?;
+                let status = self.source(args.at(1)?)?;
                 let dest = self.define(out()?);
                 self.out
                     .emit(op::CHECK_ACCESS_FULLY_MAPPED, &[&dest, &status]);
@@ -88,14 +93,14 @@ impl Lower<'_> {
             72 => self.dimensions(out()?, args),
             73 | 74 => self.gather(number == 74, out()?, args),
             75 => {
-                let handle = self.handle(args[1])?;
+                let handle = self.handle(args.at(1)?)?;
                 let texture = self.resource_operand(&handle, XYZW);
-                let sample = self.source(args[2])?;
+                let sample = self.source(args.at(2)?)?;
                 self.sample_position(out()?, &texture, &sample)
             }
             76 => {
                 let target = Operand::new(kind::RASTERIZER, XYZW, Vec::new());
-                let sample = self.source(args[1])?;
+                let sample = self.source(args.at(1)?)?;
                 self.sample_position(out()?, &target, &sample)
             }
             77 => {
@@ -131,9 +136,9 @@ impl Lower<'_> {
         )
     }
 
-    fn cbuffer_load(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
-        let row = self.index(args[2], 0)?;
+    fn cbuffer_load(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
+        let row = self.index(args.at(2)?, 0)?;
         let buffer = Operand::new(
             kind::CONSTANT_BUFFER,
             XYZW,
@@ -192,11 +197,11 @@ impl Lower<'_> {
     fn sample(
         &mut self,
         result: ValueId,
-        args: &[ValueId],
+        args: Arguments<'_>,
         sampling: Sampling,
-        clamp: Option<&ValueId>,
+        clamp: Option<ValueId>,
     ) -> Result<()> {
-        let handle = self.handle(args[1])?;
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         // A comparison reads one lane, which its texture operand selects.
         let compares = matches!(
@@ -211,9 +216,9 @@ impl Lower<'_> {
                 XYZW
             },
         );
-        let sampler = self.sampler(args[2], Components::None)?;
-        let coordinates = Operand::temp_vector(self.vector_of(&args[3..7])?);
-        let extensions = describe(&resource, self.offsets(&args[7..10])?);
+        let sampler = self.sampler(args.at(2)?, Components::None)?;
+        let coordinates = Operand::temp_vector(self.vector_of(args.range(3..7)?)?);
+        let extensions = describe(&resource, self.offsets(args.range(7..10)?)?);
         let mut extra = Vec::new();
         let (plain, feedback) = match sampling {
             Sampling::Plain => (op::SAMPLE, op::SAMPLE_CLAMP_FEEDBACK),
@@ -243,7 +248,7 @@ impl Lower<'_> {
         // A clamp of zero, as the runtime's conversion of DXBC writes for
         // none, clamps nothing.
         let clamp = match clamp {
-            Some(&id) if !self.is_undef(id) && !self.is_zero(id) => Some(self.source(id)?),
+            Some(id) if !self.is_undef(id) && !self.is_zero(id) => Some(self.source(id)?),
             _ => None,
         };
         let (dest, status) = self.returned(result);
@@ -261,17 +266,17 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn gather(&mut self, compare: bool, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn gather(&mut self, compare: bool, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let texture = self.resource_operand(&handle, XYZW);
         let channel = self
-            .constant_int(args[9])
+            .constant_int(args.at(9)?)
             .ok_or(Error::Malformed("gather channel"))? as u32;
-        let sampler = self.sampler(args[2], Components::Swizzle(channel * 0x55))?;
-        let coordinates = Operand::temp_vector(self.vector_of(&args[3..7])?);
+        let sampler = self.sampler(args.at(2)?, Components::Swizzle(channel * 0x55))?;
+        let coordinates = Operand::temp_vector(self.vector_of(args.range(3..7)?)?);
         let reference = if compare {
-            Some(self.source(args[10])?)
+            Some(self.source(args.at(10)?)?)
         } else {
             None
         };
@@ -281,13 +286,13 @@ impl Lower<'_> {
                     .constant_int(id)
                     .is_some_and(|value| (-8..8).contains(&value))
         };
-        let immediate = in_range(args[7], self) && in_range(args[8], self);
+        let immediate = in_range(args.at(7)?, self) && in_range(args.at(8)?, self);
         let (words, offset) = if immediate {
-            (self.offsets(&args[7..9])?, None)
+            (self.offsets(args.range(7..9)?)?, None)
         } else {
             (
                 Vec::new(),
-                Some(Operand::temp_vector(self.vector_of(&args[7..9])?)),
+                Some(Operand::temp_vector(self.vector_of(args.range(7..9)?)?)),
             )
         };
         let extensions = describe(&resource, words);
@@ -315,11 +320,11 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn texture_load(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn texture_load(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let texture = self.resource_operand(&handle, XYZW);
-        let (level, coordinates) = (args[2], &args[3..6]);
+        let (level, coordinates) = (args.at(2)?, args.range(3..6)?);
         if handle.class == Class::UnorderedAccess {
             let address = Operand::temp_vector(self.vector_of(coordinates)?);
             let (dest, status) = self.returned(result);
@@ -335,7 +340,7 @@ impl Lower<'_> {
             );
             return Ok(());
         }
-        let extensions = describe(&resource, self.offsets(&args[6..9])?);
+        let extensions = describe(&resource, self.offsets(args.range(6..9)?)?);
         let multisampled = is_multisampled(&resource);
         let address = if multisampled {
             self.vector_of(coordinates)?
@@ -368,12 +373,12 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn texture_store(&mut self, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn texture_store(&mut self, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let uav = self.resource_operand(&handle, Components::Mask(15));
-        let address = Operand::temp_vector(self.vector_of(&args[2..5])?);
-        let value = Operand::temp_vector(self.vector_of(&args[5..9])?);
+        let address = Operand::temp_vector(self.vector_of(args.range(2..5)?)?);
+        let value = Operand::temp_vector(self.vector_of(args.range(5..9)?)?);
         let extensions = describe(&resource, Vec::new());
         self.out.with_extensions(
             op::STORE_UAV_TYPED,
@@ -384,8 +389,8 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn buffer_load(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn buffer_load(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         if let Type::Struct { elements, .. } = self.ty(result)?
             && let Some(&field) = elements.first()
@@ -399,11 +404,11 @@ impl Lower<'_> {
             return self.short_buffer_load(result, &handle, &resource, args, half);
         }
         let buffer = self.resource_operand(&handle, XYZW);
-        let index = self.source(args[2])?;
+        let index = self.source(args.at(2)?)?;
         let extensions = describe(&resource, Vec::new());
         let structured = resource.shape == STRUCTURED_BUFFER;
         let offset = if structured {
-            Some(self.source(args[3])?)
+            Some(self.source(args.at(3)?)?)
         } else {
             None
         };
@@ -431,22 +436,22 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn buffer_store(&mut self, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn buffer_store(&mut self, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
-        if self.is_wide(args[4])? {
+        if self.is_wide(args.at(4)?)? {
             return self.wide_buffer_store(&handle, &resource, args);
         }
         if self.native16
             && matches!(resource.shape, RAW_BUFFER | STRUCTURED_BUFFER)
-            && matches!(self.ty(args[4])?, Type::Half | Type::Integer(16))
+            && matches!(self.ty(args.at(4)?)?, Type::Half | Type::Integer(16))
         {
             return self.short_buffer_store(&handle, &resource, args);
         }
-        let index = self.source(args[2])?;
-        let value = Operand::temp_vector(self.vector_of(&args[4..8])?);
+        let index = self.source(args.at(2)?)?;
+        let value = Operand::temp_vector(self.vector_of(args.range(4..8)?)?);
         let written = self
-            .constant_int(args[8])
+            .constant_int(args.at(8)?)
             .ok_or(Error::Malformed("store mask"))? as u32;
         match resource.shape {
             RAW_BUFFER => {
@@ -455,7 +460,7 @@ impl Lower<'_> {
             }
             STRUCTURED_BUFFER => {
                 let uav = self.resource_operand(&handle, Components::Mask(written));
-                let offset = self.source(args[3])?;
+                let offset = self.source(args.at(3)?)?;
                 self.out
                     .emit(op::STORE_STRUCTURED, &[&uav, &index, &offset, &value]);
             }
@@ -508,20 +513,20 @@ impl Lower<'_> {
     fn short_address(
         &mut self,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
         field: u32,
     ) -> Result<(Operand, Option<Operand>, Operand)> {
         let base = if resource.shape == STRUCTURED_BUFFER {
-            self.source(args[3])?
+            self.source(args.at(3)?)?
         } else {
-            self.source(args[2])?
+            self.source(args.at(2)?)?
         };
         let at = self.compute(op::IADD, &[&base, &Operand::literal(2 * field)]);
         let aligned = self.compute(op::AND, &[&at, &Operand::literal(!3)]);
         let bit = self.compute(op::ISHL, &[&at, &Operand::literal(3)]);
         let shift = self.compute(op::AND, &[&bit, &Operand::literal(16)]);
         Ok(if resource.shape == STRUCTURED_BUFFER {
-            (self.source(args[2])?, Some(aligned), shift)
+            (self.source(args.at(2)?)?, Some(aligned), shift)
         } else {
             (aligned, None, shift)
         })
@@ -534,7 +539,7 @@ impl Lower<'_> {
         result: ValueId,
         handle: &Handle,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
         half: bool,
     ) -> Result<()> {
         let used = self.used.get(&result).copied().unwrap_or(0);
@@ -577,18 +582,18 @@ impl Lower<'_> {
         &mut self,
         handle: &Handle,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
         let written = self
-            .constant_int(args[8])
+            .constant_int(args.at(8)?)
             .ok_or(Error::Malformed("store mask"))? as u32;
-        let half = *self.ty(args[4])? == Type::Half;
+        let half = *self.ty(args.at(4)?)? == Type::Half;
         let uav = self.resource_operand(handle, Components::None);
         for field in 0..4 {
             if written & 1 << field == 0 {
                 continue;
             }
-            let value = self.source(args[4 + field as usize])?;
+            let value = self.source(args.at(4 + field as usize)?)?;
             let bits = if half {
                 self.compute(op::F32_TO_F16, &[&value])
             } else {
@@ -615,13 +620,13 @@ impl Lower<'_> {
     fn wide_address(
         &mut self,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
         half: u32,
     ) -> Result<(Operand, Option<Operand>)> {
-        let mut index = self.source(args[2])?;
+        let mut index = self.source(args.at(2)?)?;
         let mut offset = None;
         if resource.shape == STRUCTURED_BUFFER {
-            offset = Some(self.source(args[3])?);
+            offset = Some(self.source(args.at(3)?)?);
         } else if resource.shape != RAW_BUFFER {
             return Err(Error::Malformed("64-bit values in a typed buffer"));
         }
@@ -642,7 +647,7 @@ impl Lower<'_> {
         result: ValueId,
         handle: &Handle,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
         let used = self.used.get(&result).copied().unwrap_or(0);
         if used & 1 << 4 != 0 {
@@ -679,15 +684,15 @@ impl Lower<'_> {
         &mut self,
         handle: &Handle,
         resource: &Resource,
-        args: &[ValueId],
+        args: Arguments<'_>,
     ) -> Result<()> {
         let written = self
-            .constant_int(args[8])
+            .constant_int(args.at(8)?)
             .ok_or(Error::Malformed("store mask"))? as u32;
         let mut words = Vec::with_capacity(8);
         for field in 0..4 {
             if written & 1 << field != 0 {
-                words.extend(self.wide(args[4 + field])?);
+                words.extend(self.wide(args.at(4 + field)?)?);
             } else {
                 words.extend([Operand::literal(0), Operand::literal(0)]);
             }
@@ -710,11 +715,11 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn update_counter(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn update_counter(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let uav = self.resource_operand(&handle, Components::None);
         let increment = self
-            .constant_int(args[2])
+            .constant_int(args.at(2)?)
             .ok_or(Error::Malformed("counter direction"))?;
         let opcode = if increment > 0 {
             op::ALLOC
@@ -726,8 +731,8 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn dimensions(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn dimensions(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let target = self.resource_operand(&handle, XYZW);
         let used = self.used.get(&result).copied().unwrap_or(0);
@@ -741,10 +746,10 @@ impl Lower<'_> {
                 .with_extensions(op::BUFINFO, 0, &extensions, &[&dest, &target]);
             return Ok(());
         }
-        let level = if self.is_undef(args[2]) {
+        let level = if self.is_undef(args.at(2)?) {
             Operand::literal(0)
         } else {
-            self.source(args[2])?
+            self.source(args.at(2)?)?
         };
         // A multisampled texture's last field is how many samples it has.
         let samples = is_multisampled(&resource) && used & 8 != 0;
@@ -782,19 +787,28 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn atomic_address(&mut self, resource: &Resource, args: &[ValueId]) -> Result<Operand> {
+    fn atomic_address(
+        &mut self,
+        resource: &Resource,
+        args: Arguments<'_>,
+        first: usize,
+    ) -> Result<Operand> {
         match resource.shape {
-            RAW_BUFFER | TYPED_BUFFER => self.source(args[0]),
-            STRUCTURED_BUFFER => Ok(Operand::temp_vector(self.vector_of(&args[..2])?)),
-            _ => Ok(Operand::temp_vector(self.vector_of(args)?)),
+            RAW_BUFFER | TYPED_BUFFER => self.source(args.at(first)?),
+            STRUCTURED_BUFFER => Ok(Operand::temp_vector(
+                self.vector_of(args.range(first..first + 2)?)?,
+            )),
+            _ => Ok(Operand::temp_vector(
+                self.vector_of(args.range(first..first + 3)?)?,
+            )),
         }
     }
 
-    fn atomic(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn atomic(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let uav = self.resource_operand(&handle, Components::None);
-        let opcode = match self.constant_int(args[2]) {
+        let opcode = match self.constant_int(args.at(2)?) {
             Some(0) => op::ATOMIC_IADD,
             Some(1) => op::ATOMIC_AND,
             Some(2) => op::ATOMIC_OR,
@@ -806,8 +820,8 @@ impl Lower<'_> {
             Some(8) => op::ATOMIC_EXCHANGE,
             _ => return Err(Error::Malformed("atomic operation")),
         };
-        let address = self.atomic_address(&resource, &args[3..6])?;
-        if self.is_wide(args[6])? {
+        let address = self.atomic_address(&resource, args, 3)?;
+        if self.is_wide(args.at(6)?)? {
             let operation = match opcode {
                 op::ATOMIC_IADD => Operation::Add,
                 op::ATOMIC_AND => Operation::And,
@@ -819,11 +833,11 @@ impl Lower<'_> {
                 op::ATOMIC_UMAX => Operation::UMax,
                 _ => Operation::Exchange,
             };
-            let pair = self.wide_atomic(operation, [&uav, &address], &args[6..7])?;
+            let pair = self.wide_atomic(operation, [&uav, &address], args.range(6..7)?)?;
             self.locations.insert(result, Location::Wide(pair));
             return Ok(());
         }
-        let value = self.source(args[6])?;
+        let value = self.source(args.at(6)?)?;
         let dest = self.define(result);
         self.out.emit(opcode, &[&dest, &uav, &address, &value]);
         Ok(())
@@ -851,18 +865,21 @@ impl Lower<'_> {
         Ok([0, 1].map(|lane| temp_read((register, lane))))
     }
 
-    fn compare_exchange(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle = self.handle(args[1])?;
+    fn compare_exchange(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle = self.handle(args.at(1)?)?;
         let resource = self.resource(&handle)?.clone();
         let uav = self.resource_operand(&handle, Components::None);
-        let address = self.atomic_address(&resource, &args[2..5])?;
-        if self.is_wide(args[6])? {
-            let pair =
-                self.wide_atomic(Operation::CompareExchange, [&uav, &address], &args[5..7])?;
+        let address = self.atomic_address(&resource, args, 2)?;
+        if self.is_wide(args.at(6)?)? {
+            let pair = self.wide_atomic(
+                Operation::CompareExchange,
+                [&uav, &address],
+                args.range(5..7)?,
+            )?;
             self.locations.insert(result, Location::Wide(pair));
             return Ok(());
         }
-        let (compare, value) = (self.source(args[5])?, self.source(args[6])?);
+        let (compare, value) = (self.source(args.at(5)?)?, self.source(args.at(6)?)?);
         let dest = self.define(result);
         self.out.emit(
             op::ATOMIC_COMPARE_EXCHANGE,
@@ -871,13 +888,13 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn calculate_lod(&mut self, result: ValueId, args: &[ValueId]) -> Result<()> {
-        let handle: Handle = self.handle(args[1])?;
+    fn calculate_lod(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
+        let handle: Handle = self.handle(args.at(1)?)?;
         let texture = self.resource_operand(&handle, XYZW);
-        let sampler = self.sampler(args[2], Components::None)?;
-        let coordinates = Operand::temp_vector(self.vector_of(&args[3..6])?);
+        let sampler = self.sampler(args.at(2)?, Components::None)?;
+        let coordinates = Operand::temp_vector(self.vector_of(args.range(3..6)?)?);
         let clamped = self
-            .constant_int(args[6])
+            .constant_int(args.at(6)?)
             .ok_or(Error::Malformed("lod clamp"))?;
         // Clamped in the first lane, and not in the second.
         let dest = self.define(result);
