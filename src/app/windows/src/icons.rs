@@ -1,4 +1,5 @@
 //! Segoe Fluent Icons glyphs, for icons WinUI's symbols lack.
+use thufur_manager::config::Guest;
 use windows_reactor::{Button, ButtonStyle, FontIcon, Key, MenuItem};
 
 pub const COMPUTER: &str = "\u{E977}";
@@ -39,6 +40,13 @@ pub const EDIT: &str = "\u{E70F}";
 pub const DELETE: &str = "\u{E74D}";
 pub const EXPORT: &str = "\u{EDE1}";
 pub const CHEVRON_RIGHT: &str = "\u{E76C}";
+
+pub fn guest(guest: Guest) -> &'static str {
+    match guest {
+        Guest::BlackBerry10 => PHONE,
+        _ => COMPUTER,
+    }
+}
 
 /// The label also names the button for screen readers; callers add it as
 /// the tooltip too.

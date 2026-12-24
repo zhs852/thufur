@@ -109,7 +109,7 @@ impl Console {
             items,
             context.callback(|key: Key| Message::Menu(key.as_str().unwrap_or_default().to_owned())),
         );
-        (view.state.status.active()).then(|| {
+        self.active().then(|| {
             icons::button(icons::MORE, tr("MoreOptions"))
                 .on_click(context.message(Message::Refresh))
                 .menu(menu)
@@ -124,7 +124,7 @@ impl Console {
         let mut end: Vec<(&str, View)> = Vec::new();
         end.extend(agent(view, context).map(|view| ("agent", view)));
         end.extend(self.now_playing().map(|view| ("playing", view)));
-        if let Some(view) = view.filter(|view| view.state.status.active()) {
+        if let Some(view) = view.filter(|_| self.active()) {
             let with_panel = |glyph: &str, label: &str, panel: View| {
                 icons::button(glyph, label)
                     .flyout_with(flyout(panel))

@@ -258,15 +258,6 @@
   <data name="ConsoleMachineGone" xml:space="preserve">
     <value>This virtual machine was deleted or can’t be found.</value>
   </data>
-  <data name="ConsoleOff" xml:space="preserve">
-    <value>The virtual machine “{name}” is turned off. To start it, select Start.</value>
-  </data>
-  <data name="ConsolePaused" xml:space="preserve">
-    <value>The virtual machine “{name}” is paused. To continue, select Resume.</value>
-  </data>
-  <data name="ConsoleSaved" xml:space="preserve">
-    <value>The virtual machine “{name}” is saved. To continue from where it was saved, select Start.</value>
-  </data>
   <data name="ConsoleTitle" xml:space="preserve">
     <value>{name} - {app}</value>
   </data>

@@ -15,6 +15,7 @@ use crate::{
     app::{Pending, Watch, shared},
     dialog::{self, paragraph},
     i18n::{tr, tr_f},
+    icons,
     layout::{self, centered},
     model::{self, Operation},
     screen, sdk, sharing,
@@ -162,13 +163,13 @@ pub struct Console {
 }
 
 impl Console {
+    fn active(&self) -> bool {
+        (self.view.as_ref()).is_some_and(|view| view.state.status.active())
+    }
+
     fn read_state(&mut self) {
         self.view = shared().view(self.id);
-        if !self
-            .view
-            .as_ref()
-            .is_some_and(|view| view.state.status.active())
-        {
+        if !self.active() {
             self.screen.borrow_mut().snapshot = None;
             self.shown = 0;
             self.drives = None;
@@ -181,11 +182,14 @@ impl Console {
 
     fn follow_state(&mut self, context: &ComponentContext<Self>) {
         self.state_pending.taken();
-        if shared().exiting.load(Ordering::Acquire) {
+        let ran = self.active();
+        self.read_state();
+        let stopped = (self.view.as_ref())
+            .is_some_and(|view| view.state.status == Status::Stopped && view.state.error.is_none());
+        if (ran && stopped) || shared().exiting.load(Ordering::Acquire) {
             let _ = context.close_window();
             return;
         }
-        self.read_state();
         self.follow_signal(context);
         let status = self.view.as_ref().map(|view| view.state.status);
         let ready = matches!(status, Some(Status::Running | Status::Paused));
@@ -209,7 +213,7 @@ impl Console {
             }
             _ => self.set_seamless(false, context),
         }
-        if self.full_screen && !self.view.as_ref().is_some_and(|v| v.state.status.active()) {
+        if self.full_screen && !self.active() {
             self.set_full_screen(false);
         }
         let physical = shared().settings.lock().unwrap().physical_resolution();
@@ -378,38 +382,21 @@ impl Console {
             .into()
     }
 
-    fn placeholder(&self, view: Option<&MachineView>, context: &ViewContext<Self>) -> View {
-        let Some(view) = view else {
+    fn placeholder(&self) -> View {
+        let Some(view) = &self.view else {
             return centered(TextBlock::new().text(tr("ConsoleMachineGone")));
         };
-        let name = &view.machine.config.name;
-        let (text, button) = match view.state.status {
-            Status::Saved => (tr_f("ConsoleSaved", &[("name", name)]), tr("CommandStart")),
-            Status::Paused => (
-                tr_f("ConsolePaused", &[("name", name)]),
-                tr("CommandResume"),
-            ),
-            _ => (tr_f("ConsoleOff", &[("name", name)]), tr("CommandStart")),
-        };
-        let starting = Operation::starting(view.state.status);
-        StackPanel::new()
-            .spacing(16.0)
-            .horizontal_alignment(HorizontalAlignment::Center)
-            .vertical_alignment(VerticalAlignment::Center)
-            .children((
-                TextBlock::new()
-                    .text(text)
-                    .text_wrapping(TextWrapping::Wrap)
-                    .text_alignment(TextAlignment::Center)
-                    .max_width(480.0),
-                Button::new()
-                    .content(button)
-                    .style(ButtonStyle::Accent)
-                    .horizontal_alignment(HorizontalAlignment::Center)
-                    .is_enabled(starting.is_some_and(|operation| shared().can(operation, view)))
-                    .on_click(context.message(starting.map_or(Message::Nothing, Message::Perform))),
-            ))
-            .into()
+        let config = &view.machine.config;
+        let name = paragraph(&config.name)
+            .font_size(20.0)
+            .text_alignment(TextAlignment::Center);
+        let guest = StackPanel::new().spacing(12.0).opacity(0.7).children((
+            FontIcon::new()
+                .glyph(icons::guest(config.guest.kind))
+                .font_size(64.0),
+            name,
+        ));
+        centered(guest)
     }
 
     fn dialog(&self, context: &ViewContext<Self>) -> ContentDialog {
@@ -606,13 +593,12 @@ impl Component for Console {
         context.window_visuals(WindowVisuals::new().backdrop(SystemBackdrop::Mica));
         let view = self.view.as_ref();
         let name = view.map_or(tr("AppName"), |view| view.machine.config.name.as_str());
-        let active = view.is_some_and(|view| view.state.status.active());
         let screen: View = if self.seamless.shows() {
             self.launcher.view(context)
-        } else if let Some(view) = view.filter(|_| active) {
+        } else if let Some(view) = view.filter(|_| self.active()) {
             self.picture(view, context)
         } else {
-            self.placeholder(view, context)
+            self.placeholder()
         };
         let commands = Grid::new()
             .columns([GridLength::STAR, GridLength::Auto])

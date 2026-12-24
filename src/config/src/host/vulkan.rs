@@ -1,7 +1,7 @@
 use ash::vk;
 use thufur_platform::vulkan::Instance;
 
-pub(super) const UNAVAILABLE: &str = "No Vulkan 1.3 graphics device is available. To run without a display, set graphics.enabled = false in config.toml.";
+pub(super) const UNAVAILABLE: &str = "No Vulkan 1.3 graphics device is available. To run without a display, turn off the display adapter.";
 
 /// The largest device-local heap of the Vulkan device the render backend
 /// takes, or zero without one.

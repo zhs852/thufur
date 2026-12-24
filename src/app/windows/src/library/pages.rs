@@ -13,7 +13,7 @@ use crate::{
 use std::{path::Path, rc::Rc};
 use thufur_manager::{
     MachineView, UnavailableMachine,
-    config::{Guest, Medium, Protocol},
+    config::{Medium, Protocol},
     session::Status,
 };
 use thufur_platform::plain_path;
@@ -93,7 +93,7 @@ impl Library {
                                 )
                             }));
                             entry
-                                .icon(Icon::font(guest_icon(view)))
+                                .icon(Icon::font(icons::guest(view.machine.config.guest.kind)))
                                 .content(grip(*id, content, context))
                                 .tooltip(model::state(view))
                         }
@@ -321,13 +321,6 @@ fn usb_left(context: &ViewContext<Library>) -> Vec<View> {
         ]
     });
     views.collect()
-}
-
-fn guest_icon(view: &MachineView) -> &'static str {
-    match view.machine.config.guest.kind {
-        Guest::BlackBerry10 => icons::PHONE,
-        _ => COMPUTER,
-    }
 }
 
 pub(super) fn tag(item: &Item) -> String {

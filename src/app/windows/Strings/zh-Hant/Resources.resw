@@ -258,15 +258,6 @@
   <data name="ConsoleMachineGone" xml:space="preserve">
     <value>此虛擬機器已刪除或找不到。</value>
   </data>
-  <data name="ConsoleOff" xml:space="preserve">
-    <value>虛擬機器「{name}」已關閉。若要啟動，請選取 [啟動]。</value>
-  </data>
-  <data name="ConsolePaused" xml:space="preserve">
-    <value>虛擬機器「{name}」已暫停。若要繼續，請選取 [繼續]。</value>
-  </data>
-  <data name="ConsoleSaved" xml:space="preserve">
-    <value>虛擬機器「{name}」已儲存。若要從儲存時繼續，請選取 [啟動]。</value>
-  </data>
   <data name="ConsoleTitle" xml:space="preserve">
     <value>{name} - {app}</value>
   </data>

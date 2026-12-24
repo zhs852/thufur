@@ -258,15 +258,6 @@
   <data name="ConsoleMachineGone" xml:space="preserve">
     <value>この仮想マシンは削除されたか、見つかりません。</value>
   </data>
-  <data name="ConsoleOff" xml:space="preserve">
-    <value>仮想マシン「{name}」は停止しています。起動するには [起動] を選択してください。</value>
-  </data>
-  <data name="ConsolePaused" xml:space="preserve">
-    <value>仮想マシン「{name}」は一時停止しています。続行するには [再開] を選択してください。</value>
-  </data>
-  <data name="ConsoleSaved" xml:space="preserve">
-    <value>仮想マシン「{name}」は保存されています。保存時から続行するには [起動] を選択してください。</value>
-  </data>
   <data name="ConsoleTitle" xml:space="preserve">
     <value>{name} - {app}</value>
   </data>
