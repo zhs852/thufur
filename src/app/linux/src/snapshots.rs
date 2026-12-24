@@ -103,13 +103,7 @@ impl Snapshots {
 
     fn connect(self: &Rc<Self>) {
         let group = gio::SimpleActionGroup::new();
-        let actions: [(&gio::SimpleAction, fn(&Rc<Self>, Uuid)); 4] = [
-            (&self.create, |this, _| this.ask_name(None)),
-            (&self.restore, Self::confirm_restore),
-            (&self.rename, |this, snapshot| this.ask_name(Some(snapshot))),
-            (&self.delete, Self::confirm_delete),
-        ];
-        for (action, run) in actions {
+        let bind = |action: &gio::SimpleAction, run: fn(&Rc<Self>, Uuid)| {
             let this = Rc::downgrade(self);
             action.connect_activate(move |_, target| {
                 let snapshot = target
@@ -120,7 +114,11 @@ impl Snapshots {
                 }
             });
             group.add_action(action);
-        }
+        };
+        bind(&self.create, |this, _| this.ask_name(None));
+        bind(&self.restore, Self::confirm_restore);
+        bind(&self.rename, |this, snapshot| this.ask_name(Some(snapshot)));
+        bind(&self.delete, Self::confirm_delete);
         self.dialog.insert_action_group("snapshots", Some(&group));
         // The dialog keeps its state while it shows.
         let this = RefCell::new(Some(Rc::clone(self)));
