@@ -16,11 +16,11 @@ use super::{COUNTERS, Numeric, SRVS, STORAGE, STORAGE_BOUND, STORAGE_PRESENT, TY
 use crate::bytecode::{
     CONSTANT_STORAGE_BASE, Error, Instruction, Opcode, Operand as Register, SHARED, STORAGE as KIND,
 };
-use crate::dx::root::{RangeKind, buffer_range, resource_range};
+use crate::dx::root::{ROOT_BLOCK_WORDS, RangeKind, buffer_range, resource_range};
 use crate::spirv::{Emitter, failure};
 use rspirv::dr::Operand;
 use rspirv::spirv::{self, Decoration, Scope, StorageClass, Word};
-use thufur_driver_protocol::dx12::{ROOT_WORDS, VIEW_WORDS, descriptor};
+use thufur_driver_protocol::dx12::descriptor;
 
 /// Where a buffer access lands: the words' variable, its storage class,
 /// how many words it has, the bytes of one structure (zero for raw) and
@@ -298,8 +298,7 @@ impl Emitter<'_> {
             }
             Some(Source::Constants { word }) => {
                 let address = self.root_constants(word)?;
-                let words = (ROOT_WORDS + VIEW_WORDS) as u32;
-                let words = self.uint(words.saturating_sub(word));
+                let words = self.uint(ROOT_BLOCK_WORDS - word);
                 (address, words, self.boolean(true))
             }
             Some(Source::Static { .. }) | None => {

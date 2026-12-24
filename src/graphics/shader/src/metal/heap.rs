@@ -5,7 +5,9 @@
 //! every read checks what the descriptor holds, and a mismatch reads as unbound.
 use super::textures::{integer_type, load_only, texture_type};
 use crate::bytecode::*;
-use crate::dx::root::{ELEMENT_BITS, RangeKind, Root, Source, buffer_range, resource_range};
+use crate::dx::root::{
+    ELEMENT_BITS, ROOT_BLOCK_WORDS, RangeKind, Root, Source, buffer_range, resource_range,
+};
 use crate::program::Program;
 use crate::reflection::ROOT_WORDS_OFFSET;
 use std::collections::BTreeSet;
@@ -477,7 +479,7 @@ pub(super) fn memory(p: &Program, root: &Root, text: &mut String) {
         descriptor::UAV_TYPED,
     )
     .unwrap();
-    text.push_str("MetalMemoryView root_view() constant { MetalMemoryView view = {}; view.words = 0x3ffffffcu; view.elements = view.words; view.kind = 1u; return view; }\n");
+    text.push_str("MetalMemoryView root_view(uint words) constant { MetalMemoryView view = {}; view.words = words; view.elements = view.words; view.kind = 1u; return view; }\n");
     let mut views = String::new();
     for (index, (&key, buffer)) in b.buffers.iter().enumerate() {
         let (kind, id) = buffer_range(key);
@@ -512,14 +514,14 @@ pub(super) fn memory(p: &Program, root: &Root, text: &mut String) {
                 format!(
                     "return reinterpret_cast<{qualifier}device uint *>(translate(root_va({word}u)));"
                 ),
-                "return root_view();".to_owned(),
+                "return root_view(0x3ffffffcu);".to_owned(),
             ),
             Some(Source::Constants { word }) => (
                 format!(
                     "return reinterpret_cast<{qualifier}device uint *>(self_) + {}u + {word}u;",
                     ROOT_WORDS_OFFSET / 4
                 ),
-                "return root_view();".to_owned(),
+                format!("return root_view({}u);", ROOT_BLOCK_WORDS - word),
             ),
             Some(Source::Static { .. }) | None => (
                 "return nullptr;".to_owned(),

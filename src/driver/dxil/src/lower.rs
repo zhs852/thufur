@@ -12,6 +12,8 @@ use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 use thufur_driver_protocol::dx12::atomic::Operation;
 
+const MAX_POINTER_DEPTH: u32 = 16;
+
 #[derive(Default)]
 pub(crate) struct Shared {
     /// The immediate buffer, whose rows hold a scalar each.
@@ -569,11 +571,15 @@ impl Lower<'_> {
         if let Some(Location::Pointer(pointer)) = self.locations.get(&id) {
             return Ok(pointer.clone());
         }
-        self.global_pointer(id)
+        self.global_pointer(id, 0)
     }
 
     /// A global, or a constant getelementptr of one.
-    fn global_pointer(&mut self, id: ValueId) -> Result<Pointer> {
+    fn global_pointer(&mut self, id: ValueId, depth: u32) -> Result<Pointer> {
+        // A module can name a constant within itself.
+        if depth > MAX_POINTER_DEPTH {
+            return Err(Error::Malformed("pointer depth"));
+        }
         match &self.value(id)?.definition {
             Definition::Global { space, init, .. } => {
                 let (space, init) = (*space, *init);
@@ -605,7 +611,7 @@ impl Lower<'_> {
             }
             Definition::Constant(Constant::Gep(base, indices)) => {
                 let (base, indices) = (*base, indices.clone());
-                let pointer = self.global_pointer(base)?;
+                let pointer = self.global_pointer(base, depth + 1)?;
                 let ty = self.value(base)?.ty;
                 self.step(pointer, ty, &indices)
             }
@@ -613,7 +619,7 @@ impl Lower<'_> {
             &Definition::Constant(Constant::Cast(
                 CastOp::BitCast | CastOp::AddrSpaceCast,
                 base,
-            )) => self.global_pointer(base),
+            )) => self.global_pointer(base, depth + 1),
             _ => Err(Error::Malformed("not a pointer")),
         }
     }
@@ -641,7 +647,12 @@ impl Lower<'_> {
         };
         match constant {
             Constant::Aggregate(elements) => {
-                for &element in elements {
+                for (index, &element) in elements.iter().enumerate() {
+                    // Types hold only earlier ones, which ends the descent.
+                    let ty = self.module.element(value.ty, Some(index as u64))?;
+                    if self.module.value(element)?.ty != ty {
+                        return Err(Error::Malformed("initializer type"));
+                    }
                     self.flatten(element, out)?;
                 }
                 Ok(())
@@ -733,7 +744,12 @@ impl Lower<'_> {
                 }
             };
             if let Some(constant) = self.constant_int(index) {
-                pointer = advance_by(pointer, constant as u32 * size * unit, None, self)?;
+                pointer = advance_by(
+                    pointer,
+                    (constant as u32).wrapping_mul(size * unit),
+                    None,
+                    self,
+                )?;
             } else {
                 let scaled = self.scaled(index, size * unit)?;
                 pointer = advance_by(pointer, 0, Some(scaled), self)?;
@@ -1492,17 +1508,19 @@ fn advance_by(
 ) -> Result<Pointer> {
     let moved = |index: Index, lower: &mut Lower<'_>| -> Result<Index> {
         Ok(match (index, relative.clone()) {
-            (Index::Immediate(value), None) => Index::Immediate(value + amount),
+            (Index::Immediate(value), None) => Index::Immediate(value.wrapping_add(amount)),
             (Index::Immediate(value), Some(operand)) => {
-                Index::Relative(value + amount, Box::new(operand))
+                Index::Relative(value.wrapping_add(amount), Box::new(operand))
             }
-            (Index::Relative(value, operand), None) => Index::Relative(value + amount, operand),
+            (Index::Relative(value, operand), None) => {
+                Index::Relative(value.wrapping_add(amount), operand)
+            }
             (Index::Relative(value, first), Some(second)) => {
                 let lane = lower.lane();
                 lower
                     .out
                     .emit(op::IADD, &[&temp_write(lane), &first, &second]);
-                Index::Relative(value + amount, Box::new(temp_read(lane)))
+                Index::Relative(value.wrapping_add(amount), Box::new(temp_read(lane)))
             }
         })
     };

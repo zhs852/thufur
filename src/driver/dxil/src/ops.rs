@@ -5,6 +5,24 @@ use crate::module::{Constant, Definition, Type, ValueId};
 use crate::tokens::{Components, Index, Operand, kind, op};
 use crate::{Error, Result};
 
+/// The fewest operands, its number among them, of an operation that indexes
+/// them unchecked.
+fn operands(number: u32) -> usize {
+    match number {
+        71 | 76 => 2,
+        59 | 70 | 72 | 75 => 3,
+        68 | 89 | 139 => 4,
+        54 | 88 => 5,
+        87 => 6,
+        55 | 78 | 79 | 81 => 7,
+        56 | 66 | 67 | 69 | 140 => 9,
+        60 | 73 => 10,
+        61 | 62 | 64 | 65 | 74 => 11,
+        63 => 16,
+        _ => 0,
+    }
+}
+
 impl Lower<'_> {
     /// A call: every one in DXIL is `dx.op`, with its number first.
     pub fn call(
@@ -39,6 +57,9 @@ impl Lower<'_> {
                 .ok_or(Error::Malformed("dx.op argument"))
         };
         let out = || result.ok_or(Error::Malformed("dx.op without a result"));
+        if args.len() < operands(number) {
+            return Err(Error::Malformed("dx.op argument"));
+        }
         if matches!(number, 30..=34 | 37..=40 | 48 | 49) && self.is_wide(arg(1)?)? {
             return self.wide_operation(number, out()?, args);
         }
@@ -602,9 +623,19 @@ impl Lower<'_> {
     fn place(&mut self, element: &Element, row: ValueId, column: ValueId) -> Result<(Index, u32)> {
         let column = self
             .constant_int(column)
+            .and_then(|column| u32::try_from(column).ok())
             .ok_or(Error::Malformed("signature column"))?;
-        let (start, lane) = (element.start_row, element.start_column + column as u32);
-        Ok((self.index(row, start)?, lane))
+        // Without a register there is no first column.
+        let first = if element.start_row == u32::MAX {
+            0
+        } else {
+            element.start_column
+        };
+        let lane = first.saturating_add(column);
+        if lane > 3 {
+            return Err(Error::Malformed("signature column"));
+        }
+        Ok((self.index(row, element.start_row)?, lane))
     }
 
     /// A value read from an interface register: one indexed by a value is

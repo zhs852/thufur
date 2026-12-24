@@ -3,6 +3,8 @@
 use crate::module::{Constant, Definition, Metadata, Module, ValueId};
 use crate::{Error, Result};
 
+const SIGNATURE_REGISTERS: u32 = 32;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Element {
     pub id: u32,
@@ -158,6 +160,12 @@ impl Reader<'_> {
                     stream = self.int32(value)?;
                 }
             }
+            let (rows, start_row, start_column) = (word(6)?, word(8)?, word(9)?);
+            let placed = start_row != u32::MAX;
+            if placed && (start_row.saturating_add(rows) > SIGNATURE_REGISTERS || start_column > 3)
+            {
+                return Err(Error::Malformed("signature element"));
+            }
             out.push(Element {
                 id: word(0)?,
                 semantic: word(3)?,
@@ -165,10 +173,10 @@ impl Reader<'_> {
                 short_signed: word(2)? == 2,
                 interpolation: word(5)?,
                 index,
-                rows: word(6)?,
+                rows,
                 columns: word(7)?,
-                start_row: word(8)?,
-                start_column: word(9)?,
+                start_row,
+                start_column,
                 stream,
             });
         }
@@ -188,7 +196,9 @@ impl Reader<'_> {
             upper: if count == u32::MAX {
                 u32::MAX
             } else {
-                lower + count.max(1) - 1
+                lower
+                    .checked_add(count.max(1) - 1)
+                    .ok_or(Error::Malformed("resource range"))?
             },
             shape: 0,
             size: 0,

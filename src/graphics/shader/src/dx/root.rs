@@ -4,9 +4,13 @@
 use crate::bytecode::{CONSTANT_STORAGE_BASE, DX_SRVS, Error, ErrorKind};
 use std::collections::BTreeMap;
 
-use thufur_driver_protocol::dx12::{ROOT_LAYOUT_MAGIC as ROOT_MAGIC, source};
+use thufur_driver_protocol::dx12::{
+    ROOT_LAYOUT_MAGIC as ROOT_MAGIC, ROOT_WORDS, SAMPLER_TABLE, VIEW_WORDS, source,
+};
 
 const ENTRY_WORDS: usize = 7;
+/// The words a root block holds for the shader.
+pub(crate) const ROOT_BLOCK_WORDS: u32 = (ROOT_WORDS + VIEW_WORDS) as u32;
 /// The operand kinds of resource ranges.
 const SAMPLER: u32 = 6;
 const RESOURCE: u32 = 7;
@@ -122,6 +126,14 @@ impl Root {
             .0
             .iter()
             .map(|e| {
+                let limit = match e[4] {
+                    source::DESCRIPTOR => ROOT_BLOCK_WORDS - 1,
+                    source::STATIC => SAMPLER_TABLE,
+                    _ => ROOT_BLOCK_WORDS,
+                };
+                if e[5] >= limit {
+                    return None;
+                }
                 let source = match e[4] {
                     source::TABLE => Source::Table {
                         word: e[5],
@@ -163,7 +175,7 @@ impl Root {
         Some(match entry.source {
             Source::Table { word, offset } => Source::Table {
                 word,
-                offset: offset + (range.lower - entry.lower),
+                offset: offset.checked_add(range.lower - entry.lower)?,
             },
             source => source,
         })
@@ -389,8 +401,15 @@ impl Rewriter<'_> {
             return Err(domain(at));
         }
         let (id, lower, upper) = (self.next()?, self.next()?, self.next()?);
-        let extras = end - self.at - 1;
-        if id >= 128 && range != RangeKind::Cbv || id >= RANGE_IDS && range == RangeKind::Cbv {
+        // A constant buffer adds its size.
+        let extras = end
+            .checked_sub(self.at + 1)
+            .filter(|&extras| opcode != 89 || extras > 0)
+            .ok_or_else(framing)?;
+        if id >= 128 && range != RangeKind::Cbv
+            || id >= RANGE_IDS && range == RangeKind::Cbv
+            || lower > upper
+        {
             return Err(domain(at));
         }
         let mut tail = Vec::with_capacity(extras);
@@ -641,6 +660,12 @@ mod tests {
         );
         let error = translate(&bytes(&program(None)), 1).err().unwrap();
         assert_eq!(error.kind, ErrorKind::Version);
+        // CB0's declaration without its size, then without its space.
+        for length in [6, 5] {
+            let mut words = program(None);
+            words[2] = words[2] & !(0x7f << 24) | length << 24;
+            assert!(lower_sm51(&words).is_err(), "{length}");
+        }
         let mut words = program(None);
         words.extend(layout());
         let (source, _) = translate(&bytes(&words), 1).unwrap();
@@ -663,5 +688,19 @@ mod tests {
             source[add + mask..].contains("uint4(16777216u,"),
             "{source}"
         );
+    }
+
+    #[test]
+    fn root_sources_stay_inside_the_root_block_and_sampler_table() {
+        for (kind, last) in [
+            (source::TABLE, 67),
+            (source::DESCRIPTOR, 66),
+            (source::CONSTANTS, 67),
+            (source::STATIC, 4095),
+        ] {
+            let decode = |word| Root::decode(&[ROOT_MAGIC, 1, 0, 0, 0, 0, kind, word, 0]);
+            assert!(decode(last).is_some(), "{kind}");
+            assert!(decode(last + 1).is_none(), "{kind}");
+        }
     }
 }

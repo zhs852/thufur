@@ -327,21 +327,26 @@ impl Module {
     /// How many 32-bit scalars a type holds in memory: a 64-bit integer
     /// takes two.
     pub fn scalars(&self, id: TypeId) -> Result<u32> {
-        Ok(match self.ty(id)? {
+        let total = match self.ty(id)? {
             Type::Array { count, element } | Type::Vector { count, element } => {
-                *count as u32 * self.scalars(*element)?
+                count.saturating_mul(self.scalars(*element)?.into())
             }
             Type::Struct { elements, .. } => {
                 let mut total = 0;
                 for &element in elements {
-                    total += self.scalars(element)?;
+                    total += u64::from(self.scalars(element)?);
                 }
                 total
             }
             Type::Integer(64) => 2,
             Type::Double => return Err(Error::Unsupported("double precision")),
             _ => 1,
-        })
+        };
+        // Group shared memory addresses it in bytes.
+        u32::try_from(total)
+            .ok()
+            .filter(|&total| total <= u32::MAX / 4)
+            .ok_or(Error::Malformed("type size"))
     }
 
     pub fn value(&self, id: ValueId) -> Result<&Value> {
@@ -396,6 +401,17 @@ impl Module {
                 },
                 _ => return Err(Error::Unsupported("type")),
             };
+            // HLSL types never point back, so what one holds comes first.
+            let held = match &ty {
+                Type::Array { element, .. } | Type::Vector { element, .. } => {
+                    core::slice::from_ref(element)
+                }
+                Type::Struct { elements, .. } => elements,
+                _ => &[],
+            };
+            if held.iter().any(|&id| id as usize >= self.types.len()) {
+                return malformed("type order");
+            }
             self.types.push(ty);
         }
         Ok(())
@@ -600,7 +616,7 @@ impl Module {
     }
 
     /// The element a getelementptr or extractvalue index reaches.
-    fn element(&self, of: TypeId, index: Option<u64>) -> Result<TypeId> {
+    pub fn element(&self, of: TypeId, index: Option<u64>) -> Result<TypeId> {
         match self.ty(of)? {
             Type::Array { element, .. } | Type::Vector { element, .. } => Ok(*element),
             Type::Struct { elements, .. } => index
@@ -734,7 +750,7 @@ impl Module {
                 let mut incoming = Vec::new();
                 while ops.remaining() >= 2 {
                     let relative = signed_vbr(ops.raw()?);
-                    let value = i64::from(ops.next) - relative;
+                    let value = i64::from(ops.next).wrapping_sub(relative);
                     incoming.push((value as ValueId, ops.raw()? as u32));
                 }
                 result_ty = Some(ty);

@@ -630,7 +630,7 @@ impl Program {
                                 }
                             }
                             PATCH_CONSTANT if stage == Stage::Hull => {}
-                            8 => {
+                            8 if a[0].index() < 8 => {
                                 p.color_mask |= 1 << a[0].index();
                             }
                             9 => {

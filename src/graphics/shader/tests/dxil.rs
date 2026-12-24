@@ -2,8 +2,11 @@
 //! tokens this crate validates and translates.
 use thufur_dxil::container;
 
+#[path = "../../../vmm/protocol/tests/support/random.rs"]
+mod random;
 #[path = "../../../driver/dxil/tests/corpus/shaders.rs"]
 mod shaders;
+use random::XorShift;
 
 /// A root layout with one table per class over space 0, and the heaps
 /// shader model 6.6 indexes, as the driver appends it.
@@ -35,10 +38,8 @@ const ROOT: [u32; 58] = {
     words
 };
 
-#[test]
-fn lowered_dxil_translates() {
-    let mut failures = Vec::new();
-    for (name, bytes) in shaders::CORPUS {
+fn corpus() -> impl Iterator<Item = (&'static str, &'static [u8], u32)> {
+    shaders::CORPUS.iter().map(|&(name, bytes)| {
         let part = container::part(bytes, b"DXIL").unwrap().unwrap();
         // The device numbers stages with vertex first.
         let stage = match container::program(part).unwrap().kind {
@@ -46,16 +47,48 @@ fn lowered_dxil_translates() {
             1 => 0,
             kind => kind,
         };
+        (name, part, stage as u32)
+    })
+}
+
+fn tokens(mut words: Vec<u32>) -> Vec<u8> {
+    words.extend(ROOT);
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+#[test]
+fn lowered_dxil_translates() {
+    let mut failures = Vec::new();
+    for (name, part, stage) in corpus() {
         let translated = thufur_dxil::lower(part)
             .map_err(|e| format!("{e:?}"))
-            .and_then(|mut words| {
-                words.extend(ROOT);
-                let code: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-                thufur_shader::metal::translate(&code, stage).map_err(|e| format!("{e:?}"))
+            .and_then(|words| {
+                thufur_shader::metal::translate(&tokens(words), stage).map_err(|e| format!("{e:?}"))
             });
         if let Err(error) = translated {
             failures.push(format!("{name}: {error}"));
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn damaged_programs_do_not_panic() {
+    let mut random = XorShift(0x9e37_79b9_7f4a_7c15);
+    for (_, part, stage) in corpus() {
+        let code = tokens(thufur_dxil::lower(part).unwrap());
+        for _ in 0..500 {
+            let mut part = part.to_vec();
+            let at = random.next() as usize % part.len();
+            part[at] = random.next() as u8;
+            let _ = thufur_dxil::lower(&part);
+
+            let mut code = code.clone();
+            let at = random.next() as usize % (code.len() / 4) * 4;
+            let word = 1 << (random.next() % 32)
+                ^ u32::from_le_bytes(code[at..at + 4].try_into().unwrap());
+            code[at..at + 4].copy_from_slice(&word.to_le_bytes());
+            let _ = thufur_shader::metal::translate(&code, stage);
+        }
+    }
 }
