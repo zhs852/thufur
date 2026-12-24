@@ -22,7 +22,7 @@ foreach ($suite in Get-ChildItem .\tests\*.exe) {
 }
 ```
 
-Run `firmware.exe` and `pc.exe` with `--ignored` to boot the bundled firmware and exercise restore. With a Vulkan 1.3 device, also run `library.exe` and `native_sessions.exe` with `--ignored`. On ARM64 with WHP enabled, `logged.exe --ignored` checks hardware dirty page tracking.
+Run `firmware.exe` and `pc.exe` with `--ignored` to boot the bundled firmware and exercise restore. The x64 build of `pc.exe` also restores a two-CPU guest on WHP. When running it under Prism or without WHP, add `--skip native_pc_resumes`. With a Vulkan 1.3 device, also run `library.exe` and `native_sessions.exe` with `--ignored`. On ARM64 with WHP enabled, `logged.exe --ignored` checks hardware dirty page tracking.
 
 ## Device suites
 

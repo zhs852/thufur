@@ -139,7 +139,9 @@ impl X86Vm for Translated {
         let frontend = X86 {
             acknowledge: reach().map(|board| Box::new(move || board.acknowledge()) as _),
             backdoor: reach().map(|board| {
-                Box::new(move |registers: &mut _, hz| board.backdoor(registers, Some(hz))) as _
+                Box::new(move |registers: &mut _, hz| {
+                    board.backdoor(registers, Some((hz, thufur_x86::apic::BUS_HZ)))
+                }) as _
             }),
             eoi: reach().map(|board| Box::new(move |vector| board.eoi(vector)) as _),
             ferr: reach().map(|board| Box::new(move || board.ferr()) as _),

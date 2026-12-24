@@ -6,7 +6,6 @@ use crate::{
     exec::{
         ArmBackend, ArmTranslator, Vm,
         arm::{ArmVm, Host},
-        x86::Model,
     },
     host::{
         audio::Microphone,
@@ -14,9 +13,9 @@ use crate::{
         net::{capture::Capture, user},
     },
     machine::{Network, Nic, Pci, arm, flat, pc, smbios::Processor},
+    report::{self, Source},
 };
 use std::{io::Write, sync::Arc};
-use thufur_platform::hypervisor::Obstacle;
 use thufur_vmm_protocol::{self as protocol, Event, Platform};
 
 /// Builds each machine of a session around a log, with the disc the manager
@@ -54,9 +53,11 @@ impl Launch {
     }
 
     /// The backend a launch would use and why it fell back to translation.
-    pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<Obstacle>)> {
+    pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<String>)> {
         let (hypervisor, fallback) = match self.execution(Host::probe(), translate)? {
-            Execution::Arm(host, _) if host.translated => (None, host.fallback),
+            Execution::Arm(host, _) if host.translated => {
+                (None, host.fallback.map(|e| e.to_string()))
+            }
             Execution::Arm(..) => (ArmBackend::HYPERVISOR, None),
             Execution::Pc(backend) => (backend.hypervisor, backend.fallback),
             Execution::Flat(_) => (None, None),
@@ -89,6 +90,9 @@ pub(super) fn build(
             }))
         }
         Execution::Pc(backend) => {
+            if let Some(reason) = &backend.fallback {
+                report::warning(Source::Vmm, format!("{reason}; using the translator"));
+            }
             let configure = pc_configuration(start.machine.clone(), events, front)?;
             Ok(Box::new(move |log, slot| {
                 let mut config = configure(log);
@@ -322,10 +326,7 @@ fn pc_configuration(
             protocol::Chipset::I440fx => pc::Chipset::I440fx,
             protocol::Chipset::Q35 => pc::Chipset::Q35,
         },
-        model: match cpu {
-            protocol::X86Cpu::P6 => Model::P6,
-            protocol::X86Cpu::X86_64 => Model::X86_64,
-        },
+        model: pc::model(cpu),
         cpus: machine.cpus,
         memory: u64::from(machine.memory_mib) << 20,
         firmware: machine.firmware.code.clone(),

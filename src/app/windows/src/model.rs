@@ -198,7 +198,8 @@ pub fn architecture(architecture: Architecture) -> &'static str {
 /// What helps a machine that Windows' hypervisor could run but does not.
 pub fn obstacle(obstacle: Obstacle) -> String {
     match obstacle {
-        Obstacle::Off | Obstacle::Absent | Obstacle::Denied => tr("ObstacleOff").into(),
+        Obstacle::Absent => tr("ObstacleAbsent").into(),
+        Obstacle::Off | Obstacle::Denied => tr("ObstacleOff").into(),
         Obstacle::Incomplete => tr_f("ObstacleIncomplete", &[]),
     }
 }

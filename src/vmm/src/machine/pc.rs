@@ -80,8 +80,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use thufur_platform::hypervisor::Obstacle;
-use thufur_vmm_protocol::Kernel;
+use thufur_vmm_protocol::{Kernel, X86Cpu};
 
 /// The VGA BIOS, beside the BIOS.
 pub const VGA_BIOS: &str = "vgabios-x86.bin";
@@ -334,8 +333,7 @@ impl x86::Board for Wiring {
         self.controllers().irqs.ferr(true);
     }
 
-    fn backdoor(&self, registers: &mut [u64; 8], tsc_hz: Option<u64>) -> bool {
-        let rates = tsc_hz.map(|hz| (hz, thufur_x86::apic::BUS_HZ));
+    fn backdoor(&self, registers: &mut [u64; 8], rates: Option<(u64, u64)>) -> bool {
         let display = self.adapter.get().and_then(Weak::upgrade);
         self.vmport
             .as_ref()
@@ -611,8 +609,15 @@ pub struct Pc<V: X86Vm> {
 
 pub(crate) struct Backend {
     pub hypervisor: Option<&'static str>,
-    pub fallback: Option<Obstacle>,
+    pub fallback: Option<String>,
     pub build: fn(Config) -> Result<Box<dyn Board>>,
+}
+
+pub(crate) fn model(cpu: X86Cpu) -> Model {
+    match cpu {
+        X86Cpu::P6 => Model::P6,
+        X86Cpu::X86_64 => Model::X86_64,
+    }
 }
 
 impl Backend {
@@ -629,26 +634,38 @@ impl Backend {
         translate: bool,
         saved: Option<&super::saved::Image>,
     ) -> Result<Self> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
         let fallback = {
             use crate::exec::X86Accelerator;
-            let debug = matches!(
-                machine.platform,
-                thufur_vmm_protocol::Platform::Pc { gdb: Some(_), .. }
-            );
+            use thufur_platform::hypervisor;
+            let thufur_vmm_protocol::Platform::Pc { cpu, gdb, .. } = &machine.platform else {
+                return Err(Error::Config("the machine is not a PC".into()));
+            };
             let requested = saved.map_or_else(
                 || !translate && machine.guest != thufur_vmm_protocol::Guest::BlackBerry10,
                 |image| !image.translated(),
-            );
-            let fallback = requested
-                .then(thufur_platform::hypervisor::obstacle)
-                .flatten();
-            if requested && fallback.is_none() && (!debug || X86Accelerator::debuggable()) {
+            ) && (gdb.is_none() || X86Accelerator::debuggable());
+            let fallback = if !requested {
+                None
+            } else if !hypervisor::native_process() {
+                Some("x86 hardware virtualization requires a native process".into())
+            } else if let Some(reason) = hypervisor::obstacle() {
+                Some(reason.to_string())
+            } else if saved.is_some() {
+                None
+            } else {
+                match X86Accelerator::probe(machine.cpus, model(*cpu)) {
+                    Ok(()) => None,
+                    Err(error @ Error::Hypervisor { .. }) => Some(error.to_string()),
+                    Err(error) => return Err(error),
+                }
+            };
+            if requested && fallback.is_none() {
                 return Ok(Self::for_vm::<X86Accelerator>());
             }
             fallback
         };
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
         let fallback = {
             let _ = (machine, translate);
             None

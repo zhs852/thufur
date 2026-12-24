@@ -39,7 +39,35 @@ pub trait Board: Send + Sync {
     /// An x87 exception with CR0.NE clear, which raises FERR#.
     fn ferr(&self);
     /// Answers a VMware backdoor call in place, or returns false.
-    fn backdoor(&self, registers: &mut [u64; 8], tsc_hz: Option<u64>) -> bool;
+    fn backdoor(&self, registers: &mut [u64; 8], rates: Option<(u64, u64)>) -> bool;
+}
+
+#[cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+pub(super) fn backdoor(
+    board: &dyn Board,
+    regs: &mut [u64; 8],
+    rates: Option<(u64, u64)>,
+    privileged: impl FnOnce() -> Result<bool>,
+) -> Result<bool> {
+    use crate::device::vmport;
+    let mut args = regs.map(|v| v & 0xffff_ffff);
+    args[7] = vmport::MARKER.into();
+    if args[0] as u32 != vmport::MAGIC
+        || args[3] & 0xffff != vmport::PORT
+        || (args[2] & 255 == thufur_x86::ports::BACKDOOR_CAPABILITIES && !privileged()?)
+        || !board.backdoor(&mut args, rates)
+    {
+        regs[0] = u32::MAX.into();
+        return Ok(false);
+    }
+    // IN clears the high half of RAX. Unchanged arguments keep theirs.
+    regs[0] = args[0] & 0xffff_ffff;
+    for (reg, &value) in regs[1..7].iter_mut().zip(&args[1..]) {
+        if *reg as u32 != value as u32 {
+            *reg = value & 0xffff_ffff;
+        }
+    }
+    Ok(true)
 }
 
 /// Delivery into a VM's processors.

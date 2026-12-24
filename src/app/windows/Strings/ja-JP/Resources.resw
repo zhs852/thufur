@@ -570,6 +570,9 @@
   <data name="ObjectNearby" xml:space="preserve">
     <value>物体の接近</value>
   </data>
+  <data name="ObstacleAbsent" xml:space="preserve">
+    <value>この仮想マシンの動作は遅くなります。PC の UEFI ファームウェアの設定で仮想化が有効になっているか確認してください。</value>
+  </data>
   <data name="ObstacleIncomplete" xml:space="preserve">
     <value>このバージョンの Windows には {app} に必要なハードウェア仮想化の機能がないため、この仮想マシンの動作は遅くなります。Windows を更新すると改善する場合があります。</value>
   </data>

@@ -29,10 +29,12 @@ const ARCH_CAPABILITIES: u32 = 1 << 29;
 const VENDOR: &[u8; 12] = b"GenuineIntel";
 /// Leaf 1's ECX and EDX.
 const SSE3: u32 = 1;
+pub const VMX: u32 = 1 << 5;
 const SSSE3: u32 = 1 << 9;
 const CX16: u32 = 1 << 13;
 const SSE4_1: u32 = 1 << 19;
 const SSE4_2: u32 = 1 << 20;
+pub const X2APIC: u32 = 1 << 21;
 const POPCNT: u32 = 1 << 23;
 pub const TSC_DEADLINE: u32 = 1 << 24;
 const FPU: u32 = 1;
@@ -56,9 +58,10 @@ const MMX: u32 = 1 << 23;
 const FXSR: u32 = 1 << 24;
 const SSE: u32 = 1 << 25;
 const SSE2: u32 = 1 << 26;
-pub const HTT: u32 = 1 << 28;
+const HTT: u32 = 1 << 28;
 /// Leaf 0x8000_0001's ECX and EDX.
 const LAHF: u32 = 1;
+pub const SVM: u32 = 1 << 2;
 const PREFETCHW: u32 = 1 << 8;
 const SYSCALL: u32 = 1 << 11;
 const NX: u32 = 1 << 20;
@@ -83,7 +86,7 @@ fn word(bytes: &[u8], index: usize) -> u32 {
 
 /// A brand leaf, 0x8000_0002 to 0x8000_0004, of the 48-byte processor name
 /// with its trailing NUL.
-pub fn brand_leaf(leaf: u32, brand: &[u8]) -> [u32; 4] {
+fn brand_leaf(leaf: u32, brand: &[u8]) -> [u32; 4] {
     let brand = &brand[..brand.len().min(47)];
     let first = 4 * (leaf - 0x8000_0002) as usize;
     std::array::from_fn(|index| word(brand, first + index))
@@ -137,7 +140,7 @@ pub fn p6_leaves(brand: &[u8]) -> impl Iterator<Item = (u32, [u32; 4])> {
         .map(move |leaf| (leaf, leaf_p6(leaf, brand)))
 }
 
-fn leaf_p6(leaf: u32, brand: &[u8]) -> [u32; 4] {
+pub fn leaf_p6(leaf: u32, brand: &[u8]) -> [u32; 4] {
     match leaf {
         0 => [2, word(VENDOR, 0), word(VENDOR, 2), word(VENDOR, 1)],
         1 => [Model::P6.signature(), 0, 0, COMMON],
@@ -146,6 +149,39 @@ fn leaf_p6(leaf: u32, brand: &[u8]) -> [u32; 4] {
         0x8000_0002..=0x8000_0004 => brand_leaf(leaf, brand),
         _ => [0; 4],
     }
+}
+
+/// A native CPU keeps its features but belongs to one package with one thread per core.
+pub fn native_leaf(
+    leaf: u32,
+    index: u32,
+    [mut a, mut b, mut c, mut d]: [u32; 4],
+    brand: &[u8],
+    cores: u32,
+    id: u32,
+) -> [u32; 4] {
+    let shift = cores.next_power_of_two().trailing_zeros();
+    match leaf {
+        1 => {
+            b = b & 0xffff | cores << 16 | id << 24;
+            c |= 1 << 31;
+            d = (d & !HTT) | if cores > 1 { HTT } else { 0 };
+        }
+        4 | 0x8000_001d if a & 31 != 0 => a = a & 0x3fff | (cores - 1).min(63) << 26,
+        0xb | 0x1f => {
+            let (bits, count, kind) = match index {
+                0 => (0, 1, 1),
+                1 => (shift, cores, 2),
+                _ => (0, 0, 0),
+            };
+            return [bits, count, kind << 8 | index & 255, id];
+        }
+        0x8000_0002..=0x8000_0004 => return brand_leaf(leaf, brand),
+        0x8000_0008 => c = (c & !0xf0ff) | shift << 12 | (cores - 1),
+        0x8000_001e => return [id, id, 0, 0],
+        _ => {}
+    }
+    [a, b, c, d]
 }
 
 const BASIC: u32 = 7;

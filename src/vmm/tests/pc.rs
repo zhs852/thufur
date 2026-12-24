@@ -197,7 +197,8 @@ fn boot_image(model: Model) -> Vec<u8> {
     const BUFFER: u16 = 0x8000;
     const BIOS_TICKS: u64 = 0x46c;
     let mut a = CodeAssembler::new(16).unwrap();
-    let (mut wait, mut print, mut next, mut done, mut failed, mut halt) = (
+    let (mut wait, mut pending, mut print, mut next, mut done, mut failed, mut halt) = (
+        a.create_label(),
         a.create_label(),
         a.create_label(),
         a.create_label(),
@@ -221,6 +222,16 @@ fn boot_image(model: Model) -> Vec<u8> {
     a.sub(ax, bx).unwrap();
     a.cmp(ax, u32::from(TICKS)).unwrap();
     a.jb(wait).unwrap();
+    // Halt with the timer's interrupt already pending at the PIC.
+    a.cli().unwrap();
+    a.mov(al, 0x0a).unwrap();
+    a.out(0x20, al).unwrap();
+    a.set_label(&mut pending).unwrap();
+    a.in_(al, 0x20).unwrap();
+    a.test(al, 1).unwrap();
+    a.jz(pending).unwrap();
+    a.sti().unwrap();
+    a.hlt().unwrap();
     // Check the guest's long-mode bit after resume, particularly on a
     // 64-bit host running the P6.
     a.mov(eax, 0x8000_0001u32).unwrap();
@@ -534,9 +545,9 @@ fn continue_boot(machine: impl Board, log: &Log, saved: &Path) {
     assert_eq!(text, "THUFUR FLOPPY READ\nTHUFUR DISK READ\n");
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 #[test]
-#[ignore = "needs make firmware and KVM"]
+#[ignore = "needs make firmware and hardware virtualization"]
 fn native_pc_resumes_both_cpus_and_its_interrupt_controllers() {
     use thufur_vmm::{exec::X86Accelerator, machine::pc::Pc};
     let scratch = std::env::temp_dir().join(format!("thufur-native-pc-{}", std::process::id()));

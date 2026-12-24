@@ -30,12 +30,33 @@ impl fmt::Display for Obstacle {
     }
 }
 
+/// An emulated process cannot use a hypervisor for its own instruction set.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn native_process() -> bool {
+    use windows_sys::Win32::System::{
+        SystemInformation::IMAGE_FILE_MACHINE_AMD64,
+        Threading::{GetCurrentProcess, IsWow64Process2},
+    };
+    static NATIVE: OnceLock<bool> = OnceLock::new();
+    *NATIVE.get_or_init(|| {
+        let (mut process, mut native) = (0, 0);
+        // SAFETY: Both outputs are live machine codes for the current process.
+        let ok = unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, &mut native) };
+        ok != 0 && native == IMAGE_FILE_MACHINE_AMD64
+    })
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+pub fn native_process() -> bool {
+    true
+}
+
 /// What keeps machines of the host's architecture on the translator, or none
 /// where Thufur has no hardware backend to miss. The answer holds for the
 /// process: what changes it takes a new sign-in or a restart.
 pub fn obstacle() -> Option<Obstacle> {
     static OBSTACLE: OnceLock<Option<Obstacle>> = OnceLock::new();
-    *OBSTACLE.get_or_init(probe)
+    *OBSTACLE.get_or_init(|| native_process().then(probe).flatten())
 }
 
 #[cfg(target_os = "linux")]
@@ -89,59 +110,15 @@ fn probe() -> Option<Obstacle> {
     (status != 0 || supported == 0).then_some(Obstacle::Absent)
 }
 
-#[cfg(all(windows, target_arch = "aarch64"))]
-fn probe() -> Option<Obstacle> {
-    use std::{ffi::c_void, mem, ptr};
-    use windows_sys::Win32::System::LibraryLoader::{
-        GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
-    };
-    type GetCapability = unsafe extern "system" fn(u32, *mut c_void, u32, *mut u32) -> i32;
-    const PRESENT: u32 = 0;
-    const FEATURES: u32 = 1;
-    const EXTENDED_EXITS: u32 = 2;
-    const DIRTY_TRACKING: u64 = 1 << 3;
-    const ARM64_SUPPORT: u64 = 1 << 11;
-    const HYPERCALL_EXIT: u64 = 1 << 5;
-
-    // SAFETY: The name is a constant, and the library stays loaded.
-    let library = unsafe {
-        LoadLibraryExW(
-            windows_sys::w!("WinHvPlatform.dll"),
-            ptr::null_mut(),
-            LOAD_LIBRARY_SEARCH_SYSTEM32,
-        )
-    };
-    // Some versions of Windows install the library only with the feature.
-    if library.is_null() {
-        return Some(Obstacle::Off);
-    }
-    // SAFETY: The library is loaded, and WinHvPlatform.h declares the
-    // function with this signature.
-    let get: GetCapability = unsafe {
-        let Some(get) = GetProcAddress(library, windows_sys::s!("WHvGetCapability")) else {
-            return Some(Obstacle::Incomplete);
-        };
-        mem::transmute(get)
-    };
-    let get = |id| {
-        let size = if id == PRESENT { 4 } else { 8 };
-        let mut value = 0_u64;
-        // SAFETY: Each output is a BOOL or a 64-bit mask.
-        let status = unsafe { get(id, (&raw mut value).cast(), size, ptr::null_mut()) };
-        (status == 0).then_some(value)
-    };
-    if get(PRESENT) == Some(0) {
-        return Some(Obstacle::Off);
-    }
-    let needed = ARM64_SUPPORT | DIRTY_TRACKING;
-    let complete = get(FEATURES).is_some_and(|features| features & needed == needed)
-        && get(EXTENDED_EXITS).is_some_and(|exits| exits & HYPERCALL_EXIT != 0);
-    (!complete).then_some(Obstacle::Incomplete)
-}
+#[cfg(windows)]
+pub mod whp;
+#[cfg(windows)]
+use whp::probe;
 
 #[cfg(not(any(
     target_os = "linux",
-    all(any(target_os = "macos", windows), target_arch = "aarch64")
+    windows,
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 fn probe() -> Option<Obstacle> {
     None

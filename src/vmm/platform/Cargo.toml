@@ -26,8 +26,10 @@ rustix = { version = "1.1.5", features = ["mm"] }
 libc = "0.2.189"
 
 [target.'cfg(windows)'.dependencies]
+libloading = "0.8.9"
 uds_windows = "1.2.1"
 windows-sys = { version = "0.61.2", features = [
+    "Wdk_System_SystemServices",
     "Win32_Networking_WinSock",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
@@ -35,7 +37,8 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Memory",
     "Win32_System_IO",
     "Win32_System_Ioctl",
-    "Win32_System_LibraryLoader",
+    "Win32_System_Hypervisor",
+    "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
 ] }

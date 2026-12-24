@@ -47,16 +47,18 @@ Each running machine is one `thufur` process. The app starts it as a worker and 
 
 | | ARM64 | x86 |
 | --- | --- | --- |
-| Execution | Hypervisor.framework, KVM or WHP with GICv3, else the translator with a software GIC | A 32-bit P6 or an x86-64 CPU, on KVM on x86-64 Linux, else the translator |
+| Execution | Hypervisor.framework, KVM or WHP with GICv3, else the translator with a software GIC | A 32-bit P6 or an x86-64 CPU on KVM on x86-64 Linux, WHP on x64 Windows, or the translator |
 | Chipset | PCIe host bridge on a virtual board | i440FX with PIIX, or Q35 with ICH9 |
 | Firmware | EDK2 | SeaBIOS, or OVMF with Secure Boot on x86-64 |
 | Display | SVGA3 with Thufur's extension | VMware SVGA II, or SVGA3 for x64 Windows on Q35 with UEFI |
 
-A PC on KVM keeps its local APICs in the kernel and its PICs and I/O APIC on the board. A saved machine resumes on the backend that saved it, and a native PC only where KVM offers the same CPUID.
+A PC on KVM or WHP keeps its local APICs in the hypervisor and its PICs and I/O APIC on the board. A saved machine resumes on the backend that saved it. A native PC also needs a compatible CPU and register set.
 
-The GDB stub works on both backends, and a host whose KVM cannot debug guests runs the session on the translator. BlackBerry 10 and flat images always use the translator, and `hardware.accelerated = false` starts any machine on it.
+PC debugging uses the translator unless KVM can debug the guest. On Windows, an x64 process running under emulation or unable to create a WHP partition also uses the translator. BlackBerry 10 and flat images always use the translator, and `hardware.accelerated = false` starts any machine on it.
 
-Nested virtualization follows the host. An ARM64 machine gets EL2 when the host has it and an in-kernel GIC, and an x86-64 machine on KVM gets VMX or SVM when KVM can save their state. KVM cannot restore a running nested guest on AMD, so saving one is refused.
+An ARM64 machine gets virtual EL2 when its backend supports it and uses an in-kernel GIC. WHP runs ARM64 guests at EL1. Its [Arm64 state API](https://learn.microsoft.com/en-us/virtualization/api/hypervisor-platform/funcs/whvgetvirtualprocessorstate) has no nested state type for saving and restoring EL2.
+
+An x86-64 machine on KVM gets VMX or SVM when KVM can save their state. KVM cannot restore a running nested guest on AMD, so saving one is refused. WHP exposes neither extension to the guest.
 
 Disks, optical drives, network adapters, sound cards and USB controllers are chosen by class, so a guest gets models it has drivers for.
 

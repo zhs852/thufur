@@ -16,7 +16,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 pub const TIME_STAMP_COUNTER: u64 = 0x10;
-const PLATFORM_ID: u64 = 0x17;
+pub const PLATFORM_ID: u64 = 0x17;
 const FEATURE_CONTROL: u64 = 0x3a;
 const SIGNATURE_ID: u64 = 0x8b;
 const MTRR_CAPABILITIES: u64 = 0xfe;

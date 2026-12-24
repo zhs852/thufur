@@ -83,6 +83,11 @@ pub struct Kvm {
 }
 
 impl Kvm {
+    /// The system's capabilities already say whether KVM runs these machines.
+    pub(crate) fn probe(_cpus: u32, _model: Model) -> Result<()> {
+        Ok(())
+    }
+
     pub fn debuggable() -> bool {
         System::new().is_ok_and(|k| k.check_extension(Cap::SetGuestDebug))
     }

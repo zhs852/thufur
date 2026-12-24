@@ -8,7 +8,7 @@ use crate::{
     exec::{
         Stop, Vcpu,
         kvm::Registration,
-        x86::{Config, Model},
+        x86::{self, Config, Model},
     },
 };
 use kvm_bindings::{
@@ -20,7 +20,7 @@ use kvm_bindings::{
 use kvm_ioctls::{Cap, KvmNestedStateBuffer, VcpuExit, VcpuFd};
 use serde::{Deserialize, Serialize};
 use std::{os::fd::AsRawFd, sync::atomic::Ordering};
-use thufur_x86::cpuid::{HTT, TSC_DEADLINE, brand_leaf, p6_leaves};
+use thufur_x86::cpuid::{SVM, TSC_DEADLINE, VMX, native_leaf, p6_leaves};
 
 /// `KVM_INTERRUPT`: `_IOW(KVMIO, 0x86, struct kvm_interrupt)`, which
 /// kvm-ioctls does not wrap.
@@ -90,10 +90,6 @@ pub(super) fn cpuid(
             None,
         ));
     }
-    // One package, one thread per core.
-    features.ebx = features.ebx & 0xffff | config.cpus << 16;
-    features.ecx |= 1 << 31;
-    features.edx = (features.edx & !HTT) | if config.cpus > 1 { HTT } else { 0 };
     if vm.check_extension(Cap::TscDeadlineTimer) {
         features.ecx |= TSC_DEADLINE;
     }
@@ -103,8 +99,8 @@ pub(super) fn cpuid(
     let mut nested = None;
     for e in supported.as_mut_slice() {
         let (bit, format) = match e.function {
-            1 => (1 << 5, KVM_STATE_NESTED_FORMAT_VMX),
-            0x8000_0001 => (1 << 2, KVM_STATE_NESTED_FORMAT_SVM),
+            1 => (VMX, KVM_STATE_NESTED_FORMAT_VMX),
+            0x8000_0001 => (SVM, KVM_STATE_NESTED_FORMAT_SVM),
             _ => continue,
         };
         if !can_save {
@@ -118,42 +114,31 @@ pub(super) fn cpuid(
     }
     // KVM can return just one empty subleaf. Describe one thread per
     // core, the package, and an explicit terminator for both interfaces.
-    let count = config.cpus;
-    let shift = count.next_power_of_two().trailing_zeros();
     for function in [0xb, 0x1f] {
         if !supported.as_slice().iter().any(|e| e.function == function) {
             continue;
         }
         supported.retain(|e| e.function != function);
-        for (index, (eax, ebx, kind)) in [(0, 1, 1), (shift, count, 2), (0, 0, 0)]
-            .into_iter()
-            .enumerate()
-        {
+        for index in 0..3 {
             supported
                 .push(kvm_cpuid_entry2 {
                     function,
-                    index: index as u32,
+                    index,
                     flags: KVM_CPUID_FLAG_SIGNIFCANT_INDEX,
-                    eax,
-                    ebx,
-                    ecx: kind << 8 | index as u32,
                     ..Default::default()
                 })
                 .map_err(|e| Error::Config(e.to_string()))?;
         }
     }
     for e in supported.as_mut_slice() {
-        match e.function {
-            4 | 0x8000_001d if e.eax & 31 != 0 => {
-                e.eax = e.eax & 0x3fff | (count - 1).min(63) << 26
-            }
-            0x8000_0002..=0x8000_0004 => {
-                [e.eax, e.ebx, e.ecx, e.edx] = brand_leaf(e.function, config.brand.as_bytes())
-            }
-            0x8000_0008 => e.ecx = (e.ecx & !0xf0ff) | shift << 12 | (count - 1),
-            0x8000_001e => [e.eax, e.ebx, e.ecx, e.edx] = [0; 4],
-            _ => {}
-        }
+        [e.eax, e.ebx, e.ecx, e.edx] = native_leaf(
+            e.function,
+            e.index,
+            [e.eax, e.ebx, e.ecx, e.edx],
+            config.brand.as_bytes(),
+            config.cpus,
+            0,
+        );
     }
     Ok((supported, nested))
 }
@@ -312,45 +297,14 @@ impl<'a> KvmVcpu<'a> {
     }
 
     fn backdoor(&self) -> Result<u32> {
-        let mut regs = self.fd.get_regs().map_err(failed("KVM_GET_REGS"))?;
-        if regs.rax as u32 != vmport::MAGIC || regs.rdx & 0xffff != vmport::PORT {
-            return Ok(u32::MAX);
+        let mut r = self.fd.get_regs().map_err(failed("KVM_GET_REGS"))?;
+        let mut args = [r.rax, r.rbx, r.rcx, r.rdx, r.rsi, r.rdi, r.rbp, 0];
+        if x86::backdoor(self.vm.board.as_ref(), &mut args, None, || {
+            Ok(self.fd.get_sregs().map_err(failed("KVM_GET_SREGS"))?.cs.dpl == 0)
+        })? {
+            [_, r.rbx, r.rcx, r.rdx, r.rsi, r.rdi, r.rbp, _] = args;
+            self.fd.set_regs(&r).map_err(failed("KVM_SET_REGS"))?;
         }
-        if regs.rcx & 255 == thufur_x86::ports::BACKDOOR_CAPABILITIES
-            && self.fd.get_sregs().map_err(failed("KVM_GET_SREGS"))?.cs.dpl != 0
-        {
-            return Ok(u32::MAX);
-        }
-        let mut args = [
-            regs.rax,
-            regs.rbx,
-            regs.rcx,
-            regs.rdx,
-            regs.rsi,
-            regs.rdi,
-            regs.rbp,
-            vmport::MARKER.into(),
-        ]
-        .map(|r| r & 0xffff_ffff);
-        if !self.vm.board.backdoor(&mut args, None) {
-            return Ok(u32::MAX);
-        }
-        for (field, value) in [
-            &mut regs.rbx,
-            &mut regs.rcx,
-            &mut regs.rdx,
-            &mut regs.rsi,
-            &mut regs.rdi,
-            &mut regs.rbp,
-        ]
-        .into_iter()
-        .zip(&args[1..])
-        {
-            if *field as u32 != *value as u32 {
-                *field = *value & 0xffff_ffff
-            }
-        }
-        self.fd.set_regs(&regs).map_err(failed("KVM_SET_REGS"))?;
         Ok(args[0] as u32)
     }
 

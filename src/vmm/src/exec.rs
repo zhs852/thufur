@@ -11,7 +11,7 @@ pub mod hvf;
 #[cfg(target_os = "linux")]
 pub mod kvm;
 pub mod translated;
-#[cfg(all(windows, target_arch = "aarch64"))]
+#[cfg(windows)]
 pub mod whp;
 pub mod x86;
 
@@ -32,6 +32,8 @@ pub type X86Backend = translated::Translated;
 /// The hardware backend of the x86 machines this host can run natively.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub type X86Accelerator = kvm::x86::Kvm;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub type X86Accelerator = whp::Whp;
 
 use crate::{Result, bus::Io, memory::Memory};
 use serde::{Serialize, de::DeserializeOwned};
@@ -306,7 +308,7 @@ impl Log {
         Ok(())
     }
 
-    #[cfg(any(target_os = "linux", all(windows, target_arch = "aarch64")))]
+    #[cfg(any(target_os = "linux", windows))]
     fn merge(&self, dirty: &[u64]) {
         for (word, &bits) in self.bits.iter().zip(dirty) {
             if bits != 0 {

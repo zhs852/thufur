@@ -570,6 +570,9 @@
   <data name="ObjectNearby" xml:space="preserve">
     <value>物體靠近</value>
   </data>
+  <data name="ObstacleAbsent" xml:space="preserve">
+    <value>此虛擬機器的執行速度較慢。請檢查電腦的 UEFI 韌體設定中是否已開啟虛擬化。</value>
+  </data>
   <data name="ObstacleIncomplete" xml:space="preserve">
     <value>此版本的 Windows 缺少 {app} 所需的硬體虛擬化功能，因此此虛擬機器的執行速度較慢。更新 Windows 可能會有幫助。</value>
   </data>

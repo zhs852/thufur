@@ -21,7 +21,7 @@ pub fn new(ranges: &[(u64, usize)]) -> Result<Memory> {
     Memory::from_ranges(&ranges).map_err(|e| Error::Config(format!("guest memory: {e}")))
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", windows))]
 pub(crate) fn same_mapping(a: &Memory, b: &Memory) -> bool {
     a.iter()
         .map(|r| (r.start_addr(), r.len(), r.as_ptr()))
