@@ -20,7 +20,7 @@ use std::{
 /// The version of these messages, the first one the manager sends. A worker
 /// serves only a manager of its own version; a later version keeps every
 /// released one it still serves beside it.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// A wheel detent in [`Request::Wheel`]'s units, as HID and Windows count it.
 pub const DETENT: i16 = 120;

@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 # The app's version. The crates that report it inherit it.
-version = "0.2.0"
+version = "1.0.0"
 edition = "2024"
 publish = false
 

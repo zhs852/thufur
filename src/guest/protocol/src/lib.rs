@@ -20,7 +20,7 @@ pub const MAJOR: u16 = 1;
 /// The version of Thufur Tools this build's image carries. It is set by hand
 /// to the app's version at a release that changed anything in the image, a
 /// driver as well as an agent, so hosts offer guests the update.
-pub const AGENT_VERSION: &str = "0.2.0";
+pub const AGENT_VERSION: &str = "1.0.0";
 /// The streams each side may hold open at once.
 pub const MAX_STREAMS: usize = 64;
 /// The most bytes a receiver takes of one clipboard representation, of the
