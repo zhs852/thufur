@@ -1,0 +1,21 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [guide](https://thufur.zhs.moe/guide), the [compatibility page](https://thufur.zhs.moe/compatibility) and [existing discussions](https://github.com/zhs852/thufur/discussions) first. If something in Thufur doesn't work as it should, [open a bug report](https://github.com/zhs852/thufur/issues/new?template=bug_report.yml) instead.
+  - type: textarea
+    id: question
+    attributes:
+      label: What's your question?
+      description: Describe what you're trying to do, what you've tried and where you got stuck. You can drop screenshots or error messages here.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: If it matters for your question, add your Thufur version (from About Thufur or `thufur --version`), your computer and the operating system in the virtual machine.
+      placeholder: |
+        Thufur: version or commit
+        Computer: operating system and version, CPU, GPU
+        Virtual machine: operating system and version, architecture, with or without Thufur Tools
