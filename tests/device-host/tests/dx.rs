@@ -6,7 +6,7 @@
 //! a query still counting.
 use thufur_device_host::{
     Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, W, bytes, command3d, floats,
-    fullscreen, sm4, solid, words,
+    fullscreen, sm4, words,
 };
 
 const INVALID: u32 = u32::MAX;
@@ -1350,10 +1350,12 @@ fn coverage(p: &Pipeline) {
     p.send(1202, &[13]);
 }
 
-/// Target-independent rasterization under additive blending: eight forced
+/// Target-independent rasterization under additive blending: 8 and 16 forced
 /// samples into a single-sample float target. Each primitive
 /// shades a pixel once where it covers any sample, so the diagonal's pixels,
 /// which both triangles cover in part, take both and every other pixel one.
+/// The value is the sample count and the last sample's offset in the pixel, as
+/// both an input and the rasterizer give it.
 fn forced_blend(p: &Pipeline) {
     const TARGET: u32 = 98;
     /// The single-channel float surface, and the view's DX format.
@@ -1362,8 +1364,10 @@ fn forced_blend(p: &Pipeline) {
     p.guest.define(TARGET, R_S23E8, W, H, 64);
     p.send(1187, &[3, TARGET, R32_FLOAT, 3, 0, 0, 1]);
     p.send(1161, &[INVALID, 3]);
-    p.shader(14, 1, QUAD, 6);
-    p.shader(15, 2, &solid([0.25; 4]), 7);
+    let vertex = QUAD
+        .replace("dcl_temps", "dcl_output o1.x\n    dcl_temps")
+        .replace("ret", "movc o1.x, r2.x, l(4.0), l(-4.0)\n    ret");
+    p.shader(14, 1, &vertex, 6);
     let mut descriptor = [0u8; 100];
     descriptor[4..12].copy_from_slice(&[1, ONE, ONE, ADD, ONE, ONE, ADD, 15]);
     let mut state = vec![25];
@@ -1376,33 +1380,57 @@ fn forced_blend(p: &Pipeline) {
     );
     p.send(1193, &state);
     p.send(1162, &[25, 0, 0, 0, 0, INVALID]);
-    let samples = 8;
-    p.send(
-        1288,
-        &[samples, 3 | 1 << 8, 0, 0, 0, 1, 1f32.to_bits(), 0, samples],
-    );
-    p.send(1164, &[samples]);
-    p.send(1176, &[3, 0, 0, 0, 0]);
-    p.send(1152, &[6, 0]);
-    let pixels = p.guest.dma(TARGET, W, H, 4, None);
-    let values = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|v| f32::from_le_bytes(*v));
-    for (at, value) in values.enumerate() {
-        let (x, y) = (at as u32 % W, at as u32 / W);
-        let expected = if x + y == W - 1 { 0.5 } else { 0.25 };
-        assert_eq!(value, expected, "{samples} samples at {x},{y}");
+    for (samples, offset) in [(8, 7.0), (16, -7.0)] {
+        let pixel = format!(
+            "
+            ps_5_0
+            dcl_input_ps linear noperspective v1.x
+            dcl_output o0.xyzw
+            dcl_temps 1
+            sample_info r0.x, rasterizer.xxxx
+            eval_sample_index r0.y, v1.xxxx, l({})
+            mad r0.y, v1.x, l(-1.0), r0.y
+            mad r0.y, r0.x, l(0.0625), r0.y
+            sample_pos r0.x, rasterizer.xxxx, l({})
+            add o0.xyzw, r0.xxxx, r0.yyyy
+            ret
+            ",
+            samples - 1,
+            samples - 1
+        );
+        p.shader(15, 2, &pixel, 7);
+        p.send(
+            1288,
+            &[samples, 3 | 1 << 8, 0, 0, 0, 1, 1f32.to_bits(), 0, samples],
+        );
+        p.send(1164, &[samples]);
+        p.send(1176, &[3, 0, 0, 0, 0]);
+        p.send(1152, &[6, 0]);
+        let pixels = p.guest.dma(TARGET, W, H, 4, None);
+        let values = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|v| f32::from_le_bytes(*v));
+        let once = (samples as f32 + 2.0 * offset) / 16.0;
+        for (at, value) in values.enumerate() {
+            let (x, y) = (at as u32 % W, at as u32 / W);
+            let expected = if x + y == W - 1 { 2.0 * once } else { once };
+            assert!(
+                (value - expected).abs() < 1e-4,
+                "{samples} samples at {x},{y}: {value}, expected {expected}"
+            );
+        }
+        p.send(1164, &[0]);
+        p.send(1198, &[samples]);
+        p.send(1202, &[15]);
     }
-    p.send(1164, &[0]);
     p.send(1161, &[INVALID, 0]);
     p.send(1162, &[INVALID, 0, 0, 0, 0, INVALID]);
     p.send(1194, &[25]);
     p.send(1150, &[0, 1]);
     p.send(1150, &[6, 2]);
     p.send(1202, &[14]);
-    p.send(1202, &[15]);
 }
 
 /// Occlusion counts, pipeline statistics and timestamps around a draw, and
@@ -1679,8 +1707,8 @@ fn indirect(p: &Pipeline) {
 
 /// Typed UAVs in a compute shader: an RGBA8 texture and an RGBA8 buffer
 /// store through their views' format, the buffer's last thread past its
-/// view and dropped, and an R32_UINT texture sums a texel it loads into
-/// another with atomics.
+/// view and dropped, and the last face of an R32_UINT cube sums a texel it
+/// loads into another with atomics.
 const TYPED: &str = "
     cs_5_0
     dcl_globalflags refactoringAllowed
@@ -1703,17 +1731,34 @@ const TYPED: &str = "
 
 fn typed_uavs(p: &Pipeline) {
     let g = p.guest;
-    // Bound as UAVs: RGBA8 4x4, R32_UINT 2x1 and a 64-byte buffer.
-    for (sid, format, width, height) in [(60, 68, 4, 4), (61, 77, 2, 1), (62, 37, 64, 1)] {
+    // Bound as UAVs: RGBA8 4x4, an R32_UINT cube of 2x2 and a 64-byte buffer.
+    for (sid, cube, format, width, height) in
+        [(60, 0, 68, 4, 4), (61, 1, 77, 2, 2), (62, 0, 37, 64, 1)]
+    {
         g.send(
             1267,
-            &[sid, 0, 2, format, 1, 1, 0, 0, 0, width, height, 1, 0, 0],
+            &[
+                sid,
+                cube,
+                2,
+                format,
+                1,
+                1,
+                0,
+                0,
+                0,
+                width,
+                height,
+                1,
+                6 * cube,
+                0,
+            ],
         );
     }
-    g.dma(61, 2, 1, 4, Some(&bytes(&[0, 5])));
+    g.dma_image(61, [5, 0, 0], 2, 2, 4, Some(&bytes(&[0, 5, 6, 7])));
     g.dma(62, 64, 1, 1, Some(&[0xa5; 64]));
     p.send(1245, &[1, 60, 68, 3, 0, 0, 1, 0, 0]);
-    p.send(1245, &[2, 61, 77, 3, 0, 0, 1, 0, 0]);
+    p.send(1245, &[2, 61, 77, 3, 0, 5, 1, 0, 0]);
     p.send(1245, &[3, 62, 68, 1, 0, 15, 0, 0, 0]);
     p.send(1268, &[0, 1, 2, 3]);
     p.shader(29, 6, TYPED, 2);
@@ -1724,7 +1769,8 @@ fn typed_uavs(p: &Pipeline) {
         let green = [0, 102, 204, 255][usize::from(y)];
         assert_eq!(texel, [51 * x, green, 153, 255], "texel {i}");
     }
-    assert_eq!(words(&g.dma(61, 2, 1, 4, None)), [80, 5], "atomics");
+    let face = g.dma_image(61, [5, 0, 0], 2, 2, 4, None);
+    assert_eq!(words(&face), [80, 5, 6, 7], "atomics");
     let mut expected = [51, 102, 153, 255].repeat(15);
     expected.extend([0xa5; 4]);
     assert_eq!(g.dma(62, 64, 1, 1, None), expected, "buffer");

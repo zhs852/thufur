@@ -182,9 +182,9 @@ static int draw_impl(void *opaque, const ThufurDraw *draw,
                     phase = "render encoding";
                     status = draw_encode(s);
                 }
-                for (s->splitPass = 3 - s->splitSets;
-                     !status && s->splitForced && s->splitPass < 4;
-                     s->splitPass += 3 - s->splitSets) {
+                for (s->splitPass = 1;
+                     !status && s->splitPass < 2 * s->splitSets;
+                     s->splitPass++) {
                     flush_render(r);
                     status = draw_encode(s);
                 }

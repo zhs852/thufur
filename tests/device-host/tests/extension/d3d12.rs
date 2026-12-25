@@ -1,6 +1,9 @@
 //! D3D12 on the native extension, as the Windows driver binds it.
 use super::*;
-use thufur_driver_protocol::registers::{D12_BARRIER, D12_COPY_IMAGE, D12_SURFACE};
+use thufur_driver_protocol::registers::{
+    D3D12_MIN_MAX_FILTERING, D12_BARRIER, D12_COPY_IMAGE, D12_SURFACE, FORMAT_SPARSE,
+    REG_D3D12_FEATURES, REG_FORMAT_FEATURES, REG_FORMAT_QUERY,
+};
 
 const SPACE: u32 = 3;
 /// In the second window of 2 GiB, so the window table is in use.
@@ -1042,7 +1045,7 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
     let guest = p.guest;
     p.send(1161, &[u32::MAX; 9]);
     // Forced-sample passes without targets at pixel frequency, as Godot's
-    // Forward+ draws through Dozen: 4 and 16 forced samples over the upper-left
+    // Forward+ draws through Dozen: 4 to 16 forced samples over the upper-left
     // half of a 30x17 viewport, and 4 over a 480x270 one, whose diagonal
     // leaves helper lanes, and a shader that takes a derivative, then, where
     // it covers samples, leaves a loop once the wave's first value is its own
@@ -1104,7 +1107,7 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
     tokens.extend([2, 0, 1, 1, 0, 0, 28]);
     bind_shader(p, 29, 2, &tokens);
     p.shader(30, 1, HALF, 2);
-    for (width, height, samples) in [(30, 17, 4u32), (30, 17, 16), (480, 270, 4)] {
+    for (width, height, samples) in [(30, 17, 4u32), (30, 17, 8), (30, 17, 16), (480, 270, 4)] {
         p.viewport(0, 0, width, height);
         guest.write(SEGMENT + 16 * PAGE, &[0; BYTES]);
         p.send(
@@ -1464,13 +1467,17 @@ fn d3d12_sampling() {
     // Sampler 2 is anisotropic with a point mip; samplers 3 and 4 are
     // linear minimum and maximum. Heap descriptor n holds sampler n.
     let max = f32::MAX.to_bits();
-    for sampler in [
+    let reduction = e.get(REG_D3D12_FEATURES) & D3D12_MIN_MAX_FILTERING != 0;
+    e.set(REG_FORMAT_QUERY, images[0].0.into());
+    assert!(reduction || e.get(REG_FORMAT_FEATURES) & FORMAT_SPARSE == 0);
+    let samplers = [
         [1, 0, 0x0004_0404, 0, 0x101, border, 8, 9, 10, 0, max],
         [2, 0x54, 0x0003_0303, 0, 0x104, 0, 0, 0, 0, 0, max],
         [3, 0x115, 0x0003_0303, 0, 0x101, 0, 0, 0, 0, 0, max],
         [4, 0x195, 0x0003_0303, 0, 0x101, 0, 0, 0, 0, 0, max],
-    ] {
-        commands.extend(command(98307, &sampler));
+    ];
+    for sampler in &samplers[..if reduction { 4 } else { 2 }] {
+        commands.extend(command(98307, sampler));
         let record = [descriptor::SAMPLER, sampler[0], 0, 0, 0, 0, 0, 0];
         guest.write(SEGMENT + PAGE + u64::from(sampler[0]) * 32, &bytes(&record));
     }
@@ -1520,7 +1527,8 @@ fn d3d12_sampling() {
             [one, 0, 0, one],
         ),
     ];
-    for (n, (op, expected)) in (0u32..).zip(cases) {
+    let count = if reduction { 8 } else { 6 };
+    for (n, (op, expected)) in (0u32..count).zip(cases) {
         let mut tokens = sm4::assemble(&format!(
             "
             cs_5_0

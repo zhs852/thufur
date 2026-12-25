@@ -5,6 +5,7 @@ CLANG_FORMAT ?= xcrun clang-format
 SHFMT ?= shfmt
 SWIFT_FORMAT ?= xcrun swift-format
 BACKEND = $(CURDIR)/.build/metal/libthufur_render_metal.dylib
+FOUR_SAMPLES = $(CURDIR)/.build/graphics-tests/four_samples.dylib
 MEMORY_TEST = .build/graphics-tests/metal_memory
 MACOS_BUILD = xcodebuild -project src/app/macos/Thufur.xcodeproj -scheme Thufur \
     -derivedDataPath .build/xcode -destination 'platform=macOS,arch=arm64'
@@ -90,6 +91,9 @@ check: metal ## Test the workspace and the device on Metal
 	cargo test --offline --locked --tests --workspace
 	cargo test --offline --locked --tests --release -p thufur-device-host -- --include-ignored
 	mkdir -p $(dir $(MEMORY_TEST))
+	xcrun clang -O2 -fobjc-arc -Wall -Wextra -Werror -dynamiclib -Wl,-reexport_library,$(BACKEND) \
+	    -framework Foundation -framework Metal tests/four_samples.m -o $(FOUR_SAMPLES)
+	THUFUR_BACKEND=$(FOUR_SAMPLES) cargo test --offline --locked --tests --release -p thufur-device-host -- --include-ignored
 	xcrun clang -O2 -fobjc-arc -Wall -Wextra -Werror \
 	    -Isrc/graphics/metal/include -Isrc/graphics/svga/include \
 	    -framework Foundation -framework IOSurface -framework Metal tests/metal_memory.m -o $(MEMORY_TEST)

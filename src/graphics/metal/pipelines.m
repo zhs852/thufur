@@ -462,6 +462,14 @@ MetalPipeline *pipeline_recipe(MetalContext *r, MetalShader *vs,
     return made;
 }
 
+BOOL sampler_reduction(MetalContext *r)
+{
+    if (@available(macOS 26.0, *)) {
+        return [r->device supportsFamily:MTLGPUFamilyApple10];
+    }
+    return NO;
+}
+
 id<MTLSamplerState> sampler_state(MetalContext *r, unsigned min, unsigned mag,
                                   unsigned u, unsigned v, unsigned w,
                                   unsigned mipFilter, unsigned anisotropy,
@@ -489,6 +497,9 @@ id<MTLSamplerState> sampler_state(MetalContext *r, unsigned min, unsigned mag,
     NSData *key = [NSData dataWithBytes:words length:sizeof(words)];
     id<MTLSamplerState> sampler = r->samplers[key];
     if (!sampler) {
+        if (reduction && !sampler_reduction(r)) {
+            return nil;
+        }
         MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
         sd.supportArgumentBuffers = YES;
         sd.minFilter = min >= 2 ? MTLSamplerMinMagFilterLinear
@@ -519,8 +530,6 @@ id<MTLSamplerState> sampler_state(MetalContext *r, unsigned min, unsigned mag,
                 sd.reductionMode = reduction == 1
                                        ? MTLSamplerReductionModeMinimum
                                        : MTLSamplerReductionModeMaximum;
-            } else {
-                return nil;
             }
         }
         if (compare & 15) {

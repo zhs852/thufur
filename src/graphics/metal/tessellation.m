@@ -555,7 +555,7 @@ static int tessellation_resident(MetalTessellation *t,
                                       .width = t->width};
         return prepare_expansion(r, s->domain, s->gs, draw, s->fetch, s->raster,
                                  NO, NULL, 0, NULL, &s->vertexTextures, s->clip,
-                                 s->samples, s->antialias, &s->geometry,
+                                 s->rasterSamples, s->antialias, &s->geometry,
                                  &source);
     }
     if (t->rasterized) {
@@ -720,7 +720,7 @@ static int tessellation_waited(MetalTessellation *t,
                                       .width = width};
         return prepare_expansion(r, s->domain, s->gs, draw, s->fetch, s->raster,
                                  legacy, NULL, 0, NULL, &s->vertexTextures,
-                                 s->clip, s->samples, s->antialias,
+                                 s->clip, s->rasterSamples, s->antialias,
                                  &s->geometry, &source);
     }
     if (t->rasterized) {
@@ -798,10 +798,10 @@ int prepare_tessellation(MetalDraw *s, BOOL legacy)
         .stride = (size_t)s->domain->outputStride * 16,
         .capacity = {s->hull->tessellation.patch_points,
                      s->hull->tessellation.patch_indices},
-        .layout = {s->fetch->slice.primitives, s->samples, s->antialias,
+        .layout = {s->fetch->slice.primitives, s->rasterSamples, s->antialias,
                    draw->fetch->primitive_offset},
         .parameters = {.clip = {0, 0, 1, 0},
-                       .rasterSamples = s->samples,
+                       .rasterSamples = s->rasterSamples,
                        .rasterAntialias = s->antialias},
         .mode = legacy                    ? TESSELLATION_WAIT
                 : tessellation_indexed(s) ? TESSELLATION_INDEXED

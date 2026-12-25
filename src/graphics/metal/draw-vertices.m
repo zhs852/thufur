@@ -200,11 +200,11 @@ int draw_prepare_vertices(MetalDraw *s)
         BOOL legacyExpansion = draw_legacy_expansion(s);
         status = s->hull
                      ? prepare_tessellation(s, legacyExpansion)
-                     : prepare_expansion(s->r, s->vs, s->gs, s->expansion,
-                                         s->fetch, s->raster, legacyExpansion,
-                                         s->values, s->packedBytes, s->vu,
-                                         &vertexTextures, s->clip, s->samples,
-                                         s->antialias, &s->geometry, NULL);
+                     : prepare_expansion(
+                           s->r, s->vs, s->gs, s->expansion, s->fetch,
+                           s->raster, legacyExpansion, s->values,
+                           s->packedBytes, s->vu, &vertexTextures, s->clip,
+                           s->rasterSamples, s->antialias, &s->geometry, NULL);
         s->vs = s->gs ?: s->domain ?: s->vs;
         if (!status && legacyExpansion) {
             status = finish(s->r, s->geometry.command);
@@ -283,7 +283,7 @@ int draw_prepare_vertices(MetalDraw *s)
             s->raster->vertex_booleans, s->vi, s->clip, s->width, s->height,
             s->raster->flat || s->ps->spillRegisters[0] != UINT32_MAX,
             s->raster, &s->geometry, s->plan.endpoints || s->polygonSlope,
-            &vertexTextures, s->samples, s->antialias);
+            &vertexTextures, s->rasterSamples, s->antialias);
     }
     if (status) {
         return status;

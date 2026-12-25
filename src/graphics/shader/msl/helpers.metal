@@ -5,12 +5,16 @@ float4 thufur_sample_position(uint samples, uint index, bool centered)
     }
     // Metal's default positions are fixed on programmable-sample devices.
     const short2 positions[] = {
-        short2(4, 4),  short2(-4, -4), short2(-2, -6), short2(6, -2),
-        short2(-6, 2), short2(2, 6),   short2(1, -3),  short2(-1, 3),
-        short2(5, 1),  short2(-3, -5), short2(-5, 5),  short2(-7, -1),
-        short2(3, 7),  short2(7, -7),
+        short2(4, 4),   short2(-4, -4), short2(-2, -6), short2(6, -2),
+        short2(-6, 2),  short2(2, 6),   short2(1, -3),  short2(-1, 3),
+        short2(5, 1),   short2(-3, -5), short2(-5, 5),  short2(-7, -1),
+        short2(3, 7),   short2(7, -7),  short2(1, 1),   short2(-1, -3),
+        short2(-3, 2),  short2(4, -1),  short2(-5, -2), short2(2, 5),
+        short2(5, 3),   short2(3, -5),  short2(-2, 6),  short2(0, -7),
+        short2(-4, -6), short2(-6, 4),  short2(-8, 0),  short2(7, -4),
+        short2(6, 7),   short2(-7, -8),
     };
-    uint base = samples == 2u ? 0u : samples == 4u ? 2u : 6u;
+    uint base = samples - 2u;
     return float4(float2(positions[base + index]) / 16.0f, 0.0f, 0.0f);
 }
 

@@ -293,9 +293,9 @@ int color_capture(MetalContext *r, MetalSurface *target, uint32_t mask,
     return 0;
 }
 
-/* A primitive under forced samples, in sets of at most eight: passes record
- * each set's coverage per pixel, then shade each pixel once with all of it,
- * recording its capture and coverage for the resolve. */
+/* A primitive under forced samples: passes record each set's coverage per
+ * pixel, then shade each pixel once with all of it, recording its capture and
+ * coverage for the resolve. */
 static int color_forced(MetalContext *r, MetalColorCapture *capture,
                         id<MTLCommandBuffer> command,
                         const MetalPrimitive *value,
@@ -316,8 +316,8 @@ static int color_forced(MetalContext *r, MetalColorCapture *capture,
     }
     r->renderPasses++;
     [render endEncoding];
-    uint32_t sets = capture->forced == 16 ? 2 : 1;
-    uint32_t samples = MIN(capture->forced, 8u);
+    uint32_t samples = forced_samples(r, capture->forced);
+    uint32_t sets = capture->forced / samples;
     for (uint32_t shade = 0; shade < 2; shade++) {
         for (uint32_t set = 0; set < sets; set++) {
             MTLRenderPassDescriptor *pass =
@@ -326,8 +326,8 @@ static int color_forced(MetalContext *r, MetalColorCapture *capture,
             pass.renderTargetWidth = capture->layout[0];
             pass.renderTargetHeight = capture->layout[1];
             pass.defaultRasterSampleCount = samples;
-            if (sets == 2) {
-                sixteen_positions(pass, set);
+            if (sets > 1) {
+                forced_positions(pass, capture->forced, samples, set);
             } else {
                 multisample_positions(r, pass, samples, YES);
             }
@@ -345,7 +345,7 @@ static int color_forced(MetalContext *r, MetalColorCapture *capture,
                                          offset:query_offset(r)];
             }
             encode(render, value, params);
-            const uint32_t state[4] = {capture->layout[0], set * 8, shade,
+            const uint32_t state[4] = {capture->layout[0], set * samples, shade,
                                        capture->layout[1]};
             [render setFragmentBuffer:capture->source offset:0 atIndex:8];
             [render setFragmentBytes:capture->layout
@@ -364,9 +364,8 @@ static int color_forced(MetalContext *r, MetalColorCapture *capture,
 }
 
 /* Groups of primitives under sixteen forced samples and an unordered logic
- * operation: two passes record each set of eight samples in each
- * primitive's slot, then two shade each primitive once per pixel, from
- * whichever set reaches it first. */
+ * operation: passes record each set in each primitive's slot, then as many
+ * shade each primitive once per pixel, from whichever set reaches it first. */
 static int color_logic_primitive(MetalContext *r, MetalColorCapture *capture,
                                  const MetalPrimitive *primitive,
                                  const ThufurFragmentParams *params,
@@ -376,6 +375,7 @@ static int color_logic_primitive(MetalContext *r, MetalColorCapture *capture,
                     : primitive->type == MTLPrimitiveTypeLine   ? 2
                                                                 : 1;
     uint32_t group = capture->slots * size;
+    uint32_t samples = forced_samples(r, 16), sets = 16 / samples;
     if (!primitive->count) {
         return 0;
     }
@@ -411,7 +411,7 @@ static int color_logic_primitive(MetalContext *r, MetalColorCapture *capture,
         capture->generation++;
         id<MTLBuffer> visibility = nil;
         if (r->querySelected) {
-            int result = query_prepare(r, &visibility);
+            int result = query_prepare(r, sets, &visibility);
             if (result) {
                 return result;
             }
@@ -431,15 +431,15 @@ static int color_logic_primitive(MetalContext *r, MetalColorCapture *capture,
                               capture->channels[1],
                               capture->channels[2],
                               capture->channels[3]};
-        for (uint32_t pass = 0; pass < 4; pass++) {
+        for (uint32_t pass = 0; pass < 2 * sets; pass++) {
             MTLRenderPassDescriptor *descriptor =
                 [MTLRenderPassDescriptor renderPassDescriptor];
             descriptor.renderTargetWidth = capture->layout[0];
             descriptor.renderTargetHeight = capture->layout[1];
-            descriptor.defaultRasterSampleCount = 8;
-            sixteen_positions(descriptor, pass & 1);
+            descriptor.defaultRasterSampleCount = samples;
+            forced_positions(descriptor, 16, samples, pass % sets);
             /* Occlusion counts the samples the recording passes cover. */
-            if (pass < 2) {
+            if (pass < sets) {
                 descriptor.visibilityResultBuffer = visibility;
             }
             id<MTLRenderCommandEncoder> render =
@@ -448,12 +448,13 @@ static int color_logic_primitive(MetalContext *r, MetalColorCapture *capture,
                 return -4;
             }
             r->renderPasses++;
-            if (visibility && pass < 2) {
+            if (visibility && pass < sets) {
                 [render setVisibilityResultMode:MTLVisibilityResultModeCounting
                                          offset:query_offset(r)];
             }
             encode(render, &value, params);
-            state[2] = pass;
+            /* A set's first bit, or sixteen to shade. */
+            state[2] = MIN(pass * samples, 16u);
             [render setFragmentBuffer:capture->split offset:0 atIndex:28];
             [render setFragmentBytes:state length:sizeof(state) atIndex:29];
             [render setFragmentBuffer:capture->mirror offset:0 atIndex:30];
@@ -496,6 +497,9 @@ int color_primitive(MetalContext *r, MetalColorCapture *capture,
     uint32_t size = primitive->type == MTLPrimitiveTypeTriangle ? 3
                     : primitive->type == MTLPrimitiveTypeLine   ? 2
                                                                 : 1;
+    uint32_t sets = capture->forced
+                        ? capture->forced / forced_samples(r, capture->forced)
+                        : 1;
     for (uint32_t first = 0; first < primitive->count; first += size) {
         /* Geometry has already run; identical vertices cover no samples. */
         if (positions && size == 3 &&
@@ -509,7 +513,7 @@ int color_primitive(MetalContext *r, MetalColorCapture *capture,
         }
         id<MTLBuffer> visibility = nil;
         if (r->querySelected) {
-            int result = query_prepare(r, &visibility);
+            int result = query_prepare(r, sets, &visibility);
             if (result) {
                 return result;
             }

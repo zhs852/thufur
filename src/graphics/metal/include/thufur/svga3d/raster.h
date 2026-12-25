@@ -77,6 +77,6 @@ typedef struct ThufurRasterState {
      * triangles only, including wireframe. */
     float depth_bias;
     float depth_bias_slope, depth_bias_clamp;
-    uint32_t forced_samples; /* DX: 0 ordinary; 1, 4 or 8 for UAV-only. */
+    uint32_t forced_samples; /* DX: 0 ordinary; 1, 4, 8 or 16. */
 } ThufurRasterState;
 #endif

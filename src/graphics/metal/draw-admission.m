@@ -183,28 +183,18 @@ int draw_admit(MetalDraw *s)
             s->forcedLogic = op;
         }
     }
-    if (s->forcedCapture) {
-        /* Recorded per primitive in sets of at most eight. */
-        forced = MIN(forced, 8u);
-    }
-    if (forced == 16) {
-        if (!s->uavOnly) {
-            return -1;
-        }
-        forced = 8;
-        s->splitForced = YES;
-        s->splitSets = 2;
-    } else if (forced > 1 && s->uavOnly) {
-        /* Metal runs a pixel shader without targets once per covered sample:
-         * one pass records the pixel's coverage, the next commits it once. */
-        s->splitForced = YES;
-        s->splitSets = 1;
-    }
-    if ((forced != 0 && forced != 1 && forced != 4 && forced != 8) ||
+    if ((forced != 0 && forced != 1 && forced != 4 && forced != 8 &&
+         forced != 16) ||
         (forced &&
-         (s->ds || (forced > 1 && !s->uavOnly && !s->forcedCapture))) ||
-        (forced && ![s->r->device supportsTextureSampleCount:forced])) {
+         (s->ds || (forced > 1 && !s->uavOnly && !s->forcedCapture)))) {
         return -1;
+    }
+    uint32_t rasterized = forced_samples(s->r, forced);
+    if (forced > 1 && s->uavOnly) {
+        /* Metal runs a pixel shader without targets once per covered sample:
+         * passes record the pixel's coverage, later ones commit it once. */
+        s->splitForced = YES;
+        s->splitSets = forced / rasterized;
     }
     MetalShader *stages[] = {s->vs, s->ps, s->gs};
     for (unsigned stage = 0; stage < 3; stage++) {
@@ -277,7 +267,8 @@ int draw_admit(MetalDraw *s)
             s->targets.views[i] &&
             thufur_texel_type(s->targets.views[i].format) != s->componentType;
     }
-    s->samples = forced ?: MAX(1u, s->target.samples);
+    s->samples = rasterized ?: MAX(1u, s->target.samples);
+    s->rasterSamples = forced ?: s->samples;
     if (s->uavOnly && s->raster->viewport) {
         s->normalizedRaster = *s->raster;
         uint32_t bounds[4];
@@ -310,7 +301,7 @@ int draw_admit(MetalDraw *s)
         s->normalizedRaster.lines = &s->normalizedLines;
         s->raster = &s->normalizedRaster;
     }
-    s->antialias = s->uavOnly || !s->raster->sample_state_set ||
+    s->antialias = forced > 1 || s->uavOnly || !s->raster->sample_state_set ||
                    s->raster->multisample_antialias;
     // A8 has no RGB channels to encode or dither.
     s->outputSrgb = !s->colorless && !s->mrt && s->raster->output_srgb &&

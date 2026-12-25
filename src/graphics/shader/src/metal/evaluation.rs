@@ -49,6 +49,9 @@ pub(super) fn emit(
     if i.op == Opcode::EvalSnapped {
         writeln!(text, "float2 eo{n} = float2(as_type<int2>((as_type<uint4>(s{n}_2).xy & 15u) << 28u) >> 28) * (1.0f / 16.0f);").unwrap();
     }
+    if i.op == Opcode::EvalSampleIndex {
+        writeln!(text, "uint es{n} = min(as_type<uint4>(s{n}_2).x, thufur_params.coverage.x - 1u);\nfloat2 eo{n} = thufur_sample_position(thufur_params.coverage.x, es{n}, false).xy;").unwrap();
+    }
     let input = if super::spilled_inputs(p).is_some() {
         "input.raster"
     } else {
@@ -78,7 +81,7 @@ pub(super) fn emit(
                     let sample = if centroid {
                         "0u".into()
                     } else {
-                        format!("min(as_type<uint4>(s{n}_2).x, thufur_params.coverage.x - 1u)")
+                        format!("es{n}")
                     };
                     format!(
                         "thufur_spill_offset(input.vertices, thufur_params, input.primitive, input.weights, {slot}u, false, {}, thufur_spill_location(thufur_params, {sample}, input.coverage, {centroid}, {}, true))",
@@ -87,29 +90,22 @@ pub(super) fn emit(
                 };
                 writeln!(text, "e{n}.{lanes} = ({value}).{lanes};").unwrap();
             } else {
-                let method = match i.op {
-                    Opcode::EvalCentroid => "interpolate_at_centroid()".into(),
+                let value = |name: String| match i.op {
+                    Opcode::EvalCentroid => format!("{name}.interpolate_at_centroid()"),
+                    // A pass cannot name samples outside its set.
                     Opcode::EvalSampleIndex => format!(
-                        "interpolate_at_sample(min(as_type<uint4>(s{n}_2).x, thufur_params.coverage.x - 1u))"
+                        "(thufur_params.coverage.w != 0u ? {name}.interpolate_at_offset(eo{n} + 0.5f) : {name}.interpolate_at_sample(es{n}))"
                     ),
-                    _ => format!("interpolate_at_offset(eo{n} + 0.5f)"),
+                    _ => format!("{name}.interpolate_at_offset(eo{n} + 0.5f)"),
                 };
                 if d.scalar() {
                     for lane in lanes.chars() {
-                        writeln!(
-                            text,
-                            "e{n}.{lane} = {input}.v{register}_{}_{lane}.{method};",
-                            d.mask
-                        )
-                        .unwrap();
+                        let value = value(format!("{input}.v{register}_{}_{lane}", d.mask));
+                        writeln!(text, "e{n}.{lane} = {value};").unwrap();
                     }
                 } else {
-                    writeln!(
-                        text,
-                        "e{n}.{lanes} = {input}.v{register}_{}.{method}.{lanes};",
-                        d.mask
-                    )
-                    .unwrap();
+                    let value = value(format!("{input}.v{register}_{}", d.mask));
+                    writeln!(text, "e{n}.{lanes} = {value}.{lanes};").unwrap();
                 }
             }
         }

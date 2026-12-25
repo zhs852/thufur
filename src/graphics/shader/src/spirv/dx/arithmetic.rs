@@ -225,7 +225,15 @@ impl Emitter<'_> {
             Opcode::EvalCentroid => (GLOp::InterpolateAtCentroid, None),
             Opcode::EvalSampleIndex => {
                 let index = self.unsigned_x(control.ok_or_else(failure)?)?;
-                (GLOp::InterpolateAtSample, Some(index))
+                if self.dx.forced.is_some() {
+                    // The pass itself has one sample.
+                    let count = self.control(crate::spirv::DX_SAMPLES)?;
+                    let position = self.sample_position(count, index)?;
+                    let offset = self.shuffle(self.t.vec2, position, position, &[0, 1])?;
+                    (GLOp::InterpolateAtOffset, Some(offset))
+                } else {
+                    (GLOp::InterpolateAtSample, Some(index))
+                }
             }
             _ => {
                 // Snapped offsets are signed four-bit sixteenths of a pixel.

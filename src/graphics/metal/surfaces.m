@@ -103,6 +103,19 @@ id<MTLTexture> sample_texture(MetalSurface *s)
     }
     return s.sampledDepth ?: s.texture;
 }
+static void allow_atomics(MTLTextureDescriptor *d)
+{
+    if (d.pixelFormat != MTLPixelFormatR32Uint &&
+        d.pixelFormat != MTLPixelFormatR32Sint) {
+        return;
+    }
+    d.usage |= MTLTextureUsageShaderAtomic;
+    /* Cubes have no atomics before Apple10; shaders read an array anyway. */
+    if (d.textureType == MTLTextureTypeCube) {
+        d.textureType = MTLTextureType2DArray;
+        d.arrayLength = 6;
+    }
+}
 static MTLTextureDescriptor *
 texture_descriptor(MetalSurface *s, MTLPixelFormat format, uint32_t levels)
 {
@@ -122,9 +135,7 @@ texture_descriptor(MetalSurface *s, MTLPixelFormat format, uint32_t levels)
     if (s.atomicViews || thufur_typed_uav_format(s.format)) {
         d.usage |= MTLTextureUsageShaderWrite;
     }
-    if (format == MTLPixelFormatR32Uint || format == MTLPixelFormatR32Sint) {
-        d.usage |= MTLTextureUsageShaderAtomic;
-    }
+    allow_atomics(d);
     if (s.format == 13 || s.format == 14) {
         d.swizzle = MTLTextureSwizzleChannelsMake(
             MTLTextureSwizzleRed, MTLTextureSwizzleRed, MTLTextureSwizzleRed,
@@ -288,9 +299,6 @@ static MetalSurface *texture_view(MetalSurface *s, uint32_t kind,
             ? (kind == THUFUR_TEXTURE_2D_MS ? MTLTextureType2DMultisample
                                             : MTLTextureType2DMultisampleArray)
         : kind == THUFUR_TEXTURE_2D ? MTLTextureType2D
-        : kind == THUFUR_TEXTURE_CUBE
-            ? (s.kind == THUFUR_TEXTURE_CUBE ? MTLTextureTypeCube
-                                             : MTLTextureType2DArray)
         : kind == THUFUR_TEXTURE_3D ? MTLTextureType3D
                                     : MTLTextureType2DArray;
     NSRange levels = NSMakeRange(range.first_level, range.levels);
@@ -748,10 +756,7 @@ int surface_settle(void *opaque, void *segment, uint32_t sid, uint64_t offset,
             if (d.pixelFormat == MTLPixelFormatInvalid) {
                 return -1;
             }
-            if (d.pixelFormat == MTLPixelFormatR32Uint ||
-                d.pixelFormat == MTLPixelFormatR32Sint) {
-                d.usage |= MTLTextureUsageShaderAtomic;
-            }
+            allow_atomics(d);
             d.storageMode = MTLStorageModeShared;
             d.hazardTrackingMode = MTLHazardTrackingModeTracked;
             NSMutableArray<id<MTLTexture>> *textures = [NSMutableArray array];

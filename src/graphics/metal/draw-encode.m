@@ -96,8 +96,9 @@ static int draw_encode_contents(MetalDraw *s, MetalDrawPass *pass)
           dx_use_bindings(render, captureResources.array);
       }
       if (s->splitForced) {
-          const uint32_t pass[4] = {s->targetWidth, (s->splitPass & 1) * 8,
-                                    s->splitPass >> 1, 0};
+          const uint32_t pass[4] = {s->targetWidth,
+                                    s->splitPass % s->splitSets * s->samples,
+                                    s->splitPass / s->splitSets, 0};
           [render setFragmentBuffer:s->split offset:0 atIndex:28];
           [render setFragmentBytes:pass length:sizeof(pass) atIndex:29];
       }
@@ -194,7 +195,7 @@ static int draw_encode_contents(MetalDraw *s, MetalDrawPass *pass)
               [render setVertexBuffer:s->attributes offset:0 atIndex:1];
           }
           MetalVertexParams vertex_params = {.fixed = s->raster->fixed_vertex,
-                                             .rasterSamples = s->samples,
+                                             .rasterSamples = s->rasterSamples,
                                              .rasterAntialias = s->antialias,
                                              .layers = s->layers};
           memcpy(vertex_params.clip, clipValues, sizeof(vertex_params.clip));

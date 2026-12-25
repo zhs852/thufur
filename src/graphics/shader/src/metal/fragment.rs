@@ -240,8 +240,7 @@ pub(super) fn translate(p: &Program, text: &mut String) -> Result<(), Error> {
     }
     super::memory::arguments(p, &mut plain, &mut bound, &mut arguments);
     super::linkage::arguments(p, &mut plain, &mut bound, &mut arguments);
-    // The sample's offset in the index the shader reads: the second set of a
-    // split sixteen counts from eight.
+    // Metal numbers samples from zero in each pass over a set of them.
     plain.push_str(", uint thufur_sample, uint thufur_sample_offset");
     bound.push_str(" THUFUR_SAMPLE_ID");
     arguments.push_str(", THUFUR_SAMPLE_INDEX, 0u");
@@ -411,21 +410,25 @@ pub(super) fn translate(p: &Program, text: &mut String) -> Result<(), Error> {
         arguments.clone()
     };
     writeln!(text, "{early}fragment void thufur_ps_uav_only({uav_bound}) {{\nthufur_fragment_body({uav_arguments});\n}}\n").unwrap();
-    // Forced samples come in sets of at most eight, two for sixteen: passes
-    // record each set's coverage per pixel, then the call of the pixel's first
-    // covered sample shades it and every other call leaves at once. Calls of
-    // one pixel share a SIMD group, so none waits on another's order or runs
+    // Passes record each set's coverage per pixel, then the call of the pixel's
+    // first covered sample shades it and every other call leaves at once. Calls
+    // of one pixel share a SIMD group, so none waits on another's order or runs
     // the body demoted beside it: either hung wave operations there.
     let split_bound = uav_bound.replace(
         &format!("uint {coverage} [[sample_mask]]"),
         "uint thufur_split_covered [[sample_mask]]",
     );
     // A sample-frequency shader runs in the sets' own passes instead, each
-    // sample once, at its index in the sixteen.
-    let split_arguments = uav_arguments.replace(
-        "THUFUR_SAMPLE_INDEX, 0u",
-        "THUFUR_SAMPLE_INDEX, thufur_split_pass.y",
-    );
+    // sample once.
+    let split_arguments = uav_arguments
+        .replace(
+            "THUFUR_SAMPLE_INDEX, 0u",
+            "THUFUR_SAMPLE_INDEX, thufur_split_pass.y",
+        )
+        .replace(
+            "THUFUR_SAMPLE_INDEX, thufur_coverage",
+            "THUFUR_SAMPLE_INDEX + thufur_split_pass.y, thufur_coverage",
+        );
     writeln!(text, "{early}fragment void thufur_ps_uav_only_split({split_bound} THUFUR_DEPTH_SAMPLE_ID, device atomic_uint *thufur_split [[buffer(28)]], constant uint4 &thufur_split_pass [[buffer(29)]]) {{\n#if THUFUR_SAMPLE_FREQUENCY\nif (thufur_split_pass.z != 0u) return;\nuint {coverage} = thufur_split_covered << thufur_split_pass.y;\nthufur_fragment_body({split_arguments});\n#else\ndevice atomic_uint *thufur_split_pixel = thufur_split + uint(thufur_coord.y) * thufur_split_pass.x + uint(thufur_coord.x);\nif (thufur_split_pass.z == 0u) {{\natomic_fetch_or_explicit(thufur_split_pixel, thufur_split_covered << thufur_split_pass.y, memory_order_relaxed);\nreturn;\n}}\nuint {coverage} = atomic_load_explicit(thufur_split_pixel, memory_order_relaxed) & 0xffffu;\nif (thufur_sample + thufur_split_pass.y != ctz({coverage})) return;\nthufur_fragment_body({uav_arguments});\n#endif\n}}\n").unwrap();
     writeln!(text, "{early}fragment MetalCoverageOutput thufur_ps_depth_only({bound}) {{\nMetalOutput color = thufur_fragment_body({arguments});\nreturn {{color.samples}};\n}}\n").unwrap();
     writeln!(text, "fragment MetalDepthOnlyOutput thufur_ps_depth_only_depth({bound}) {{\nMetalOutput color = thufur_fragment_body({arguments});\nreturn {{clamp(color.oDepth.x, 0.0f, 1.0f), color.samples}};\n}}\n").unwrap();
@@ -555,8 +558,8 @@ pub(super) fn translate(p: &Program, text: &mut String) -> Result<(), Error> {
     }
     text.push_str("#if THUFUR_PROGRAMMABLE_BLEND\n");
     // Sixteen forced samples on an integer target whose logic operation
-    // ignores order: each group of primitives records every primitive's two
-    // sets of coverage in that primitive's slot of the pixel, then shades it
+    // ignores order: each group of primitives records every primitive's
+    // coverage in that primitive's slot of the pixel, then shades it
     // once with all sixteen into a copy of the target. Metal may invoke a
     // primitive more than once in a pixel and orders none of it, so slots
     // and the copy change atomically. A slot carries its group's
@@ -575,7 +578,7 @@ pub(super) fn translate(p: &Program, text: &mut String) -> Result<(), Error> {
     } else {
         ""
     };
-    writeln!(text, "fragment void thufur_ps_logic_split({logic_bound}, device atomic_uint *thufur_slots [[buffer(28)]], constant uint4 *thufur_logic_state [[buffer(29)]], device atomic_uint *thufur_logic_target [[buffer(30)]], uint thufur_primitive [[primitive_id]]) {{\nuint4 thufur_pass = thufur_logic_state[0];\nuint2 thufur_at = uint2(thufur_coord.xy);\ndevice atomic_uint *thufur_slot = thufur_slots + (thufur_at.y * thufur_pass.x + thufur_at.x) * thufur_pass.y + thufur_primitive % thufur_pass.y;\nuint thufur_old = atomic_load_explicit(thufur_slot, memory_order_relaxed), thufur_kept;\nif (thufur_pass.z < 2u) {{\nuint thufur_bits = thufur_split_covered << (thufur_pass.z * 8u);\ndo thufur_kept = thufur_old >> 17 == thufur_pass.w ? thufur_old : thufur_pass.w << 17;\nwhile (!atomic_compare_exchange_weak_explicit(thufur_slot, &thufur_old, thufur_kept | thufur_bits, memory_order_relaxed, memory_order_relaxed));\ndiscard_fragment();\nreturn;\n}}\ndo {{\nthufur_kept = thufur_old >> 17 == thufur_pass.w ? thufur_old & 0x1ffffu : 0u;\nif ((thufur_kept & 0x10000u) != 0u) {{\ndiscard_fragment();\nreturn;\n}}\n}} while (!atomic_compare_exchange_weak_explicit(thufur_slot, &thufur_old, thufur_pass.w << 17 | thufur_kept | 0x10000u, memory_order_relaxed, memory_order_relaxed));\n{merged}MetalOutput color = thufur_fragment_body({arguments});\nif ((color.colorMask & 1u) == 0u || color.samples == 0u) return;\nuint4 thufur_ops = thufur_logic_state[1];\nuint thufur_channels = thufur_ops.w & 0xffu, thufur_width = thufur_ops.w >> 8;\nuint thufur_byte = thufur_at.y * thufur_ops.z + thufur_at.x * thufur_channels * thufur_width;\nuint4 thufur_source = as_type<uint4>(color.oC0);\nfor (uint c = 0u; c < thufur_channels; ++c) {{\nif ((thufur_ops.y & 1u << c) != 0u) thufur_logic(thufur_logic_target, thufur_byte + c * thufur_width, thufur_ops.x, thufur_source[c], thufur_logic_state[2][c]);\n}}\n}}\n").unwrap();
+    writeln!(text, "fragment void thufur_ps_logic_split({logic_bound}, device atomic_uint *thufur_slots [[buffer(28)]], constant uint4 *thufur_logic_state [[buffer(29)]], device atomic_uint *thufur_logic_target [[buffer(30)]], uint thufur_primitive [[primitive_id]]) {{\nuint4 thufur_pass = thufur_logic_state[0];\nuint2 thufur_at = uint2(thufur_coord.xy);\ndevice atomic_uint *thufur_slot = thufur_slots + (thufur_at.y * thufur_pass.x + thufur_at.x) * thufur_pass.y + thufur_primitive % thufur_pass.y;\nuint thufur_old = atomic_load_explicit(thufur_slot, memory_order_relaxed), thufur_kept;\nif (thufur_pass.z < 16u) {{\nuint thufur_bits = thufur_split_covered << thufur_pass.z;\ndo thufur_kept = thufur_old >> 17 == thufur_pass.w ? thufur_old : thufur_pass.w << 17;\nwhile (!atomic_compare_exchange_weak_explicit(thufur_slot, &thufur_old, thufur_kept | thufur_bits, memory_order_relaxed, memory_order_relaxed));\ndiscard_fragment();\nreturn;\n}}\ndo {{\nthufur_kept = thufur_old >> 17 == thufur_pass.w ? thufur_old & 0x1ffffu : 0u;\nif ((thufur_kept & 0x10000u) != 0u) {{\ndiscard_fragment();\nreturn;\n}}\n}} while (!atomic_compare_exchange_weak_explicit(thufur_slot, &thufur_old, thufur_pass.w << 17 | thufur_kept | 0x10000u, memory_order_relaxed, memory_order_relaxed));\n{merged}MetalOutput color = thufur_fragment_body({arguments});\nif ((color.colorMask & 1u) == 0u || color.samples == 0u) return;\nuint4 thufur_ops = thufur_logic_state[1];\nuint thufur_channels = thufur_ops.w & 0xffu, thufur_width = thufur_ops.w >> 8;\nuint thufur_byte = thufur_at.y * thufur_ops.z + thufur_at.x * thufur_channels * thufur_width;\nuint4 thufur_source = as_type<uint4>(color.oC0);\nfor (uint c = 0u; c < thufur_channels; ++c) {{\nif ((thufur_ops.y & 1u << c) != 0u) thufur_logic(thufur_logic_target, thufur_byte + c * thufur_width, thufur_ops.x, thufur_source[c], thufur_logic_state[2][c]);\n}}\n}}\n").unwrap();
     writeln!(text, "{early}fragment MetalBlendOutput thufur_ps_blend({bound}, float4 destination [[color(0), raster_order_group(0)]]) {{\nMetalOutput color = thufur_blend(thufur_fragment_body({arguments}), destination, thufur_params, thufur_coord);\nreturn {{color.oC0, color.samples}};\n}}").unwrap();
     writeln!(text, "fragment MetalBlendDepthOutput thufur_ps_depth_blend({bound}, float4 destination [[color(0), raster_order_group(0)]]) {{\nMetalOutput color = thufur_blend(thufur_fragment_body({arguments}), destination, thufur_params, thufur_coord);\nreturn {{color.oC0, clamp(color.oDepth.x, 0.0f, 1.0f), color.samples}};\n}}").unwrap();
     if legacy {

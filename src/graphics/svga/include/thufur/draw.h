@@ -74,7 +74,8 @@ typedef struct ThufurFragmentParams {
     uint32_t multisample[2]; /* sample mask, antialiasing enable */
     float sampleDepth[2];    /* clip Z/W to viewport depth */
     float depthClamp[4];     /* Generated fragment depth bounds; ZW padding. */
-    /* Sample count, alpha-to-coverage enable, also at one sample, padding. */
+    /* Sample count, alpha-to-coverage enable, also at one sample, whether a
+     * pass rasterizes only a set of them. */
     uint32_t coverage[4];
     /* Call's first expanded slot, slots per primitive, primitives per
      * instance; DX primitive IDs only. */
@@ -115,7 +116,7 @@ typedef struct ThufurFragmentInput {
     uint32_t alpha_to_coverage, primitive_period, dither_scale, normal_mask;
     bool biased, clip_disabled, uav_only, sample_state_set, antialias;
     bool primitive_output, fetch, capture, output_srgb, manual_srgb, dither;
-    bool uncolored_discard;
+    bool uncolored_discard, split_samples;
 } ThufurFragmentInput;
 /* Packs what a draw's state sets into output, leaving the rest. All
  * pointed-to arrays are initialized and live for this call. */

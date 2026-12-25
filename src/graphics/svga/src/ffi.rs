@@ -76,7 +76,7 @@ pub const RECORDS: &[crate::layout::Record] = {
                 target_height, samples, sample_mask, alpha_to_coverage, primitive_period,
                 dither_scale, normal_mask, biased, clip_disabled, uav_only, sample_state_set,
                 antialias, primitive_output, fetch, capture, output_srgb, manual_srgb, dither,
-                uncolored_discard
+                uncolored_discard, split_samples
             }
         }
         "geometry.h" {

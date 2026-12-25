@@ -83,7 +83,7 @@ int draw_pack_parameters(MetalDraw *s)
         .target_format = s->target.format,
         .target_width = s->targetWidth,
         .target_height = s->targetHeight,
-        .samples = s->samples,
+        .samples = s->rasterSamples,
         .sample_mask = raster->sample_mask,
         .alpha_to_coverage = raster->alpha_to_coverage,
         .primitive_period = raster->primitive_period,
@@ -104,6 +104,7 @@ int draw_pack_parameters(MetalDraw *s)
         .uncolored_discard = s->ps->conditionalColor && !s->mrt &&
                              !s->colorless && !s->capture &&
                              !draw_conditional_passes(s),
+        .split_samples = s->rasterSamples != s->samples,
     };
     for (unsigned i = 0; i < THUFUR_PIXEL_SAMPLERS; i++) {
         MetalSurface *image = s->pixelImages[i];

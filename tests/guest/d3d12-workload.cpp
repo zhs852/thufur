@@ -1608,7 +1608,6 @@ int main(int count, char **arguments)
             forced_sixteen(i == 0);
             vertex_writes();
             typed_loads();
-            min_max_filtering();
             D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
             T(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options,
                                           sizeof(options)));
@@ -1616,6 +1615,7 @@ int main(int count, char **arguments)
             printf("feature-level-12-0,%d\n",
                    query.MaxSupportedFeatureLevel >= D3D_FEATURE_LEVEL_12_0);
             if (options.TiledResourcesTier >= 2) {
+                min_max_filtering();
                 tiled_buffer();
                 tiled_texture();
                 tiled_feedback(i == 0 ? hold_tiled_ms : 0);

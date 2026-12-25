@@ -4,7 +4,7 @@ The device suites are Rust tests that link the [device test host](device-host), 
 
 | Entry point | Coverage |
 | --- | --- |
-| `make check` | Rust workspace, the device suites and the Metal memory pool |
+| `make check` | Rust workspace, the device suites, again as on a GPU of [at most four samples](four_samples.m), and the Metal memory pool |
 | `make check-metal` | The same checks under the Metal debug layer, in place of `make check` |
 | `make check-vulkan` | The device suites on Linux with Vulkan, in place of `make check`'s |
 | `make check-vmm` | The VMM and its devices, booting the firmware |

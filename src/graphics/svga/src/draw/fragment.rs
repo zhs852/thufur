@@ -104,6 +104,7 @@ pub(crate) struct Input {
     pub manual_srgb: bool,
     pub dither: bool,
     pub uncolored_discard: bool,
+    pub split_samples: bool,
 }
 
 pub(crate) struct Fragment<'a> {
@@ -211,6 +212,7 @@ impl Params {
         self.coverage[0] = input.samples;
         self.coverage[1] = matches!(input.alpha_to_coverage, 1 | 3).into();
         self.coverage[2] = (input.alpha_to_coverage == 3).into();
+        self.coverage[3] = input.split_samples.into();
         self.primitive[2] = input.primitive_period;
         self.primitive[3] = if input.primitive_output {
             1

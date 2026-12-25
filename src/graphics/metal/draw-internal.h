@@ -105,9 +105,8 @@ typedef struct MetalDraw {
     double near, far;
     BOOL empty, unbound, mrt, colorless, uavOnly, clamped, dualSource,
         supersample, antialias, splitForced;
-    /* Forced samples without targets: per-pixel coverage, which of four passes
-     * (record, then commit, each set), and the sets of eight, two for
-     * sixteen. */
+    /* Forced samples without targets: per-pixel coverage, which passes over
+     * each set record, then commit. */
     id<MTLBuffer> split;
     uint32_t splitPass, splitSets;
     /* Forced samples on a single-sample target, which a capture takes. */
@@ -122,7 +121,9 @@ typedef struct MetalDraw {
     MetalDXTable *__strong dxTables[5];
     MetalDXTable *__strong memoryTables[5];
     NSData *__strong classes[3];
-    uint32_t componentType, samples, layers, ditherScale, blendMode;
+    uint32_t samples;       /* Of one pass. */
+    uint32_t rasterSamples; /* What shaders see. */
+    uint32_t componentType, layers, ditherScale, blendMode;
     MTLPixelFormat colorFormat;
     const uint32_t *vi, *pi;
     float depth_bias[2], biasClamp, nativeBias[3], depthOffset;

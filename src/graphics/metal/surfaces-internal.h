@@ -23,8 +23,10 @@ int multisample_resolve(void *, uint32_t, uint32_t, uint32_t, uint32_t,
                         uint32_t, uint32_t);
 void multisample_positions(MetalContext *r, MTLRenderPassDescriptor *,
                            unsigned samples, BOOL antialias);
-/* One of D3D's two sets of eight among its sixteen standard positions. */
-void sixteen_positions(MTLRenderPassDescriptor *, unsigned set);
+/* How many of `forced` samples one pass rasterizes. */
+uint32_t forced_samples(MetalContext *, uint32_t forced);
+void forced_positions(MTLRenderPassDescriptor *, unsigned forced,
+                      unsigned samples, unsigned set);
 id<MTLTexture> sample_texture(MetalSurface *s);
 MetalSurface *image_plane(MetalSurface *, uint32_t format);
 MetalSurface *image_region_plane(MetalSurface *, ThufurTransferPlan *,

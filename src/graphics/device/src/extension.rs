@@ -806,7 +806,12 @@ impl State {
             ext::REG_D3D12_FEATURES => self.spaces().features(),
             ext::REG_FORMAT_QUERY => e.format_query.into(),
             ext::REG_FORMAT_FEATURES => {
-                self.spaces().format_features(e.format_query)
+                let mut features = self.spaces().format_features(e.format_query);
+                // Drivers report tiled resources as tier 2, which implies it.
+                if self.spaces().features() & ext::D3D12_MIN_MAX_FILTERING == 0 {
+                    features &= !ext::FORMAT_SPARSE;
+                }
+                features
                     | (u64::from(self.dx_sample_counts(e.format_query))
                         << ext::FORMAT_SAMPLES_SHIFT)
             }

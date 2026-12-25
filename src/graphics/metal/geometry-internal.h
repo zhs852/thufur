@@ -68,12 +68,12 @@ typedef struct MetalColorCapture {
     __strong id<MTLRenderPipelineState> program[THUFUR_COLOR_TARGETS];
     MetalSurface *__strong views[THUFUR_COLOR_TARGETS];
     __strong id<MTLCommandBuffer> command;
-    /* Forced samples, which each primitive rasterizes in sets of at most
-     * eight, recording per-pixel coverage in `split` before shading once. */
+    /* Forced samples, whose per-pixel coverage each primitive records in
+     * `split` before shading once. */
     __strong id<MTLBuffer> split;
     uint32_t forced;
     /* Sixteen forced samples under a logic operation that ignores order,
-     * one past its number: groups of `slots` primitives share four passes,
+     * one past its number: groups of `slots` primitives share passes,
      * each primitive's coverage in its own slot of a pixel, and apply the
      * operation atomically to `mirror`, the target's bytes, `rowBytes` a
      * row. `generation` names the group a slot holds. */
@@ -112,7 +112,7 @@ int query_statistics_tessellation(MetalContext *, id<MTLComputeCommandEncoder>,
                                   id<MTLBuffer>, NSUInteger, uint32_t,
                                   uint32_t);
 int query_read(void *, uint32_t, uint64_t *);
-int query_prepare(MetalContext *, id<MTLBuffer> *);
+int query_prepare(MetalContext *, uint32_t passes, id<MTLBuffer> *);
 size_t query_offset(MetalContext *);
 int scanout_prepare(MetalContext *r);
 int scanout_begin(void *, uint32_t sid, void *surface, bool alpha, bool ordered,

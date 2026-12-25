@@ -35,20 +35,31 @@ void multisample_positions(MetalContext *r, MTLRenderPassDescriptor *pass,
     [pass setSamplePositions:positions count:samples];
 }
 
-void sixteen_positions(MTLRenderPassDescriptor *pass, unsigned set)
+uint32_t forced_samples(MetalContext *r, uint32_t forced)
 {
-    /* D3D's sixteen positions, as two sets of eight. */
-    static const int8_t standard[16][2] = {
-        {1, 1},  {-1, -3}, {-3, 2}, {4, -1}, {-5, -2}, {2, 5},
-        {5, 3},  {3, -5},  {-2, 6}, {0, -7}, {-4, -6}, {-6, 4},
-        {-8, 0}, {7, -4},  {6, 7},  {-7, -8}};
+    if (forced <= 4) {
+        return forced;
+    }
+    return [r->device supportsTextureSampleCount:8] ? 8 : 4;
+}
+
+void forced_positions(MTLRenderPassDescriptor *pass, unsigned forced,
+                      unsigned samples, unsigned set)
+{
+    static const int8_t eight[][2] = {{1, -3}, {-1, 3},  {5, 1}, {-3, -5},
+                                      {-5, 5}, {-7, -1}, {3, 7}, {7, -7}};
+    static const int8_t sixteen[][2] = {{1, 1},   {-1, -3}, {-3, 2},  {4, -1},
+                                        {-5, -2}, {2, 5},   {5, 3},   {3, -5},
+                                        {-2, 6},  {0, -7},  {-4, -6}, {-6, 4},
+                                        {-8, 0},  {7, -4},  {6, 7},   {-7, -8}};
+    const int8_t (*standard)[2] = forced == 16 ? sixteen : eight;
     MTLSamplePosition positions[8];
-    for (unsigned i = 0; i < 8; i++) {
-        const int8_t *at = standard[set * 8 + i];
+    for (unsigned i = 0; i < samples; i++) {
+        const int8_t *at = standard[set * samples + i];
         positions[i] =
             MTLSamplePositionMake((8 + at[0]) / 16.f, (8 + at[1]) / 16.f);
     }
-    [pass setSamplePositions:positions count:8];
+    [pass setSamplePositions:positions count:samples];
 }
 
 static uint32_t counts(void *opaque, uint32_t format)

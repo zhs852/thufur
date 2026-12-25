@@ -1,4 +1,13 @@
 // FL11 format support, BPTC images, resource limits and pipeline admission.
+/// Optional in practice: the runtimes accept a GPU of at most four.
+static bool eight_samples(ID3D11Device *device)
+{
+    UINT quality = 0;
+    require(device->CheckMultisampleQualityLevels(DXGI_FORMAT_R8G8B8A8_UNORM, 8,
+                                                  &quality));
+    return quality != 0;
+}
+
 static void sm5_format_support(ID3D11Device *device, bool warp)
 {
     bool valid = true;
@@ -37,7 +46,8 @@ static void sm5_format_support(ID3D11Device *device, bool warp)
                 expected.format, samples, &quality);
             record("fl11-format-samples", expected.format, samples, quality,
                    status);
-            valid &= SUCCEEDED(status) && quality != 0;
+            valid &= SUCCEEDED(status) &&
+                     (quality != 0) == (samples == 4 || eight_samples(device));
         }
     }
     record("fl11-format-complete", warp,

@@ -4,6 +4,7 @@
 #ifndef THUFUR_METAL_PIPELINES_INTERNAL_H
 #define THUFUR_METAL_PIPELINES_INTERNAL_H
 
+BOOL sampler_reduction(MetalContext *);
 id<MTLSamplerState> sampler_state(MetalContext *r, unsigned min, unsigned mag,
                                   unsigned u, unsigned v, unsigned w,
                                   unsigned mipFilter, unsigned anisotropy,

@@ -884,7 +884,9 @@ static void sm5_compute(bool warp, SM5Workload workload = SM5Workload::All)
     };
     auto formats = [&] {
         multisample_workload(warp, 4, true);
-        multisample_workload(warp, 8, true);
+        if (eight_samples(device)) {
+            multisample_workload(warp, 8, true);
+        }
         if (nativeChecks) {
             sm5_format_support(device, warp);
         }

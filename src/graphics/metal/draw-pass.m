@@ -143,7 +143,7 @@ int draw_begin_pass(MetalDraw *s, MetalDrawPass *pass)
         pass->captured.command = s->geometry.command;
     } else {
         id<MTLBuffer> visibility = nil;
-        if (s->r->querySelected && query_prepare(s->r, &visibility)) {
+        if (s->r->querySelected && query_prepare(s->r, 1, &visibility)) {
             return -4;
         }
         if (s->geometry.command) {
@@ -192,8 +192,9 @@ int draw_begin_pass(MetalDraw *s, MetalDrawPass *pass)
                 descriptor.renderTargetHeight = s->targetHeight;
                 descriptor.defaultRasterSampleCount = s->samples;
             }
-            if (s->splitForced && s->splitSets == 2) {
-                sixteen_positions(descriptor, s->splitPass & 1);
+            if (s->splitSets > 1) {
+                forced_positions(descriptor, s->rasterSamples, s->samples,
+                                 s->splitPass % s->splitSets);
             }
             descriptor.visibilityResultBuffer = visibility;
             for (unsigned i = 0; i < THUFUR_COLOR_TARGETS; i++) {

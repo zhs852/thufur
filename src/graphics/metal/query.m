@@ -169,10 +169,10 @@ int query_read(void *opaque, uint32_t slot, uint64_t *value)
     }
 }
 
-int query_prepare(MetalContext *r, id<MTLBuffer> *buffer)
+int query_prepare(MetalContext *r, uint32_t passes, id<MTLBuffer> *buffer)
 {
     uint32_t slot = r->querySelected - 1;
-    if (r->queryCount[slot] == THUFUR_QUERY_DRAWS) {
+    if (r->queryCount[slot] + passes > THUFUR_QUERY_DRAWS) {
         cut(r, slot);
     }
     collect(r, slot);

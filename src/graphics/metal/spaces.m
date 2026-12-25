@@ -47,9 +47,12 @@ static uint64_t features(void *opaque)
     if (!window_bits(opaque)) {
         return 0;
     }
-    uint64_t flags =
-        THUFUR_EXT_D3D12_ATOMIC64_TYPED | THUFUR_EXT_D3D12_MIN_MAX_FILTERING |
-        THUFUR_EXT_D3D12_WAVE_OPS | THUFUR_EXT_D3D12_COMPUTE_DERIVATIVES;
+    uint64_t flags = THUFUR_EXT_D3D12_ATOMIC64_TYPED |
+                     THUFUR_EXT_D3D12_WAVE_OPS |
+                     THUFUR_EXT_D3D12_COMPUTE_DERIVATIVES;
+    if (sampler_reduction(r)) {
+        flags |= THUFUR_EXT_D3D12_MIN_MAX_FILTERING;
+    }
     if (r->device.maxArgumentBufferSamplerCount >= SAMPLER_TABLE) {
         flags |= THUFUR_EXT_D3D12_VULKAN_COMPAT;
     }

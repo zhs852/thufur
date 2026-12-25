@@ -123,8 +123,9 @@ impl State {
             return false;
         }
         (1..thufur_driver_protocol::D3D12_FORMATS as u32).all(|format| {
-            // D3D11.3 §19.2.5 requires four samples, and eight below 128 bits.
-            let required = resource::sample_counts(format) & (4 | 8);
+            // The runtimes accept a GPU without the eight that D3D11.3 §19.2.5
+            // also requires below 128 bits.
+            let required = resource::sample_counts(format) & 4;
             required == 0
                 || format != device_storage_format(format)
                 || self.dx_sample_counts(format) & required == required

@@ -478,7 +478,7 @@ impl Emitter<'_> {
 
     /// Each power-of-two pattern starts at its sample count. Zero and one
     /// are the center, also returned for out-of-range indices.
-    fn sample_position(&mut self, count: Word, index: Word) -> Result<Word, Error> {
+    pub(super) fn sample_position(&mut self, count: Word, index: Word) -> Result<Word, Error> {
         let table = if let Some(table) = self.dx.positions {
             table
         } else {
