@@ -16,6 +16,7 @@ const CROSS: u64 = 0x5_0ff8;
 const COPY: u64 = 0x6_0ffc;
 const STACK: u64 = 0xf_0000;
 const CR4_OSFXSR: u64 = 1 << 9;
+const CR4_OSXSAVE: u64 = 1 << 18;
 
 const A: u128 = 0x8000_7fff_0102_ff80_1234_5678_9abc_def0;
 const B: u128 = 0x7f80_8001_fefe_0101_ffff_0000_8000_7fff;
@@ -581,7 +582,33 @@ fn environment(c: &mut Checks) {
     c.a.cvtsd2si(eax, qword_ptr(value)).unwrap();
     c.gpr(rax, 3, "CVTSD2SI rounding up");
     stored(c, 0x5fa0, "and its inexact flag");
+    control(c, 0x5f80);
+    let above = 1.0f32.next_up();
+    c.load(xmm1, floats([f32::from_bits(1), above, -above, 0.0]));
+    c.a.vcvtps2ph(xmm0, xmm1, 4).unwrap();
+    c.xmm(xmm0, 0xbc00_3c01_0001, "VCVTPS2PH rounding up");
+    stored(c, 0x5fb2, "with a denormal, an underflow and inexact");
+    control(c, 0x1fc0);
+    c.load(xmm1, 1);
+    c.a.vcvtps2ph(xmm0, xmm1, 4).unwrap();
+    c.xmm(xmm0, 0, "VCVTPS2PH of a denormal taken as zero");
+    stored(c, 0x1fc0, "which raises nothing");
     control(c, 0x1f80);
+    c.load(xmm1, 0x7c01_0001);
+    c.a.vcvtph2ps(xmm0, xmm1).unwrap();
+    c.xmm(
+        xmm0,
+        bits([0x3380_0000, 0x7fc0_2000, 0, 0]),
+        "VCVTPH2PS of a denormal and a signaling NaN",
+    );
+    stored(c, 0x1f81, "raises only invalid");
+    control(c, 0x1f80);
+    let infinite = f32::INFINITY;
+    c.load(xmm0, floats([infinite; 4]));
+    c.load(xmm1, floats([-infinite, infinite, -infinite, infinite]));
+    c.a.addsubps(xmm0, xmm1).unwrap();
+    c.xmm(xmm0, floats([infinite; 4]), "ADDSUBPS of infinities");
+    stored(c, 0x1f80, "raises nothing for the other operation");
 
     c.load(xmm3, A);
     c.a.fxsave64(ptr(SAVE)).unwrap();
@@ -905,6 +932,174 @@ fn later(c: &mut Checks) {
     c.gpr(rcx, 3, "PCMPESTRI's equal ordered from unaligned memory");
 }
 
+/// The examples in Intel's white papers on AES-NI and PCLMULQDQ.
+fn ciphers(c: &mut Checks) {
+    const STATE: u128 = 0x7b5b_5465_7374_5665_6374_6f72_5d53_475d;
+    const KEY: u128 = 0x4869_2853_6861_7929_5b47_7565_726f_6e5d;
+    c.load(xmm2, KEY);
+    let mut round =
+        |op: fn(&mut CodeAssembler, AsmRegisterXmm, AsmRegisterXmm) -> Result<(), IcedError>,
+         value,
+         what| {
+            c.load(xmm1, STATE);
+            op(&mut c.a, xmm1, xmm2).unwrap();
+            c.xmm(xmm1, value, what);
+        };
+    round(
+        CodeAssembler::aesenc,
+        0xa831_1c2f_9fdb_a3c5_8b10_4b58_ded7_e595,
+        "AESENC",
+    );
+    round(
+        CodeAssembler::aesenclast,
+        0xc7fb_881e_938c_5964_177e_c425_53fd_c611,
+        "AESENCLAST",
+    );
+    round(
+        CodeAssembler::aesdec,
+        0x138a_c342_faea_2787_b58e_b95e_b730_392a,
+        "AESDEC",
+    );
+    round(
+        CodeAssembler::aesdeclast,
+        0xc5a3_91ef_6b31_7f95_d410_637b_72a5_93d0,
+        "AESDECLAST",
+    );
+    c.load(xmm3, STATE);
+    c.a.aesimc(xmm1, xmm3).unwrap();
+    c.xmm(xmm1, 0x627a_6f66_44b1_09c8_2b18_330a_81c3_b3e5, "AESIMC");
+    c.load(xmm3, 0x3c4f_cf09_8815_f7ab_a6d2_ae28_1615_7e2b);
+    c.a.aeskeygenassist(xmm1, xmm3, 1).unwrap();
+    c.xmm(
+        xmm1,
+        0x01eb_848b_eb84_8a01_3424_b5e5_24b5_e434,
+        "AESKEYGENASSIST",
+    );
+    for (halves, product) in [
+        (0x00, 0x1d4d_84c8_5c34_40c0_9296_33d5_d36f_0451),
+        (0x10, 0x1bd1_7c8d_556a_b5a1_7fa5_40ac_2a28_1315),
+        (0x01, 0x1a2b_f6db_3a30_862f_babf_262d_f4b7_d5c9),
+        (0x11, 0x1d1e_1f2c_592e_7c45_d66e_e03e_410f_d4ed),
+    ] {
+        c.load(xmm1, STATE);
+        c.a.pclmulqdq(xmm1, xmm2, halves).unwrap();
+        c.xmm(xmm1, product, "PCLMULQDQ");
+    }
+}
+
+/// Both halves of `register`, through YMM15.
+fn ymm(c: &mut Checks, register: AsmRegisterYmm, halves: [u128; 2], what: &'static str) {
+    c.a.vperm2i128(ymm15, register, register, 1).unwrap();
+    c.a.vmovdqu(xmmword_ptr(c.out() + 16), xmm15).unwrap();
+    c.a.vperm2i128(ymm15, register, register, 0).unwrap();
+    c.xmm(xmm15, halves[0], what);
+    c.expected
+        .push((Expected::Exact(halves[1]), "and its upper half"));
+}
+
+/// The gathers and the rest of AVX the corpus leaves out.
+fn extended(c: &mut Checks) {
+    let table = c.constant(bits([0xa0, 0xa1, 0xa2, 0xa3]));
+    c.constant(bits([0xa4, 0xa5, 0xa6, 0xa7]));
+    let words = c.constant(bits([7, 0, 3, 5]));
+    c.constant(bits([1, 1, 6, 2]));
+    let pairs = c.constant(3 | 2 << 64);
+    c.constant(0x1_ffff_ffff_ffff_ffff);
+    let mask = c.constant(bits([1 << 31, 0, !0, !0]));
+    c.constant(bits([0, 1 << 31, 0x7fff_ffff, !0]));
+    let old = u128::from_le_bytes([0x11; 16]);
+    c.load(xmm5, old);
+    c.a.vinserti128(ymm5, ymm5, xmm5, 1).unwrap();
+    c.a.mov(rbx, table).unwrap();
+    c.a.vmovdqu(ymm6, ymmword_ptr(words)).unwrap();
+    c.a.vmovdqu(ymm7, ymmword_ptr(pairs)).unwrap();
+
+    c.a.vmovdqa(ymm1, ymm5).unwrap();
+    c.a.vmovdqu(ymm3, ymmword_ptr(mask)).unwrap();
+    c.a.vpgatherdd_3(ymm1, dword_ptr(rbx + ymm6 * 4), ymm3)
+        .unwrap();
+    let kept = 0x1111_1111;
+    let halves = [
+        bits([0xa7, kept, 0xa3, 0xa5]),
+        bits([kept, 0xa1, kept, 0xa2]),
+    ];
+    ymm(c, ymm1, halves, "VPGATHERDD of the marked elements");
+    ymm(c, ymm3, [0, 0], "its mask, cleared");
+
+    // Four indices of 8 bytes, one of them negative, name four singles.
+    c.a.vmovdqa(ymm1, ymm5).unwrap();
+    c.a.vpcmpeqd(xmm3, xmm3, xmm3).unwrap();
+    c.a.vgatherqps_3(xmm1, dword_ptr(rbx + ymm7 * 4 + 4), xmm3)
+        .unwrap();
+    ymm(
+        c,
+        ymm1,
+        [bits([0xa4, 0xa3, 0xa0, 0xa2]), 0],
+        "VGATHERQPS, which clears the upper half",
+    );
+    c.a.vmovdqa(ymm1, ymm5).unwrap();
+    c.a.vpcmpeqd(xmm3, xmm3, xmm3).unwrap();
+    c.a.vpgatherqd_3(xmm1, dword_ptr(rbx + xmm7 * 4), xmm3)
+        .unwrap();
+    ymm(
+        c,
+        ymm1,
+        [bits([0xa3, 0xa2, 0, 0]), 0],
+        "VPGATHERQD of two elements",
+    );
+    c.a.vmovdqa(ymm1, ymm5).unwrap();
+    c.a.vpcmpeqd(ymm3, ymm3, ymm3).unwrap();
+    c.a.vgatherdpd_3(ymm1, qword_ptr(ebx + xmm6 * 1), ymm3)
+        .unwrap();
+    // At bytes 7, 0, 3 and 5 of the table.
+    let bytes = |at: u32| -> u64 {
+        let table = 0xa0u128 | 0xa1 << 32 | 0xa2 << 64 | 0xa3 << 96;
+        (table >> (8 * at)) as u64
+    };
+    let pair = |a, b| u128::from(bytes(a)) | u128::from(bytes(b)) << 64;
+    ymm(
+        c,
+        ymm1,
+        [pair(7, 0), pair(3, 5)],
+        "VGATHERDPD with a 32-bit address",
+    );
+
+    c.load(xmm2, floats([4.0, 0.25, 100.0, 1.0]));
+    c.a.vrcpps(xmm1, xmm2).unwrap();
+    c.near(xmm1, [0.25, 4.0, 0.01, 1.0], "VRCPPS");
+    c.a.vrsqrtps(xmm1, xmm2).unwrap();
+    c.near(xmm1, [0.5, 2.0, 0.1, 1.0], "VRSQRTPS");
+    let factors = [floats([1.0, 2.0, 3.0, 4.0]), floats([5.0, 6.0, 7.0, 8.0])];
+    c.load(xmm2, factors[0]);
+    let upper = c.constant(factors[1]);
+    c.a.vinsertf128(ymm2, ymm2, xmmword_ptr(upper), 1).unwrap();
+    c.a.vdpps(ymm1, ymm2, ymm2, 0x71).unwrap();
+    let sums = [14.0, 110.0].map(|sum| floats([sum, 0.0, 0.0, 0.0]));
+    ymm(c, ymm1, sums, "VDPPS of the first three lanes");
+    c.load(xmm3, doubles([3.0, 4.0]));
+    c.a.vdppd(xmm1, xmm3, xmm3, 0x32).unwrap();
+    ymm(c, ymm1, [doubles([0.0, 25.0]), 0], "VDPPD");
+
+    c.load(xmm1, A);
+    c.load(xmm2, 0x80);
+    c.a.mov(rdi, c.out()).unwrap();
+    c.a.vmaskmovdqu(xmm1, xmm2).unwrap();
+    c.expected
+        .push((Expected::Exact(A & 0xff), "VMASKMOVDQU of one byte"));
+    let control = c.constant(0x3f80);
+    c.a.vldmxcsr(dword_ptr(control)).unwrap();
+    c.a.vstmxcsr(dword_ptr(c.out())).unwrap();
+    c.expected
+        .push((Expected::Exact(0x3f80), "VSTMXCSR after VLDMXCSR"));
+    // PCMPESTRI with its lengths in RAX and RDX whole.
+    c.load(xmm1, u128::from_le_bytes(*b"lo.............."));
+    c.load(xmm2, u128::from_le_bytes(*b"hello world....."));
+    c.a.mov(rax, 0x1_0000_0002u64).unwrap();
+    c.a.mov(rdx, 11u64).unwrap();
+    c.a.pcmpestri64(xmm1, xmm2, 0x0c).unwrap();
+    c.gpr(rcx, 16, "PCMPESTRI with 64-bit lengths");
+}
+
 fn program() -> Result<(Vec<u8>, Checks), IcedError> {
     let mut c = Checks {
         a: CodeAssembler::new(64)?,
@@ -916,6 +1111,8 @@ fn program() -> Result<(Vec<u8>, Checks), IcedError> {
     floating(&mut c);
     conversions(&mut c);
     later(&mut c);
+    ciphers(&mut c);
+    extended(&mut c);
     environment(&mut c);
     c.a.hlt()?;
     let code = c.a.assemble(CODE)?;
@@ -934,7 +1131,8 @@ fn sse_instructions_match_their_references() {
     memory[CROSS as usize..][..16].copy_from_slice(&B.to_le_bytes());
     common::run(&mut ram, X86::default(), 1 << 20, |state| {
         (state.rip, state.regs[4]) = (CODE, STACK);
-        state.cr4 = CR4_OSFXSR;
+        state.cr4 = CR4_OSFXSR | CR4_OSXSAVE;
+        state.extended.xcr0 = 7;
     });
 
     let memory = ram.as_slice();

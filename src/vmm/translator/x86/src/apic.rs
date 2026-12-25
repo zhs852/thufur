@@ -13,7 +13,11 @@
 //! the APIC; then the APIC's own requests come first, by priority. The
 //! timer raises [`TIMER`] through the vCPU's alarm, and a request held in
 //! the IRR keeps [`LOCAL`] raised.
-use crate::{INTR, RUNNING, State, WAITING, now};
+use crate::{
+    INTR, RUNNING, State, WAITING,
+    control::{CR0_CD, CR0_ET, CR0_NW},
+    now,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc, OnceLock,
@@ -210,13 +214,17 @@ impl Inbox {
             state.apic.nmi = true;
         }
         if self.init.swap(false, SeqCst) {
-            let (offset, scale, tsc) = (state.clock_offset, state.tsc_scale, state.tsc_offset);
-            let (id, a20) = (state.apic.id, state.a20);
-            *state = State::default();
+            // Of the MSRs, Intel's table of states after INIT clears only EFER.
+            let old = std::mem::take(state);
             state.regs[2] = model.signature().into();
-            (state.clock_offset, state.tsc_scale, state.tsc_offset) = (offset, scale, tsc);
-            state.a20 = a20;
-            state.apic.identify(id);
+            state.cr0 = old.cr0 & (CR0_CD | CR0_NW) | CR0_ET;
+            (state.star, state.lstar, state.cstar) = (old.star, old.lstar, old.cstar);
+            (state.sfmask, state.kernel_gs_base) = (old.sfmask, old.kernel_gs_base);
+            (state.msrs, state.fpu, state.extended) = (old.msrs, old.fpu, old.extended);
+            (state.tsc_scale, state.tsc_offset) = (old.tsc_scale, old.tsc_offset);
+            (state.clock_offset, state.a20) = (old.clock_offset, old.a20);
+            state.apic.identify(old.apic.id);
+            state.apic.base = old.apic.base;
             state.activity = WAITING;
         }
         let startup = self.startup.swap(0, SeqCst);

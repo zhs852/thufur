@@ -680,6 +680,7 @@ fn uses(inst: Inst) -> [Option<Value>; 3] {
         | Inst::Raised
         | Inst::Vector(..)
         | Inst::Table(..)
+        | Inst::Clear(..)
         | Inst::Arithmetic(..)
         | Inst::FloatToInt(..)
         | Inst::FloatCompare(..) => [None; 3],
@@ -1152,6 +1153,7 @@ impl Lower<'_> {
             }
             Inst::Fence => self.asm.fence(),
             Inst::Vector(op, dst, a, b) => self.asm.vector(op, state + dst, state + a, state + b),
+            Inst::Clear(offset, count) => self.asm.clear(state + offset, count),
             Inst::Table(dst, index) => {
                 let table = self.block.tables[index as usize];
                 let rows = table.rows.map(|offset| state + offset);

@@ -3,10 +3,12 @@
 //! SSE instructions on random registers, flags and memory, in real,
 //! virtual-8086, compatibility and 64-bit mode. Protected mode's 16- and
 //! 32-bit code translates as real mode's and compatibility mode's does.
+//! Programs of [`Level::V3`] add the instructions of x86-64-v3, AES-NI and
+//! PCLMULQDQ in the last two.
 //! Each image enters its mode from real mode, runs its sequences and writes
 //! the registers, flags, memory and FXSAVE image after each to the debug
 //! port. Their digests, without what the manuals leave undefined, are the
-//! expected results in `corpus.txt`.
+//! expected results in `corpus.txt`, `V3`'s from Bochs.
 #[path = "../../../protocol/tests/support/random.rs"]
 mod random;
 use iced_x86::{
@@ -34,12 +36,16 @@ const REGISTERS: u64 = 0xc0;
 const FLAGS: u64 = 0x140;
 const FX: u64 = 0x160;
 const END: u64 = 0x360;
+/// The upper halves of YMM0 to YMM7, which programs of [`Level::V3`] write
+/// after the others' results.
+const UPPER: u64 = 0x80;
 const STACK: u64 = 0x500;
 const TESTS: usize = 64;
 /// The programs' seeds: the first eight, two whose blocks hold many values
 /// at once in 16- and 32-bit modes, with views of them narrowed, and the
 /// two of [`DOUBLE`].
 const SEEDS: [u64; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 23, 30, 40, 63];
+const V3_SEEDS: std::ops::RangeInclusive<u64> = 1..=16;
 /// Seeds whose tests run the x87 at double precision, rounding to nearest
 /// with every exception masked, where its arithmetic is lowered: rounding a
 /// tie the wrong way changes their results.
@@ -60,6 +66,21 @@ enum Mode {
 }
 
 const MODES: [Mode; 4] = [Mode::Real, Mode::Virtual, Mode::Compatibility, Mode::Long];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Level {
+    V2,
+    V3,
+}
+
+impl Level {
+    fn output(self) -> u64 {
+        match self {
+            Self::V2 => END,
+            Self::V3 => END + UPPER,
+        }
+    }
+}
 
 impl Mode {
     fn bits(self) -> u32 {
@@ -88,6 +109,52 @@ impl XorShift {
         self.next() % limit
     }
 
+    /// A byte whose bits do not follow from the last one's, as the low bits'
+    /// do, so that every opcode comes up.
+    fn mixed(&mut self) -> u8 {
+        (self.next().wrapping_mul(0x2545_f491_4f6c_dd1d) >> 56) as u8
+    }
+
+    /// Makes random `bytes` more likely an instruction of [`Level::V3`].
+    fn extend(&mut self, bytes: &mut [u8; 15], bits: u32) {
+        let odds = self.mixed();
+        // No first source, as conversions and moves need.
+        let sources = if odds & 0x80 != 0 { 0x78 } else { 0 };
+        let operands = match odds % 8 {
+            0..=2 => {
+                bytes[0] = 0xc5;
+                bytes[1] |= sources;
+                3
+            }
+            3..=6 => {
+                bytes[0] = 0xc4;
+                bytes[1] = bytes[1] & 0xe0 | (1 + self.mixed() % 3);
+                bytes[2] |= sources;
+                if bits != 64 {
+                    // Registers 8 to 15, which only 64-bit mode names.
+                    bytes[1] |= 0xe0;
+                    bytes[2] |= 0x40;
+                }
+                4
+            }
+            _ => {
+                let prefix = [0x66, 0xf3, 0xf2][usize::from(self.mixed() % 3)];
+                bytes[..2].copy_from_slice(&[prefix, 0x0f]);
+                match self.mixed() % 4 {
+                    0 => bytes[2] = 0x38,
+                    1 => bytes[2] = 0x3a,
+                    _ => return,
+                }
+                4
+            }
+        };
+        if odds & 0x60 == 0 {
+            // At one of the pointers.
+            let pointer = [3, 6, 7][usize::from(self.mixed() % 3)];
+            bytes[operands] = bytes[operands] & 0x38 | pointer;
+        }
+    }
+
     /// A value with the edges flags turn on as likely as the middle.
     fn value(&mut self) -> u64 {
         match self.below(6) {
@@ -103,6 +170,7 @@ impl XorShift {
 /// The filter the generator applies to a random encoding.
 struct Filter {
     mode: Mode,
+    level: Level,
     info: InstructionInfoFactory,
     /// The flags the sequence so far left undefined.
     undefined: u32,
@@ -169,8 +237,12 @@ fn denied(mnemonic: Mnemonic) -> bool {
             | M::Fnsetpm
             | M::Fsetpm
             | M::Frstpm
-            | M::Tzcnt
-            | M::Lzcnt
+            | M::Vrcpps
+            | M::Vrcpss
+            | M::Vrsqrtps
+            | M::Vrsqrtss
+            | M::Vldmxcsr
+            | M::Vmaskmovdqu
             | M::Sysenter
             | M::Sysexit
             | M::Syscall
@@ -198,35 +270,49 @@ fn denied(mnemonic: Mnemonic) -> bool {
     )
 }
 
-fn feature_allowed(feature: CpuidFeature) -> bool {
+fn feature_allowed(feature: CpuidFeature, level: Level) -> bool {
     use CpuidFeature as F;
-    matches!(
+    let added = matches!(
         feature,
-        F::INTEL8086
-            | F::INTEL8086_ONLY
-            | F::INTEL186
-            | F::INTEL286
-            | F::INTEL386
-            | F::INTEL486
-            | F::X64
-            | F::CMOV
-            | F::CX8
-            | F::CMPXCHG16B
-            | F::FPU
-            | F::FPU287
-            | F::FPU387
-            | F::MMX
-            | F::SSE
-            | F::SSE2
-            | F::SSE3
-            | F::SSSE3
-            | F::SSE4_1
-            | F::SSE4_2
-            | F::POPCNT
-            | F::FXSR
-            | F::CLFSH
-            | F::MULTIBYTENOP
-    )
+        F::AES
+            | F::PCLMULQDQ
+            | F::AVX
+            | F::AVX2
+            | F::FMA
+            | F::F16C
+            | F::BMI1
+            | F::BMI2
+            | F::LZCNT
+            | F::MOVBE
+    );
+    (added && level == Level::V3)
+        || matches!(
+            feature,
+            F::INTEL8086
+                | F::INTEL8086_ONLY
+                | F::INTEL186
+                | F::INTEL286
+                | F::INTEL386
+                | F::INTEL486
+                | F::X64
+                | F::CMOV
+                | F::CX8
+                | F::CMPXCHG16B
+                | F::FPU
+                | F::FPU287
+                | F::FPU387
+                | F::MMX
+                | F::SSE
+                | F::SSE2
+                | F::SSE3
+                | F::SSSE3
+                | F::SSE4_1
+                | F::SSE4_2
+                | F::POPCNT
+                | F::FXSR
+                | F::CLFSH
+                | F::MULTIBYTENOP
+        )
 }
 
 fn is_string(instruction: &Instruction) -> bool {
@@ -305,15 +391,31 @@ impl Filter {
             instruction.mnemonic(),
             Mnemonic::Bt | Mnemonic::Bts | Mnemonic::Btr | Mnemonic::Btc
         ) && instruction.op1_kind() == OpKind::Register;
+        let aligned = match instruction.encoding() {
+            EncodingKind::Legacy => size == 16,
+            _ => matches!(
+                instruction.mnemonic(),
+                Mnemonic::Vmovaps
+                    | Mnemonic::Vmovapd
+                    | Mnemonic::Vmovdqa
+                    | Mnemonic::Vmovntps
+                    | Mnemonic::Vmovntpd
+                    | Mnemonic::Vmovntdq
+                    | Mnemonic::Vmovntdqa
+            ),
+        };
+        let base_aligned = match base.full_register() {
+            Register::RBX => true,
+            Register::RDI => !self.moved && size == 16,
+            _ => !self.moved,
+        };
         pointer
             && width_fits
             && !register_offset
             && instruction.memory_index() == Register::None
             && !instruction.is_ip_rel_memory_operand()
             && displacement < 0x40
-            && (size != 16
-                || (displacement.is_multiple_of(16)
-                    && (!self.moved || base.full_register() == Register::RBX)))
+            && (!aligned || (displacement.is_multiple_of(size) && base_aligned))
             && instruction.memory_segment() != Register::CS
     }
 
@@ -322,14 +424,17 @@ impl Filter {
     fn accepts(&mut self, instruction: &Instruction) -> bool {
         let mnemonic = instruction.mnemonic();
         if instruction.is_invalid()
-            || instruction.encoding() != EncodingKind::Legacy
+            || !(instruction.encoding() == EncodingKind::Legacy
+                || (self.level == Level::V3 && instruction.encoding() == EncodingKind::VEX))
             || instruction.flow_control() != FlowControl::Next
             || instruction.is_privileged()
             || denied(mnemonic)
             || !instruction
                 .cpuid_features()
                 .iter()
-                .all(|&feature| feature_allowed(feature))
+                .all(|&feature| feature_allowed(feature, self.level))
+            // Below V3 they run as BSF and BSR.
+            || (self.level == Level::V2 && matches!(mnemonic, Mnemonic::Tzcnt | Mnemonic::Lzcnt))
         {
             return false;
         }
@@ -484,9 +589,10 @@ struct Sequence {
     conditions: bool,
 }
 
-fn sequence(rng: &mut XorShift, mode: Mode) -> Sequence {
+fn sequence(rng: &mut XorShift, mode: Mode, level: Level) -> Sequence {
     let mut filter = Filter {
         mode,
+        level,
         info: InstructionInfoFactory::new(),
         undefined: 0,
         moved: false,
@@ -500,10 +606,14 @@ fn sequence(rng: &mut XorShift, mode: Mode) -> Sequence {
     while (instructions.len() as u64) < length {
         let mut bytes = [0u8; 15];
         for byte in &mut bytes {
-            *byte = rng.next() as u8;
+            *byte = match level {
+                Level::V2 => rng.next() as u8,
+                Level::V3 => rng.mixed(),
+            };
         }
         // Prefixes, and maps the plain bytes reach too seldom.
         match rng.below(8) {
+            _ if level == Level::V3 => rng.extend(&mut bytes, bits),
             0 => bytes[0] = 0x0f,
             1 => bytes[0] = 0x66,
             2 => bytes[..2].copy_from_slice(&[0x66, 0x0f]),
@@ -513,9 +623,26 @@ fn sequence(rng: &mut XorShift, mode: Mode) -> Sequence {
         }
         let mut decoder = Decoder::with_ip(bits, &bytes, 0, DecoderOptions::NONE);
         let instruction = decoder.decode();
-        // Left out: CMPXCHG8B behind prefixes.
-        let prefixed = instruction.mnemonic() == Mnemonic::Cmpxchg8b && bytes[0] != 0x0f;
-        if !prefixed && filter.accepts(&instruction) {
+        let left_out = match instruction.mnemonic() {
+            // Behind prefixes.
+            Mnemonic::Cmpxchg8b => bytes[0] != 0x0f,
+            // W, which 32-bit code ignores, is invalid in Bochs.
+            Mnemonic::Vcvtsi2ss
+            | Mnemonic::Vcvtsi2sd
+            | Mnemonic::Vcvtss2si
+            | Mnemonic::Vcvtsd2si
+            | Mnemonic::Vcvttss2si
+            | Mnemonic::Vcvttsd2si
+            | Mnemonic::Vmovd
+            | Mnemonic::Vpinsrd
+            | Mnemonic::Vpextrd => bits != 64 && bytes[0] == 0xc4 && bytes[2] >> 7 != 0,
+            // Which of several NaN products a lane becomes.
+            Mnemonic::Dpps | Mnemonic::Dppd | Mnemonic::Vdpps | Mnemonic::Vdppd => {
+                level == Level::V3
+            }
+            _ => false,
+        };
+        if !left_out && filter.accepts(&instruction) {
             code.extend_from_slice(&bytes[..instruction.len()]);
             instructions.push(instruction);
         }
@@ -616,7 +743,7 @@ impl Emitter {
         self.absolute(0, address);
     }
 
-    fn dump(&mut self, mode: Mode) {
+    fn dump(&mut self, mode: Mode, level: Level) {
         self.store_flags(mode.at(FLAGS));
         for register in 0..mode.general_registers() {
             let slot = REGISTERS + 8 * u64::from(register);
@@ -624,10 +751,18 @@ impl Emitter {
         }
         self.bytes(&[0x0f, 0xae]);
         self.absolute(0, mode.at(FX));
+        if level == Level::V3 {
+            // VEXTRACTF128 of each upper half.
+            for register in 0..8 {
+                self.bytes(&[0xc4, 0xe3, 0x7d, 0x19]);
+                self.absolute(register, mode.at(END + 16 * u64::from(register)));
+                self.code.push(1);
+            }
+        }
         // CLD, so that the output and what follows run forward.
         self.code.push(0xfc);
         self.move_immediate(6, mode.at(0));
-        self.move_immediate(1, END);
+        self.move_immediate(1, level.output());
         self.move_immediate(2, CONSOLE.into());
         self.bytes(&[0xf3, 0x6e]);
         // Clears the stack, which holds the undefined flags pushed above.
@@ -638,7 +773,7 @@ impl Emitter {
         self.bytes(&[0xf3, 0xab]);
     }
 
-    fn test(&mut self, mode: Mode, rng: &mut XorShift, sequence: &Sequence) {
+    fn test(&mut self, mode: Mode, level: Level, rng: &mut XorShift, sequence: &Sequence) {
         for offset in (0..RANDOM).step_by(4) {
             self.store_immediate(mode.at(offset), rng.value() as u32);
         }
@@ -649,13 +784,17 @@ impl Emitter {
             self.code.push(0xd9);
             self.absolute(5, mode.at(RANDOM - 4));
         }
-        // FLD QWORD from the random memory; XMM0 to XMM3 from it.
+        // FLD QWORD from the random memory; XMM0 to XMM3 from it,
+        // or YMM0 to YMM3.
         for offset in 0..LOADED as u64 {
             self.code.push(0xdd);
             self.absolute(0, mode.at(8 * offset));
         }
         for register in 0..4 {
-            self.bytes(&[0x0f, 0x10]);
+            match level {
+                Level::V2 => self.bytes(&[0x0f, 0x10]),
+                Level::V3 => self.bytes(&[0xc5, 0xfc, 0x10]),
+            }
             self.absolute(register, mode.at(16 * u64::from(register)));
         }
         for register in 0..mode.general_registers() {
@@ -669,7 +808,7 @@ impl Emitter {
         self.move_immediate(4, mode.at(STACK));
         self.set_flags((rng.next() as u32 & 0x8d5) | 2);
         self.bytes(&sequence.code);
-        self.dump(mode);
+        self.dump(mode, level);
     }
 }
 
@@ -682,7 +821,7 @@ fn far_jump(code: &mut Vec<u8>, selector: u16, offset: u32) {
 }
 
 /// Real-mode code at the image's start that enters the mode's body.
-fn entry(mode: Mode) -> Vec<u8> {
+fn entry(mode: Mode, level: Level) -> Vec<u8> {
     let mut code = vec![
         0xfa, // CLI
         0x8c, 0xc8, // MOV AX, CS
@@ -695,8 +834,15 @@ fn entry(mode: Mode) -> Vec<u8> {
     code.extend_from_slice(&[0x66, 0x83, 0xe0, 0xfb]); // AND EAX, ~4
     code.extend_from_slice(&[0x66, 0x83, 0xc8, 0x02]); // OR EAX, 2
     code.extend_from_slice(&[0x0f, 0x22, 0xc0]); // MOV CR0, EAX
-    code.extend_from_slice(&[0x66, 0xb8, 0x20, 0x06, 0, 0]); // MOV EAX, 0x620
+    let extended = u8::from(level == Level::V3) << 2; // OSXSAVE
+    code.extend_from_slice(&[0x66, 0xb8, 0x20, 0x06, extended, 0]); // MOV EAX, 0x620
     code.extend_from_slice(&[0x0f, 0x22, 0xe0]); // MOV CR4, EAX
+    if level == Level::V3 {
+        code.extend_from_slice(&[0x66, 0x31, 0xc9]); // XOR ECX, ECX
+        code.extend_from_slice(&[0x66, 0x31, 0xd2]); // XOR EDX, EDX
+        code.extend_from_slice(&[0x66, 0xb8, 7, 0, 0, 0]); // MOV EAX, 7
+        code.extend_from_slice(&[0x0f, 0x01, 0xd1]); // XSETBV
+    }
     let set_protection = [
         0x0f, 0x20, 0xc0, // MOV EAX, CR0
         0x66, 0x83, 0xc8, 0x01, // OR EAX, 1
@@ -791,10 +937,10 @@ fn place(image: &mut Vec<u8>, at: u64, bytes: &[u8]) {
 }
 
 /// The image of `seed` in `mode`, with the sequences it runs.
-fn program(mode: Mode, seed: u64) -> (Vec<u8>, Vec<Sequence>) {
+fn program(mode: Mode, level: Level, seed: u64) -> (Vec<u8>, Vec<Sequence>) {
     let mut rng = XorShift(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut image = Vec::new();
-    place(&mut image, 0, &entry(mode));
+    place(&mut image, 0, &entry(mode, level));
     let gdtr = [
         &0x3fu16.to_le_bytes()[..],
         &((IMAGE + GDT) as u32).to_le_bytes(),
@@ -827,12 +973,14 @@ fn program(mode: Mode, seed: u64) -> (Vec<u8>, Vec<Sequence>) {
     let mut emitter = Emitter {
         code: Vec::new(),
         bits: mode.bits(),
-        double: DOUBLE.contains(&seed),
+        double: level == Level::V2 && DOUBLE.contains(&seed),
     };
     body_start(mode, &mut emitter);
-    let sequences: Vec<Sequence> = (0..TESTS).map(|_| sequence(&mut rng, mode)).collect();
+    let sequences: Vec<Sequence> = (0..TESTS)
+        .map(|_| sequence(&mut rng, mode, level))
+        .collect();
     for sequence in &sequences {
-        emitter.test(mode, &mut rng, sequence);
+        emitter.test(mode, level, &mut rng, sequence);
     }
     // OUT EXIT, AL; HLT
     emitter.bytes(&[0xe6, EXIT, 0xf4]);
@@ -882,7 +1030,6 @@ fn translated(image: &[u8]) -> Vec<u8> {
     console.0
 }
 
-/// What is defined in a test's `END` bytes of output.
 fn masked(output: &[u8], sequence: &Sequence) -> Vec<u8> {
     let undefined = sequence.undefined;
     let mut output = output.to_vec();
@@ -913,7 +1060,7 @@ fn masked(output: &[u8], sequence: &Sequence) -> Vec<u8> {
             output[at..at + 10].fill(0);
         }
     }
-    output[fx + 288..].fill(0);
+    output[fx + 288..END as usize].fill(0);
     output
 }
 
@@ -923,8 +1070,8 @@ fn digest(bytes: &[u8], state: u64) -> u64 {
     })
 }
 
-fn image_digest(output: &[u8], sequences: &[Sequence]) -> u64 {
-    let size = END as usize;
+fn image_digest(output: &[u8], level: Level, sequences: &[Sequence]) -> u64 {
+    let size = level.output() as usize;
     sequences
         .iter()
         .zip(output.chunks(size))
@@ -937,11 +1084,18 @@ fn image_digest(output: &[u8], sequences: &[Sequence]) -> u64 {
 fn every_mode_matches_the_corpus() {
     let expected = include_str!("corpus.txt");
     let mut failures = Vec::new();
-    for mode in MODES {
-        for seed in SEEDS {
-            let (image, sequences) = program(mode, seed);
+    let v2 = MODES.map(|mode| (mode, Level::V2, SEEDS.to_vec()));
+    let v3 = [Mode::Compatibility, Mode::Long].map(|mode| (mode, Level::V3, V3_SEEDS.collect()));
+    for (mode, level, seeds) in v2.into_iter().chain(v3) {
+        for seed in seeds {
+            let (image, sequences) = program(mode, level, seed);
             let output = translated(&image);
-            let line = format!("{mode:?} {seed} {:016x}", image_digest(&output, &sequences));
+            let name = match level {
+                Level::V2 => format!("{mode:?} {seed}"),
+                Level::V3 => format!("{mode:?} v3 {seed}"),
+            };
+            let digest = image_digest(&output, level, &sequences);
+            let line = format!("{name} {digest:016x}");
             if !expected.lines().any(|known| known == line) {
                 failures.push(format!("{line} is not in the corpus"));
             }

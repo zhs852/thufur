@@ -19,6 +19,7 @@ const STACK: u64 = 0xf_0000;
 const IE: u64 = 1;
 const DE: u64 = 1 << 1;
 const OE: u64 = 1 << 3;
+const UE: u64 = 1 << 4;
 const PE: u64 = 1 << 5;
 const SF: u64 = 1 << 6;
 const C0: u64 = 1 << 8;
@@ -251,6 +252,13 @@ fn exceptions(c: &mut Checks) {
     c.expected
         .push((f32::INFINITY.to_bits().into(), "FSTP m32 of an overflow"));
     c.status(OE | PE, OE | PE, "raises overflow");
+    c.double(f64::from(f32::MIN_POSITIVE).next_down());
+    c.a.fstp(dword_ptr(c.out())).unwrap();
+    c.expected.push((
+        f32::MIN_POSITIVE.to_bits().into(),
+        "FSTP m32 up to a normal",
+    ));
+    c.status(UE | PE, PE, "raises no underflow");
     let signaling = c.constant(0x7ff0_0000_0000_0001);
     c.a.fld(qword_ptr(signaling)).unwrap();
     c.status(IE, IE, "FLD of a signaling NaN");
@@ -381,17 +389,13 @@ fn ram(code: &[u8], data: &[u64]) -> Ram {
 #[test]
 fn x87_instructions_match_their_references() {
     let (code, checks) = program().unwrap();
-    let mut ram = ram(&code, &checks.data);
-    common::run(&mut ram, X86::default(), 2 << 20, |state| {
-        (state.rip, state.regs[4]) = (CODE, STACK);
-        set_tsc(state, 1_000_000_000);
-    });
-
-    let memory = ram.as_slice();
-    for (index, &(value, what)) in checks.expected.iter().enumerate() {
-        let at = OUT as usize + 16 * index;
-        let stored = u128::from_le_bytes(memory[at..at + 16].try_into().unwrap());
-        assert_eq!(stored, value, "{what}: {stored:#x}, not {value:#x}");
+    for exact in [false, true] {
+        let (_, _, memory) = run_x87(&code, &checks.data, exact);
+        let stored = memory.as_chunks().0;
+        for (index, &(value, what)) in checks.expected.iter().enumerate() {
+            let stored = u128::from_le_bytes(stored[index]);
+            assert_eq!(stored, value, "{what}: {stored:#x}, not {value:#x}");
+        }
     }
 }
 
@@ -405,7 +409,8 @@ fn run_x87(code: &[u8], data: &[u64], exact: bool) -> (thufur_x86::fpu::Fpu, u64
     };
     // Blocks of 64 lowered x87 instructions outgrow a smaller cache's regions.
     let (state, _, _) = common::run(&mut ram, frontend, 16 << 20, |state| {
-        (state.rip, state.regs[4]) = (CODE, STACK)
+        (state.rip, state.regs[4]) = (CODE, STACK);
+        set_tsc(state, 1_000_000_000);
     });
     let out = ram.as_slice()[OUT as usize..][..0x1000].to_vec();
     (state.fpu, state.regs[0], out)

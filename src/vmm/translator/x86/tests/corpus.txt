@@ -46,3 +46,35 @@ Long 23 6a2dc599f9004bb6
 Long 30 f60451eba6d151e2
 Long 40 3c20976c94391952
 Long 63 c4ba5b8891b9ae70
+Compatibility v3 1 e190ed9f50c1c7d5
+Compatibility v3 2 8d17b7a5f63a3ec7
+Compatibility v3 3 5c4f8cf5a0a9c5c8
+Compatibility v3 4 af7facbde9749f12
+Compatibility v3 5 5dd39348cef02ecf
+Compatibility v3 6 9f93fc3f5c1105c1
+Compatibility v3 7 958169572bd7bbd9
+Compatibility v3 8 543d7bcd89656db6
+Compatibility v3 9 387548d1125b39a7
+Compatibility v3 10 14add59616373cc7
+Compatibility v3 11 b20553477cf8dd3f
+Compatibility v3 12 cca745eea1867e83
+Compatibility v3 13 24de53eefea760b0
+Compatibility v3 14 41ae8cbbf6b926c2
+Compatibility v3 15 ac21463a24b71f01
+Compatibility v3 16 0235fef397ebdc22
+Long v3 1 8713b41a61497a82
+Long v3 2 40b17fcf2890b8af
+Long v3 3 2787100da91574b0
+Long v3 4 e1cc96e34a44a1ca
+Long v3 5 ffd02dd8a42f125c
+Long v3 6 faaa136baa691e33
+Long v3 7 3ab5dc742ffc4935
+Long v3 8 9f6c14294899ffe8
+Long v3 9 3faba48e3525b813
+Long v3 10 647e93c25ba54580
+Long v3 11 9b65fc98d3241e4d
+Long v3 12 c2c8f298b7fbca79
+Long v3 13 132ec4e56898c20e
+Long v3 14 b26203e74d02b678
+Long v3 15 15cf0bfcc372fc27
+Long v3 16 ab3e77bbb9aa4a1c

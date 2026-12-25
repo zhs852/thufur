@@ -211,7 +211,7 @@ pub enum Float {
     Compare(Relation),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Relation {
     Equal,
     Less,
@@ -409,6 +409,12 @@ pub enum Vector {
     AesMixColumns {
         inverse: bool,
     },
+    /// Shift rows and substitute bytes, mix columns but in the last round,
+    /// then XOR the key.
+    AesKeyed {
+        inverse: bool,
+        last: bool,
+    },
     Crypto(CryptoOp),
     /// The high halves of the halfword products, signed for `true`.
     MulHigh(bool),
@@ -509,6 +515,15 @@ pub enum Vector {
     /// On every lane, or only the low one, keeping the destination's
     /// others.
     Float(Float, Precision, bool),
+    /// Add the product to the destination, rounding once, with either
+    /// negated first: on every lane, or only the low one. The result of a
+    /// NaN is the first operand that is one, or else the destination.
+    MulAdd {
+        precision: Precision,
+        scalar: bool,
+        neg_product: bool,
+        neg_addend: bool,
+    },
     Convert(Convert),
 }
 
@@ -550,7 +565,12 @@ impl Vector {
 
     pub(crate) fn scalar(self) -> Option<Precision> {
         match self {
-            Self::Float(_, p, true) => Some(p),
+            Self::Float(_, p, true)
+            | Self::MulAdd {
+                precision: p,
+                scalar: true,
+                ..
+            } => Some(p),
             Self::Convert(Convert::Widen(true)) => Some(Precision::Double),
             Self::Convert(Convert::Narrow(true)) => Some(Precision::Single),
             _ => None,
@@ -644,6 +664,8 @@ pub enum Inst {
     Vector(Vector, u32, u32, u32),
     /// A byte lookup into the block's table at the second index.
     Table(u32, u32),
+    /// Clears 16-byte state fields from an offset, as many as the second.
+    Clear(u32, u32),
     /// Arithmetic on [destination, a, b]. A host with different
     /// NaN propagation raises the frontend's fault before storing a NaN.
     /// With exact flush reporting, flushing an underflowing result must
@@ -921,6 +943,9 @@ impl Block {
             Vector::AesMixColumns { inverse } if !crate::codegen::native_aes() => {
                 self.aes_mix_columns(dst, b, inverse);
             }
+            Vector::AesKeyed { inverse, last } if !crate::codegen::native_aes() => {
+                self.aes_keyed(dst, a, b, inverse, last);
+            }
             _ => {
                 self.push(Type::I8, Inst::Vector(op, dst, a, b));
             }
@@ -939,6 +964,10 @@ impl Block {
             indices,
         });
         self.push(Type::I8, Inst::Table(dst, index));
+    }
+
+    pub fn clear(&mut self, offset: u32, count: u32) {
+        self.push(Type::I8, Inst::Clear(offset, count));
     }
 
     pub fn arithmetic(

@@ -3,7 +3,7 @@
 //! 15-bit exponent; addition, multiplication, division and square roots
 //! rounded to the precision control's 24, 53 or 64 bits under its rounding
 //! control; remainders, rounding to integers and scaling; conversions to
-//! and from binary32, binary64 and integers; and comparisons. A NaN
+//! and from binary16, binary32, binary64 and integers; and comparisons. A NaN
 //! operand propagates quietened, the larger significand's of two; an
 //! encoding the x87 does not support raises invalid. Masked exceptions
 //! give their default results; an unmasked overflow or underflow keeps the
@@ -747,7 +747,7 @@ pub fn compare(a: F80, b: F80, signaling: bool) -> (Option<Ordering>, u16) {
     (Some(order), flags)
 }
 
-/// A binary32 or binary64 of `fraction` and `exponent` bits, exactly.
+/// A binary16, binary32 or binary64 of `fraction` and `exponent` bits, exactly.
 pub fn from_ieee(bits: u64, fraction: u32, exponent: u32) -> Outcome {
     let sign = bits >> (fraction + exponent) & 1 != 0;
     let field = (bits >> fraction & ((1 << exponent) - 1)) as i32;
@@ -781,8 +781,8 @@ pub fn from_ieee(bits: u64, fraction: u32, exponent: u32) -> Outcome {
     }
 }
 
-/// `a` as a binary32 or binary64 of `fraction` and `exponent` bits under
-/// the rounding control; a denormal source raises nothing, as FST's does
+/// `a` as a binary16, binary32 or binary64 of `fraction` and `exponent` bits
+/// under the rounding control; a denormal source raises nothing, as FST's does
 /// not.
 pub fn to_ieee(a: F80, fraction: u32, exponent: u32, control: Control) -> (u64, u16, bool) {
     let max = (1u64 << exponent) - 1;
@@ -813,22 +813,23 @@ pub fn to_ieee(a: F80, fraction: u32, exponent: u32, control: Control) -> (u64, 
     let bias = (1i32 << (exponent - 1)) - 1;
     let mut biased = x.exponent + bias;
     let mut significand = u128::from(x.significand) << 64;
-    let tiny = biased <= 0;
     let underflow_masked = control.masks & UNDERFLOW != 0;
-    if tiny {
+    let cut = 127 - fraction;
+    let round = |significand: u128| {
+        let rest = significand & ((1 << cut) - 1);
+        let kept = (significand >> cut) as u64;
+        let odd = kept & 1 != 0;
+        let up = increments(control.rounding, x.sign, odd, rest, 1 << (cut - 1));
+        (kept + u64::from(up), rest, up)
+    };
+    let carries = |kept: u64| kept >> (fraction + 1) != 0;
+    // Tiny as rounded with an unbounded exponent.
+    let tiny = biased < 0 || (biased == 0 && !carries(round(significand).0));
+    if biased <= 0 {
         significand = sticky_shift(significand, (1 - biased) as u32);
         biased = 0;
     }
-    let cut = 127 - fraction;
-    let rest = significand & ((1 << cut) - 1);
-    let mut kept = (significand >> cut) as u64;
-    let up = increments(
-        control.rounding,
-        x.sign,
-        kept & 1 != 0,
-        rest,
-        1 << (cut - 1),
-    );
+    let (mut kept, rest, up) = round(significand);
     let mut flags = 0;
     if rest != 0 {
         flags |= PRECISION;
@@ -836,12 +837,9 @@ pub fn to_ieee(a: F80, fraction: u32, exponent: u32, control: Control) -> (u64, 
     if tiny && (rest != 0 || !underflow_masked) {
         flags |= UNDERFLOW;
     }
-    if up {
-        kept += 1;
-        if kept >> (fraction + 1) != 0 {
-            kept >>= 1;
-            biased += 1;
-        }
+    if carries(kept) {
+        kept >>= 1;
+        biased += 1;
     }
     if biased == 0 && kept >> fraction != 0 {
         biased = 1;

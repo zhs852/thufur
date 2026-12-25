@@ -7,6 +7,7 @@ use crate::{
     WRITE_CONTROL, WRITE_MSR, ZF, arithmetic_flags, condition, fpu, legacy, reg_offset,
     segment::{self, CS, FS, GS, SS},
     segment_offset,
+    sse::vector_index,
     system::{self, IF},
 };
 use iced_x86::{
@@ -57,6 +58,8 @@ pub(crate) struct Lower<'a> {
     pub(crate) info: InstructionInfoFactory,
     /// Whether x87 operations all run the helper.
     pub(crate) exact_x87: bool,
+    /// A bit for each YMM register whose upper half the block has cleared.
+    pub(crate) cleared: u16,
     pub(crate) ends: bool,
 }
 
@@ -792,9 +795,11 @@ impl Lower<'_> {
 
     /// Lowers one instruction; `None` if the frontend lacks it.
     pub(crate) fn instruction(&mut self, instruction: &Instruction) -> Option<()> {
-        if instruction.encoding() != EncodingKind::Legacy {
-            return None;
-        }
+        let vex = match instruction.encoding() {
+            EncodingKind::Legacy => false,
+            EncodingKind::VEX => true,
+            _ => return None,
+        };
         if instruction.has_lock_prefix() && !Self::lockable(instruction) {
             return None;
         }
@@ -809,6 +814,9 @@ impl Lower<'_> {
             || Self::is_string(instruction)
         {
             self.keep_flags();
+        }
+        if vex {
+            return self.vex(instruction);
         }
         let next = self.next(instruction);
         match instruction.mnemonic() {
@@ -982,15 +990,19 @@ impl Lower<'_> {
                 let base = u64::from(instruction.immediate8());
                 self.system(instruction, DECIMAL | operation << 16 | base << 24, None);
             }
+            Mnemonic::Xgetbv
+            | Mnemonic::Xsetbv
+            | Mnemonic::Xsave
+            | Mnemonic::Xsave64
+            | Mnemonic::Xrstor
+            | Mnemonic::Xrstor64 => self.extended_state(instruction)?,
             _ if fpu::uses(instruction) => {
                 if self.available(instruction) {
                     if self.is_mmx(instruction) {
                         self.mmx(instruction)?;
                     } else {
                         self.guard_simd(instruction);
-                        self.sse(instruction)
-                            .or_else(|| self.sse4(instruction))
-                            .or_else(|| self.fpu(instruction))
+                        self.simd(instruction, instruction.mnemonic())
                             .or_else(|| self.x87(instruction))?;
                     }
                 }
@@ -1004,19 +1016,24 @@ impl Lower<'_> {
 }
 
 impl Lower<'_> {
-    /// In the mode that traps SIMD exceptions, keeps what an SSE instruction
-    /// is about to write, for the dispatcher, which it ends the block for.
-    fn guard_simd(&mut self, instruction: &Instruction) {
-        if self.mode & SIMD_TRAPS == 0
-            || !instruction.op_register(0).is_xmm()
-            || instruction.op0_kind() != OpKind::Register
-        {
+    /// In the mode that traps SIMD exceptions, keeps the register an
+    /// instruction is about to write and ends the block, for the dispatcher.
+    pub(crate) fn guard_simd(&mut self, instruction: &Instruction) {
+        if self.mode & SIMD_TRAPS == 0 || instruction.op0_kind() != OpKind::Register {
             return;
         }
-        let register = instruction.op0_register() as usize - Register::XMM0 as usize;
-        for half in [0, 8] {
-            let value = self.block.get(Type::I64, fpu::xmm_offset(register) + half);
-            self.block.set(fpu::UNDO + half, value);
+        let Some(register) = vector_index(instruction.op0_register()) else {
+            return;
+        };
+        let field = fpu::xmm_offset(register);
+        for (from, to) in [
+            (field, fpu::UNDO),
+            (fpu::upper(field), fpu::upper(fpu::UNDO)),
+        ] {
+            for half in [0, 8] {
+                let value = self.block.get(Type::I64, from + half);
+                self.block.set(to + half, value);
+            }
         }
         let guarded = self.block.constant(Type::I64, register as u64 + 1);
         self.block.set(offset_of!(State, simd_undo) as u32, guarded);

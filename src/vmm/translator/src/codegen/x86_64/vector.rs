@@ -1,6 +1,6 @@
 //! SSE through SSE4.2. State fields need not be aligned, and a scalar
 //! destination keeps all lanes above its low one.
-use super::{AX, Asm, CTX, CX, DI, DX, Label, Operand, R8, R9, Reg, SI, SOFTWARE_FLAGS, SP};
+use super::{AX, Asm, CTX, CX, DI, DX, Label, Operand, R8, R9, Reg, SI, SOFTWARE_FLAGS, SP, fused};
 use crate::{
     Environment, Head, Rounding,
     ir::{
@@ -1012,6 +1012,16 @@ impl Asm {
                 self.mem(false, &[0x0f, 0x11], 1, CTX, dst);
                 return;
             }
+            AesKeyed { inverse, last } => 0x38dc + u16::from(last) + 2 * u16::from(inverse),
+            MulAdd {
+                precision,
+                scalar,
+                neg_product,
+                neg_addend,
+            } => {
+                let signs = u8::from(neg_product) << 1 | u8::from(neg_addend);
+                return self.fused(precision, scalar, signs, [a, b, dst]);
+            }
             Mul(Lanes::B, _) => {
                 // The low byte of each word product is already correct.
                 // Multiply the high bytes separately and interleave.
@@ -1546,23 +1556,47 @@ impl Asm {
         self.mem(false, &[0x0f, 0x11], 0, CTX, dst);
         Some(unordered)
     }
-    fn soft_mul_add(&mut self, p: Precision, signs: u8, fields: [u32; 3], form: FloatForm) {
-        extern "sysv64" fn single(a: f32, b: f32, c: f32, signs: u32) -> f32 {
-            (if signs & 2 != 0 { -a } else { a }).mul_add(b, if signs & 1 != 0 { -c } else { c })
-        }
-        extern "sysv64" fn double(a: f64, b: f64, c: f64, signs: u32) -> f64 {
-            let a = if signs & 2 != 0 { -a } else { a };
-            // A nonzero product plus zero rounds as a single multiply.
-            // Software FMA may lose its sign if it underflows to zero.
-            if c == 0.0 && a != 0.0 && b != 0.0 {
-                a * b
-            } else {
-                a.mul_add(b, if signs & 1 != 0 { -c } else { c })
+    /// Adds XMM0 times XMM1, loaded from the first two `fields`, to the last.
+    fn fused(&mut self, p: Precision, scalar: bool, signs: u8, fields: [u32; 3]) {
+        let dst = fields[2];
+        let pre = prefix(p, scalar);
+        let mut result = 0;
+        if is_x86_feature_detected!("fma") {
+            if pre != 0 {
+                self.code.push(pre);
             }
+            self.mem(false, &[0x0f, 0x10], 2, CTX, dst);
+            // The form that adds to its destination takes NaNs in the
+            // guest's order.
+            let w = u8::from(p == Precision::Double) << 7;
+            let op = 0xb8 + u8::from(scalar) + 2 * signs;
+            self.emit(&[0xc4, 0xe2, w | 0x79, op, 0xd1]);
+            result = 2;
+        } else {
+            let form = match scalar {
+                true => FloatForm::Scalar { addend: dst },
+                false => FloatForm::Packed {
+                    wide: true,
+                    scratch: dst,
+                },
+            };
+            self.soft_mul_add(p, signs, fields, form);
         }
+        if pre != 0 {
+            self.code.push(pre);
+        }
+        self.mem(false, &[0x0f, 0x11], result, CTX, dst);
+    }
+    pub fn clear(&mut self, offset: u32, count: u32) {
+        self.sse(0, 0x57, 0, 0);
+        for index in 0..count {
+            self.mem(false, &[0x0f, 0x11], 0, CTX, offset + 16 * index);
+        }
+    }
+    fn soft_mul_add(&mut self, p: Precision, signs: u8, fields: [u32; 3], form: FloatForm) {
         let (helper, width) = match p {
-            Precision::Single => (single as *const (), 4),
-            Precision::Double => (double as *const (), 8),
+            Precision::Single => (fused::single as *const (), 4),
+            Precision::Double => (fused::double as *const (), 8),
         };
         let bytes = match form {
             FloatForm::Scalar { .. } => width,

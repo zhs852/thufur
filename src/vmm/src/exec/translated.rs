@@ -17,7 +17,7 @@ use thufur_translator::{
     codegen::counter_frequency,
 };
 use thufur_x86::{
-    HALT, HALTED, INTR, PORTS, RUNNING, SHUTDOWN_STOP, State, WAITING, X86,
+    Extended, HALT, HALTED, INTR, PORTS, RUNNING, SHUTDOWN_STOP, State, WAITING, X86,
     apic::{self, Inbox},
     resume, set_tsc,
 };
@@ -465,18 +465,23 @@ impl gdb::Cpu for TranslatedVcpu<'_> {
 }
 
 impl Vcpu for TranslatedVcpu<'_> {
-    type State = (State, u64);
+    type State = (State, u64, Extended);
 
     fn restore_clock(ticks: u64, cpus: &mut [Vec<u8>]) -> Result<u64> {
         let hz = counter_frequency();
         let mut source = None;
         let mut clock = ticks;
         for bytes in cpus {
-            // Older states count the original host's ticks without recording its rate.
-            let (mut cpu, from) = match snapshot::decode::<Self::State>(bytes) {
-                Ok(pair) => pair,
-                Err(_) => (snapshot::decode::<State>(bytes)?, hz),
-            };
+            // Older states lack what x86-64-v3 added, and the oldest count
+            // the original host's ticks without recording its rate.
+            let (mut cpu, from, extended) = snapshot::decode::<Self::State>(bytes)
+                .or_else(|_| {
+                    let (cpu, from) = snapshot::decode(bytes)?;
+                    Ok((cpu, from, Extended::released()))
+                })
+                .or_else(|_: Error| {
+                    Ok::<_, Error>((snapshot::decode(bytes)?, hz, Extended::released()))
+                })?;
             if from == 0 || source.replace(from).is_some_and(|old| old != from) {
                 return Err(Error::State("invalid saved counter frequency".into()));
             }
@@ -484,7 +489,7 @@ impl Vcpu for TranslatedVcpu<'_> {
                 clock = thufur_x86::rebase_clock(&mut cpu, ticks, from, hz)
                     .ok_or_else(|| Error::State("saved timer is out of range".into()))?;
             }
-            *bytes = snapshot::encode(&(cpu, hz))?;
+            *bytes = snapshot::encode(&(cpu, hz, extended))?;
         }
         Ok(clock)
     }
@@ -552,11 +557,15 @@ impl Vcpu for TranslatedVcpu<'_> {
         let signals = Arc::clone(self.vcpu.signals());
         let frontend = &self.vm.translator.frontend;
         frontend.settle(&mut self.vcpu.state, &signals);
-        Ok((self.vcpu.state, counter_frequency()))
+        let state = self.vcpu.state;
+        Ok((state, counter_frequency(), state.extended))
     }
 
-    fn restore(&mut self, (state, _): &Self::State) -> Result<()> {
-        self.vcpu.state = *state;
+    fn restore(&mut self, (state, _, extended): &Self::State) -> Result<()> {
+        self.vcpu.state = State {
+            extended: *extended,
+            ..*state
+        };
         let frontend = &self.vm.translator.frontend;
         frontend.restored(state);
         if let Some(board) = &self.vm.platform.board {
@@ -575,11 +584,43 @@ fn saved_timers_follow_the_restoring_counter() {
     };
     state.apic.start = 80;
     state.apic.expires = Some(140);
+    state.extended.upper[3].0 = [1, 2];
     let hz = counter_frequency();
-    let mut cpus = [snapshot::encode(&(state, hz * 2)).unwrap()];
-    let clock = TranslatedVcpu::restore_clock(101, &mut cpus).unwrap();
-    let (state, rate): (State, u64) = snapshot::decode(&cpus[0]).unwrap();
-    assert_eq!((clock, rate), (51, hz));
-    assert_eq!((state.tsc_scale, state.tsc_offset), (2 << 32, 9));
-    assert_eq!((state.apic.start, state.apic.expires), (40, Some(70)));
+    let restored = |bytes: Vec<u8>| {
+        let mut cpus = [bytes];
+        let clock = TranslatedVcpu::restore_clock(101, &mut cpus).unwrap();
+        let (state, rate, extended): <TranslatedVcpu as Vcpu>::State =
+            snapshot::decode(&cpus[0]).unwrap();
+        assert_eq!(rate, hz);
+        (clock, state, extended)
+    };
+    let new = snapshot::encode(&(state, hz * 2, state.extended)).unwrap();
+    // As 1.0.0 saved it.
+    let released = snapshot::encode(&(state, hz * 2)).unwrap();
+    for (bytes, v3) in [(new, true), (released, false)] {
+        let (clock, state, extended) = restored(bytes);
+        assert_eq!(clock, 51);
+        assert_eq!((state.tsc_scale, state.tsc_offset), (2 << 32, 9));
+        assert_eq!((state.apic.start, state.apic.expires), (40, Some(70)));
+        assert_eq!((extended.v3, extended.upper[3].0 == [1, 2]), (v3, v3));
+    }
+    let (clock, state, extended) = restored(snapshot::encode(&state).unwrap());
+    assert_eq!((clock, state.tsc_offset, extended.v3), (101, 10, false));
+
+    // A reset builds the machine again.
+    let powered_on = || {
+        let config = Config {
+            cpus: 1,
+            brand: String::new(),
+            hz,
+            model: thufur_x86::cpuid::Model::X86_64,
+            debugger: None,
+        };
+        Translated::new(config, None, Arc::new(Clock::paused_at(0))).unwrap()
+    };
+    let (old, reset) = (powered_on(), powered_on());
+    let mut vcpu = old.vcpu(0).unwrap();
+    vcpu.restore(&(state, hz, extended)).unwrap();
+    assert!(!vcpu.save().unwrap().2.v3);
+    assert!(reset.vcpu(0).unwrap().save().unwrap().2.v3);
 }

@@ -2,15 +2,15 @@
 //! exception and interrupt delivery, the dispatcher's system operations and
 //! the translation of a block.
 use crate::{
-    BASE_SHIFT, CHANGE_MXCSR, CHANGE_TRAP, CODE32, CPUID, CR0_EM, CR0_MP, CR0_TS, CR4_OSFXSR,
-    CR4_PCE, CR4_TSD, DECIMAL, EMULATION, ENTER, EXCHANGE16, FAR, FETCH, FLAT, FXRSTOR, FXSAVE,
-    FXSR, HALT, INSPECT, INT, INTO, IRET, LIMIT, LMSW, LOAD_GDT, LOAD_IDT, LOAD_POINTER,
-    LOAD_SEGMENT, LONG_MODE, Lower, MONITOR, OF, PAGE, POP_SEGMENT, POPF, PORT, PROTECTED, RDPMC,
-    READ_MSR, REPEAT, RETF, RETRY, SEGMENT_TABLE, SHADOW, SHUTDOWN, SHUTDOWN_STOP, SIMD_TRAPS,
-    SINGLE_STEP, STACK32, STORE_GDT, STORE_IDT, SUPERVISOR_TLB, SYSCALL, SYSENTER, SYSEXIT, SYSRET,
-    State, TASK_SWITCHED, TIME_STAMP_DISABLE, TRAP, USER_TLB, VERIFY, VIRTUAL, WAITING,
-    WRITE_CONTROL, WRITE_MSR, X86, X87_ENVIRONMENT, apic, arithmetic, control, cpuid, far, fpu,
-    interrupt, legacy, msr, ports, reg_offset,
+    AVX, BASE_SHIFT, CHANGE_MXCSR, CHANGE_TRAP, CODE32, CPUID, CR0_EM, CR0_MP, CR0_TS, CR4_OSFXSR,
+    CR4_PCE, CR4_TSD, DECIMAL, ELEMENTS, EMULATION, ENTER, EXCHANGE16, EXTENDED_CONTROL, FAR,
+    FETCH, FLAT, FXRSTOR, FXSAVE, FXSR, HALT, INSPECT, INT, INTO, IRET, LIMIT, LMSW, LOAD_GDT,
+    LOAD_IDT, LOAD_POINTER, LOAD_SEGMENT, LONG_MODE, Lower, MONITOR, OF, PAGE, POP_SEGMENT, POPF,
+    PORT, PROTECTED, RDPMC, READ_MSR, REPEAT, RETF, RETRY, SEGMENT_TABLE, SHADOW, SHUTDOWN,
+    SHUTDOWN_STOP, SIMD_TRAPS, SINGLE_STEP, STACK32, STORE_GDT, STORE_IDT, SUPERVISOR_TLB, SYSCALL,
+    SYSENTER, SYSEXIT, SYSRET, State, TASK_SWITCHED, TIME_STAMP_DISABLE, TRAP, USER_TLB, V3,
+    VERIFY, VIRTUAL, WAITING, WRITE_CONTROL, WRITE_MSR, X86, X87_ENVIRONMENT, XRSTOR, XSAVE, apic,
+    arithmetic, avx, control, cpuid, far, fpu, interrupt, legacy, msr, ports, reg_offset,
     segment::{self, CS, DS, ES, LONG, SS, cpl},
     string,
     system::{self, IF, Raised, VM},
@@ -137,6 +137,10 @@ impl X86 {
             }
             FXSAVE => fpu::fxsave(state, memory, operand, detail & 1 != 0)?,
             FXRSTOR => fpu::fxrstor(state, memory, operand, detail & 1 != 0)?,
+            XSAVE => fpu::xsave(state, memory, operand, detail & 1 != 0)?,
+            XRSTOR => fpu::xrstor(state, memory, operand, detail & 1 != 0)?,
+            EXTENDED_CONTROL => fpu::extended_control(state, detail & 1 != 0)?,
+            ELEMENTS => avx::elements(state, memory, detail)?,
             CPUID => {
                 let cpus = self.cpus.len().max(1) as u32;
                 cpuid::cpuid(state, self.brand.as_bytes(), self.model, cpus);
@@ -220,7 +224,9 @@ impl Frontend for X86 {
             | bit(flat, FLAT)
             | bit(state.rflags & system::TF != 0, TRAP)
             | bit(state.shadow != 0, SHADOW)
-            | bit(fpu::traps(state), SIMD_TRAPS);
+            | bit(fpu::traps(state), SIMD_TRAPS)
+            | bit(state.extended.v3, V3)
+            | bit(fpu::avx(state), AVX);
         let base = if long { 0 } else { cs.base };
         cpl(state) | (state.rflags >> 12 & 3) << 2 | flags | base << BASE_SHIFT
     }
@@ -425,6 +431,7 @@ impl Frontend for X86 {
             info: InstructionInfoFactory::new(),
             ends: false,
             exact_x87: self.exact_x87,
+            cleared: 0,
         };
         let mut instruction = Instruction::default();
         loop {

@@ -128,7 +128,7 @@ impl Lower<'_> {
                     self.block.set(slot(1) + half, value);
                 }
                 let copy = Self::on_slots(instruction, None);
-                self.sse(&copy).or_else(|| self.sse4(&copy))?;
+                self.simd(&copy, mnemonic)?;
             }
             M::Punpckhbw | M::Punpckhwd | M::Punpckhdq => {
                 self.load_source(instruction)?;
@@ -161,7 +161,7 @@ impl Lower<'_> {
                 let bits = self.block.binary(Binary::And, bits, kept);
                 self.block.set(slot(1), bits);
                 let copy = Self::on_slots(instruction, None);
-                self.sse4(&copy)?;
+                self.simd(&copy, mnemonic)?;
             }
             M::Pshufw => {
                 self.load_source(instruction)?;
@@ -174,12 +174,12 @@ impl Lower<'_> {
             }
             M::Pextrw => {
                 let copy = Self::on_slots(instruction, Some(instruction.immediate8() & 3));
-                self.sse4(&copy)?;
+                self.simd(&copy, mnemonic)?;
             }
             M::Pinsrw => {
                 let mut copy = *instruction;
                 copy.set_immediate8(instruction.immediate8() & 3);
-                self.sse4(&copy)?;
+                self.simd(&copy, mnemonic)?;
             }
             M::Movq2dq => {
                 let dst = self.xmm(instruction, 0)?;
@@ -196,7 +196,7 @@ impl Lower<'_> {
                 let value = self.block.get(Type::I64, slot(1));
                 self.block.store(address, value);
             }
-            M::Maskmovq => self.mask_move(instruction)?,
+            M::Maskmovq => self.mask_move(instruction, false)?,
             M::Cvtpi2ps => {
                 self.load_source(instruction)?;
                 let dst = self.xmm(instruction, 0)?;
@@ -231,7 +231,7 @@ impl Lower<'_> {
                     .vector(lane_operation(op)?, slot(0), slot(0), from);
             }
             _ => {
-                self.sse(instruction).or_else(|| self.sse4(instruction))?;
+                self.simd(instruction, mnemonic)?;
             }
         }
         if instruction.op0_kind() == OpKind::Register
@@ -257,9 +257,8 @@ impl Lower<'_> {
 
     /// MASKMOVQ and MASKMOVDQU: the bytes of the first register whose mask
     /// byte in the second has its top bit, to DS:DI at the address size.
-    pub(crate) fn mask_move(&mut self, instruction: &Instruction) -> Option<()> {
+    pub(crate) fn mask_move(&mut self, instruction: &Instruction, wide: bool) -> Option<()> {
         self.store_flags();
-        let wide = instruction.mnemonic() == Mnemonic::Maskmovdqu;
         let (data, mask) = (self.xmm(instruction, 1)?, self.xmm(instruction, 2)?);
         let bytes = if wide { 16 } else { 8 };
         let ty = match (0..instruction.op_count())

@@ -10,7 +10,7 @@ use std::{
 };
 use thufur_translator::{Devices, EXIT_REQUESTED, MEMORY, Ram, Signals, Translator};
 use thufur_x86::{
-    HALT, INTR, PORTS, X86, apic,
+    Extended, HALT, INTR, PORTS, State, X86, apic,
     msr::{EFER, KERNEL_GS_BASE, LSTAR, SFMASK, STAR},
     segment::{CS, GS, SS, Segment},
     system::{CR0_NE, CR0_PG, CR0_WP, GENERAL_PROTECTION, PAGE_FAULT},
@@ -653,6 +653,247 @@ fn unmasked_x87_exceptions_wait_for_the_next_instruction() {
     );
 }
 
+const INVALID_OPCODE: u64 = 6;
+const NOT_AVAILABLE: u64 = 7;
+const CR0_TS: u64 = 1 << 3;
+const CR4_SSE: u64 = 1 << 9;
+const CR4_OSXSAVE: u64 = 1 << 18;
+/// Where XSAVE stores, aligned as it asks.
+const AREA: u64 = USER_DATA;
+
+/// The vector `code` raises with the vector state `setup` leaves, if any,
+/// and the vCPU and RAM after it.
+fn raised(
+    setup: impl FnOnce(&mut State),
+    code: impl FnOnce(&mut CodeAssembler) -> Result<(), IcedError>,
+) -> (Option<u64>, State, Ram) {
+    let mut a = CodeAssembler::new(64).unwrap();
+    code(&mut a).unwrap();
+    a.hlt().unwrap();
+    let code = a.assemble(CODE).unwrap();
+    let handlers = [
+        INVALID_OPCODE,
+        NOT_AVAILABLE,
+        GENERAL_PROTECTION,
+        PAGE_FAULT,
+    ]
+    .map(|vector| {
+        let mut a = CodeAssembler::new(64).unwrap();
+        a.mov(r15, vector).unwrap();
+        a.hlt().unwrap();
+        (vector, a.assemble(HANDLER).unwrap())
+    });
+    let handlers = handlers
+        .each_ref()
+        .map(|(vector, code)| (*vector, &code[..]));
+    let mut ram = ram(&code, &handlers);
+    let (state, _, _) = common::run(&mut ram, X86::default(), 1 << 20, |state| {
+        boot(state);
+        state.cr4 |= CR4_SSE | CR4_OSXSAVE;
+        state.extended.xcr0 = 7;
+        setup(state);
+    });
+    let vector = (state.regs[15] != 0).then_some(state.regs[15]);
+    (vector, state, ram)
+}
+
+#[test]
+fn vector_state_follows_its_controls() {
+    type Code = fn(&mut CodeAssembler) -> Result<(), IcedError>;
+    type Setup = fn(&mut State);
+    let on: Setup = |_| {};
+    let no_osxsave: Setup = |state| state.cr4 &= !CR4_OSXSAVE;
+    let no_avx: Setup = |state| state.extended.xcr0 = 3;
+    let switched: Setup = |state| state.cr0 |= CR0_TS;
+    let released: Setup = |state| state.extended = Extended::released();
+    let add: Code = |a| a.vaddps(ymm1, ymm2, ymm3);
+    let and: Code = |a| a.andn(eax, ecx, edx);
+    let cipher: Code = |a| a.aesenc(xmm1, xmm2);
+    let get: Code = |a| {
+        a.xor(ecx, ecx)?;
+        a.xgetbv()
+    };
+    let save: Code = |a| a.xsave(ptr(AREA));
+    let (ud, nm, gp) = (
+        Some(INVALID_OPCODE),
+        Some(NOT_AVAILABLE),
+        Some(GENERAL_PROTECTION),
+    );
+    let cases: [(&str, Setup, Code, Option<u64>); 25] = [
+        ("AVX", on, add, None),
+        ("AVX without CR4.OSXSAVE", no_osxsave, add, ud),
+        ("AVX without XCR0's bit", no_avx, add, ud),
+        ("AVX with CR0.TS", switched, add, nm),
+        ("AVX on a released machine", released, add, ud),
+        ("BMI1 without CR4.OSXSAVE", no_osxsave, and, None),
+        ("BMI1 with CR0.TS", switched, and, None),
+        ("BMI1 on a released machine", released, and, ud),
+        ("AES-NI without CR4.OSXSAVE", no_osxsave, cipher, None),
+        ("AES-NI with CR0.TS", switched, cipher, nm),
+        ("AES-NI on a released machine", released, cipher, ud),
+        (
+            "MOVBE on a released machine",
+            released,
+            |a| a.movbe(eax, ptr(AREA)),
+            ud,
+        ),
+        ("XGETBV", on, get, None),
+        ("XGETBV without CR4.OSXSAVE", no_osxsave, get, ud),
+        ("XGETBV on a released machine", released, get, ud),
+        ("XSAVE with CR0.TS", switched, save, nm),
+        ("XSAVE without CR4.OSXSAVE", no_osxsave, save, ud),
+        (
+            "XSAVE off its alignment",
+            on,
+            |a| a.xsave(ptr(AREA + 32)),
+            gp,
+        ),
+        (
+            "XSETBV of AVX alone",
+            on,
+            |a| {
+                a.xor(ecx, ecx)?;
+                a.xor(edx, edx)?;
+                a.mov(eax, 5)?;
+                a.xsetbv()
+            },
+            gp,
+        ),
+        (
+            "XSETBV of another register",
+            on,
+            |a| {
+                a.mov(ecx, 1)?;
+                a.xor(edx, edx)?;
+                a.mov(eax, 7)?;
+                a.xsetbv()
+            },
+            gp,
+        ),
+        (
+            "VMOVDQA off its alignment",
+            on,
+            |a| a.vmovdqa(ymm1, ymmword_ptr(AREA + 16)),
+            gp,
+        ),
+        (
+            "VPADDD off any alignment",
+            on,
+            |a| a.vpaddd(ymm1, ymm2, ymmword_ptr(AREA + 1)),
+            None,
+        ),
+        (
+            "a gather with one register twice",
+            on,
+            |a| a.vpgatherdd_3(ymm1, dword_ptr(rax + ymm2), ymm1),
+            ud,
+        ),
+        // VPERMQ with VEX.W clear, and VADDPS behind an operand-size prefix.
+        (
+            "a reserved VEX.W",
+            on,
+            |a| a.db(&[0xc4, 0xe3, 0x7d, 0x00, 0xc1, 0]),
+            ud,
+        ),
+        (
+            "a prefix before VEX",
+            on,
+            |a| a.db(&[0x66, 0xc5, 0xec, 0x58, 0xcb]),
+            ud,
+        ),
+    ];
+    for (what, setup, code, vector) in cases {
+        assert_eq!(raised(setup, code).0, vector, "{what}");
+    }
+    let (_, state, _) = raised(released, |a| {
+        a.mov(ecx, 0x10)?;
+        a.lzcnt(eax, ecx)
+    });
+    assert_eq!(state.regs[0], 4, "LZCNT as the BSR a released machine has");
+}
+
+#[test]
+fn xsave_keeps_and_xrstor_initializes_the_upper_halves() {
+    let (vector, state, ram) = raised(
+        |_| {},
+        |a| {
+            a.vpcmpeqd(ymm1, ymm1, ymm1)?;
+            a.vpcmpeqd(ymm9, ymm9, ymm9)?;
+            a.mov(eax, -1)?;
+            a.mov(edx, -1)?;
+            a.xsave64(ptr(AREA))?;
+            a.vzeroall()?;
+            a.xrstor64(ptr(AREA))?;
+            a.vextracti128(xmm2, ymm9, 1)?;
+            a.vmovq(r8, xmm2)?;
+            // Without the upper halves' bit in the header.
+            a.mov(rbx, qword_ptr(AREA + 512))?;
+            a.mov(qword_ptr(AREA + 512), 3)?;
+            a.xrstor64(ptr(AREA))
+        },
+    );
+    assert_eq!(vector, None);
+    assert_eq!(state.regs[3], 7, "the components in use");
+    assert_eq!(state.regs[8], u64::MAX, "a restored upper half");
+    assert_eq!(state.fpu.xmm[1].0, [u64::MAX; 2]);
+    assert_eq!(state.extended.upper[1].0, [0; 2], "an initialized one");
+    let stored = [16, 24].map(|at| get(ram.as_slice(), AREA + 576 + at));
+    assert_eq!(stored, [u64::MAX; 2], "YMM1's half in the area");
+}
+
+#[test]
+fn masked_elements_fault_alone() {
+    /// The last 16 bytes before the page nothing maps.
+    const LAST: u64 = PAGE - 16;
+    let masked = |mask: [u64; 2], store: bool| {
+        raised(
+            |state| {
+                state.fpu.xmm[1].0 = [u64::MAX; 2];
+                state.fpu.xmm[2].0 = [1 << 63 | 1 << 31, 1 << 63 | 1 << 31];
+                state.extended.upper[2].0 = mask;
+            },
+            |a| {
+                a.mov(dword_ptr(LAST + 4), 0x55)?;
+                if store {
+                    a.vpmaskmovd(ymmword_ptr(LAST), ymm2, ymm1)
+                } else {
+                    a.vpmaskmovd(ymm1, ymm2, ymmword_ptr(LAST))
+                }
+            },
+        )
+    };
+    let (vector, state, _) = masked([0; 2], false);
+    assert_eq!((vector, state.fpu.xmm[1].0), (None, [0x55 << 32, 0]));
+    let (vector, state, _) = masked([1 << 63, 0], false);
+    assert_eq!((vector, state.cr2), (Some(PAGE_FAULT), PAGE + 4));
+    assert_eq!(state.fpu.xmm[1].0, [u64::MAX; 2], "a load that faulted");
+    let (vector, _, ram) = masked([0; 2], true);
+    assert_eq!((vector, get(ram.as_slice(), LAST)), (None, u64::MAX));
+    let (vector, state, ram) = masked([0, 1 << 31], true);
+    assert_eq!((vector, state.cr2), (Some(PAGE_FAULT), PAGE + 8));
+    assert_eq!(
+        get(ram.as_slice(), LAST),
+        0x55 << 32,
+        "a store that faulted"
+    );
+
+    // A gather keeps the elements before the one that faults.
+    let (vector, state, _) = raised(
+        |state| {
+            state.fpu.xmm[2].0 = [1 << 32, 4 | 2 << 32];
+            state.fpu.xmm[3].0 = [u64::MAX; 2];
+        },
+        |a| {
+            a.mov(dword_ptr(LAST + 4), 0x55)?;
+            a.mov(eax, LAST as u32)?;
+            a.vpgatherdd_3(xmm1, dword_ptr(rax + xmm2 * 4), xmm3)
+        },
+    );
+    assert_eq!((vector, state.cr2), (Some(PAGE_FAULT), PAGE));
+    assert_eq!(state.fpu.xmm[1].0[0], 0x55 << 32);
+    assert_eq!(state.fpu.xmm[3].0, [0, u64::MAX], "the mask that is left");
+}
+
 /// Where the test moves the APIC to, beyond RAM, and a device after it.
 const APIC: u64 = 0x10_0000;
 const DEVICE: u64 = APIC + 0x1000;
@@ -749,12 +990,17 @@ fn devices_and_the_local_apic() {
     for page in [APIC, DEVICE] {
         put(memory, PT + 8 * (page >> 12), page | 3);
     }
-    let translator = translator(X86::default());
+    let translator = translator(X86 {
+        cpus: vec![apic::Inbox::default()],
+        ..X86::default()
+    });
     // SAFETY: `ram` is declared first, so it outlives the translator.
     unsafe { translator.map_ram(&mut ram) }.unwrap();
     let mut vcpu = translator.vcpu();
     vcpu.state = thufur_x86::State::long();
     boot(&mut vcpu.state);
+    let signals = Arc::clone(vcpu.signals());
+    translator.frontend.attach(&mut vcpu.state, 0, &signals);
     let mut devices = Recorder::default();
     assert_eq!(translator.run(&mut vcpu, &mut devices).unwrap(), HALT);
     let state = &vcpu.state;
@@ -796,6 +1042,29 @@ fn devices_and_the_local_apic() {
     assert_eq!(vcpu.state.regs[11], 1, "one timer interrupt");
     assert_eq!(vcpu.state.regs[15], 0, "the one-shot count ran out");
     assert_eq!(get(ram.as_slice(), KERNEL_DATA + 8), 0x5a5a_5a5a);
+
+    let state = &mut vcpu.state;
+    state.cr0 |= 1 << 30;
+    (state.star, state.lstar, state.kernel_gs_base) = (1, 2, 3);
+    (state.msrs.pat, state.msrs.mtrr_default) = (6, 0xc06);
+    (state.fpu.mxcsr, state.fpu.xmm[15].0) = (0x9fc0, [4, 5]);
+    let kept = |state: &State| {
+        let msrs = (state.star, state.lstar, state.kernel_gs_base, state.msrs);
+        format!("{:?}", (msrs, state.fpu, state.apic.base))
+    };
+    let before = kept(state);
+    let init = apic::Message {
+        destination: 0,
+        logical: false,
+        mode: apic::INIT,
+        vector: 0,
+        level: false,
+    };
+    apic::deliver(&translator.frontend.cpus, init);
+    assert_eq!(translator.run(&mut vcpu, &mut devices).unwrap(), HALT);
+    let state = &vcpu.state;
+    assert_eq!((state.efer, state.cr0), (0, 1 << 30 | 1 << 4));
+    assert_eq!(kept(state), before, "what INIT leaves");
 }
 
 /// Read-only memory beyond the device, which a write to it unmaps, as a

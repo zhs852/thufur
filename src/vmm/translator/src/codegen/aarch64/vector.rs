@@ -28,6 +28,8 @@ const VS: u32 = 6;
 const VC: u32 = 7;
 const LT: u32 = 11;
 
+/// MOVI of zero to v0.
+const ZERO: u32 = 0x6f00_e400;
 /// FPCR's alternate handling and its flushing of inputs, from FEAT_AFP.
 const AH: u64 = 1 << 1;
 const FIZ: u64 = 1;
@@ -174,6 +176,23 @@ impl Asm {
         self.vector_memory(true, stored, result, dst);
     }
 
+    pub fn clear(&mut self, offset: u32, count: u32) {
+        self.emit(ZERO);
+        let end = offset + 16 * count;
+        let mut at = offset;
+        if count > 1 {
+            self.add_imm(S1, CONTEXT, u64::from(offset));
+            while at + 32 <= end {
+                // STP of a pair of Q registers, after which S1 steps on.
+                self.emit(0xac81_0000 | r(S1) << 5);
+                at += 32;
+            }
+        }
+        if at < end {
+            self.vector_memory(true, 4, 0, at);
+        }
+    }
+
     /// The pattern of `op` on v0 and v1, returning the register its result
     /// is in.
     fn vector_op(&mut self, op: Vector, dst: u32) -> u32 {
@@ -253,6 +272,38 @@ impl Asm {
             Vector::AesRound { inverse } => self.two(0x4e28_4800 | u32::from(inverse) << 12, 0, 1),
             Vector::AesMixColumns { inverse } => {
                 self.two(0x4e28_6800 | u32::from(inverse) << 12, 0, 1)
+            }
+            Vector::AesKeyed { inverse, last } => {
+                let inverse = u32::from(inverse) << 12;
+                self.emit(ZERO | 2);
+                self.two(0x4e28_4800 | inverse, 0, 2);
+                if !last {
+                    self.two(0x4e28_6800 | inverse, 0, 0);
+                }
+                self.three(0x6e20_1c00, 0, 0, 1);
+            }
+            Vector::MulAdd {
+                precision,
+                scalar,
+                neg_product,
+                neg_addend,
+            } => {
+                self.vector_memory(false, op.scalar().map_or(4, bytes), 2, dst);
+                if scalar {
+                    let sub = neg_product ^ neg_addend;
+                    self.emit(
+                        0x1f01_0802
+                            | u32::from(neg_addend) << 21
+                            | u32::from(sub) << 15
+                            | sz(precision),
+                    );
+                } else {
+                    if neg_addend {
+                        self.two(0x6ea0_f800 | sz(precision), 2, 2);
+                    }
+                    self.emit(0x4e21_cc02 | u32::from(neg_product) << 23 | sz(precision));
+                }
+                return 2;
             }
             Vector::Crypto(round) => {
                 use crate::ir::CryptoOp::*;

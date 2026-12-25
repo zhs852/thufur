@@ -2,17 +2,16 @@
 //! moves and extensions, arithmetic and logic with their lazy flags, shifts
 //! and rotates, multiplication and division, bit tests and scans,
 //! exchanges with CMPXCHG8B and CMPXCHG16B, CMOVcc and SETcc, POPCNT,
-//! CRC32, and the instructions that set single flags.
+//! CRC32, MOVBE, BMI1 and BMI2, and the instructions that set single flags.
 //! An instruction that changes only some flags reads the others through a
 //! helper and stores all of them. LOCK-prefixed arithmetic, logic, XADD,
 //! bit changes and XCHG with memory are one atomic access that yields the
 //! old value; the other locked forms load the old value and
 //! compare-and-swap the new one, and run again if another vCPU changed it
-//! in between. BSF and BSR leave a zero source's
-//! destination, and TZCNT and LZCNT run as BSF and BSR, as on a CPU
-//! without BMI1 and LZCNT.
+//! in between. BSF and BSR leave a zero source's destination, and TZCNT and
+//! LZCNT run as them on a CPU without BMI1 and LZCNT.
 use crate::{
-    CF, DIVIDE_ERROR, EXCHANGE16, Gpr, Kind, Lower, OF, State, ZF,
+    CF, DIVIDE_ERROR, EXCHANGE16, Gpr, Kind, Lower, OF, SF, State, V3, ZF,
     system::{self, DF},
     width,
 };
@@ -60,6 +59,32 @@ extern "C" fn overflows(state: *mut u8, divisor: u64, _: u64) -> u64 {
     quotient
         .is_none_or(|quotient| i64::try_from(quotient).is_err())
         .into()
+}
+
+/// PDEP.
+extern "C" fn deposit(_: *mut u8, value: u64, mut mask: u64) -> u64 {
+    let (mut value, mut result) = (value, 0);
+    while mask != 0 {
+        let lowest = mask.isolate_lowest_one();
+        if value & 1 != 0 {
+            result |= lowest;
+        }
+        value >>= 1;
+        mask ^= lowest;
+    }
+    result
+}
+
+/// PEXT.
+extern "C" fn extract(_: *mut u8, value: u64, mut mask: u64) -> u64 {
+    let (mut result, mut to) = (0, 0);
+    while mask != 0 {
+        let at = mask.trailing_zeros();
+        result |= (value >> at & 1) << to;
+        to += 1;
+        mask &= mask - 1;
+    }
+    result
 }
 
 impl Lower<'_> {
@@ -274,8 +299,26 @@ impl Lower<'_> {
             Mnemonic::Bt | Mnemonic::Bts | Mnemonic::Btr | Mnemonic::Btc => {
                 self.bit_test(instruction)?;
             }
+            Mnemonic::Tzcnt | Mnemonic::Lzcnt if self.mode & V3 != 0 => {
+                self.count_zeros(instruction)?;
+            }
             Mnemonic::Bsf | Mnemonic::Bsr | Mnemonic::Tzcnt | Mnemonic::Lzcnt => {
                 self.bit_scan(instruction)?;
+            }
+            Mnemonic::Movbe if self.mode & V3 != 0 => {
+                let ty = self.width_of(instruction, 0)?;
+                let value = self.operand(instruction, 1, ty)?;
+                let value = match ty {
+                    Type::I16 => {
+                        let wide = self.block.zext(Type::I32, value);
+                        let swapped = self.block.unary(Unary::Swap, wide);
+                        let sixteen = self.constant(Type::I32, 16);
+                        let swapped = self.binary(Binary::Shr, swapped, sixteen);
+                        self.block.trunc(Type::I16, swapped)
+                    }
+                    _ => self.block.unary(Unary::Swap, value),
+                };
+                self.set_operand(instruction, value)?;
             }
             // With memory, which the encoding names first.
             Mnemonic::Xchg if self.atomic => {
@@ -885,6 +928,210 @@ impl Lower<'_> {
         self.put(gpr, value);
         self.set_flags(Kind::Logic, ty, source, source, source);
         Some(())
+    }
+
+    /// TZCNT and LZCNT.
+    fn count_zeros(&mut self, instruction: &Instruction) -> Option<()> {
+        let ty = self.width_of(instruction, 0)?;
+        let source = self.operand(instruction, 1, ty)?;
+        let wide = if ty == Type::I16 { Type::I32 } else { ty };
+        let extra = u64::from(bits(wide) - bits(ty));
+        let mut value = self.block.zext(wide, source);
+        let op = match instruction.mnemonic() {
+            Mnemonic::Tzcnt => Unary::TrailingZeros,
+            _ => Unary::LeadingZeros,
+        };
+        if extra != 0 {
+            // Ones beyond the operand end the count.
+            let shift = self.constant(wide, extra);
+            if matches!(op, Unary::LeadingZeros) {
+                value = self.binary(Binary::Shl, value, shift);
+            }
+            let ones = match op {
+                Unary::LeadingZeros => mask(ty),
+                _ => mask(ty) << bits(ty),
+            };
+            let ones = self.constant(wide, ones);
+            value = self.binary(Binary::Or, value, ones);
+        }
+        let count = self.block.unary(op, value);
+        let count = self.block.trunc(ty, count);
+        self.set_operand(instruction, count)?;
+        let zero = self.constant(ty, 0);
+        let empty = self.block.compare(Condition::Eq, source, zero);
+        let none = self.block.compare(Condition::Eq, count, zero);
+        self.set_bits(&[(CF, empty), (ZF, none)]);
+        Some(())
+    }
+
+    /// Sets each flag whose `I8` condition holds and clears the others.
+    fn set_bits(&mut self, flags: &[(u64, Value)]) {
+        let mut raw = self.constant(Type::I64, 0);
+        for &(flag, holds) in flags {
+            let bit = self.block.zext(Type::I64, holds);
+            let shift = self.constant(Type::I64, flag.trailing_zeros().into());
+            let bit = self.binary(Binary::Shl, bit, shift);
+            raw = self.binary(Binary::Or, raw, bit);
+        }
+        self.set_raw(raw);
+    }
+
+    /// BMI1 and BMI2 but TZCNT.
+    pub(crate) fn bit_manipulation(&mut self, instruction: &Instruction) -> Option<()> {
+        let ty = self.width_of(instruction, 0)?;
+        let width = u64::from(bits(ty));
+        let (zero, one) = (self.constant(ty, 0), self.constant(ty, 1));
+        match instruction.mnemonic() {
+            Mnemonic::Andn => {
+                let a = self.operand(instruction, 1, ty)?;
+                let b = self.operand(instruction, 2, ty)?;
+                let a = self.block.unary(Unary::Not, a);
+                let result = self.binary(Binary::And, a, b);
+                self.set_operand(instruction, result)?;
+                self.set_flags(Kind::Logic, ty, result, result, result);
+            }
+            Mnemonic::Blsi | Mnemonic::Blsmsk | Mnemonic::Blsr => {
+                let source = self.operand(instruction, 1, ty)?;
+                let (op, other, carry) = match instruction.mnemonic() {
+                    Mnemonic::Blsi => {
+                        let negated = self.block.unary(Unary::Neg, source);
+                        (Binary::And, negated, Condition::Ne)
+                    }
+                    Mnemonic::Blsmsk => {
+                        let below = self.binary(Binary::Sub, source, one);
+                        (Binary::Xor, below, Condition::Eq)
+                    }
+                    _ => {
+                        let below = self.binary(Binary::Sub, source, one);
+                        (Binary::And, below, Condition::Eq)
+                    }
+                };
+                let result = self.binary(op, source, other);
+                self.set_operand(instruction, result)?;
+                let carry = self.block.compare(carry, source, zero);
+                self.result_flags(result, carry);
+            }
+            Mnemonic::Bzhi => {
+                let source = self.operand(instruction, 1, ty)?;
+                let control = self.operand(instruction, 2, ty)?;
+                let index = self.byte(control, 0);
+                let kept = self.low_bits(ty, index);
+                let result = self.binary(Binary::And, source, kept);
+                self.set_operand(instruction, result)?;
+                let limit = self.constant(Type::I32, width);
+                let beyond = self.block.compare(Condition::Uge, index, limit);
+                self.result_flags(result, beyond);
+            }
+            Mnemonic::Bextr => {
+                let source = self.operand(instruction, 1, ty)?;
+                let control = self.operand(instruction, 2, ty)?;
+                let (start, length) = (self.byte(control, 0), self.byte(control, 8));
+                let amount = self.shift_count(ty, start);
+                let shifted = self.binary(Binary::Shr, source, amount);
+                let limit = self.constant(Type::I32, width);
+                let within = self.block.compare(Condition::Ult, start, limit);
+                let shifted = self.block.select(within, shifted, zero);
+                let kept = self.low_bits(ty, length);
+                let result = self.binary(Binary::And, shifted, kept);
+                self.set_operand(instruction, result)?;
+                self.set_flags(Kind::Logic, ty, result, result, result);
+            }
+            Mnemonic::Mulx => {
+                let (high, low) = (
+                    self.register(instruction.op0_register())?,
+                    self.register(instruction.op1_register())?,
+                );
+                let a = self.get(Gpr::new(2, ty));
+                let b = self.operand(instruction, 2, ty)?;
+                let (lower, upper) = match ty {
+                    Type::I64 => (
+                        self.binary(Binary::Mul, a, b),
+                        self.binary(Binary::MulHighUnsigned, a, b),
+                    ),
+                    _ => {
+                        let a = self.block.zext(Type::I64, a);
+                        let b = self.block.zext(Type::I64, b);
+                        let product = self.binary(Binary::Mul, a, b);
+                        let shift = self.constant(Type::I64, width);
+                        (product, self.binary(Binary::Shr, product, shift))
+                    }
+                };
+                // The high half last, which wins where both are one register.
+                self.put(low, lower);
+                self.put(high, upper);
+            }
+            Mnemonic::Pdep | Mnemonic::Pext => {
+                let value = self.operand(instruction, 1, ty)?;
+                let mask = self.operand(instruction, 2, ty)?;
+                let value = self.block.zext(Type::I64, value);
+                let mask = self.block.zext(Type::I64, mask);
+                let result = match instruction.mnemonic() {
+                    Mnemonic::Pdep => self.block.read(deposit, value, mask),
+                    _ => self.block.read(extract, value, mask),
+                };
+                self.set_operand(instruction, result)?;
+            }
+            Mnemonic::Rorx | Mnemonic::Sarx | Mnemonic::Shlx | Mnemonic::Shrx => {
+                let source = self.operand(instruction, 1, ty)?;
+                let (op, count) = match instruction.mnemonic() {
+                    Mnemonic::Rorx => {
+                        let count = u64::from(instruction.immediate8()) & (width - 1);
+                        (Binary::Ror, self.constant(ty, count))
+                    }
+                    mnemonic => {
+                        let count = self.operand(instruction, 2, ty)?;
+                        let op = match mnemonic {
+                            Mnemonic::Sarx => Binary::Sar,
+                            Mnemonic::Shlx => Binary::Shl,
+                            _ => Binary::Shr,
+                        };
+                        (op, self.shift_count(ty, count))
+                    }
+                };
+                let result = self.binary(op, source, count);
+                self.set_operand(instruction, result)?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// The byte at bit `at`, an `I32`.
+    fn byte(&mut self, value: Value, at: u64) -> Value {
+        let value = self.block.trunc(Type::I32, value);
+        let at = self.constant(Type::I32, at);
+        let value = self.binary(Binary::Shr, value, at);
+        let byte = self.constant(Type::I32, 0xff);
+        self.binary(Binary::And, value, byte)
+    }
+
+    /// `count` modulo the width of `ty`, at that type.
+    fn shift_count(&mut self, ty: Type, count: Value) -> Value {
+        let count = match self.block.ty(count) {
+            from if from == ty => count,
+            Type::I64 => self.block.trunc(ty, count),
+            _ => self.block.zext(ty, count),
+        };
+        let within = self.constant(ty, u64::from(bits(ty) - 1));
+        self.binary(Binary::And, count, within)
+    }
+
+    /// The low `count` bits set, an `I32` that may pass the width.
+    fn low_bits(&mut self, ty: Type, count: Value) -> Value {
+        let (one, ones) = (self.constant(ty, 1), self.constant(ty, mask(ty)));
+        let amount = self.shift_count(ty, count);
+        let bit = self.binary(Binary::Shl, one, amount);
+        let low = self.binary(Binary::Sub, bit, one);
+        let limit = self.constant(Type::I32, bits(ty).into());
+        let within = self.block.compare(Condition::Ult, count, limit);
+        self.block.select(within, low, ones)
+    }
+
+    fn result_flags(&mut self, result: Value, carry: Value) {
+        let zero = self.constant(self.block.ty(result), 0);
+        let empty = self.block.compare(Condition::Eq, result, zero);
+        let negative = self.block.compare(Condition::Slt, result, zero);
+        self.set_bits(&[(CF, carry), (ZF, empty), (SF, negative)]);
     }
 
     /// CMPXCHG: the destination becomes the source where it equals the

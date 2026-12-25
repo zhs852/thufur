@@ -14,9 +14,9 @@
 //! the control registers ([`control`]), MSRs and fast system calls ([`msr`]),
 //! and IRET; exceptions and interrupts enter through [`interrupt`], and
 //! [`paging`] walks the page tables. Instructions lower in [`integer`],
-//! [`string`], [`flow`], [`ports`], [`sse`], [`sse4`], [`fpu`] and [`x87`];
-//! CPUID ([`cpuid`]) describes the model. The general registers and the
-//! stored flags are pinned, so instructions read and write them in place.
+//! [`string`], [`flow`], [`ports`], [`sse`], [`sse4`], [`avx`], [`fpu`] and
+//! [`x87`]; CPUID ([`cpuid`]) describes the model. The general registers and
+//! the stored flags are pinned, so instructions read and write them in place.
 //! Flags are lazy: within a block the last flag-setting operation stays IR
 //! values that a Jcc compares directly where it can, and an exit, or an
 //! instruction that may fault, stores its kind, width and operands, which a
@@ -27,6 +27,7 @@
 //! changed. What the frontend does
 //! not implement raises #UD, as a CPU without it does.
 pub mod apic;
+mod avx;
 mod control;
 pub mod cpuid;
 mod extended;
@@ -77,7 +78,8 @@ const SUPERVISOR_TLB: usize = 1;
 /// The mode key's flag of a 64-bit code segment, its copies of CR0.EM,
 /// CR0.TS, CR0.MP, CR4.OSFXSR and CR4.TSD, and the other flags: a 32-bit
 /// code segment, a 32-bit stack, CR0.PE, RFLAGS.VM, flat data segments,
-/// RFLAGS.TF and the interrupt shadow. CS's base lies above them.
+/// RFLAGS.TF, the interrupt shadow, unmasked SIMD exceptions, an x86-64-v3
+/// processor and AVX enabled in CR4 and XCR0. CS's base lies above them.
 const LONG_MODE: u64 = 1 << 4;
 const EMULATION: u64 = 1 << 5;
 const TASK_SWITCHED: u64 = 1 << 6;
@@ -92,6 +94,8 @@ const FLAT: u64 = 1 << 14;
 const TRAP: u64 = 1 << 15;
 const SHADOW: u64 = 1 << 16;
 const SIMD_TRAPS: u64 = 1 << 17;
+const V3: u64 = 1 << 18;
+const AVX: u64 = 1 << 19;
 const BASE_SHIFT: u32 = 32;
 const CR0_MP: u64 = 1 << 1;
 const CR0_EM: u64 = 1 << 2;
@@ -99,6 +103,7 @@ pub(crate) const CR0_TS: u64 = 1 << 3;
 const CR4_TSD: u64 = 1 << 2;
 const CR4_PCE: u64 = 1 << 8;
 const CR4_OSFXSR: u64 = 1 << 9;
+const CR4_OSXSAVE: u64 = 1 << 18;
 pub(crate) const DIVIDE_ERROR: u64 = 0;
 /// System operations, with the instruction's length above them and their
 /// detail above that.
@@ -113,6 +118,7 @@ const SYSCALL: u64 = 8;
 const SYSRET: u64 = 9;
 const REPEAT: u64 = 10;
 const FETCH: u64 = 11;
+const XSAVE: u64 = 12;
 const FXSAVE: u64 = 13;
 const FXRSTOR: u64 = 14;
 const CPUID: u64 = 15;
@@ -132,11 +138,14 @@ const INT: u64 = 28;
 const INTO: u64 = 29;
 const LOAD_POINTER: u64 = 30;
 const POP_SEGMENT: u64 = 31;
+const XRSTOR: u64 = 32;
+const EXTENDED_CONTROL: u64 = 33;
 const ENTER: u64 = 34;
 const DECIMAL: u64 = 35;
 const RDPMC: u64 = 36;
 const SYSENTER: u64 = 37;
 const SYSEXIT: u64 = 38;
+const ELEMENTS: u64 = 39;
 /// Instructions in a block at most.
 const LIMIT: u32 = 64;
 const PAGE: u64 = 0x1000;
@@ -207,6 +216,35 @@ pub struct State {
     /// The mask of physical addresses, which clears bit 20 while the
     /// machine's A20 gate is closed.
     pub a20: u64,
+    #[serde(skip, default = "Extended::released")]
+    pub extended: Extended,
+}
+
+/// What older saved states lack, saved beside the state.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct Extended {
+    /// The upper halves of the registers in [`fpu::Fpu::xmm`].
+    pub upper: [fpu::Xmm; fpu::REGISTERS],
+    pub xcr0: u64,
+    /// Whether the processor has x86-64-v3, AES-NI and PCLMULQDQ, which a
+    /// machine saved before them goes on without.
+    pub v3: bool,
+}
+
+impl Extended {
+    fn new(v3: bool) -> Self {
+        Self {
+            upper: [fpu::Xmm::default(); fpu::REGISTERS],
+            xcr0: fpu::XCR0_X87,
+            v3,
+        }
+    }
+
+    /// For a state saved without it.
+    pub fn released() -> Self {
+        Self::new(false)
+    }
 }
 
 impl Default for State {
@@ -261,6 +299,7 @@ impl Default for State {
             simd_raised: 0,
             simd_ip: 0,
             a20: u64::MAX,
+            extended: Extended::new(true),
         }
     }
 }
@@ -566,6 +605,7 @@ impl X86 {
     pub fn attach(&self, state: &mut State, index: u32, signals: &Arc<Signals>) {
         self.cpus[index as usize].attach(signals);
         state.regs[2] = self.model.signature().into();
+        state.extended.v3 = self.model == cpuid::Model::X86_64;
         state.apic.identify(index);
         if index != 0 {
             state.activity = WAITING;

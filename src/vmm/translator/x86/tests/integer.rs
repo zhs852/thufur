@@ -478,8 +478,8 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.cpuid()?;
     c.check(
         rcx,
-        0x0198_2201,
-        "CPUID's SSE3 to SSE4.2, CMPXCHG16B and POPCNT",
+        0x37d8_3203,
+        "CPUID's SSE3 to SSE4.2, AVX, FMA, F16C, MOVBE, XSAVE and AES",
     );
     c.check(
         rdx,
@@ -490,6 +490,21 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.xor(ecx, ecx)?;
     c.a.cpuid()?;
     c.check(rdx, 1 << 29, "CPUID's IA32_ARCH_CAPABILITIES");
+    c.check(rbx, 0x128, "CPUID's BMI1, AVX2 and BMI2");
+    c.a.mov(eax, 0xd)?;
+    c.a.xor(ecx, ecx)?;
+    c.a.cpuid()?;
+    c.check(rax, 7, "CPUID's XCR0 bits");
+    c.check(rbx, 576, "CPUID's XSAVE area with the x87 alone enabled");
+    c.check(rcx, 832, "CPUID's largest XSAVE area");
+    c.a.mov(eax, 0xd)?;
+    c.a.mov(ecx, 2)?;
+    c.a.cpuid()?;
+    c.check(rax, 256, "CPUID's size of the upper halves");
+    c.check(rbx, 576, "CPUID's offset of them");
+    c.a.mov(eax, 0x8000_0001u32)?;
+    c.a.cpuid()?;
+    c.check(rcx, 0x121, "CPUID's LZCNT");
     c.a.mov(ecx, 0x10a)?;
     c.a.rdmsr()?;
     c.check(rax, 0x0c10_e171, "no speculative-execution flaws");
@@ -509,6 +524,49 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.xlatb()?;
     c.a.prefetchw(byte_ptr(rbx))?;
     c.check(rax, 0x1111_1111_1111_115a, "XLAT, indexed by AL alone");
+    // BMI1, BMI2, LZCNT and MOVBE on what the corpus seldom reaches.
+    c.a.mov(rax, 0xffff_ffff_ffff_0000u64)?;
+    c.a.tzcnt(cx, ax)?;
+    c.a.movzx(ecx, cx)?;
+    c.check(rcx, 16, "a 16-bit TZCNT of zero");
+    c.a.tzcnt(cx, ax)?;
+    c.flags(CF | ZF, CF, "its flags");
+    c.a.tzcnt(rcx, rax)?;
+    c.check(rcx, 16, "a 64-bit TZCNT");
+    c.a.lzcnt(rcx, rax)?;
+    c.flags(CF | ZF, ZF, "a 64-bit LZCNT's flags");
+    c.a.mov(eax, 0x10)?;
+    c.a.lzcnt(cx, ax)?;
+    c.a.movzx(ecx, cx)?;
+    c.check(rcx, 11, "a 16-bit LZCNT");
+    c.a.lzcnt(rcx, rax)?;
+    c.check(rcx, 59, "a 64-bit LZCNT");
+    c.a.mov(rax, 0x0123_4567_89ab_cdefu64)?;
+    c.a.mov(rbx, DATA + 0x200)?;
+    c.a.movbe(qword_ptr(rbx), rax)?;
+    c.a.mov(rcx, qword_ptr(rbx))?;
+    c.check(rcx, 0xefcd_ab89_6745_2301, "MOVBE to memory");
+    c.a.movbe(ecx, dword_ptr(rbx))?;
+    c.check(rcx, 0x0123_4567, "a 32-bit MOVBE from memory");
+    c.a.movbe(cx, word_ptr(rbx + 6))?;
+    c.check(rcx, 0x0123_cdef, "a 16-bit MOVBE, which keeps the rest");
+    c.a.mov(rcx, 0xf0_0000_0000u64)?;
+    c.a.blsr(rdx, rcx)?;
+    c.check(rdx, 0xe0_0000_0000, "a 64-bit BLSR");
+    c.a.blsi(rdx, rcx)?;
+    c.check(rdx, 0x10_0000_0000, "a 64-bit BLSI");
+    c.a.blsmsk(rdx, rcx)?;
+    c.check(rdx, 0x1f_ffff_ffff, "a 64-bit BLSMSK");
+    c.a.mov(edx, 0x2818)?;
+    c.a.bextr(rdx, rax, rdx)?;
+    c.check(rdx, 0x01_2345_6789, "a 64-bit BEXTR");
+    c.a.mov(edx, 0xff40)?;
+    c.a.bextr(rdx, rax, rdx)?;
+    c.flags(CF | ZF | OF, ZF, "BEXTR beyond the operand");
+    c.a.mov(edx, 64)?;
+    c.a.bzhi(rcx, rax, rdx)?;
+    c.flags(CF | ZF | SF | OF, CF, "BZHI beyond the operand");
+    c.check(rcx, 0x0123_4567_89ab_cdef, "which it keeps");
     // A rotate's flags are merged only where something reads them: here a
     // load that may fault comes first, and then PUSHFQ.
     c.a.mov(rax, 0x8000_0000_0000_0001u64)?;

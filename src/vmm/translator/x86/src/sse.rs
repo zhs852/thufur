@@ -4,15 +4,17 @@
 //! [`sse4`](crate::sse4) has the later extensions and PEXTRW and PINSRW. A
 //! memory operand loads into the scratch register first, a 16-byte one
 //! raising #GP unless it is aligned or an unaligned move's. COMISS and
-//! UCOMISS set ZF, PF and CF as raw flags.
+//! UCOMISS set ZF, PF and CF as raw flags. The VEX forms lower here too, by
+//! the mnemonic of the legacy one: a first source of their own, and the
+//! upper halves of 256-bit operands as the same operation once more.
 use crate::{
     Lower,
-    fpu::{SCRATCH, xmm_offset},
-    mmx,
+    fpu::{SCRATCH, scratch, upper, xmm_offset},
+    mmx, sse4,
     system::{self, GENERAL_PROTECTION},
     width,
 };
-use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{EncodingKind, Instruction, Mnemonic, OpKind, Register};
 use thufur_translator::ir::{
     Accumulate, Binary, Condition, Convert, Float, IntConversion, Lanes, Precision, Relation, Type,
     Unary, Value, Vector,
@@ -217,16 +219,86 @@ const FORMS: [(Precision, bool); 4] = [
     (Double, true),
 ];
 
-fn xmm(register: Register) -> Option<usize> {
-    let index = (register as usize).checked_sub(Register::XMM0 as usize)?;
-    (register.is_xmm() && index < 16).then_some(index)
+pub(crate) fn vector_index(register: Register) -> Option<usize> {
+    let first = match register.is_ymm() {
+        true => Register::YMM0,
+        false => Register::XMM0,
+    };
+    let index = (register as usize).checked_sub(first as usize)?;
+    ((register.is_xmm() || register.is_ymm()) && index < 16).then_some(index)
+}
+
+pub(crate) fn is_vex(instruction: &Instruction) -> bool {
+    instruction.encoding() == EncodingKind::VEX
+}
+
+/// How many operands come before the immediate.
+fn operands(instruction: &Instruction) -> u32 {
+    (0..instruction.op_count())
+        .take_while(|&operand| instruction.op_kind(operand) != OpKind::Immediate8)
+        .count() as u32
+}
+
+/// The bytes of source that half of a 256-bit widening operation takes.
+fn widened(op: Vector) -> Option<usize> {
+    match op {
+        Vector::Extend(from, to, _) => Some(16 >> (to as u8 - from as u8)),
+        Vector::Convert(Convert::Widen(false) | Convert::FromInt(Double)) => Some(8),
+        _ => None,
+    }
+}
+
+/// A 256-bit operation's immediate for its upper half.
+fn upper_immediate(mnemonic: Mnemonic, imm: u8) -> u8 {
+    match mnemonic {
+        Mnemonic::Blendps => imm >> 4,
+        Mnemonic::Mpsadbw => imm >> 3,
+        Mnemonic::Blendpd | Mnemonic::Shufpd => imm >> 2,
+        _ => imm,
+    }
 }
 
 pub(crate) fn lane_operation(mnemonic: Mnemonic) -> Option<Vector> {
     LANES
         .iter()
+        .chain(sse4::LANES)
         .find(|&&(lanes, _)| lanes == mnemonic)
         .map(|&(_, op)| op)
+}
+
+fn float_operation(mnemonic: Mnemonic) -> Option<(Float, Precision, bool)> {
+    FLOATS.iter().find_map(|&(forms, op)| {
+        let form = forms.iter().position(|&form| form == mnemonic)?;
+        let (precision, scalar) = FORMS[form];
+        Some((op, precision, scalar))
+    })
+}
+
+/// Whether the operation writes only the low lane of its destination.
+fn is_scalar(mnemonic: Mnemonic) -> bool {
+    matches!(
+        mnemonic,
+        Mnemonic::Cvtss2sd | Mnemonic::Cvtsd2ss | Mnemonic::Roundss | Mnemonic::Roundsd
+    ) || float_operation(mnemonic).is_some_and(|(.., scalar)| scalar)
+}
+
+/// A shift's lanes, whether it goes right and whether it is signed.
+fn shift_lanes(mnemonic: Mnemonic) -> Option<(Lanes, bool, bool)> {
+    Some(match mnemonic {
+        Mnemonic::Psllw => (Lanes::H, false, false),
+        Mnemonic::Pslld => (Lanes::S, false, false),
+        Mnemonic::Psllq => (Lanes::D, false, false),
+        Mnemonic::Psrlw => (Lanes::H, true, false),
+        Mnemonic::Psrld => (Lanes::S, true, false),
+        Mnemonic::Psrlq => (Lanes::D, true, false),
+        Mnemonic::Psraw => (Lanes::H, true, true),
+        Mnemonic::Psrad => (Lanes::S, true, true),
+        _ => return None,
+    })
+}
+
+fn is_shift(mnemonic: Mnemonic) -> bool {
+    shift_lanes(mnemonic).is_some() || matches!(mnemonic, Mnemonic::Pslldq | Mnemonic::Psrldq)
 }
 
 /// A PUNPCK's or UNPCK's indices: the low or high elements of `bytes` of
@@ -252,33 +324,49 @@ impl Lower<'_> {
         if register.is_mm() {
             return Some(mmx::slot(operand));
         }
-        Some(xmm_offset(xmm(register)?))
+        Some(xmm_offset(vector_index(register)?))
     }
 
-    /// Raises #GP(0) at the instruction unless `address` is 16-byte
-    /// aligned.
-    pub(crate) fn aligned(&mut self, address: Value) {
+    /// Raises #GP(0) unless `address` is aligned to `bytes`.
+    pub(crate) fn aligned(&mut self, address: Value, bytes: usize) {
         self.block
-            .aligned(address, 16, system::fault(GENERAL_PROTECTION, 0));
+            .aligned(address, bytes as u8, system::fault(GENERAL_PROTECTION, 0));
     }
 
-    /// Loads `bytes` at `address` into the state at `offset`, all of them
+    pub(crate) fn after(&mut self, address: Value, bytes: u32) -> Value {
+        if bytes == 0 {
+            return address;
+        }
+        let bytes = self.block.constant(Type::I64, bytes.into());
+        self.block.binary(Binary::Add, address, bytes)
+    }
+
+    /// Loads `bytes` at `address` into the register at `offset`, all of them
     /// before any store.
     pub(crate) fn load_into(&mut self, address: Value, offset: u32, bytes: usize) -> Option<()> {
         let ty = width(bytes.min(8))?;
-        let low = self.block.load(ty, address);
-        if bytes == 16 {
-            let eight = self.block.constant(Type::I64, 8);
-            let next = self.block.binary(Binary::Add, address, eight);
-            let high = self.block.load(Type::I64, next);
-            self.block.set(offset + 8, high);
+        let words: Vec<Value> = (0..bytes as u32)
+            .step_by(8)
+            .map(|at| {
+                let address = self.after(address, at);
+                self.block.load(ty, address)
+            })
+            .collect();
+        for (word, value) in words.into_iter().enumerate().rev() {
+            self.block.set(Self::word(offset, word), value);
         }
-        self.block.set(offset, low);
         Some(())
     }
 
+    /// The field of 64-bit word `word` of the register at `offset`.
+    fn word(offset: u32, word: usize) -> u32 {
+        let half = if word < 2 { offset } else { upper(offset) };
+        half + 8 * (word as u32 % 2)
+    }
+
     /// The field of XMM operand `operand`, or the scratch register holding
-    /// the memory operand, aligned unless `unaligned`.
+    /// the memory operand, which a legacy instruction needs aligned unless
+    /// `unaligned`.
     pub(crate) fn source(
         &mut self,
         instruction: &Instruction,
@@ -290,63 +378,282 @@ impl Lower<'_> {
         }
         let bytes = instruction.memory_size().size();
         let address = self.address(instruction)?;
-        if bytes == 16 && !unaligned {
-            self.aligned(address);
+        if bytes == 16 && !unaligned && !is_vex(instruction) {
+            self.aligned(address, bytes);
         }
         self.load_into(address, SCRATCH, bytes)?;
         Some(SCRATCH)
     }
 
-    /// `op` of the destination with the source into the destination.
-    pub(crate) fn lanes(&mut self, instruction: &Instruction, op: Vector) -> Option<()> {
-        let dst = self.xmm(instruction, 0)?;
-        let src = self.source(instruction, 1, false)?;
-        self.block.vector(op, dst, dst, src);
-        Some(())
-    }
-
-    pub(crate) fn shuffle(
-        &mut self,
-        instruction: &Instruction,
-        both: bool,
-        indices: [u8; 16],
-    ) -> Option<()> {
-        let dst = self.xmm(instruction, 0)?;
-        let src = self.source(instruction, 1, false)?;
-        let first = if both { dst } else { src };
-        self.block.shuffle(dst, first, src, indices);
-        Some(())
-    }
-
-    /// Copies 16 bytes between XMM registers and memory.
-    pub(crate) fn move128(&mut self, instruction: &Instruction, unaligned: bool) -> Option<()> {
-        if let Some(dst) = self.xmm(instruction, 0) {
-            if let Some(src) = self.xmm(instruction, 1) {
-                for half in [0, 8] {
-                    let value = self.block.get(Type::I64, src + half);
-                    self.block.set(dst + half, value);
-                }
-                return Some(());
-            }
-            let address = self.address(instruction)?;
-            if !unaligned {
-                self.aligned(address);
-            }
-            return self.load_into(address, dst, 16);
+    pub(crate) fn copy(&mut self, dst: u32, src: u32) {
+        if dst != src {
+            self.block.vector(Vector::Or, dst, src, src);
         }
-        let src = self.xmm(instruction, 1)?;
+    }
+
+    /// Copies a result's low lane where it is `scalar`, else all of it.
+    pub(crate) fn copy_result(&mut self, dst: u32, src: u32, precision: Precision, scalar: bool) {
+        if !scalar {
+            return self.copy(dst, src);
+        }
+        let ty = match precision {
+            Single => Type::I32,
+            Double => Type::I64,
+        };
+        let low = self.block.get(ty, src);
+        self.block.set(dst, low);
+    }
+
+    /// The operand a result's other lanes come from: the destination, or a
+    /// VEX form's first source.
+    pub(crate) fn first(&self, instruction: &Instruction) -> Option<u32> {
+        self.xmm(instruction, u32::from(operands(instruction) > 2))
+    }
+
+    pub(crate) fn last(instruction: &Instruction) -> u32 {
+        operands(instruction) - 1
+    }
+
+    /// A legacy mnemonic's lane operation, on 128 or 256 bits.
+    pub(crate) fn lanes(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
+        let dst = self.xmm(instruction, 0)?;
+        let last = Self::last(instruction);
+        let wide = instruction.op0_register().is_ymm();
+        let mut imm = instruction.immediate8();
+        if instruction.op_count() > last + 1 && is_shift(mnemonic) {
+            let src = self.xmm(instruction, last)?;
+            if wide {
+                self.shift_by(mnemonic, imm, upper(dst), upper(src));
+            }
+            self.shift_by(mnemonic, imm, dst, src);
+            return Some(());
+        }
+        let a = self.first(instruction)?;
+        let b = self.source(instruction, last, false)?;
+        match mnemonic {
+            Mnemonic::Cmpps | Mnemonic::Cmppd | Mnemonic::Cmpss | Mnemonic::Cmpsd => {
+                imm &= if is_vex(instruction) { 31 } else { 7 };
+            }
+            // A single from memory has no lane to choose.
+            Mnemonic::Insertps if instruction.op_kind(last) == OpKind::Memory => imm &= 0x3f,
+            _ => {}
+        }
+        if a != dst && is_scalar(mnemonic) {
+            let into = if b == dst { scratch(4) } else { dst };
+            self.copy(into, a);
+            self.packed(mnemonic, imm, into, a, b)?;
+            self.copy(dst, into);
+            return Some(());
+        }
+        let op = lane_operation(mnemonic);
+        if wide {
+            // The upper half first: the lower one overwrites what it reads.
+            let high = if let Some(bytes) = op.and_then(widened) {
+                let indices = std::array::from_fn(|i| (i + bytes) as u8);
+                self.block.shuffle(scratch(1), b, b, indices);
+                scratch(1)
+            } else if is_shift(mnemonic) {
+                b
+            } else {
+                upper(b)
+            };
+            let imm = upper_immediate(mnemonic, imm);
+            self.packed(mnemonic, imm, upper(dst), upper(a), high)?;
+        } else if let Some(op) = op
+            && (instruction.op_register(last).is_ymm() || instruction.memory_size().size() == 32)
+        {
+            let (low, high) = (scratch(1), scratch(2));
+            self.block.vector(op, low, low, b);
+            self.block.vector(op, high, high, upper(b));
+            self.block.shuffle(dst, low, high, interleave(8, false));
+            return Some(());
+        }
+        self.packed(mnemonic, imm, dst, a, b)
+    }
+
+    /// A legacy mnemonic's 128-bit operation; `dst` may be `a` or `b`.
+    pub(crate) fn packed(
+        &mut self,
+        mnemonic: Mnemonic,
+        imm: u8,
+        dst: u32,
+        a: u32,
+        b: u32,
+    ) -> Option<()> {
+        if let Some(op) = lane_operation(mnemonic) {
+            self.block.vector(op, dst, a, b);
+            return Some(());
+        }
+        if let Some((op, precision, scalar)) = float_operation(mnemonic) {
+            match op {
+                Float::Compare(_) => self.compare(imm, precision, scalar, [dst, a, b]),
+                op => self
+                    .block
+                    .vector(Vector::Float(op, precision, scalar), dst, a, b),
+            }
+            return Some(());
+        }
+        if let Some((lanes, right, signed)) = shift_lanes(mnemonic) {
+            let count = self.block.get(Type::I64, b);
+            let limit = self.block.constant(Type::I64, 64);
+            let over = self.block.compare(Condition::Ugt, count, limit);
+            let mut count = self.block.select(over, limit, count);
+            if right {
+                count = self.block.unary(Unary::Neg, count);
+            }
+            self.block.set(scratch(1), count);
+            self.block
+                .vector(Vector::Shift(lanes, signed), dst, a, scratch(1));
+            return Some(());
+        }
+        let imm = usize::from(imm);
+        let (first, indices) = match mnemonic {
+            Mnemonic::Punpcklbw => (a, interleave(1, false)),
+            Mnemonic::Punpcklwd => (a, interleave(2, false)),
+            Mnemonic::Punpckldq | Mnemonic::Unpcklps => (a, interleave(4, false)),
+            Mnemonic::Punpcklqdq | Mnemonic::Unpcklpd => (a, interleave(8, false)),
+            Mnemonic::Punpckhbw => (a, interleave(1, true)),
+            Mnemonic::Punpckhwd => (a, interleave(2, true)),
+            Mnemonic::Punpckhdq | Mnemonic::Unpckhps => (a, interleave(4, true)),
+            Mnemonic::Punpckhqdq | Mnemonic::Unpckhpd => (a, interleave(8, true)),
+            Mnemonic::Pshufd => (b, elements(4, std::array::from_fn(|i| imm >> (2 * i) & 3))),
+            Mnemonic::Shufps => {
+                let chosen = |i| (imm >> (2 * i) & 3) + 4 * (i / 2);
+                (a, elements(4, std::array::from_fn(chosen)))
+            }
+            Mnemonic::Shufpd => (a, elements(8, [imm & 1, 2 + (imm >> 1 & 1), 0, 0])),
+            Mnemonic::Pshuflw | Mnemonic::Pshufhw => {
+                let high = mnemonic == Mnemonic::Pshufhw;
+                let word = |i: usize| match (i / 4 == 1) == high {
+                    true => 4 * usize::from(high) + (imm >> (2 * (i % 4)) & 3),
+                    false => i,
+                };
+                (b, std::array::from_fn(|i| (2 * word(i / 2) + i % 2) as u8))
+            }
+            _ => return self.packed4(mnemonic, imm as u8, dst, a, b),
+        };
+        self.block.shuffle(dst, first, b, indices);
+        Some(())
+    }
+
+    /// CMPPS and its kin, with AVX's 32 predicates.
+    fn compare(&mut self, imm: u8, precision: Precision, scalar: bool, [dst, a, b]: [u32; 3]) {
+        use Relation::{
+            Equal, Less, LessEqual, NotEqual, NotLess, NotLessEqual, Ordered, Unordered,
+        };
+        let op = |relation| Vector::Float(Float::Compare(relation), precision, scalar);
+        if let Some(&relation) = RELATIONS.get(usize::from(imm)) {
+            return self.block.vector(op(relation), dst, a, b);
+        }
+        let (one, two, three) = (scratch(1), scratch(2), scratch(3));
+        let out = if scalar { two } else { dst };
+        let (relation, x, y) = match imm & 15 {
+            9 => (NotLessEqual, b, a),
+            10 => (NotLess, b, a),
+            13 => (LessEqual, b, a),
+            14 => (Less, b, a),
+            index => (RELATIONS[usize::from(index & 7)], a, b),
+        };
+        let ordering = matches!(relation, Less | LessEqual | NotLess | NotLessEqual);
+        if ordering && imm & 16 == 0 {
+            return self.block.vector(op(relation), dst, x, y);
+        }
+        if ordering {
+            // Quiet: a NaN's lane compares zeros.
+            self.block.vector(op(Ordered), one, x, y);
+            self.block.vector(Vector::And, two, one, x);
+            self.block.vector(Vector::And, three, one, y);
+            let (positive, negated) = match relation {
+                Less | NotLess => (Less, relation == NotLess),
+                _ => (LessEqual, relation == NotLessEqual),
+            };
+            self.block.vector(op(positive), two, two, three);
+            self.block.vector(Vector::And, out, one, two);
+            if negated {
+                self.block.vector(Vector::Equal(Lanes::B), one, one, one);
+                self.block.vector(Vector::Xor, out, out, one);
+            }
+        } else {
+            if imm & 16 != 0 {
+                // Signaling: any NaN raises invalid.
+                self.block.vector(op(Less), one, a, b);
+            }
+            match imm & 15 {
+                8 => {
+                    self.block.vector(op(Equal), one, a, b);
+                    self.block.vector(op(Unordered), three, a, b);
+                    self.block.vector(Vector::Or, out, one, three);
+                }
+                12 => {
+                    self.block.vector(op(NotEqual), one, a, b);
+                    self.block.vector(op(Ordered), three, a, b);
+                    self.block.vector(Vector::And, out, one, three);
+                }
+                11 | 15 => {
+                    self.block.vector(op(Unordered), one, a, b);
+                    let constant = match imm & 15 {
+                        11 => Vector::Xor,
+                        _ => Vector::Equal(Lanes::B),
+                    };
+                    self.block.vector(constant, out, one, one);
+                }
+                _ => return self.block.vector(op(relation), dst, a, b),
+            }
+        }
+        self.copy_result(dst, out, precision, scalar);
+    }
+
+    fn shift_by(&mut self, mnemonic: Mnemonic, count: u8, dst: u32, src: u32) {
+        let Some((lanes, right, signed)) = shift_lanes(mnemonic) else {
+            let count = usize::from(count).min(16);
+            let left = mnemonic == Mnemonic::Pslldq;
+            let indices = std::array::from_fn(|i| match left {
+                true if i >= count => (i - count) as u8,
+                false if i + count < 16 => (i + count) as u8,
+                _ => 0xff,
+            });
+            return self.block.shuffle(dst, src, src, indices);
+        };
+        let bits = 8 << lanes as u8;
+        let op = match (right, signed) {
+            _ if count == 0 => return self.copy(dst, src),
+            (_, true) => Vector::ShiftRight(lanes, count.min(bits - 1), true),
+            _ if count >= bits => Vector::Xor,
+            (false, _) => Vector::ShiftLeft(lanes, count),
+            (true, false) => Vector::ShiftRight(lanes, count, false),
+        };
+        self.block.vector(op, dst, src, src);
+    }
+
+    /// Copies a whole register to or from memory, or another's.
+    pub(crate) fn move_whole(&mut self, instruction: &Instruction, unaligned: bool) -> Option<()> {
+        let bytes = match instruction.op0_kind() {
+            OpKind::Register => instruction.op0_register().size(),
+            _ => instruction.op1_register().size(),
+        };
+        let words = 0..bytes / 8;
+        if let (Some(dst), Some(src)) = (self.xmm(instruction, 0), self.xmm(instruction, 1)) {
+            for word in words {
+                let value = self.block.get(Type::I64, Self::word(src, word));
+                self.block.set(Self::word(dst, word), value);
+            }
+            return Some(());
+        }
         let address = self.address(instruction)?;
         if !unaligned {
-            self.aligned(address);
+            self.aligned(address, bytes);
         }
-        let (low, high) = (
-            self.block.get(Type::I64, src),
-            self.block.get(Type::I64, src + 8),
-        );
-        let eight = self.block.constant(Type::I64, 8);
-        let next = self.block.binary(Binary::Add, address, eight);
-        self.block.store(address, low);
-        self.block.store(next, high);
+        if let Some(dst) = self.xmm(instruction, 0) {
+            return self.load_into(address, dst, bytes);
+        }
+        let src = self.xmm(instruction, 1)?;
+        let values: Vec<Value> = words
+            .map(|word| self.block.get(Type::I64, Self::word(src, word)))
+            .collect();
+        for (word, value) in values.into_iter().enumerate() {
+            let at = self.after(address, 8 * word as u32);
+            self.block.store(at, value);
+        }
         Some(())
     }
 
@@ -365,9 +672,11 @@ impl Lower<'_> {
         if let Some(dst) = self.xmm(instruction, 0) {
             let value = match instruction.op1_kind() {
                 OpKind::Register if self.xmm(instruction, 1).is_some() => {
-                    let src = self.xmm(instruction, 1)?;
+                    let src = self.xmm(instruction, Self::last(instruction))?;
                     let value = self.block.get(ty, src);
                     if merge {
+                        let first = self.first(instruction)?;
+                        self.copy(dst, first);
                         self.block.set(dst, value);
                         return Some(());
                     }
@@ -396,44 +705,41 @@ impl Lower<'_> {
 
     /// A 64-bit half of an XMM register to or from memory, or another's.
     fn move_half(&mut self, instruction: &Instruction, to: u32, from: u32) -> Option<()> {
-        match (instruction.op0_kind(), instruction.op1_kind()) {
-            (OpKind::Register, OpKind::Register) => {
-                let (dst, src) = (self.xmm(instruction, 0)?, self.xmm(instruction, 1)?);
-                let value = self.block.get(Type::I64, src + from);
-                self.block.set(dst + to, value);
-            }
-            (OpKind::Register, OpKind::Memory) => {
-                let dst = self.xmm(instruction, 0)?;
-                let address = self.address(instruction)?;
-                let value = self.block.load(Type::I64, address);
-                self.block.set(dst + to, value);
-            }
-            (OpKind::Memory, OpKind::Register) => {
-                let src = self.xmm(instruction, 1)?;
-                let address = self.address(instruction)?;
-                let value = self.block.get(Type::I64, src + from);
-                self.block.store(address, value);
-            }
-            _ => return None,
+        if instruction.op0_kind() == OpKind::Memory {
+            let src = self.xmm(instruction, 1)?;
+            let address = self.address(instruction)?;
+            let value = self.block.get(Type::I64, src + from);
+            self.block.store(address, value);
+            return Some(());
         }
+        let (dst, first) = (self.xmm(instruction, 0)?, self.first(instruction)?);
+        let value = match self.xmm(instruction, Self::last(instruction)) {
+            Some(src) => self.block.get(Type::I64, src + from),
+            None => {
+                let address = self.address(instruction)?;
+                self.block.load(Type::I64, address)
+            }
+        };
+        if first != dst {
+            let kept = self.block.get(Type::I64, first + 8 - to);
+            self.block.set(dst + 8 - to, kept);
+        }
+        self.block.set(dst + to, value);
         Some(())
     }
 
     /// MOVMSKPS, MOVMSKPD and PMOVMSKB: the sign bits of the lanes.
-    fn mask(&mut self, instruction: &Instruction) -> Option<()> {
+    fn mask(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         let gpr = self.register(instruction.op0_register())?;
         let src = self.xmm(instruction, 1)?;
-        let halves = [
-            self.block.get(Type::I64, src),
-            self.block.get(Type::I64, src + 8),
-        ];
-        let (signs, per_half): (&[u64], u64) = match instruction.mnemonic() {
+        let (signs, per_half): (&[u64], u64) = match mnemonic {
             Mnemonic::Movmskpd => (&[63], 1),
             Mnemonic::Movmskps => (&[31, 63], 2),
             _ => (&[], 8),
         };
         let mut bits = self.block.constant(Type::I64, 0);
-        for (half, value) in halves.into_iter().enumerate() {
+        for half in 0..instruction.op1_register().size() / 8 {
+            let value = self.block.get(Type::I64, Self::word(src, half));
             let gathered = if signs.is_empty() {
                 // Each byte's top bit into the top byte, in order.
                 let tops = self.block.constant(Type::I64, 0x8080_8080_8080_8080);
@@ -463,62 +769,12 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// PSLL, PSRL and PSRA by an immediate or by the source's low 64 bits,
-    /// clearing or filling with signs from the lane's width on.
-    fn lane_shift(
+    fn compare_flags(
         &mut self,
         instruction: &Instruction,
-        lanes: Lanes,
-        right: bool,
-        signed: bool,
+        precision: Precision,
+        signaling: bool,
     ) -> Option<()> {
-        let dst = self.xmm(instruction, 0)?;
-        let bits = match lanes {
-            Lanes::B => 8,
-            Lanes::H => 16,
-            Lanes::S => 32,
-            Lanes::D => 64,
-        };
-        if instruction.op1_kind() == OpKind::Immediate8 {
-            let count = instruction.immediate8();
-            let op = match (right, signed) {
-                _ if count == 0 => return Some(()),
-                (_, true) => Vector::ShiftRight(lanes, count.min(bits - 1), true),
-                _ if count >= bits => Vector::Xor,
-                (false, _) => Vector::ShiftLeft(lanes, count),
-                (true, false) => Vector::ShiftRight(lanes, count, false),
-            };
-            self.block.vector(op, dst, dst, dst);
-            return Some(());
-        }
-        let count = match instruction.op1_kind() {
-            OpKind::Memory => {
-                let address = self.address(instruction)?;
-                if instruction.memory_size().size() == 16 {
-                    self.aligned(address);
-                }
-                self.block.load(Type::I64, address)
-            }
-            _ => {
-                let src = self.xmm(instruction, 1)?;
-                self.block.get(Type::I64, src)
-            }
-        };
-        let limit = self.block.constant(Type::I64, 64);
-        let over = self.block.compare(Condition::Ugt, count, limit);
-        let mut count = self.block.select(over, limit, count);
-        if right {
-            count = self.block.unary(Unary::Neg, count);
-        }
-        self.block.set(SCRATCH, count);
-        self.block
-            .vector(Vector::Shift(lanes, signed), dst, dst, SCRATCH);
-        Some(())
-    }
-
-    /// COMISS, COMISD, UCOMISS and UCOMISD.
-    fn compare_flags(&mut self, instruction: &Instruction, precision: Precision) -> Option<()> {
-        let signaling = matches!(instruction.mnemonic(), Mnemonic::Comiss | Mnemonic::Comisd);
         let a = self.xmm(instruction, 0)?;
         let b = self.source(instruction, 1, false)?;
         let code = self.block.float_compare(a, b, precision, signaling);
@@ -541,32 +797,25 @@ impl Lower<'_> {
         Some(())
     }
 
-    pub(crate) fn sse(&mut self, instruction: &Instruction) -> Option<()> {
-        let mnemonic = instruction.mnemonic();
-        if let Some(&(_, op)) = LANES.iter().find(|&&(m, _)| m == mnemonic) {
-            return self.lanes(instruction, op);
-        }
-        for &(forms, op) in FLOATS {
-            if let Some(form) = forms.iter().position(|&m| m == mnemonic) {
-                let (precision, scalar) = FORMS[form];
-                let op = match op {
-                    Float::Compare(_) => {
-                        Float::Compare(RELATIONS[usize::from(instruction.immediate8() & 7)])
-                    }
-                    op => op,
-                };
-                return self.lanes(instruction, Vector::Float(op, precision, scalar));
-            }
-        }
+    /// A legacy instruction, or a VEX one as its legacy `mnemonic`; `None` if
+    /// the frontend lacks it.
+    pub(crate) fn simd(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
+        self.sse(instruction, mnemonic)
+            .or_else(|| self.sse4(instruction, mnemonic))
+            .or_else(|| self.fpu(instruction, mnemonic))
+            .or_else(|| self.lanes(instruction, mnemonic))
+    }
+
+    fn sse(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         match mnemonic {
             Mnemonic::Movaps
             | Mnemonic::Movapd
             | Mnemonic::Movdqa
             | Mnemonic::Movntps
             | Mnemonic::Movntpd
-            | Mnemonic::Movntdq => self.move128(instruction, false)?,
+            | Mnemonic::Movntdq => self.move_whole(instruction, false)?,
             Mnemonic::Movups | Mnemonic::Movupd | Mnemonic::Movdqu => {
-                self.move128(instruction, true)?;
+                self.move_whole(instruction, true)?;
             }
             Mnemonic::Movss | Mnemonic::Movsd => {
                 let ty = match mnemonic {
@@ -582,85 +831,22 @@ impl Lower<'_> {
             Mnemonic::Movhlps => self.move_half(instruction, 0, 8)?,
             Mnemonic::Movlhps => self.move_half(instruction, 8, 0)?,
             Mnemonic::Movmskps | Mnemonic::Movmskpd | Mnemonic::Pmovmskb => {
-                self.mask(instruction)?;
+                self.mask(instruction, mnemonic)?;
             }
-            Mnemonic::Psllw => self.lane_shift(instruction, Lanes::H, false, false)?,
-            Mnemonic::Pslld => self.lane_shift(instruction, Lanes::S, false, false)?,
-            Mnemonic::Psllq => self.lane_shift(instruction, Lanes::D, false, false)?,
-            Mnemonic::Psrlw => self.lane_shift(instruction, Lanes::H, true, false)?,
-            Mnemonic::Psrld => self.lane_shift(instruction, Lanes::S, true, false)?,
-            Mnemonic::Psrlq => self.lane_shift(instruction, Lanes::D, true, false)?,
-            Mnemonic::Psraw => self.lane_shift(instruction, Lanes::H, true, true)?,
-            Mnemonic::Psrad => self.lane_shift(instruction, Lanes::S, true, true)?,
-            Mnemonic::Pslldq | Mnemonic::Psrldq => {
-                let dst = self.xmm(instruction, 0)?;
-                let count = usize::from(instruction.immediate8()).min(16);
-                let left = mnemonic == Mnemonic::Pslldq;
-                let indices = std::array::from_fn(|i| match left {
-                    true if i >= count => (i - count) as u8,
-                    false if i + count < 16 => (i + count) as u8,
-                    _ => 0xff,
-                });
-                self.block.shuffle(dst, dst, dst, indices);
-            }
-            Mnemonic::Punpcklbw
-            | Mnemonic::Punpcklwd
-            | Mnemonic::Punpckldq
-            | Mnemonic::Punpcklqdq
-            | Mnemonic::Punpckhbw
-            | Mnemonic::Punpckhwd
-            | Mnemonic::Punpckhdq
-            | Mnemonic::Punpckhqdq
-            | Mnemonic::Unpcklps
-            | Mnemonic::Unpckhps
-            | Mnemonic::Unpcklpd
-            | Mnemonic::Unpckhpd => {
-                let (bytes, high) = match mnemonic {
-                    Mnemonic::Punpcklbw => (1, false),
-                    Mnemonic::Punpcklwd => (2, false),
-                    Mnemonic::Punpckldq | Mnemonic::Unpcklps => (4, false),
-                    Mnemonic::Punpcklqdq | Mnemonic::Unpcklpd => (8, false),
-                    Mnemonic::Punpckhbw => (1, true),
-                    Mnemonic::Punpckhwd => (2, true),
-                    Mnemonic::Punpckhdq | Mnemonic::Unpckhps => (4, true),
-                    _ => (8, true),
-                };
-                self.shuffle(instruction, true, interleave(bytes, high))?;
-            }
-            Mnemonic::Pshufd | Mnemonic::Shufps => {
-                let imm = usize::from(instruction.immediate8());
-                let chosen = std::array::from_fn(|i| imm >> (2 * i) & 3);
-                let mut indices = elements(4, chosen);
-                if mnemonic == Mnemonic::Shufps {
-                    indices[8..].iter_mut().for_each(|index| *index += 16);
-                }
-                self.shuffle(instruction, mnemonic == Mnemonic::Shufps, indices)?;
-            }
-            Mnemonic::Shufpd => {
-                let imm = usize::from(instruction.immediate8());
-                let chosen = [imm & 1, 2 + (imm >> 1 & 1), 0, 0];
-                self.shuffle(instruction, true, elements(8, chosen))?;
-            }
-            Mnemonic::Pshuflw | Mnemonic::Pshufhw => {
-                let imm = usize::from(instruction.immediate8());
-                let high = mnemonic == Mnemonic::Pshufhw;
-                let word = |i: usize| match (i / 4 == 1) == high {
-                    true => 4 * usize::from(high) + (imm >> (2 * (i % 4)) & 3),
-                    false => i,
-                };
-                let indices = std::array::from_fn(|i| (2 * word(i / 2) + i % 2) as u8);
-                self.shuffle(instruction, false, indices)?;
-            }
-            Mnemonic::Maskmovdqu => self.mask_move(instruction)?,
-            Mnemonic::Comiss | Mnemonic::Ucomiss => self.compare_flags(instruction, Single)?,
-            Mnemonic::Comisd | Mnemonic::Ucomisd => self.compare_flags(instruction, Double)?,
+            Mnemonic::Maskmovdqu => self.mask_move(instruction, true)?,
+            Mnemonic::Comiss => self.compare_flags(instruction, Single, true)?,
+            Mnemonic::Comisd => self.compare_flags(instruction, Double, true)?,
+            Mnemonic::Ucomiss => self.compare_flags(instruction, Single, false)?,
+            Mnemonic::Ucomisd => self.compare_flags(instruction, Double, false)?,
             Mnemonic::Cvtsi2ss | Mnemonic::Cvtsi2sd => {
-                let dst = self.xmm(instruction, 0)?;
-                let ty = match instruction.op1_kind() {
-                    OpKind::Register => width(instruction.op1_register().size())?,
+                let (dst, first) = (self.xmm(instruction, 0)?, self.first(instruction)?);
+                let last = Self::last(instruction);
+                let ty = match instruction.op_kind(last) {
+                    OpKind::Register => width(instruction.op_register(last).size())?,
                     _ => width(instruction.memory_size().size())?,
                 };
-                let value = self.operand(instruction, 1, ty)?;
+                let value = self.operand(instruction, last, ty)?;
+                self.copy(dst, first);
                 let precision = match mnemonic {
                     Mnemonic::Cvtsi2ss => Single,
                     _ => Double,

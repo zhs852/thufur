@@ -2,7 +2,7 @@
 //! the descriptor-table registers, and the instructions that inspect
 //! descriptors at the CPL: LAR, LSL, VERR and VERW.
 use crate::{
-    CR0_TS, State, ZF, arithmetic,
+    CR0_TS, CR4_OSXSAVE, State, ZF, arithmetic,
     msr::{EFER_LMA, EFER_LME},
     paging::{CR4_PAE, CR4_PGE, CR4_PSE},
     segment::{self, CS, LONG, cpl, long},
@@ -15,10 +15,10 @@ use thufur_translator::Memory;
 /// and cache disable bits.
 const CR0_MP: u64 = 1 << 1;
 const CR0_EM: u64 = 1 << 2;
-const CR0_ET: u64 = 1 << 4;
+pub(crate) const CR0_ET: u64 = 1 << 4;
 const CR0_AM: u64 = 1 << 18;
-const CR0_NW: u64 = 1 << 29;
-const CR0_CD: u64 = 1 << 30;
+pub(crate) const CR0_NW: u64 = 1 << 29;
+pub(crate) const CR0_CD: u64 = 1 << 30;
 const CR0_BITS: u64 = CR0_PE
     | CR0_MP
     | CR0_EM
@@ -33,12 +33,20 @@ const CR0_BITS: u64 = CR0_PE
 /// CR4's TSD, DE, PSE, PAE, MCE, PGE, PCE, OSFXSR and OSXMMEXCPT.
 const CR4_BITS: u64 = 0x7fc;
 
+/// The CR4 bits the state's processor has.
+fn cr4_bits(state: &State) -> u64 {
+    match state.extended.v3 {
+        true => CR4_BITS | CR4_OSXSAVE,
+        false => CR4_BITS,
+    }
+}
+
 /// MOV to CR0 or CR4; returns whether address translation changed.
 pub(crate) fn write_control(state: &mut State, register: u64, value: u64) -> Raise<bool> {
     match register {
         0 => write_cr0(state, value),
         _ => {
-            if value & !CR4_BITS != 0 {
+            if value & !cr4_bits(state) != 0 {
                 return Err(general(0));
             }
             if state.efer & EFER_LMA != 0 && value & CR4_PAE == 0 {

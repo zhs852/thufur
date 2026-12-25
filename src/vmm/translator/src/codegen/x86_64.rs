@@ -1,6 +1,7 @@
 //! System V x86-64. Callee-saved registers hold the context and pinned
 //! fields. RAX, RCX and RDX stay free for implicit operands and R11 for
 //! addresses. The TLB fast paths need no fences on a TSO host.
+mod fused;
 mod vector;
 use super::{
     Access, Arg, FAULT, Fix, JUMP_ADDRESS_BITS, JUMP_SETS, LOOKUP, Operand, PAGE_BITS, REQUESTED,

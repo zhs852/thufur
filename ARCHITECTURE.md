@@ -17,7 +17,7 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 | `src/vmm/platform` | `thufur-platform` | Host files, locks, local sockets, the check for hardware virtualization and the choice of Vulkan device, shared by the VMM and its front ends |
 | `src/vmm/protocol` | `thufur-vmm-protocol` | The control protocol between the manager and a worker |
 | `src/vmm/translator` | `thufur-translator` | The guest-independent translator: IR, passes, code generation, translation cache and software TLB |
-| `src/vmm/translator/x86` | `thufur-x86` | The x86 frontend: decoding, lowering to IR, paging, system state, x87 and SSE |
+| `src/vmm/translator/x86` | `thufur-x86` | The x86 frontend: decoding, lowering to IR, paging, system state, x87, SSE and AVX |
 | `src/vmm/translator/arm64` | `thufur-arm64` | The A64 frontend, including EL0 and EL1 translation, exceptions, system registers, timers, floating point and Advanced SIMD |
 | `src/network` | `thufur-network` | Bridging a machine to the host's networks, shared by the manager and the command line |
 | `src/helper` | `thufur-helper` | The privileged helper. On Linux, run through polkit, it opens USB devices and makes TAP devices. On Windows, run through UAC, it carries frames through a Hyper-V switch and lends USB devices |

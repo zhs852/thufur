@@ -1,19 +1,18 @@
 //! CPUID of the two models, which report the features this frontend
 //! implements: the vendor Windows accepts, the machine's brand string, the
-//! x87, MMX, the TSC, CMPXCHG8B, CMOV, FXSAVE, MSRs,
-//! the memory-type registers, PSE, PAE, global pages, SYSENTER, SSE and the
-//! local APIC while IA32_APIC_BASE enables it; the x86-64 model adds SSE2
-//! through SSE4.2, POPCNT, CMPXCHG16B, the TSC at a constant rate and its
-//! deadline timer, 1 GiB pages, LAHF and SAHF in 64-bit mode, PREFETCHW,
-//! SYSCALL, no-execute pages, long mode and IA32_ARCH_CAPABILITIES, which
-//! clears it of the speculative-execution flaws since nothing it runs
-//! speculates (a guest that suspects Meltdown switches page tables on every
-//! system call, and each switch empties the TLBs and the jump cache), with the
-//! vCPUs as the cores of
-//! one package: Windows licenses packages, and a package each leaves all but
-//! two of them idle. A leaf beyond the highest gives the highest basic leaf,
-//! as Intel's do.
-use crate::{State, apic};
+//! x87, MMX, the TSC, CMPXCHG8B, CMOV, FXSAVE, MSRs, the memory-type
+//! registers, PSE, PAE, global pages, SYSENTER, SSE and the local APIC while
+//! IA32_APIC_BASE enables it; the x86-64 model adds x86-64-v3, AES-NI and
+//! PCLMULQDQ (x86-64-v2 on a machine saved before them), the TSC at a
+//! constant rate and its deadline timer, 1 GiB pages, PREFETCHW, SYSCALL,
+//! no-execute pages, long mode and IA32_ARCH_CAPABILITIES, which clears it of
+//! the speculative-execution flaws since nothing it runs speculates (a guest
+//! that suspects Meltdown switches page tables on every system call, and each
+//! switch empties the TLBs and the jump cache), with the vCPUs as the cores
+//! of one package: Windows licenses packages, and a package each leaves all
+//! but two of them idle. A leaf beyond the highest gives the highest basic
+//! leaf, as Intel's do.
+use crate::{CR4_OSXSAVE, State, apic, fpu};
 
 /// The processor a machine's CPUID describes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -24,19 +23,31 @@ pub enum Model {
     X86_64,
 }
 
+/// Leaf 7's EBX.
+const BMI1: u32 = 1 << 3;
+const AVX2: u32 = 1 << 5;
+const BMI2: u32 = 1 << 8;
 /// Leaf 7's EDX.
 const ARCH_CAPABILITIES: u32 = 1 << 29;
 const VENDOR: &[u8; 12] = b"GenuineIntel";
 /// Leaf 1's ECX and EDX.
 const SSE3: u32 = 1;
+const PCLMULQDQ: u32 = 1 << 1;
 pub const VMX: u32 = 1 << 5;
 const SSSE3: u32 = 1 << 9;
+const FMA: u32 = 1 << 12;
 const CX16: u32 = 1 << 13;
 const SSE4_1: u32 = 1 << 19;
 const SSE4_2: u32 = 1 << 20;
 pub const X2APIC: u32 = 1 << 21;
+const MOVBE: u32 = 1 << 22;
 const POPCNT: u32 = 1 << 23;
 pub const TSC_DEADLINE: u32 = 1 << 24;
+const AES: u32 = 1 << 25;
+const XSAVE: u32 = 1 << 26;
+const OSXSAVE: u32 = 1 << 27;
+const AVX: u32 = 1 << 28;
+const F16C: u32 = 1 << 29;
 const FPU: u32 = 1;
 const DE: u32 = 1 << 2;
 const PSE: u32 = 1 << 3;
@@ -62,6 +73,7 @@ const HTT: u32 = 1 << 28;
 /// Leaf 0x8000_0001's ECX and EDX.
 const LAHF: u32 = 1;
 pub const SVM: u32 = 1 << 2;
+const LZCNT: u32 = 1 << 5;
 const PREFETCHW: u32 = 1 << 8;
 const SYSCALL: u32 = 1 << 11;
 const NX: u32 = 1 << 20;
@@ -123,9 +135,10 @@ impl Model {
 
     /// EAX, EBX, ECX and EDX of `leaf` and its `index`, with the brand
     /// string `brand`, in a package of `cores`.
-    fn leaf(self, leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
+    fn leaf(self, leaf: u32, index: u32, brand: &[u8], cores: u32, v3: bool) -> [u32; 4] {
         match self {
             Self::P6 => leaf_p6(leaf, brand),
+            Self::X86_64 if v3 => leaf_v3(leaf, index, brand, cores),
             Self::X86_64 => leaf_x86_64(leaf, index, brand, cores),
         }
     }
@@ -210,6 +223,33 @@ fn leaf_x86_64(leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
     }
 }
 
+const BASIC_V3: u32 = 0xd;
+
+/// [`leaf_x86_64`] with what x86-64-v3, AES-NI and PCLMULQDQ add.
+fn leaf_v3(leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
+    let [mut a, mut b, mut c, d] = match leaf {
+        8..=BASIC_V3 => [0; 4],
+        0..=EXTENDED => leaf_x86_64(leaf, index, brand, cores),
+        _ => return leaf_v3(BASIC_V3, index, brand, cores),
+    };
+    match leaf {
+        0 => a = BASIC_V3,
+        1 => c |= PCLMULQDQ | FMA | MOVBE | AES | XSAVE | AVX | F16C,
+        7 if index == 0 => b |= BMI1 | AVX2 | BMI2,
+        0xd => {
+            let (offset, size) = (fpu::XSAVE_YMM, fpu::XSAVE_YMM_SIZE);
+            match index {
+                0 => (a, c) = (fpu::XCR0_BITS as u32, offset + size),
+                2 => (a, b) = (size, offset),
+                _ => {}
+            }
+        }
+        0x8000_0001 => c |= LZCNT,
+        _ => {}
+    }
+    [a, b, c, d]
+}
+
 /// Leaf 4's cache `index` of a package with room for `ids` cores, none past
 /// the last.
 fn cache(index: u32, ids: u32) -> [u32; 4] {
@@ -227,12 +267,21 @@ fn cache(index: u32, ids: u32) -> [u32; 4] {
 /// CPUID: the leaf EAX and ECX name into EAX, EBX, ECX and EDX, on a machine
 /// of `cpus` vCPUs.
 pub(crate) fn cpuid(state: &mut State, brand: &[u8], model: Model, cpus: u32) {
-    let mut values = model.leaf(state.regs[0] as u32, state.regs[1] as u32, brand, cpus);
-    if state.regs[0] as u32 == 1 {
-        values[1] |= state.apic.id << 24;
-        if state.apic.base & apic::ENABLE == 0 {
-            values[3] &= !APIC;
+    let (leaf, index) = (state.regs[0] as u32, state.regs[1] as u32);
+    let v3 = state.extended.v3;
+    let mut values = model.leaf(leaf, index, brand, cpus, v3);
+    match leaf {
+        1 => {
+            values[1] |= state.apic.id << 24;
+            if state.apic.base & apic::ENABLE == 0 {
+                values[3] &= !APIC;
+            }
+            if state.cr4 & CR4_OSXSAVE != 0 {
+                values[2] |= OSXSAVE;
+            }
         }
+        0xd if v3 && index == 0 => values[1] = fpu::xsave_size(state.extended.xcr0),
+        _ => {}
     }
     for (register, value) in [0, 3, 1, 2].into_iter().zip(values) {
         state.regs[register] = value.into();

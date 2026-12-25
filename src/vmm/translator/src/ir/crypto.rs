@@ -1,6 +1,6 @@
 //! The guest's vector instructions must keep working when a saved machine
 //! resumes on a host without AES or carryless multiplication.
-use super::{Block, Indices, Type};
+use super::{Binary, Block, Indices, Type, Value};
 
 const ONES: u64 = u64::from_ne_bytes([1; 8]);
 
@@ -70,14 +70,18 @@ impl Block {
     }
 
     pub(super) fn aes_round(&mut self, dst: u32, a: u32, b: u32, inverse: bool) {
+        let key = [0, 8].map(|offset| self.get(Type::I64, b + offset));
+        self.aes_permute(dst, a, key, inverse);
+    }
+
+    fn aes_permute(&mut self, dst: u32, a: u32, key: [Value; 2], inverse: bool) {
         let helper = if inverse {
             substitute::<true>
         } else {
             substitute::<false>
         };
-        for offset in [0, 8] {
+        for (offset, key) in [0, 8].into_iter().zip(key) {
             let x = self.get(Type::I64, a + offset);
-            let key = self.get(Type::I64, b + offset);
             let result = self.call(helper, x, key);
             self.set(dst + offset, result);
         }
@@ -86,6 +90,20 @@ impl Block {
             ((i + column * 4 * (i % 4)) % 16) as u8
         });
         self.table(dst, &[dst], Indices::Constant(indices));
+    }
+
+    pub(super) fn aes_keyed(&mut self, dst: u32, a: u32, b: u32, inverse: bool, last: bool) {
+        let key = [0, 8].map(|offset| self.get(Type::I64, b + offset));
+        let zero = self.constant(Type::I64, 0);
+        self.aes_permute(dst, a, [zero; 2], inverse);
+        if !last {
+            self.aes_mix_columns(dst, dst, inverse);
+        }
+        for (offset, key) in [0, 8].into_iter().zip(key) {
+            let state = self.get(Type::I64, dst + offset);
+            let keyed = self.binary(Binary::Xor, state, key);
+            self.set(dst + offset, keyed);
+        }
     }
 
     pub(super) fn aes_mix_columns(&mut self, dst: u32, src: u32, inverse: bool) {
