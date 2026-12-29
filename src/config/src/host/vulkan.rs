@@ -1,6 +1,6 @@
 use super::GraphicsMemory;
 use ash::vk;
-use thufur_platform::vulkan::{Instance, shared_limit};
+use thufur_platform::vulkan::{Instance, SHARED, shared_limit};
 
 pub(super) const UNAVAILABLE: &str = "No Vulkan 1.3 graphics device is available. To run without a display, turn off the display adapter.";
 
@@ -29,11 +29,17 @@ pub fn graphics_memory() -> GraphicsMemory {
     let imports = extensions
         .iter()
         .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::external_memory_host::NAME));
+    // Integrated GPUs can reserve only a small part of shared RAM as device-local.
+    let integrated = properties.properties.device_type == vk::PhysicalDeviceType::INTEGRATED_GPU;
     let total = memory
-        .memory_heaps_as_slice()
+        .memory_types_as_slice()
         .iter()
-        .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-        .map(|heap| heap.size)
+        .filter(|kind| {
+            kind.property_flags
+                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
+                || integrated && kind.property_flags.contains(SHARED)
+        })
+        .map(|kind| memory.memory_heaps[kind.heap_index as usize].size)
         .max()
         .unwrap_or(0);
     GraphicsMemory {
