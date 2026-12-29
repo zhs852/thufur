@@ -279,7 +279,7 @@ impl Draft {
         })
     }
 
-    pub fn request(&self, default: &str) -> Request {
+    pub fn request(&self, default: &str, destination: Option<PathBuf>) -> Request {
         let mut config = self.config.clone();
         config.name = match config.name.trim() {
             "" => default.into(),
@@ -313,6 +313,7 @@ impl Draft {
             .collect();
         if self.creating {
             Request::Create {
+                destination,
                 config,
                 floppies,
                 disks,

@@ -1,5 +1,3 @@
-//! The app's preferences, in the settings file `thufur-mcp` also reads for
-//! the agents' access.
 use serde::{Deserialize, Serialize};
 use std::fs;
 use thufur_mcp::{access::Access, freedesktop};
@@ -8,12 +6,12 @@ use uuid::Uuid;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
-    /// The guest's screen takes the monitor's pixels rather than its
-    /// logical size.
     pub use_physical_resolution: bool,
     pub smooth_scaling: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_location: Option<std::path::PathBuf>,
     agent_access: Option<String>,
-    /// The machines in the order the user gave them; others follow by name.
+    /// Unlisted machines follow in name order.
     pub machine_order: Vec<Uuid>,
     pub selected_machine: Option<Uuid>,
 }
@@ -23,6 +21,7 @@ impl Default for Settings {
         Self {
             use_physical_resolution: true,
             smooth_scaling: true,
+            default_location: None,
             agent_access: None,
             machine_order: Vec::new(),
             selected_machine: None,
@@ -31,7 +30,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The stored settings; a missing or unreadable file gives defaults.
     pub fn load() -> Self {
         let file = freedesktop::settings().and_then(|path| fs::read(path).ok());
         file.and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -46,7 +44,7 @@ impl Settings {
         self.agent_access = Some(access.name().into());
     }
 
-    /// Replaces the file whole, so the helper never reads half of it.
+    /// Replace atomically because the helper reads the same file.
     pub fn save(&self) -> Result<(), String> {
         let path = freedesktop::settings().ok_or("The settings folder is unknown.")?;
         let folder = path.parent().ok_or("The settings folder is unknown.")?;

@@ -11,13 +11,13 @@ use crate::{
 use thufur_mcp::access::Access;
 use windows_reactor::*;
 
-/// The choices of Allow external agents, in the order they show.
 pub(super) const ACCESS: [Access; 3] = [Access::Always, Access::WhileOpen, Access::Never];
 
 impl Library {
     pub(super) fn settings_page(&self, context: &ViewContext<Self>) -> View {
         let settings = shared().settings.lock().unwrap();
         let (physical, access) = (settings.physical_resolution(), settings.agent_access());
+        let location = settings.default_location();
         drop(settings);
         let narrow = self.narrow();
         let mut cards = Vec::new();
@@ -47,6 +47,28 @@ impl Library {
                 .on_toggled(context.callback(Message::PhysicalResolution)),
         );
         cards.push(keyed("physical-resolution", resolution));
+        cards.push(keyed("storage", section(tr("Storage"), false)));
+        let path =
+            thufur_platform::plain_path(location.as_deref().unwrap_or(shared().manager.root()));
+        let folder = card(
+            narrow,
+            icons::STORAGE,
+            tr("MachineLocation"),
+            &format!("{}\n{}", path.display(), tr("LocationHint")),
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(4.0)
+                .children((
+                    Button::new()
+                        .content(tr("ChangeLocation"))
+                        .on_click(context.message(Message::ChooseLocation)),
+                    Button::new()
+                        .content(tr("RestoreDefault"))
+                        .is_enabled(location.is_some())
+                        .on_click(context.message(Message::SetLocation(None))),
+                )),
+        );
+        cards.push(keyed("location", folder));
         cards.push(keyed("mcp", section(tr("ModelContextProtocol"), false)));
         let agents = card(
             narrow,
@@ -134,8 +156,7 @@ impl Library {
     }
 }
 
-/// The text an agent is given to add the helper beside the app. In
-/// English, since an agent reads it.
+/// Keep the setup prompt in English for the agent.
 pub(super) fn setup_prompt() -> String {
     const HELPER: &str = "thufur-mcp.exe";
     let helper = shell::execution_alias(HELPER)

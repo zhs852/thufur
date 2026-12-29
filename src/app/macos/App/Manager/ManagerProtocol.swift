@@ -9,7 +9,7 @@ enum Operation: String, Encodable {
   case select
   case dropUnrecommended = "drop_unrecommended"
   case list, desktop, preset, create, open, reload, relink, duplicate, move, cancel, unlink, update
-  case delete
+  case destination, delete
   case diskInfo = "disk_info"
   case displayInfo = "display_info"
   case inspectMedia = "inspect_media"
@@ -69,8 +69,6 @@ struct NoFields: Encodable, Sendable {}
 
 struct Empty: Decodable, Sendable {}
 
-struct Identity: Decodable, Sendable { var id: String }
-
 /// A missing ID means the user must distinguish a moved package from a copy.
 struct OpenedPackage: Decodable, Sendable {
   var id: String?
@@ -79,9 +77,11 @@ struct OpenedPackage: Decodable, Sendable {
 
 struct Started: Decodable, Sendable { var missingImage: String? }
 
-struct MovedPackage: Decodable, Sendable {
+struct StoredPackage: Decodable, Sendable {
+  var id: String
   var path: String
   var linked: Bool
+  var linkedURL: URL? { linked ? URL(fileURLWithPath: path) : nil }
 }
 
 struct ManagerFailure: LocalizedError, Sendable {

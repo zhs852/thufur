@@ -114,6 +114,9 @@
   <data name="Cancel" xml:space="preserve">
     <value>キャンセル</value>
   </data>
+  <data name="ChangeLocation" xml:space="preserve">
+    <value>変更</value>
+  </data>
   <data name="ChangeSize" xml:space="preserve">
     <value>サイズの変更</value>
   </data>
@@ -163,7 +166,7 @@
     <value>移動先</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>ライブラリへ移動</value>
+    <value>内蔵ライブラリへ移動</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新規作成</value>
@@ -498,8 +501,14 @@
   <data name="Licenses" xml:space="preserve">
     <value>ライセンス</value>
   </data>
+  <data name="LocationHint" xml:space="preserve">
+    <value>新しい仮想マシンと複製をここに保存します。既存の仮想マシンは移動しません。</value>
+  </data>
   <data name="Logs" xml:space="preserve">
     <value>ログ</value>
+  </data>
+  <data name="MachineLocation" xml:space="preserve">
+    <value>仮想マシンの保存場所</value>
   </data>
   <data name="MemoryMegabytes" xml:space="preserve">
     <value>メモリ (MB)</value>
@@ -665,6 +674,9 @@
   </data>
   <data name="ResetSensors" xml:space="preserve">
     <value>リセット</value>
+  </data>
+  <data name="RestoreDefault" xml:space="preserve">
+    <value>既定に戻す</value>
   </data>
   <data name="Roll" xml:space="preserve">
     <value>ロール</value>

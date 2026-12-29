@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::{fs, path::PathBuf};
 use thufur_manager::{
     Manager, Request, Resolution,
-    config::{Config, Guest, NetworkMode, PortMapping, Protocol},
+    config::{Config, Guest, NetworkMode, PortMapping, Protocol, snapshot},
     storage::{self, DiskEntry, DiskSource},
     transfer::Transfer,
 };
@@ -33,6 +33,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     assert!(Manager::open(&library, resources.clone()).is_err());
     let created = manager
         .request(Request::Create {
+            destination: None,
             setup: None,
             floppies: Vec::new(),
             disks: first_disk(DiskSource::Import {
@@ -172,10 +173,12 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     fs::write(&media, &bytes).unwrap();
     let copied = manager
         .request(Request::Duplicate {
+            destination: Some(root.clone()),
             id,
             name: "Copied".into(),
         })
         .unwrap();
+    assert!(root.join("Copied.thufur/Disks/Disk.qcow2").is_file());
     let copied: Uuid = serde_json::from_value(copied["id"].clone()).unwrap();
     assert_ne!(copied, id);
     let elsewhere = root.join("Elsewhere");
@@ -200,8 +203,22 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     assert_eq!(open(&linked, None)["id"], copied.to_string());
     let beside = linked.with_file_name("Beside.thufur");
     storage::copy_package(&linked, &beside, &Transfer::default()).unwrap();
+    let saved = storage::snapshot_command(&resources, "create", &beside, &["Before"]).unwrap();
+    let mut changed = storage::read_config(&beside).unwrap();
+    changed.hardware.cpus = 2;
+    storage::write_config(&beside, &changed).unwrap();
+    snapshot::begin_restore(&beside, saved.parse().unwrap()).unwrap();
+    let pending = beside.join("Images.new");
+    fs::rename(beside.join("Images"), &pending).unwrap();
     let beside: Uuid = serde_json::from_value(open(&beside, None)["id"].clone()).unwrap();
+    assert!(!pending.exists());
     assert_ne!(beside, copied);
+    let views = manager.views();
+    let restored = views
+        .iter()
+        .find(|v| v.machine.config.id == beside)
+        .unwrap();
+    assert_eq!(restored.machine.config.hardware.cpus, 1);
     // An offline original makes moves indistinguishable from copies.
     let gone = root.join("Gone");
     fs::rename(&elsewhere, &gone).unwrap();
@@ -233,6 +250,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     assert!(
         manager
             .request(Request::Create {
+                destination: None,
                 setup: None,
                 floppies: Vec::new(),
                 disks: first_disk(DiskSource::Import {
@@ -253,6 +271,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     let stopped = std::thread::scope(|scope| {
         let import = scope.spawn(|| {
             manager.request(Request::Create {
+                destination: None,
                 setup: None,
                 floppies: Vec::new(),
                 disks: first_disk(DiskSource::Import {
@@ -289,15 +308,39 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     let mut diskless = Config::preset(Guest::Windows).unwrap();
     diskless.name = "Diskless".into();
     diskless.storage.media.clear();
-    let created = manager
-        .request(Request::Create {
-            setup: None,
-            floppies: Vec::new(),
-            disks: Vec::new(),
-            config: diskless,
-        })
-        .unwrap();
+    let create = |destination| Request::Create {
+        destination: Some(destination),
+        setup: None,
+        floppies: Vec::new(),
+        disks: Vec::new(),
+        config: diskless.clone(),
+    };
+    assert!(manager.request(create(elsewhere.clone())).is_err());
+    assert!(manager.request(create(machine.path.join("Disks"))).is_err());
+    let existing = gone.join("Copied.thufur");
+    let transfer = Transfer::default();
+    assert!(storage::copy_package(&machine.path, &existing, &transfer).is_err());
+    assert_eq!(transfer.progress().done, 0);
+    assert!(existing.join("config.toml").is_file());
+    let index = library.join("links.json");
+    fs::remove_file(&index).unwrap();
+    fs::create_dir(&index).unwrap();
+    let error = manager.request(create(gone.clone())).unwrap_err();
+    assert!(error.contains("Diskless.thufur"));
+    assert!(gone.join("Diskless.thufur/config.toml").is_file());
+    assert_eq!(manager.views().len(), 1);
+    fs::remove_dir(&index).unwrap();
+    fs::rename(gone.join("Diskless.thufur"), gone.join("Recovered.thufur")).unwrap();
+    let created = manager.request(create(gone.clone())).unwrap();
     let diskless: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
+    drop(manager);
+    let manager = Manager::open(&library, resources.clone()).unwrap();
+    let external = manager.views().into_iter().find(|m| m.linked).unwrap();
+    assert_eq!(external.machine.config.id, diskless);
+    assert_eq!(
+        external.machine.path,
+        fs::canonicalize(gone.join("Diskless.thufur")).unwrap()
+    );
     manager.request(Request::Delete { id: diskless }).unwrap();
     drop(manager);
     let manager = Manager::open(&library, resources).unwrap();

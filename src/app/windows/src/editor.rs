@@ -1,5 +1,3 @@
-//! A machine's settings, or a new machine's, in a page of the library that
-//! saves them together, since the manager applies them as one change.
 mod dialogs;
 mod general;
 mod hardware;
@@ -33,9 +31,7 @@ const PROGRESS: Duration = Duration::from_millis(250);
 
 #[derive(Clone, PartialEq)]
 pub enum Subject {
-    /// A new machine that installs from this image.
     Quick(PathBuf, MediaSelection),
-    /// A new machine with every setting open.
     Custom,
     Machine(Uuid),
 }
@@ -48,12 +44,11 @@ pub struct Input {
     pub on_close: Callback<()>,
 }
 
-/// What the editor holds while the library shows another page.
 #[derive(Clone, Default)]
 pub struct Kept(Rc<RefCell<Option<Box<Editing>>>>);
 
 impl Kept {
-    // A quick return reuses the live editor, but reopening after Cancel starts a new one.
+    // Reuse the editor across page changes. Cancel must discard it.
     pub fn key(&self) -> Key {
         Key::from(Rc::as_ptr(&self.0) as usize)
     }
@@ -121,13 +116,11 @@ struct Editing {
     section: Section,
     presets: Presets,
     draft: Draft,
-    /// Quick Setup's choices, which make the draft anew.
     quick: Option<Quick>,
 }
 
 pub struct Editor {
     input: Input,
-    /// None until the presets have loaded.
     editing: Option<Box<Editing>>,
     question: Option<Question>,
     percent: Option<u64>,
@@ -163,8 +156,6 @@ impl Editor {
         }
     }
 
-    /// Runs `change` on Quick Setup's choices, then makes the machine
-    /// anew, keeping the name and account typed.
     fn choose(&mut self, change: impl FnOnce(&mut Quick)) {
         if let Some(editing) = self.editing()
             && let Some(quick) = &mut editing.quick
@@ -192,7 +183,10 @@ impl Editor {
         let request = match &self.editing {
             Some(editing) if !self.saving() && editing.can_save() => {
                 let draft = &editing.draft;
-                draft.request(model::guest(draft.config.guest.kind))
+                draft.request(
+                    model::guest(draft.config.guest.kind),
+                    shared().settings.lock().unwrap().default_location(),
+                )
             }
             _ => return,
         };
@@ -231,7 +225,6 @@ impl Editor {
         }
     }
 
-    /// Stops the copy while saving, or closes.
     fn cancel(&mut self) {
         if !self.saving() {
             self.input.on_close.call(());
@@ -291,7 +284,6 @@ impl Editor {
         breadcrumb(self.narrow(), [(tr("NewVirtualMachine"), back)], title)
     }
 
-    /// The buttons that save or leave, with the copy's progress beside them.
     fn footer(&self, context: &ViewContext<Self>) -> View {
         let side = page_side(self.narrow());
         let creating = self.creating();

@@ -38,6 +38,9 @@ import XCTest
       var machine = draft(config)
       XCTAssertTrue(
         machine.storage.add([file], disks: [], images: selection.images, floppies: [], limit: 1))
+      let folder = directory.appendingPathComponent("External")
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+      try await model.setDefaultLocation(folder)
       let created = try await model.save(machine, sharingFiles: [share])
       let id = try XCTUnwrap(created)
       func bookmarks() -> [String: Data] {
@@ -46,6 +49,17 @@ import XCTest
       let writable = try XCTUnwrap(bookmarks()[share.path])
       XCTAssertNotNil(bookmarks()[file.path])
       let package = URL(fileURLWithPath: try XCTUnwrap(model.machine(id: id)?.path))
+      XCTAssertEqual(
+        package.deletingLastPathComponent().path, folder.resolvingSymlinksInPath().path)
+      do {
+        try await model.setDefaultLocation(package.appendingPathComponent("Disks"))
+        XCTFail("Accepted a folder inside a virtual machine")
+      } catch {
+        XCTAssertEqual(model.defaultLocation, folder.resolvingSymlinksInPath().path)
+      }
+      try await model.setDefaultLocation(library)
+      XCTAssertNil(model.defaultLocation)
+      XCTAssertEqual(FileAccess(defaults: defaults).resolvePackages()[id], package.path)
       model.displayOpened(id: id)
       model.perform(.start, id: id)
       try await wait("display") {
@@ -88,7 +102,7 @@ import XCTest
       let opened = try await send(.open, OpenRequest(path: package.path), as: OpenedPackage.self)
       let duplicated = try await send(
         .duplicate, id: try XCTUnwrap(opened.id), DuplicateRequest(name: "Imported"),
-        as: Identity.self)
+        as: StoredPackage.self)
       let importedLibrary = try await send(.list, as: Library.self)
       let copy = try XCTUnwrap(importedLibrary.machines.first { $0.id == duplicated.id })
       XCTAssertNotEqual(copy.id, id)

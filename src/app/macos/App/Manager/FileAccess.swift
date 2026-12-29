@@ -28,6 +28,7 @@ import Foundation
   private static let bookmarksKey = "fileAccessBookmarks"
   private static let readOnlyKey = "readOnlyFilePaths"
   private static let packagesKey = "packageBookmarks"
+  private static let locationKey = "defaultLocation"
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
@@ -38,14 +39,45 @@ import Foundation
     resolveFiles()
   }
 
+  var locationPath: String? {
+    defaults.dictionary(forKey: Self.locationKey)?["path"] as? String
+  }
+
+  func setLocation(_ file: SelectedFile?) throws {
+    guard let file else {
+      defaults.removeObject(forKey: Self.locationKey)
+      return
+    }
+    var relationship = FileManager.URLRelationship.other
+    try? FileManager.default.getRelationship(
+      &relationship, of: .trashDirectory, in: .userDomainMask, toItemAt: file.url)
+    guard relationship == .other else {
+      throw ManagerFailure(message: "\(file.path) — \(L10n.unavailable.text)")
+    }
+    let bookmark = try Self.bookmark(file.url)
+    defaults.set(["path": file.path, "bookmark": bookmark], forKey: Self.locationKey)
+  }
+
   private static func resolve(
-    _ data: Data
+    _ data: Data, options: URL.BookmarkResolutionOptions = []
   ) throws -> (file: SelectedFile, stale: Bool) {
     var stale = false
     let url = try URL(
-      resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
+      resolvingBookmarkData: data, options: options.union([.withSecurityScope, .withoutUI]),
       relativeTo: nil, bookmarkDataIsStale: &stale)
     return (SelectedFile(url: url), stale)
+  }
+
+  func destination() throws -> SelectedFile? {
+    guard let location = defaults.dictionary(forKey: Self.locationKey) else { return nil }
+    guard let data = location["bookmark"] as? Data,
+      let (folder, stale) = try? Self.resolve(data, options: .withoutMounting)
+    else {
+      throw ManagerFailure(
+        message: "\(locationPath ?? L10n.machineLocation.text) — \(L10n.unavailable.text)")
+    }
+    if stale || locationPath != folder.path { try setLocation(folder) }
+    return folder
   }
 
   func resolveFiles() {
@@ -130,13 +162,15 @@ import Foundation
     return packageScopes.mapValues(\.path)
   }
 
-  func link(_ url: URL, id: String) throws {
-    packages[id] = try Self.bookmark(url)
+  func track(_ url: URL?, id: String) throws {
+    guard let url else { return unlink(id: id) }
+    let data = try Self.bookmark(url)
+    packageScopes[id] = try Self.resolve(data).file
+    packages[id] = data
     savePackages()
-    _ = resolvePackages()
   }
 
-  func unlink(id: String) {
+  private func unlink(id: String) {
     guard packages[id] != nil else { return }
     packages[id] = nil
     packageScopes[id] = nil

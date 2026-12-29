@@ -1,7 +1,5 @@
-//! What the app asks and tells with: alerts, confirmations,
-//! file choosers, and the about dialog.
 use crate::{
-    app::ID,
+    app::{App, ID},
     i18n::{gettext, gettext_f},
     library::Library,
     model::Operation,
@@ -35,7 +33,6 @@ pub fn image_chooser(title: &str, kind: &str, suffixes: &[&str]) -> gtk::FileDia
         .build()
 }
 
-/// An alert whose `action`, the response `confirm`, loses something.
 pub fn destructive(heading: &str, body: &str, action: &str) -> adw::AlertDialog {
     let alert = adw::AlertDialog::new(Some(heading), Some(body));
     alert.add_responses(&[("cancel", gettext("_Cancel")), ("confirm", action)]);
@@ -45,7 +42,6 @@ pub fn destructive(heading: &str, body: &str, action: &str) -> adw::AlertDialog 
     alert
 }
 
-/// An alert that asks for `rows`, with `action` as the response `confirm`.
 pub fn form(heading: &str, rows: &gtk::ListBox, action: &str) -> adw::AlertDialog {
     let alert = adw::AlertDialog::new(Some(heading), None);
     alert.set_extra_child(Some(rows));
@@ -55,7 +51,6 @@ pub fn form(heading: &str, rows: &gtk::ListBox, action: &str) -> adw::AlertDialo
     alert
 }
 
-/// The rows an alert asks with.
 pub fn boxed_list() -> gtk::ListBox {
     gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -75,16 +70,12 @@ impl Library {
         alert.present(Some(parent));
     }
 
-    /// The window to ask or tell over: the one the user acted in, a
-    /// console's included.
     pub fn parent(&self) -> gtk::Window {
         (self.app.upgrade())
             .and_then(|app| app.application.active_window())
             .unwrap_or_else(|| self.window.clone().upcast())
     }
 
-    /// Asks before an operation that loses what the guest has not saved,
-    /// or the machine itself.
     pub fn confirm(&self, operation: Operation, id: Uuid) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -127,8 +118,6 @@ impl Library {
         alert.present(Some(&parent));
     }
 
-    /// Asks how to open the package at `path`, whose identity is a machine's
-    /// that is not available.
     pub fn resolve(&self, path: PathBuf) {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         let alert = adw::AlertDialog::new(
@@ -159,37 +148,38 @@ impl Library {
         alert.present(Some(&self.window));
     }
 
-    /// Lets the user choose a machine's package to open where it is.
-    pub fn choose_package(&self) {
-        let dialog = gtk::FileDialog::builder()
-            .title(gettext("Open Virtual Machine"))
-            .modal(true)
-            .build();
+    pub fn choose_folder(
+        &self,
+        title: &str,
+        action: Option<&str>,
+        picked: impl FnOnce(&Rc<App>, PathBuf) + 'static,
+    ) {
+        let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
+        dialog.set_accept_label(action);
         let app = self.app.clone();
         dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let (Ok(folder), Some(app)) = (chosen, app.upgrade())
                 && let Some(path) = folder.path()
             {
-                app.open_package(path, None);
+                picked(&app, path);
             }
         });
     }
 
-    /// Lets the user choose a folder to move machine `id`'s package into.
-    pub fn choose_destination(&self, id: Uuid) {
-        let dialog = gtk::FileDialog::builder()
-            .title(gettext("Select Move Destination"))
-            .accept_label(gettext("_Move"))
-            .modal(true)
-            .build();
-        let app = self.app.clone();
-        dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
-            if let (Ok(folder), Some(app)) = (chosen, app.upgrade())
-                && let Some(path) = folder.path()
-            {
-                app.move_to(id, Some(path));
-            }
+    pub fn choose_package(&self) {
+        self.choose_folder(gettext("Open Virtual Machine"), None, |app, path| {
+            app.open_package(path, None);
         });
+    }
+
+    pub fn choose_destination(&self, id: Uuid) {
+        self.choose_folder(
+            gettext("Select Move Destination"),
+            Some(gettext("_Move")),
+            move |app, path| {
+                app.move_to(id, Some(path));
+            },
+        );
     }
 
     pub fn show_in_files(&self, path: &Path) {
@@ -243,7 +233,6 @@ impl Library {
     }
 }
 
-/// A dialog over `parent` for a text, which the view it returns takes.
 fn show_text(parent: &impl IsA<gtk::Widget>, title: &str, height: i32) -> gtk::TextView {
     let text = gtk::TextView::builder()
         .editable(false)

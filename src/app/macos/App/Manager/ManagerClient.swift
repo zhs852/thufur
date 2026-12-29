@@ -61,25 +61,25 @@ private final class ManagerWakeups: @unchecked Sendable {
 actor ManagerClient {
   private let handle: ManagerHandle
 
+  static var libraryPath: String {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent(Bundle.main.bundleIdentifier!)
+      .appendingPathComponent("Machines").path
+  }
+
   init(
     libraryPath: String? = nil,
     frameChanged: @escaping @MainActor @Sendable () -> Void = {},
     stateChanged: @escaping @MainActor @Sendable () -> Void = {},
     desktopChanged: @escaping @MainActor @Sendable () -> Void = {}
   ) throws {
-    let root =
-      libraryPath
-      ?? FileManager.default
-      .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent(Bundle.main.bundleIdentifier!)
-      .appendingPathComponent("Machines").path
+    let root = libraryPath ?? Self.libraryPath
     var paths = [
       "vmm": Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/thufur").path,
       "firmware": Bundle.main.resourceURL!.appendingPathComponent("Firmware").path,
       "backend": Bundle.main.privateFrameworksURL!
         .appendingPathComponent("libthufur_render_metal.dylib").path,
     ]
-    // Automatic setup's first sign-in installs Thufur Tools from this image.
     paths["tools"] = Bundle.main.url(forResource: "Thufur Tools", withExtension: "iso")?.path
     let data = try JSONSerialization.data(withJSONObject: paths)
     let json = String(decoding: data, as: UTF8.self)
@@ -97,18 +97,16 @@ actor ManagerClient {
       desktopChanged: desktopChanged)
   }
 
-  // The manager serializes each VM's operations itself, so a long one, such as a disk
-  // import, holds up neither other VMs nor the main actor.
+  // Per-VM serialization lets other machines respond during a disk import.
   nonisolated func request(_ data: Data) async throws -> Data {
     try await Task.detached { try self.performRequest(data) }.value
   }
 
-  /// Applies one of the manager's rules, which touch no machine and answer at once.
   nonisolated func compute<T: Decodable>(_ data: Data, as type: T.Type) throws -> T {
     try Codec.decode(type, from: performRequest(data))
   }
 
-  // The manager input only touches the VM's bounded queue, independently of lifecycle requests.
+  // Input goes to a bounded queue independent of lifecycle requests.
   nonisolated func input(_ data: Data) throws {
     _ = try performRequest(data)
   }

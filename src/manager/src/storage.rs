@@ -347,6 +347,72 @@ impl Sources {
     }
 }
 
+pub(crate) fn destination(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err("Choose an absolute path for the destination.".into());
+    }
+    let folder = fs::canonicalize(path)
+        .map_err(|e| format!("{}: {e}", thufur_platform::plain_path(path).display()))?;
+    if !folder.is_dir()
+        || folder.ancestors().any(|p| {
+            p.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
+        })
+    {
+        return Err("Choose a folder outside any virtual machine package.".into());
+    }
+    Ok(folder)
+}
+
+pub(crate) fn check_target(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err("An item with the same name already exists in the destination.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+const STAGING_PREFIX: &str = ".import-";
+
+pub(crate) fn is_staging(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+        .is_some_and(|id| Uuid::try_parse(id).is_ok())
+}
+
+struct Staging {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Staging {
+    fn in_dir(directory: &Path) -> Result<Self, String> {
+        let path = directory.join(format!("{STAGING_PREFIX}{}", Uuid::new_v4()));
+        fs::create_dir(&path).map_err(|e| e.to_string())?;
+        Ok(Self {
+            path,
+            committed: false,
+        })
+    }
+
+    fn commit(mut self, target: &Path) -> Result<(), String> {
+        sync_tree(&self.path)?;
+        check_target(target)?;
+        bundle::rename(&self.path, target).map_err(|e| e.to_string())?;
+        self.committed = true;
+        Ok(())
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
 pub fn create(
     root: &Path,
     resources: &Resources,
@@ -363,40 +429,33 @@ pub fn create(
         return Err("Choose an external optical image for a new machine.".into());
     }
     let (config, floppies) = sources.prepare(config, root, &StorageConfig::default(), transfer)?;
-    let staging = root.join(format!(".import-{}", config.id));
-    fs::create_dir(&staging).map_err(|e| e.to_string())?;
-    let result = (|| {
-        if !sources.floppies.is_empty() {
-            floppies.prepare(&staging.join(FLOPPIES), transfer)?;
-        }
-        if !sources.disks.is_empty() {
-            fs::create_dir(staging.join(DISKS)).map_err(|e| e.to_string())?;
-        }
-        for source in &sources.disks {
-            let disk = source
-                .disk
-                .clone()
-                .ok_or("Cannot retain a disk that is not in this virtual machine.")?;
-            prepare_disk(resources, disk, &staging.join(&source.name), transfer)?;
-        }
-        if let Some(setup) = &sources.setup {
-            let folder = staging.join(bundle::REMOVABLE);
-            fs::create_dir(&folder).map_err(|e| e.to_string())?;
-            // Only schedule the installer if the session can mount the Tools image.
-            let tools = resources.tools.is_some() && config.supports_guest_tools();
-            setup::write(
-                setup,
-                config.hardware.architecture,
-                tools,
-                &staging.join(setup::ENTRY),
-            )?;
-        }
-        publish(root, &staging, config)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(staging);
+    let staging = Staging::in_dir(root)?;
+    if !sources.floppies.is_empty() {
+        floppies.prepare(&staging.path.join(FLOPPIES), transfer)?;
     }
-    result
+    if !sources.disks.is_empty() {
+        fs::create_dir(staging.path.join(DISKS)).map_err(|e| e.to_string())?;
+    }
+    for source in &sources.disks {
+        let disk = source
+            .disk
+            .clone()
+            .ok_or("Cannot retain a disk that is not in this virtual machine.")?;
+        prepare_disk(resources, disk, &staging.path.join(&source.name), transfer)?;
+    }
+    if let Some(setup) = &sources.setup {
+        let folder = staging.path.join(bundle::REMOVABLE);
+        fs::create_dir(&folder).map_err(|e| e.to_string())?;
+        // Only schedule the installer if the session can mount the Tools image.
+        let tools = resources.tools.is_some() && config.supports_guest_tools();
+        setup::write(
+            setup,
+            config.hardware.architecture,
+            tools,
+            &staging.path.join(setup::ENTRY),
+        )?;
+    }
+    publish(root, staging, config)
 }
 
 fn prepare_disk(
@@ -442,6 +501,14 @@ fn prepare_disk(
 }
 
 pub fn copy_package(source: &Path, destination: &Path, transfer: &Transfer) -> Result<(), String> {
+    check_target(destination)?;
+    let root = destination
+        .parent()
+        .ok_or("The package has no parent folder.")?;
+    stage_copy(source, root, transfer)?.commit(destination)
+}
+
+fn stage_copy(source: &Path, root: &Path, transfer: &Transfer) -> Result<Staging, String> {
     fn list(
         source: &Path,
         folder: &Path,
@@ -450,6 +517,7 @@ pub fn copy_package(source: &Path, destination: &Path, transfer: &Transfer) -> R
         for entry in fs::read_dir(source.join(folder)).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let name = entry.file_name();
+            // The lock and logs belong to the original machine.
             if folder.as_os_str().is_empty() && (name == ".lock" || name == "Logs") {
                 continue;
             }
@@ -475,29 +543,29 @@ pub fn copy_package(source: &Path, destination: &Path, transfer: &Transfer) -> R
             transfer.expect_file(&source.join(path));
         }
     }
-    let result = entries.iter().try_for_each(|(path, folder)| {
-        let (from, to) = (source.join(path), destination.join(path));
+    let staging = Staging::in_dir(root)?;
+    for (path, folder) in entries {
+        let (from, to) = (source.join(&path), staging.path.join(&path));
         if !folder {
-            return transfer.copy(&from, &to);
+            transfer.copy(&from, &to)?;
+            continue;
         }
-        fs::create_dir(&to).map_err(|e| e.to_string())?;
+        if !path.as_os_str().is_empty() {
+            fs::create_dir(&to).map_err(|e| e.to_string())?;
+        }
         // The TPM directory must remain private to its owner.
         let permissions = fs::metadata(&from)
             .map_err(|e| e.to_string())?
             .permissions();
-        fs::set_permissions(&to, permissions).map_err(|e| e.to_string())
-    });
-    if result.is_err() {
-        let _ = fs::remove_dir_all(destination);
+        fs::set_permissions(&to, permissions).map_err(|e| e.to_string())?;
     }
-    result
+    Ok(staging)
 }
 
-fn publish(root: &Path, staging: &Path, config: Config) -> Result<Machine, String> {
-    write_config(staging, &config)?;
+fn publish(root: &Path, staging: Staging, config: Config) -> Result<Machine, String> {
+    write_config(&staging.path, &config)?;
     let path = package_path(root, &config, None)?;
-    sync_tree(staging)?;
-    bundle::rename(staging, &path).map_err(|e| e.to_string())?;
+    staging.commit(&path)?;
     Ok(Machine { config, path })
 }
 
@@ -511,13 +579,8 @@ pub fn duplicate(
     config.id = Uuid::new_v4();
     config.name = name.trim().into();
     config.validate()?;
-    let staging = root.join(format!(".import-{}", config.id));
-    copy_package(&machine.path, &staging, transfer)?;
-    let result = publish(root, &staging, config);
-    if result.is_err() {
-        let _ = fs::remove_dir_all(staging);
-    }
-    result
+    let staging = stage_copy(&machine.path, root, transfer)?;
+    publish(root, staging, config)
 }
 
 fn sync_tree(path: &Path) -> Result<(), String> {

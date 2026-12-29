@@ -104,7 +104,11 @@ pub enum Request {
         id: Uuid,
         disk: String,
     },
+    Destination {
+        path: PathBuf,
+    },
     Create {
+        destination: Option<PathBuf>,
         config: Config,
         floppies: Vec<ImageSource>,
         disks: Vec<DiskEntry>,
@@ -125,6 +129,7 @@ pub enum Request {
         path: PathBuf,
     },
     Duplicate {
+        destination: Option<PathBuf>,
         id: Uuid,
         name: String,
     },

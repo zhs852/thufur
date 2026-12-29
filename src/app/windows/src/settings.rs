@@ -1,12 +1,12 @@
-//! The app's preferences, in the settings file `thufur-mcp` also reads for
-//! the agents' access. Keys this app does not know are kept for the others.
+//! Keep unknown keys because the helper shares this settings file.
 use crate::i18n::tr;
 use serde_json::{Map, Value};
-use std::fs;
+use std::{fs, path::PathBuf};
 use thufur_mcp::access::Access;
 use uuid::Uuid;
 
 const PHYSICAL_RESOLUTION: &str = "usePhysicalResolution";
+const DEFAULT_LOCATION: &str = "defaultLocation";
 const AGENT_ACCESS: &str = "agentAccess";
 const SELECTED_MACHINE: &str = "selectedMachine";
 const MACHINE_ORDER: &str = "machineOrder";
@@ -15,7 +15,6 @@ const MACHINE_ORDER: &str = "machineOrder";
 pub struct Settings(Map<String, Value>);
 
 impl Settings {
-    /// The stored settings; a missing or unreadable file gives defaults.
     pub fn load() -> Self {
         let file = thufur_mcp::package::settings().and_then(|path| fs::read(path).ok());
         Self(
@@ -24,14 +23,27 @@ impl Settings {
         )
     }
 
-    /// The guest's screen takes the monitor's pixels rather than its
-    /// logical size.
     pub fn physical_resolution(&self) -> bool {
         (self.0.get(PHYSICAL_RESOLUTION).and_then(Value::as_bool)).unwrap_or(true)
     }
 
     pub fn set_physical_resolution(&mut self, physical: bool) {
         self.0.insert(PHYSICAL_RESOLUTION.into(), physical.into());
+    }
+
+    pub fn default_location(&self) -> Option<PathBuf> {
+        self.0.get(DEFAULT_LOCATION)?.as_str().map(PathBuf::from)
+    }
+
+    pub fn set_default_location(&mut self, path: Option<PathBuf>) {
+        if let Some(path) = path {
+            self.0.insert(
+                DEFAULT_LOCATION.into(),
+                path.to_string_lossy().into_owned().into(),
+            );
+        } else {
+            self.0.remove(DEFAULT_LOCATION);
+        }
     }
 
     pub fn agent_access(&self) -> Access {
@@ -42,7 +54,6 @@ impl Settings {
         self.0.insert(AGENT_ACCESS.into(), access.name().into());
     }
 
-    /// The machine the library last showed.
     pub fn selected_machine(&self) -> Option<Uuid> {
         Uuid::parse_str(self.0.get(SELECTED_MACHINE)?.as_str()?).ok()
     }
@@ -52,7 +63,7 @@ impl Settings {
             .insert(SELECTED_MACHINE.into(), id.to_string().into());
     }
 
-    /// The machines in the order the user gave them; others follow by name.
+    /// Unlisted machines follow in name order.
     pub fn machine_order(&self) -> Vec<Uuid> {
         let order = self.0.get(MACHINE_ORDER).and_then(Value::as_array);
         (order.into_iter().flatten())
@@ -65,7 +76,7 @@ impl Settings {
         self.0.insert(MACHINE_ORDER.into(), order.into());
     }
 
-    /// Replaces the file whole, so the helper never reads half of it.
+    /// Replace atomically because the helper reads the same file.
     pub fn save(&self) -> Result<(), String> {
         let path = thufur_mcp::package::settings().ok_or(tr("DataFolderUnknown"))?;
         if let Some(folder) = path.parent() {

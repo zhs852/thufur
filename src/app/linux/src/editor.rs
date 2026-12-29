@@ -1,6 +1,3 @@
-//! A machine's settings, or a new machine's, in a dialog of pages that
-//! saves them together, since the manager applies them as one change; and
-//! Quick Setup's single page for a machine that installs from an image.
 mod network;
 mod quick;
 mod storage;
@@ -39,12 +36,10 @@ pub struct Editor {
     dialog: adw::Dialog,
     presets: Presets,
     draft: RefCell<Draft>,
-    /// Quick Setup's choices, which make the draft anew.
     quick: RefCell<Option<Quick>>,
     pages: Vec<adw::PreferencesPage>,
     sections: Option<Sections>,
     groups: RefCell<Vec<(adw::PreferencesPage, adw::PreferencesGroup)>>,
-    /// What the user edits, which waits while the manager saves.
     inputs: Vec<gtk::Widget>,
     save: gtk::Button,
     banner: adw::Banner,
@@ -53,7 +48,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// Opens the settings of machine `id`, which must be stopped.
     pub fn edit(app: &Rc<App>, id: Uuid) {
         let Some(view) = app.view(id) else {
             return;
@@ -64,7 +58,6 @@ impl Editor {
         });
     }
 
-    /// Opens a new machine's settings, starting from Windows's preset.
     pub fn custom(app: &Rc<App>) {
         Self::load(app, |presets| {
             let size = presets.get(Guest::Windows).disk_default_mib;
@@ -73,7 +66,6 @@ impl Editor {
         });
     }
 
-    /// Loads the presets, then opens what `make` makes of them.
     fn load(
         app: &Rc<App>,
         make: impl FnOnce(Presets) -> (Draft, Presets, Option<Quick>) + 'static,
@@ -96,7 +88,7 @@ impl Editor {
     fn present(app: &Rc<App>, mut draft: Draft, presets: Presets, quick: Option<Quick>) {
         draft.account = Account::new(glib::user_name().to_string_lossy().into_owned());
         let creating = draft.creating;
-        // A bottom sheet's taller header bar would stretch them.
+        // The taller bottom sheet header would stretch the buttons.
         let cancel = gtk::Button::builder()
             .label(gettext("_Cancel"))
             .use_underline(true)
@@ -111,7 +103,7 @@ impl Editor {
             .use_underline(true)
             .valign(gtk::Align::Center)
             .build();
-        // After the label or icon, whose class a css_classes list would drop.
+        // Replacing `css_classes` would drop GTK's label or icon class.
         save.add_css_class("suggested-action");
         let banner = adw::Banner::new("");
         let title = if quick.is_some() {
@@ -171,7 +163,6 @@ impl Editor {
                 this.save();
             }
         });
-        // The dialog keeps the editor until it closes.
         let kept = RefCell::new(Some(Rc::clone(&editor)));
         dialog.connect_closed(move |_| drop(kept.take()));
         editor.rebuild();
@@ -182,8 +173,6 @@ impl Editor {
         self.presets.get(self.draft.borrow().config.guest.kind)
     }
 
-    /// Makes the pages anew after a change that shows or hides settings,
-    /// once the change's own handler returns.
     fn changed(self: &Rc<Self>) {
         self.update();
         if self.rebuilding.replace(true) {
@@ -231,8 +220,6 @@ impl Editor {
         (self.groups.borrow_mut()).push((self.pages[page].clone(), group.clone()));
     }
 
-    /// A handler that runs `change` on the editor, then makes the pages
-    /// anew if `rebuild`.
     fn hook<T: 'static>(
         self: &Rc<Self>,
         rebuild: bool,
@@ -346,8 +333,6 @@ impl Editor {
         row
     }
 
-    /// The account automatic setup creates, which Windows takes only when
-    /// it installs on a new disk.
     fn account(self: &Rc<Self>, draft: &Draft) -> adw::PreferencesGroup {
         let new_disk = draft.has_new_disk();
         let applies = new_disk && draft.account.enabled;
@@ -540,7 +525,6 @@ impl Editor {
         self.add(HARDWARE, &group);
     }
 
-    /// The processor count and memory rows, within the preset's limits.
     fn processors(self: &Rc<Self>, cpus: u32, memory: u32) -> (adw::SpinRow, adw::SpinRow) {
         let preset = self.preset();
         let processors = spin(gettext("CPU"), cpus, 1, preset.cpu_max, 1);
@@ -581,8 +565,6 @@ impl Editor {
         });
     }
 
-    /// Saves the draft, or creates the machine, showing the copy's progress
-    /// meanwhile; a new machine waits for the user to start it.
     fn save(self: &Rc<Self>) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -620,8 +602,9 @@ impl Editor {
         });
         let this = Rc::clone(self);
         glib::spawn_future_local(async move {
+            let destination = app.settings.borrow().default_location.clone();
             let answer = app
-                .ask(draft.request(model::guest(draft.config.guest.kind)))
+                .ask(draft.request(model::guest(draft.config.guest.kind), destination))
                 .await;
             progress.remove();
             this.saving.set(false);
@@ -633,9 +616,9 @@ impl Editor {
             this.update();
             app.state_changed();
             match answer {
-                Ok(_) => {
-                    if draft.creating {
-                        app.library.select(&Key::Machine(id));
+                Ok(answer) => {
+                    if let Some(created) = crate::app::identity(&answer) {
+                        app.library.select(&Key::Machine(created));
                     }
                     this.dialog.close();
                 }
@@ -657,8 +640,6 @@ impl Editor {
     }
 }
 
-/// The settings' sections in a sidebar, each one's page beside it; a
-/// narrow dialog shows one at a time.
 struct Sections {
     list: gtk::ListBox,
     stack: gtk::Stack,
@@ -698,8 +679,7 @@ impl Sections {
             row.append(&gtk::Label::builder().label(label).xalign(0.0).build());
             list.append(&row);
         }
-        // A narrow dialog opens on the list, whose header then needs a Save
-        // of its own.
+        // Narrow dialogs open on the list, where the page's Save button is hidden.
         let list_save = gtk::Button::builder()
             .label(save.label().unwrap_or_default())
             .use_underline(true)
@@ -782,8 +762,6 @@ impl Sections {
         }
     }
 
-    /// Shows or hides the integration section, leaving it for the first
-    /// when it hides while shown.
     fn show_integration(&self, shown: bool) {
         let Some(row) = self.list.row_at_index(INTEGRATION as i32) else {
             return;
@@ -797,7 +775,6 @@ impl Sections {
     }
 }
 
-/// A dialog's header bar, whose buttons are the dialog's own.
 fn header() -> adw::HeaderBar {
     adw::HeaderBar::builder()
         .show_start_title_buttons(false)
@@ -853,7 +830,6 @@ fn spin(title: &str, value: u32, min: u32, max: u32, step: u32) -> adw::SpinRow 
         .build()
 }
 
-/// A row of settings that a switch turns on, shown open while on.
 fn expander(title: &str, enabled: bool) -> adw::ExpanderRow {
     adw::ExpanderRow::builder()
         .title(title)
@@ -863,7 +839,6 @@ fn expander(title: &str, enabled: bool) -> adw::ExpanderRow {
         .build()
 }
 
-/// Marks an entry whose text cannot be used.
 fn mark(row: &impl IsA<gtk::Widget>, valid: bool) {
     if valid {
         row.remove_css_class("error");

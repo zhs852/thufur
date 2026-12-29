@@ -114,6 +114,9 @@
   <data name="Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
+  <data name="ChangeLocation" xml:space="preserve">
+    <value>變更</value>
+  </data>
   <data name="ChangeSize" xml:space="preserve">
     <value>變更大小</value>
   </data>
@@ -163,7 +166,7 @@
     <value>移至</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>移至媒體櫃</value>
+    <value>移至內建媒體櫃</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新增</value>
@@ -498,8 +501,14 @@
   <data name="Licenses" xml:space="preserve">
     <value>授權</value>
   </data>
+  <data name="LocationHint" xml:space="preserve">
+    <value>新增的虛擬機器和複本會儲存在這裡。現有的虛擬機器不會移動。</value>
+  </data>
   <data name="Logs" xml:space="preserve">
     <value>記錄</value>
+  </data>
+  <data name="MachineLocation" xml:space="preserve">
+    <value>虛擬機器儲存位置</value>
   </data>
   <data name="MemoryMegabytes" xml:space="preserve">
     <value>記憶體 (MB)</value>
@@ -665,6 +674,9 @@
   </data>
   <data name="ResetSensors" xml:space="preserve">
     <value>重設</value>
+  </data>
+  <data name="RestoreDefault" xml:space="preserve">
+    <value>還原預設位置</value>
   </data>
   <data name="Roll" xml:space="preserve">
     <value>左右</value>

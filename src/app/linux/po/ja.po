@@ -555,8 +555,8 @@ msgstr "複製(_I)"
 msgid "_Move to…"
 msgstr "指定先へ移動(_M)…"
 
-msgid "Move to _Library"
-msgstr "ライブラリに移動(_L)"
+msgid "Move to Built-In _Library"
+msgstr "内蔵ライブラリに移動(_L)"
 
 msgid "Remove from Li_brary"
 msgstr "ライブラリから削除(_B)"
@@ -1023,3 +1023,15 @@ msgstr "削除したスナップショットは復元できません。"
 
 msgid "“{path}” is unavailable. The virtual machine started with an empty optical drive."
 msgstr "「{path}」を使用できないため、仮想マシンは光学式ドライブが空の状態で起動しました。"
+
+msgid "Virtual Machine Location"
+msgstr "仮想マシンの保存場所"
+
+msgid "New virtual machines and copies are saved here. Existing virtual machines stay where they are."
+msgstr "新しい仮想マシンと複製をここに保存します。既存の仮想マシンは移動しません。"
+
+msgid "_Change…"
+msgstr "変更(_C)…"
+
+msgid "_Restore Default"
+msgstr "デフォルトに戻す(_R)"

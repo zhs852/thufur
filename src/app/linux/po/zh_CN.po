@@ -555,8 +555,8 @@ msgstr "创建副本(_I)"
 msgid "_Move to…"
 msgstr "移动到(_M)…"
 
-msgid "Move to _Library"
-msgstr "移到资源库(_L)"
+msgid "Move to Built-In _Library"
+msgstr "移到内置资源库(_L)"
 
 msgid "Remove from Li_brary"
 msgstr "从资源库中移除(_B)"
@@ -1023,3 +1023,15 @@ msgstr "快照删除后无法恢复。"
 
 msgid "“{path}” is unavailable. The virtual machine started with an empty optical drive."
 msgstr "“{path}”不可用。虚拟机已启动，光盘驱动器为空。"
+
+msgid "Virtual Machine Location"
+msgstr "虚拟机保存位置"
+
+msgid "New virtual machines and copies are saved here. Existing virtual machines stay where they are."
+msgstr "新建的虚拟机和副本将保存在这里。已有虚拟机不会移动。"
+
+msgid "_Change…"
+msgstr "更改(_C)…"
+
+msgid "_Restore Default"
+msgstr "恢复默认位置(_R)"

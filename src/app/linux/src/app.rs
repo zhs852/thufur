@@ -480,10 +480,15 @@ impl App {
             return;
         };
         let name = gettext_f("{name} (copy)", &[("name", &view.machine.config.name)]);
+        let destination = self.settings.borrow().default_location.clone();
         self.run(
             Operation::Duplicate,
             id,
-            Request::Duplicate { id, name },
+            Request::Duplicate {
+                id,
+                name,
+                destination,
+            },
             |app, answer| {
                 if let Some(copy) = identity(&answer) {
                     app.library.select(&Key::Machine(copy));
@@ -598,7 +603,7 @@ impl App {
     }
 }
 
-fn identity(answer: &serde_json::Value) -> Option<Uuid> {
+pub(crate) fn identity(answer: &serde_json::Value) -> Option<Uuid> {
     Uuid::parse_str(answer.get("id")?.as_str()?).ok()
 }
 

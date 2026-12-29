@@ -272,7 +272,16 @@ impl Shared {
     pub fn duplicate(&'static self, id: Uuid) {
         if let Some(view) = self.view(id) {
             let name = tr_f("CopyName", &[("name", &view.machine.config.name)]);
-            self.run(Operation::Duplicate, id, Request::Duplicate { id, name });
+            let destination = self.settings.lock().unwrap().default_location();
+            self.run(
+                Operation::Duplicate,
+                id,
+                Request::Duplicate {
+                    id,
+                    name,
+                    destination,
+                },
+            );
         }
     }
 

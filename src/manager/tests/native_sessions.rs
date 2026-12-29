@@ -41,6 +41,7 @@ fn session_config(name: &str, chipset: Chipset) -> Config {
 fn create(manager: &Manager, config: Config) -> Uuid {
     let result = manager
         .request(Request::Create {
+            destination: None,
             setup: None,
             floppies: Vec::new(),
             disks: vec![DiskEntry {
@@ -258,6 +259,7 @@ fn guest_power_off_stops_a_q35_session() {
     config.storage.media.push("Floppies/Blank.img".into());
     let created = manager
         .request(Request::Create {
+            destination: None,
             setup: None,
             floppies: vec![ImageSource {
                 name: "Blank.img".into(),

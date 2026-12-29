@@ -1,7 +1,4 @@
-//! What can be done with a library item, as the actions its menus and
-//! buttons name: `machine.NAME` for a machine, `package.NAME` for a package
-//! that could not be read. A group reads the item's state when it is made,
-//! and the operation checks it again when it runs.
+//! Menu state can change between building the menu and invoking an action.
 use crate::{app::App, i18n::gettext, model::Operation, snapshots::Snapshots};
 use gtk::{gio, prelude::*};
 use std::{path::Path, rc::Rc};
@@ -131,11 +128,6 @@ pub fn package(app: &Rc<App>, package: &UnavailableMachine) -> gio::SimpleAction
     group
 }
 
-/// A machine's menu, in the sections GNOME's file managers use: running
-/// it, finding it, copying and moving it, then taking it away, as the
-/// list's context menu offers it. The machine's page leaves out what its
-/// own buttons do and keeps the file actions to that context menu, as the
-/// macOS app does.
 pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
     let menu = gio::Menu::new();
     let status = view.state.status;
@@ -195,7 +187,10 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
     ];
     let mut removals = vec![(gettext("Move to _Trash…"), "machine.trash")];
     if view.linked {
-        copies.push((gettext("Move to _Library"), "machine.move-to-library"));
+        copies.push((
+            gettext("Move to Built-In _Library"),
+            "machine.move-to-library",
+        ));
         removals.insert(
             0,
             (
@@ -209,8 +204,6 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
     menu
 }
 
-/// A running machine's Power submenu in its console, ordered as the macOS
-/// app's.
 pub fn power_menu(view: &MachineView) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut run = Vec::new();
@@ -242,7 +235,6 @@ pub fn package_menu() -> gio::Menu {
     ])
 }
 
-/// What an action does, with the app it runs on.
 type Run = Box<dyn Fn(&Rc<App>)>;
 
 fn add(group: &gio::SimpleActionGroup, app: &Rc<App>, name: &str, enabled: bool, run: Run) {

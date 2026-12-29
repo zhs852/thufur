@@ -1,6 +1,4 @@
-//! The packages the library opened where they are, outside its folder, by
-//! identity. The app keeps this host's access to each; this keeps the index,
-//! so that a package on a disk that is not connected still has its place.
+//! Index packages by ID so disconnected volumes keep their library entries.
 use std::{
     collections::BTreeMap,
     fs,
@@ -34,23 +32,28 @@ impl Links {
         self.paths.iter().map(|(id, path)| (*id, path.as_path()))
     }
 
-    pub(crate) fn set(&mut self, id: Uuid, path: &Path) -> Result<(), String> {
-        if self.get(id) == Some(path) {
-            return Ok(());
-        }
-        self.paths.insert(id, path.into());
-        self.save()
+    pub(crate) fn track(&mut self, id: Uuid, path: &Path) -> Result<bool, String> {
+        let linked = path.parent() != self.file.parent();
+        self.set(id, linked.then_some(path)).map_err(|error| format!(
+            "The virtual machine was saved at {}. Open the package to add it to the library. {error}",
+            thufur_platform::plain_path(path).display()
+        ))?;
+        Ok(linked)
     }
 
-    pub(crate) fn remove(&mut self, id: Uuid) -> Result<(), String> {
-        if self.paths.remove(&id).is_none() {
+    pub(crate) fn set(&mut self, id: Uuid, path: Option<&Path>) -> Result<(), String> {
+        if self.get(id) == path {
             return Ok(());
         }
-        self.save()
-    }
-
-    fn save(&self) -> Result<(), String> {
-        let bytes = serde_json::to_vec_pretty(&self.paths).map_err(|e| e.to_string())?;
-        thufur_platform::replace_file(&self.file, &bytes).map_err(|e| e.to_string())
+        let mut paths = self.paths.clone();
+        if let Some(path) = path {
+            paths.insert(id, path.to_owned());
+        } else {
+            paths.remove(&id);
+        }
+        let bytes = serde_json::to_vec_pretty(&paths).map_err(|e| e.to_string())?;
+        thufur_platform::replace_file(&self.file, &bytes).map_err(|e| e.to_string())?;
+        self.paths = paths;
+        Ok(())
     }
 }

@@ -114,6 +114,9 @@
   <data name="Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
+  <data name="ChangeLocation" xml:space="preserve">
+    <value>更改</value>
+  </data>
   <data name="ChangeSize" xml:space="preserve">
     <value>更改大小</value>
   </data>
@@ -163,7 +166,7 @@
     <value>移动到</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>移到库</value>
+    <value>移到内置库</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新建</value>
@@ -498,8 +501,14 @@
   <data name="Licenses" xml:space="preserve">
     <value>许可证</value>
   </data>
+  <data name="LocationHint" xml:space="preserve">
+    <value>新建的虚拟机和副本将保存在这里。已有虚拟机不会移动。</value>
+  </data>
   <data name="Logs" xml:space="preserve">
     <value>日志</value>
+  </data>
+  <data name="MachineLocation" xml:space="preserve">
+    <value>虚拟机保存位置</value>
   </data>
   <data name="MemoryMegabytes" xml:space="preserve">
     <value>内存 (MB)</value>
@@ -665,6 +674,9 @@
   </data>
   <data name="ResetSensors" xml:space="preserve">
     <value>还原</value>
+  </data>
+  <data name="RestoreDefault" xml:space="preserve">
+    <value>恢复默认位置</value>
   </data>
   <data name="Roll" xml:space="preserve">
     <value>左右</value>

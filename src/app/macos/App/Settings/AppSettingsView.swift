@@ -10,6 +10,7 @@ struct AppSettingsView: View {
   @State private var navigation = SettingsNavigation()
   @State private var language = AppLanguage.current()
   @State private var notice: Notice?
+  @State private var locationError: String?
   @State private var showingConnection = false
 
   var body: some View {
@@ -48,6 +49,21 @@ struct AppSettingsView: View {
             Picker(L10n.menuBarIcon.text, selection: $menuBarIcon) {
               ForEach(MenuBarIcon.allCases) { Text($0.label).tag($0) }
             }
+          }
+          Section {
+            let path = model.defaultLocation ?? ManagerClient.libraryPath
+            Text(path).lineLimit(1).truncationMode(.middle).help(path)
+            HStack {
+              Button(L10n.changeLocation.text) {
+                if let url = AppModel.chooseFolder() { setLocation(url) }
+              }
+              Button(L10n.restoreDefault.text) { setLocation(nil) }
+                .disabled(model.defaultLocation == nil)
+            }
+          } header: {
+            Text(L10n.machineLocation.text)
+          } footer: {
+            Text(L10n.locationHint.text)
           }
         case .intelligence:
           Section {
@@ -155,13 +171,21 @@ struct AppSettingsView: View {
     .sheet(item: $notice) { NoticeView(resource: $0.rawValue) }
     .onChange(of: language) { _, language in language.save() }
     .onChange(of: model.agentAccess) { old, new in
-      // Once agents are allowed, show how to connect one, after the toolbar
-      // has gained the button the popover points to.
+      // Wait for the toolbar button before anchoring the setup popover.
       if old == .never && new != .never {
         DispatchQueue.main.async { showingConnection = true }
       }
     }
     .errorAlert($model.agentError)
+    .errorAlert($locationError)
+  }
+
+  private func setLocation(_ url: URL?) {
+    Task {
+      do { try await model.setDefaultLocation(url) } catch {
+        locationError = error.localizedDescription
+      }
+    }
   }
 
   private var backButton: some View {
@@ -242,8 +266,6 @@ private enum Notice: String, Identifiable {
   var id: Self { self }
 }
 
-/// How to connect an agent: a setup prompt to paste into it, and the
-/// helper's command for clients configured by hand.
 private struct AgentConnectionGuide: View {
   var body: some View {
     PopoverPanel(title: L10n.connectAgent.text, width: 340) {

@@ -38,10 +38,8 @@ use order::dragging;
 use pages::tag;
 use still::Still;
 
-/// How often a copy's progress shows.
 const PROGRESS: Duration = Duration::from_millis(250);
 const SELECT: Duration = Duration::from_millis(50);
-/// How long an app started for agents stays with nothing to do.
 const IDLE: Duration = Duration::from_secs(30);
 const NEW: &str = "new";
 const SETTINGS: &str = "settings";
@@ -49,7 +47,6 @@ const SETTINGS: &str = "settings";
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Item {
     Machine(Uuid),
-    /// A package of the library's that could not be read.
     Package(PathBuf),
     New,
     Settings,
@@ -68,7 +65,6 @@ pub enum Message {
     Inspected(PathBuf, Result<MediaSelection, String>),
     Open,
     Edit,
-    /// The editor of this item saved or was cancelled.
     Closed(Item),
     Navigate(Option<Detail>),
     Licenses,
@@ -100,13 +96,13 @@ pub enum Message {
     Search(String),
     Suggested(String),
     Submit,
-    /// The pointer went down on this machine, which it may drag.
     Grab(Uuid, PointerEventInfo),
     Drag(PointerEventInfo),
-    /// Moves the selected machine by this many places.
     Move(isize),
     FocusSearch,
     PhysicalResolution(bool),
+    ChooseLocation,
+    SetLocation(Option<PathBuf>),
     AgentAccess(Option<usize>),
     CopyPrompt,
     Disconnect(Uuid),
@@ -117,7 +113,6 @@ pub enum Message {
     Leave,
 }
 
-/// A page within the selected item's, beside its editor.
 #[derive(Clone)]
 pub enum Detail {
     Snapshots,
@@ -140,23 +135,19 @@ pub struct Library {
     window: usize,
     shortcuts: RoutedCallback<KeyEventInfo>,
     dragging: RoutedCallback<PointerEventInfo>,
-    /// Set until `dragging` sees the button up.
     held: Rc<Cell<bool>>,
-    /// Set while the app runs for agents without having shown its window.
+    /// An agent started the app and no window has opened yet.
     background: bool,
     hide: Option<ComponentTimer>,
     leave: Option<ComponentTimer>,
     resolving: Option<PathBuf>,
     capturing: bool,
     search: search::Search,
-    /// The machine under the pointer that is down, and its place then.
     dragged: Option<(Uuid, PointerEventInfo, usize)>,
-    /// The unsaved settings of each item, shown in its place.
     editors: HashMap<Item, (Subject, Kept)>,
     announced: HashSet<Start>,
     pane_open: bool,
-    /// Set once the user opened or closed the pane, which WinUI does by
-    /// itself until then and again when the display mode changes.
+    /// WinUI resets the user's pane preference when the display mode changes.
     pane_toggled: bool,
     mode: NavigationViewDisplayMode,
     alert: Option<String>,
@@ -178,8 +169,6 @@ impl Library {
             .collect()
     }
 
-    /// The window is too narrow for the pane beside the page, where pages
-    /// stack what sits side by side.
     fn narrow(&self) -> bool {
         self.mode == NavigationViewDisplayMode::Minimal
     }
@@ -208,7 +197,6 @@ impl Library {
         self.editors.get_key_value(self.selected.as_ref()?)
     }
 
-    /// Whether the title bar's back button leads anywhere.
     fn is_within(&self) -> bool {
         self.detail.is_some() || self.open_editor().is_some()
     }
@@ -217,8 +205,6 @@ impl Library {
         self.editors.insert(item, (subject, Kept::default()));
     }
 
-    /// Shows `item`'s page, unless the editor is saving, which stays in
-    /// view with its progress.
     fn show_item(&mut self, item: Item, context: &ComponentContext<Self>) {
         if !shared().saving.load(Ordering::Acquire) {
             if let Item::Machine(id) = item
@@ -232,8 +218,7 @@ impl Library {
         }
     }
 
-    /// Selects the machine `id`, which may be new, once the list has it:
-    /// WinUI does not mark an item that is selected as it is added.
+    /// WinUI cannot mark an item selected while adding it.
     fn select(&mut self, id: Uuid, context: &ComponentContext<Self>) {
         let select = Message::Select(Some(tag(&Item::Machine(id))));
         self.selecting = Some(context.set_timeout(SELECT, select));
@@ -302,7 +287,6 @@ impl Library {
         media::supply(window);
         self.window = window;
         self.search.scale = window::scale(window);
-        // `thufur-mcp` starts the app for an agent, out of the user's way.
         if self.background {
             window::cloak(window, true);
             let shown = Duration::from_millis(500);
@@ -323,8 +307,6 @@ impl Library {
                     false
                 }
             }
-            // Windows ends the app with the session; what runs keeps
-            // its state.
             Event::EndSession => {
                 let _ = shared().save_all();
                 true
@@ -466,6 +448,20 @@ impl Component for Library {
             Message::PhysicalResolution(physical) => {
                 let change = |settings: &mut Settings| settings.set_physical_resolution(physical);
                 if let Err(error) = shared().change_settings(change) {
+                    self.alert = Some(error);
+                }
+            }
+            Message::ChooseLocation => {
+                let _ = context.run_window(|window| {
+                    crate::pick::folder(window.as_raw(), tr("MachineLocation"))
+                        .map_or(Message::Nothing, |path| Message::SetLocation(Some(path)))
+                });
+            }
+            Message::SetLocation(path) => {
+                let path = shared().manager.default_location(path);
+                if let Err(error) =
+                    path.and_then(|path| shared().change_settings(|s| s.set_default_location(path)))
+                {
                     self.alert = Some(error);
                 }
             }

@@ -1,5 +1,3 @@
-//! The preferences: how consoles scale the guest's screen, and whether
-//! external agents may use the app's machines.
 use crate::{
     agents::{AgentStatus, quoted},
     app::App,
@@ -20,7 +18,7 @@ pub struct Preferences {
     connected: adw::PreferencesGroup,
     rows: RefCell<Vec<adw::ActionRow>>,
     connect: adw::PreferencesGroup,
-    /// Set while the dialog shows a setting, which the user did not change.
+    /// Ignore signals from populating the dialog.
     showing: Cell<bool>,
     app: Weak<App>,
 }
@@ -113,6 +111,7 @@ impl Preferences {
             .content_height(560)
             .build();
         dialog.add(&display);
+        dialog.add(&storage_page(app));
         dialog.add(&intelligence);
         let preferences = Rc::new(Self {
             dialog,
@@ -171,8 +170,6 @@ impl Preferences {
         self.connect.set_visible(access != Access::Never);
     }
 
-    /// Lists the connected agents, each with the machines it uses and a way
-    /// to disconnect it.
     pub fn show_agents(&self, status: &AgentStatus) {
         for row in self.rows.borrow_mut().drain(..) {
             self.connected.remove(&row);
@@ -208,8 +205,7 @@ impl Preferences {
     }
 }
 
-/// What the user pastes into an agent to add the helper beside the app.
-/// In English, since an agent reads it.
+/// Keep the setup prompt in English for the agent.
 fn setup_prompt() -> String {
     let helper = std::env::current_exe()
         .map(|app| app.with_file_name("thufur-mcp").display().to_string())
@@ -218,4 +214,66 @@ fn setup_prompt() -> String {
         "Add Thufur as a local stdio MCP server named thufur, with the command `{helper}`. \
          Then reconnect or start a new session so its tools load."
     )
+}
+
+fn storage_page(app: &Rc<App>) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::builder()
+        .title(gettext("Storage"))
+        .icon_name("drive-harddisk-symbolic")
+        .build();
+    let group = adw::PreferencesGroup::builder()
+        .description(gettext("New virtual machines and copies are saved here. Existing virtual machines stay where they are."))
+        .build();
+    let row = adw::ActionRow::builder()
+        .title(gettext("Virtual Machine Location"))
+        .use_markup(false)
+        .build();
+    let change = gtk::Button::with_mnemonic(gettext("_Change…"));
+    let reset = gtk::Button::with_mnemonic(gettext("_Restore Default"));
+    for button in [&change, &reset] {
+        button.set_valign(gtk::Align::Center);
+        row.add_suffix(button);
+    }
+    group.add(&row);
+    page.add(&group);
+
+    let row = row.downgrade();
+    let show = move |app: &App, reset: &gtk::Button| {
+        let settings = app.settings.borrow();
+        let path = settings
+            .default_location
+            .as_deref()
+            .unwrap_or(app.manager.root());
+        if let Some(row) = row.upgrade() {
+            row.set_subtitle(&path.to_string_lossy());
+        }
+        reset.set_sensitive(settings.default_location.is_some());
+    };
+    show(app, &reset);
+    let weak = Rc::downgrade(app);
+    let restore = show.clone();
+    reset.connect_clicked(move |button| {
+        if let Some(app) = weak.upgrade() {
+            app.keep_settings(|s| s.default_location = None);
+            restore(&app, button);
+        }
+    });
+    let weak = Rc::downgrade(app);
+    change.connect_clicked(move |button| {
+        let Some(app) = weak.upgrade() else { return };
+        let parent = button.clone();
+        let (show, reset) = (show.clone(), reset.clone());
+        app.library.choose_folder(
+            gettext("Virtual Machine Location"),
+            None,
+            move |app, path| match app.manager.default_location(Some(path)) {
+                Ok(path) => {
+                    app.keep_settings(|s| s.default_location = path);
+                    show(app, &reset);
+                }
+                Err(error) => app.library.alert_over(&parent, &error),
+            },
+        );
+    });
+    page
 }

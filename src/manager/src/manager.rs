@@ -18,6 +18,7 @@ use std::{
 };
 use thufur_config::bundle;
 use thufur_guest::protocol::message::FirmwareSetting;
+use thufur_platform::DirectoryLock;
 use thufur_vmm_protocol::Severity;
 use uuid::Uuid;
 
@@ -60,7 +61,7 @@ pub struct Manager {
     pub(crate) session_handles: SessionHandles,
     unavailable: Mutex<Vec<UnavailableMachine>>,
     links: Mutex<Links>,
-    _library_lock: thufur_platform::DirectoryLock,
+    _library_lock: DirectoryLock,
     pub(crate) updates: crate::updates::Channels,
     this: Weak<Manager>,
     usb: Mutex<Vec<crate::api::UsbAccessory>>,
@@ -175,15 +176,14 @@ impl Manager {
                 transfers: Mutex::default(),
             };
             for path in entries {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                if name.starts_with(".import-") {
+                if storage::is_staging(&path) {
                     let _ = fs::remove_dir_all(&path);
                     continue;
                 }
                 if path.extension().and_then(|s| s.to_str()) != Some(storage::EXTENSION) {
                     continue;
                 }
-                if let Err(error) = manager.load_machine(&path) {
+                if let Err(error) = manager.load_machine(&path, None) {
                     let _ = manager.errors.record(
                         Severity::Error,
                         &format!(
@@ -210,27 +210,32 @@ impl Manager {
         }))
     }
 
-    fn load_machine(&self, path: &Path) -> Result<Uuid, String> {
+    fn recover_package(&self, path: &Path, lock: DirectoryLock) -> Result<DirectoryLock, String> {
+        storage::recover(path, &self.resources)?;
+        if !thufur_config::snapshot::pending(path).unwrap_or(false) {
+            return Ok(lock);
+        }
+        // The snapshot command takes its own lock. Startup reports any remaining errors.
+        drop(lock);
+        let _ = storage::snapshot_command(&self.resources, "recover", path, &[]);
+        storage::lock(path)
+    }
+
+    fn load_machine(&self, path: &Path, expected: Option<Uuid>) -> Result<(), String> {
         if !fs::symlink_metadata(path)
             .map_err(|e| e.to_string())?
             .is_dir()
         {
             return Err("VM package must be a directory, without a symlink.".into());
         }
-        // Recovery requires exclusive access to the package.
         if let Ok(lock) = storage::lock(path) {
-            storage::recover(path, &self.resources)?;
-            drop(lock);
-            // Startup will report any remaining snapshot errors.
-            let _ = storage::recover_snapshots(&self.resources, path);
+            self.recover_package(path, lock)?;
         }
         let machine = Machine::read(path)?;
-        let id = machine.config.id;
-        if self.machines.lock().unwrap().contains_key(&id) {
-            return Err("Duplicate virtual machine identity; import the package as a separate virtual machine.".into());
+        if expected.is_some_and(|id| id != machine.config.id) {
+            return Err("This package is now another virtual machine.".into());
         }
-        self.insert(machine);
-        Ok(id)
+        self.insert(machine, None).map(|_| ())
     }
 
     fn linked(&self) -> Vec<(Uuid, PathBuf)> {
@@ -249,10 +254,7 @@ impl Manager {
                 Err(_) => "This virtual machine is no longer where it was opened from.".into(),
             });
         }
-        if storage::read_config(path)?.id != id {
-            return Err("This package is now another virtual machine.".into());
-        }
-        self.load_machine(path).map(|_| ())
+        self.load_machine(path, Some(id))
     }
 
     /// Reload reconnected packages because another host may have changed them.
@@ -290,8 +292,8 @@ impl Manager {
             unavailable.remove(at);
             return;
         }
-        match self.load_machine(path) {
-            Ok(_) => {
+        match self.load_machine(path, None) {
+            Ok(()) => {
                 unavailable.remove(at);
             }
             Err(error) => unavailable[at].error = error,
@@ -313,11 +315,31 @@ impl Manager {
         self.session_handles.lock().unwrap().remove(&id);
     }
 
-    fn insert(&self, machine: Machine) -> Uuid {
+    fn forget_stopped(&self, id: Uuid) -> Result<(), String> {
+        if self.vm(id).is_ok() {
+            self.operate(id, |vm| {
+                self.ensure_stopped(id, vm)?;
+                self.forget(id);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    fn insert(&self, machine: Machine, links: Option<&mut Links>) -> Result<bool, String> {
         let id = machine.config.id;
-        self.machines.lock().unwrap().insert(id, Vm::new(machine));
+        let mut machines = self.machines.lock().unwrap();
+        if machines.contains_key(&id) {
+            return Err("Duplicate virtual machine identity; import the package as a separate virtual machine.".into());
+        }
+        let linked = match links {
+            Some(links) => links.track(id, &machine.path)?,
+            None => false,
+        };
+        machines.insert(id, Vm::new(machine));
+        drop(machines);
         self.session_handles.lock().unwrap().insert(id, None);
-        id
+        Ok(linked)
     }
 
     fn vms(&self) -> Vec<Arc<Vm>> {
@@ -372,6 +394,10 @@ impl Manager {
     /// Update handlers must never block or call back into the manager.
     pub fn updates(&self) -> &crate::Channels {
         &self.updates
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     pub fn library(&self) -> Library {
@@ -528,7 +554,9 @@ impl Manager {
                 return serde_json::to_value(storage::images::select(&paths, &images, &floppies)?)
                     .map_err(|e| e.to_string());
             }
+            Request::Destination { path } => return Ok(json!(self.default_location(Some(path))?)),
             Request::Create {
+                destination,
                 config,
                 floppies,
                 disks,
@@ -539,23 +567,29 @@ impl Manager {
                     disks,
                     setup,
                 };
+                let folder = self.destination(destination)?;
                 let machine = self.transfer(config.id, |transfer| {
-                    storage::create(&self.root, &self.resources, config, sources, transfer)
+                    storage::create(&folder, &self.resources, config, sources, transfer)
                 })?;
-                return Ok(json!({"id": self.insert(machine)}));
+                return self.register(machine);
             }
             Request::Open { path, resolution } => return self.open_package(&path, resolution),
             Request::Relink { id, path } => return self.relink(id, &path),
-            Request::Duplicate { id, name } => {
+            Request::Duplicate {
+                id,
+                name,
+                destination,
+            } => {
+                let folder = self.destination(destination)?;
                 let machine = self.operate(id, |vm| {
                     self.ensure_stopped(id, vm)?;
                     let machine = vm.machine();
                     let _lock = storage::lock(&machine.path)?;
                     self.transfer(id, |transfer| {
-                        storage::duplicate(&self.root, &machine, &name, transfer)
+                        storage::duplicate(&folder, &machine, &name, transfer)
                     })
                 })?;
-                return Ok(json!({"id": self.insert(machine)}));
+                return self.register(machine);
             }
             Request::Move { id, destination } => {
                 return self.operate(id, |vm| self.move_package(id, vm, destination));
@@ -569,14 +603,8 @@ impl Manager {
                 if self.links.lock().unwrap().get(id).is_none() {
                     return Err("Only a virtual machine opened from another location can be removed from the library.".into());
                 }
-                if self.vm(id).is_ok() {
-                    self.operate(id, |vm| {
-                        self.ensure_stopped(id, vm)?;
-                        self.forget(id);
-                        Ok(())
-                    })?;
-                }
-                self.links.lock().unwrap().remove(id)?;
+                self.forget_stopped(id)?;
+                self.links.lock().unwrap().set(id, None)?;
             }
             Request::DiskInfo { id, disk } => {
                 return self.operate(id, |vm| {
@@ -620,9 +648,8 @@ impl Manager {
                 let path = vm.machine().path;
                 let _lock = storage::lock(&path)?;
                 crate::trash::discard(&self.resources, &path)?;
-                self.links.lock().unwrap().remove(id)?;
-                self.machines.lock().unwrap().remove(&id);
-                self.session_handles.lock().unwrap().remove(&id);
+                self.links.lock().unwrap().set(id, None)?;
+                self.forget(id);
                 Ok(())
             })?,
             Request::Start { id } | Request::Restore { id } => {
@@ -821,6 +848,27 @@ impl Manager {
         Ok(json!({}))
     }
 
+    pub fn default_location(&self, folder: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+        let folder = self.destination(folder)?;
+        Ok((folder != self.root).then(|| thufur_platform::plain_path(&folder)))
+    }
+
+    fn destination(&self, folder: Option<PathBuf>) -> Result<PathBuf, String> {
+        match folder {
+            Some(path) => storage::destination(&path),
+            None => Ok(self.root.clone()),
+        }
+    }
+
+    fn register(&self, machine: Machine) -> Result<Value, String> {
+        let id = machine.config.id;
+        // A concurrent listing must not load the new link before we insert it.
+        let mut links = self.links.lock().unwrap();
+        let path = machine.path.clone();
+        let linked = self.insert(machine, Some(&mut links))?;
+        Ok(json!({"id": id, "path": path, "linked": linked}))
+    }
+
     fn open_package(&self, path: &Path, resolution: Option<Resolution>) -> Result<Value, String> {
         let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
         if path.extension().and_then(|s| s.to_str()) != Some(storage::EXTENSION)
@@ -839,8 +887,9 @@ impl Manager {
             self.load_link(*id, &path)?;
             return Ok(opened(*id));
         }
-        let _lock = storage::lock(&path)?;
-        let mut config = storage::read_config(&path)?;
+        let _lock = self.recover_package(&path, storage::lock(&path)?)?;
+        let mut machine = Machine::read(&path)?;
+        let config = &mut machine.config;
         let id = config.id;
         let known = match self.vm(id) {
             Ok(vm) => Some((vm.machine().path, self.present(&vm))),
@@ -849,31 +898,18 @@ impl Manager {
                 .find(|(linked, _)| *linked == id)
                 .map(|(_, path)| (path, false)),
         };
+        if let (Some((known, false)), None) = (&known, resolution) {
+            return Ok(json!({"conflict": {"id": id, "path": known}}));
+        }
         match (known, resolution) {
             (None, _) => {}
             (Some((_, true)), _) | (Some(_), Some(Resolution::Copy)) => {
                 config.id = Uuid::new_v4();
-                storage::write_config(&path, &config)?;
+                storage::write_config(&path, config)?;
             }
-            (Some((known, false)), None) => {
-                return Ok(json!({"conflict": {"id": id, "path": known}}));
-            }
-            (Some(_), Some(Resolution::Replace)) => {
-                if self.vm(id).is_ok() {
-                    self.operate(id, |vm| {
-                        self.ensure_stopped(id, vm)?;
-                        self.forget(id);
-                        Ok(())
-                    })?;
-                }
-                self.links.lock().unwrap().remove(id)?;
-            }
+            (Some((_, false)), _) => self.forget_stopped(id)?,
         }
-        let id = self.load_machine(&path)?;
-        if path.parent() != Some(&self.root) {
-            self.links.lock().unwrap().set(id, &path)?;
-        }
-        Ok(opened(id))
+        self.register(machine)
     }
 
     fn relink(&self, id: Uuid, path: &Path) -> Result<Value, String> {
@@ -885,14 +921,8 @@ impl Manager {
             if storage::read_config(&path)?.id != id {
                 return Err("This package is now another virtual machine.".into());
             }
-            if self.vm(id).is_ok() {
-                self.operate(id, |vm| {
-                    self.ensure_stopped(id, vm)?;
-                    self.forget(id);
-                    Ok(())
-                })?;
-            }
-            self.links.lock().unwrap().set(id, &path)?;
+            self.forget_stopped(id)?;
+            self.links.lock().unwrap().track(id, &path)?;
         }
         if self.vm(id).is_err() {
             self.load_link(id, &path)?;
@@ -908,42 +938,26 @@ impl Manager {
     ) -> Result<Value, String> {
         self.ensure_stopped(id, vm)?;
         let machine = vm.machine();
-        let destination = match destination {
-            Some(folder) => Some(fs::canonicalize(folder).map_err(|e| e.to_string())?),
-            None => None,
-        };
-        let target = match destination.filter(|folder| *folder != self.root) {
-            Some(folder) => {
-                let name = machine.path.file_name().ok_or("The package has no name.")?;
-                let target = folder.join(name);
-                if target == machine.path {
-                    return Ok(json!({"path": target, "linked": true}));
-                }
-                if fs::symlink_metadata(&target).is_ok() {
-                    return Err(
-                        "An item with the same name already exists in the destination.".into(),
-                    );
-                }
-                target
-            }
-            None if machine.path.parent() == Some(&self.root) => {
-                return Ok(json!({"path": machine.path, "linked": false}));
-            }
-            None => storage::package_path(&self.root, &machine.config, None)?,
+        let folder = self.destination(destination)?;
+        if machine.path.parent() == Some(&folder) {
+            return Ok(json!({"id": id, "path": machine.path, "linked": folder != self.root}));
+        }
+        let target = if folder != self.root {
+            let name = machine.path.file_name().ok_or("The package has no name.")?;
+            let target = folder.join(name);
+            storage::check_target(&target)?;
+            target
+        } else {
+            storage::package_path(&self.root, &machine.config, None)?
         };
         let lock = storage::lock(&machine.path)?;
         let mut kept = None;
         match thufur_platform::move_path(&machine.path, &target) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
-                let staging = target.with_file_name(format!(".import-{id}"));
                 self.transfer(id, |transfer| {
-                    storage::copy_package(&machine.path, &staging, transfer)
+                    storage::copy_package(&machine.path, &target, transfer)
                 })?;
-                if let Err(error) = thufur_config::bundle::rename(&staging, &target) {
-                    let _ = fs::remove_dir_all(&staging);
-                    return Err(error.to_string());
-                }
                 drop(lock);
                 kept = crate::trash::discard(&self.resources, &machine.path).err();
             }
@@ -951,19 +965,13 @@ impl Manager {
         }
         vm.machine.lock().unwrap().path = target.clone();
         *vm.logs.lock().unwrap() = None;
-        let linked = target.parent() != Some(&self.root);
-        let mut links = self.links.lock().unwrap();
-        if linked {
-            links.set(id, &target)?;
-        } else {
-            links.remove(id)?;
-        }
-        thufur_config::bundle::sync_parents(&machine.path, &target).map_err(|e| e.to_string())?;
+        let linked = self.links.lock().unwrap().track(id, &target)?;
+        bundle::sync_parents(&machine.path, &target).map_err(|e| e.to_string())?;
         match kept {
             Some(error) => Err(format!(
                 "The virtual machine was copied, but its original could not be moved to the Trash: {error}"
             )),
-            None => Ok(json!({"path": target, "linked": linked})),
+            None => Ok(json!({"id": id, "path": target, "linked": linked})),
         }
     }
 

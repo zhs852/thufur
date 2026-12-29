@@ -10,12 +10,13 @@ struct InspectMediaRequest: Encodable, Sendable {
 
 struct DiskInfoRequest: Encodable, Sendable { var disk: String }
 
-/// Only creation takes `setup`.
+/// Only creation takes `setup` and `destination`.
 struct SaveRequest: Encodable {
   var config: VMConfig
   var floppies: [ImageSource]
   var disks: [DiskEntry]
   var setup: AutomaticSetup?
+  var destination: String?
 }
 
 /// A null path keeps the existing floppy image.
@@ -71,7 +72,10 @@ struct OpenRequest: Encodable, Sendable {
 
 struct PathRequest: Encodable, Sendable { var path: String }
 
-struct DuplicateRequest: Encodable, Sendable { var name: String }
+struct DuplicateRequest: Encodable, Sendable {
+  var name: String
+  var destination: String?
+}
 
 struct MoveRequest: Encodable, Sendable { var destination: String? }
 

@@ -135,6 +135,19 @@ final class AppModel: ObservableObject {
   private let fileAccess: FileAccess
   init(fileAccess: FileAccess = FileAccess()) { self.fileAccess = fileAccess }
 
+  var defaultLocation: String? { fileAccess.locationPath }
+
+  func setDefaultLocation(_ url: URL?) async throws {
+    var folder: SelectedFile?
+    if let url {
+      let file = SelectedFile(url: url)
+      if try await send(.destination, PathRequest(path: file.path), as: String?.self) != nil {
+        folder = file
+      }
+    }
+    try fileAccess.setLocation(folder)
+    objectWillChange.send()
+  }
   private var mediaFiles: [String: [String: SelectedFile]] = [:]
   private var stateTask: Task<Void, Never>?
   private var statePending = false
@@ -706,17 +719,21 @@ final class AppModel: ObservableObject {
       try fileAccess.prepare(
         storage.importFiles, paths: Set(storage.opticalImages.map(\.device.entry)), readOnly: true)
       + fileAccess.prepare(sharingFiles, paths: paths)
+    let destination = draft.creating ? try fileAccess.destination() : nil
+    defer { withExtendedLifetime(destination) {} }
     let fields = SaveRequest(
       config: config, floppies: storage.floppyRequests,
-      disks: storage.diskRequests, setup: draft.usesAutomaticSetup ? draft.setup : nil)
+      disks: storage.diskRequests, setup: draft.usesAutomaticSetup ? draft.setup : nil,
+      destination: destination?.path)
     var created: String?
     if draft.creating {
-      let identity = try await transferring(id: config.id) {
-        try await send(.create, fields, as: Identity.self)
+      let package = try await transferring(id: config.id) {
+        try await send(.create, fields, as: StoredPackage.self)
       }
-      fileAccess.retain(grants, id: identity.id, sharing: config.sharing)
-      selectedID = identity.id
-      created = identity.id
+      fileAccess.retain(grants, id: package.id, sharing: config.sharing)
+      track(package.linkedURL, id: package.id)
+      selectedID = package.id
+      created = package.id
     } else {
       let _: Empty = try await transferring(id: config.id) {
         try await send(.update, fields, as: Empty.self)
@@ -726,6 +743,10 @@ final class AppModel: ObservableObject {
     }
     try await refresh()
     return created
+  }
+
+  private func track(_ url: URL?, id: String) {
+    do { try fileAccess.track(url, id: id) } catch { self.error = error.localizedDescription }
   }
 
   func openPackage(_ url: URL, resolution: PackageResolution? = nil) {
@@ -746,7 +767,7 @@ final class AppModel: ObservableObject {
           packageConflict = url
           return
         }
-        if opened.linked == true { try fileAccess.link(url, id: id) }
+        track(opened.linked == true ? url : nil, id: id)
         try await refresh()
         selectedID = id
       } catch { self.error = error.localizedDescription }
@@ -797,37 +818,43 @@ final class AppModel: ObservableObject {
     guard let machine = machine(id: id) else { return }
     let name = L10n.copyName(machine.config.name).text
     run(.duplicate, id: id) { [self] in
+      let destination = try fileAccess.destination()
+      defer { withExtendedLifetime(destination) {} }
       let copy = try await transferring(id: id) {
-        try await send(.duplicate, id: id, DuplicateRequest(name: name), as: Identity.self)
+        try await send(
+          .duplicate, id: id, DuplicateRequest(name: name, destination: destination?.path),
+          as: StoredPackage.self)
       }
       fileAccess.duplicate(id, to: copy.id)
+      track(copy.linkedURL, id: copy.id)
       try await refresh()
       selectedID = copy.id
     }
   }
 
+  static func chooseFolder(prompt: String? = nil) -> URL? {
+    let panel = NSOpenPanel()
+    if prompt == nil { panel.title = L10n.machineLocation.text }
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.canCreateDirectories = true
+    panel.prompt = prompt
+    return panel.runModal() == .OK ? panel.url : nil
+  }
+
   func move(id: String, toLibrary: Bool) {
     var destination: SelectedFile?
     if !toLibrary {
-      let panel = NSOpenPanel()
-      panel.canChooseDirectories = true
-      panel.canChooseFiles = false
-      panel.canCreateDirectories = true
-      panel.prompt = L10n.moveAction.text
-      guard panel.runModal() == .OK, let url = panel.url else { return }
+      guard let url = Self.chooseFolder(prompt: L10n.moveAction.text) else { return }
       destination = SelectedFile(url: url)
     }
     run(.move, id: id) { [self] in
+      defer { withExtendedLifetime(destination) {} }
       let moved = try await transferring(id: id) {
         try await send(
-          .move, id: id, MoveRequest(destination: destination?.path), as: MovedPackage.self)
+          .move, id: id, MoveRequest(destination: destination?.path), as: StoredPackage.self)
       }
-      if moved.linked {
-        try fileAccess.link(URL(fileURLWithPath: moved.path), id: id)
-      } else {
-        fileAccess.unlink(id: id)
-      }
-      withExtendedLifetime(destination) {}
+      track(moved.linkedURL, id: moved.id)
       try await refresh()
     }
   }
