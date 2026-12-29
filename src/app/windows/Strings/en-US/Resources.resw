@@ -510,6 +510,9 @@
   <data name="MicrophoneDescription" xml:space="preserve">
     <value>The microphone turns on only while the virtual machine records.</value>
   </data>
+  <data name="MissingImage" xml:space="preserve">
+    <value>“{path}” is unavailable. The virtual machine started with an empty DVD drive.</value>
+  </data>
   <data name="ModelContextProtocol" xml:space="preserve">
     <value>Model Context Protocol</value>
   </data>

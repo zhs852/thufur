@@ -6,8 +6,6 @@ struct MachineDraft {
   var setup = AutomaticSetup()
   let creating: Bool
 
-  /// `config` as the editor opens it: a new machine has no name of its own yet and makes each disk
-  /// its template names, of the `preset`'s size.
   init(config: VMConfig, creating: Bool, preset: Preset?) {
     self.config = config
     self.creating = creating
@@ -35,7 +33,7 @@ struct MachineDraft {
   var saved: VMConfig {
     var saved = config
     saved.name = displayName
-    saved.storage.media = storage.devices.map(\.id.entry)
+    saved.storage.media = storage.images.map(\.device.entry)
     return saved
   }
 }

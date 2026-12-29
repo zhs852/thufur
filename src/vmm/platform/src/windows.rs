@@ -21,6 +21,14 @@ use windows_sys::Win32::{
     Storage::FileSystem::*,
 };
 
+pub(super) fn offline(error: &io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_BAD_NET_NAME, ERROR_BAD_NETPATH, ERROR_NOT_READY};
+    matches!(
+        error.raw_os_error().map(|code| code as u32),
+        Some(ERROR_NOT_READY | ERROR_BAD_NETPATH | ERROR_BAD_NET_NAME)
+    )
+}
+
 pub trait FileExt {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
     fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()>;
@@ -66,7 +74,6 @@ fn wide(p: &Path) -> io::Result<Vec<u16>> {
     Ok(name)
 }
 
-/// The family name of the MSIX package this process runs from.
 pub fn package_family() -> Option<String> {
     use windows_sys::Win32::{
         Foundation::ERROR_SUCCESS,
@@ -136,7 +143,6 @@ pub fn event(manual_reset: bool) -> io::Result<OwnedHandle> {
     }
 }
 
-/// The error of a call that returned no success.
 pub fn check(ok: i32) -> io::Result<()> {
     if ok == 0 {
         Err(io::Error::last_os_error())
@@ -191,8 +197,7 @@ pub fn sync_directory(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Flushing takes write access, which a read-only file refuses. Such a file
-/// is flushed before it becomes read-only.
+/// Flush before marking a file read-only because flushing requires write access.
 pub fn sync_file(path: &Path) -> io::Result<()> {
     if path.metadata()?.permissions().readonly() {
         return Ok(());

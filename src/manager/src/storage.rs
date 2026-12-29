@@ -4,7 +4,7 @@ pub mod setup;
 mod update;
 use crate::{
     Resources,
-    config::{Config, DISK_SIZE_MIB},
+    config::{Config, DISK_SIZE_MIB, Guest, Medium, StorageConfig},
     transfer::Transfer,
 };
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::Output,
 };
-use thufur_config::bundle::{DISKS, FLOPPIES, IMAGES};
+use thufur_config::bundle::{self, DISKS, FLOPPIES, IMAGES};
 use thufur_platform::identity;
 use uuid::Uuid;
 
@@ -30,19 +30,27 @@ pub struct Machine {
     pub path: PathBuf,
 }
 
+impl Machine {
+    pub(super) fn read(path: &Path) -> Result<Self, String> {
+        let config = read_config(path)?;
+        bundle::disks(path, &config)?;
+        for name in config.storage.bundled_images() {
+            bundle::image(path, name)?;
+        }
+        bundle::floppy_drive_of(path, &config)?;
+        Ok(Self {
+            config,
+            path: path.into(),
+        })
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DiskSource {
-    Import {
-        path: PathBuf,
-    },
-    /// A new disk or a disk's new size, in MiB.
-    New {
-        size_mib: u32,
-    },
-    Resize {
-        size_mib: u32,
-    },
+    Import { path: PathBuf },
+    New { size_mib: u32 },
+    Resize { size_mib: u32 },
 }
 
 impl DiskSource {
@@ -74,98 +82,70 @@ impl ImageSource {
     }
 }
 
-/// One kind of image the storage list names, kept in its own directory of
-/// the package: the optical images in `Images`, the floppy images in
-/// `Floppies`.
 struct Shelf<'a> {
     directory: &'static str,
     sources: &'a [ImageSource],
-    /// Where each source's file is now.
     paths: Vec<PathBuf>,
-    validate: fn(&Path) -> Result<(), String>,
-    /// Whether the directory is staged anew.
     changed: bool,
 }
 
 impl<'a> Shelf<'a> {
-    /// The images `sources` name in the order `listed` gives, beside the
-    /// `held` ones of the package at `package`, if any.
-    fn new(
+    fn new<'b>(
         directory: &'static str,
-        listed: Vec<&str>,
         sources: &'a [ImageSource],
-        held: (&Path, Vec<&str>),
-        validate: fn(&Path) -> Result<(), String>,
+        package: &Path,
+        held: impl Iterator<Item = &'b str>,
     ) -> Result<Self, String> {
-        if listed
-            .iter()
-            .copied()
-            .ne(sources.iter().map(|image| image.name.as_str()))
-        {
-            return Err("The images must match the ordered storage list.".into());
+        let held: BTreeSet<_> = held.collect();
+        let mut paths = Vec::with_capacity(sources.len());
+        // Reordering retained files only changes the boot order in config.toml.
+        let mut changed = sources.len() != held.len();
+        for source in sources {
+            let path = match &source.path {
+                Some(path) => {
+                    changed = true;
+                    path.clone()
+                }
+                None if held.contains(source.name.as_str()) => {
+                    owned_in(package, directory, &source.name)?
+                }
+                None => {
+                    return Err(
+                        "Cannot retain an image that is not in this virtual machine.".into(),
+                    );
+                }
+            };
+            paths.push(path);
         }
-        let (package, held) = held;
-        let paths = images::sources(sources, |name| {
-            if !held.contains(&name) {
-                return Err("Cannot retain an image that is not in this virtual machine.".into());
-            }
-            owned_in(package, directory, name)
-        })?;
-        let changed = listed.iter().collect::<BTreeSet<_>>() != held.iter().collect()
-            || sources.iter().any(|image| image.path.is_some());
         Ok(Self {
             directory,
             sources,
             paths,
-            validate,
             changed,
         })
     }
 
-    /// Counts the images to copy as `transfer`'s to do.
-    fn expect(&self, transfer: &Transfer) {
-        for (image, path) in self.sources.iter().zip(&self.paths) {
-            if image.path.is_some() {
-                transfer.expect_file(path);
+    fn prepare(&self, destination: &Path, transfer: &Transfer) -> Result<(), String> {
+        fs::create_dir(destination).map_err(|e| e.to_string())?;
+        for (image, source) in self.sources.iter().zip(&self.paths) {
+            let file = destination.join(&image.name);
+            if file.exists() {
+                return Err("Image filenames must be distinct on this filesystem.".into());
+            }
+            match image.path {
+                Some(_) => transfer.copy(source, &file)?,
+                None => fs::hard_link(source, file).map_err(|e| e.to_string())?,
             }
         }
-    }
-
-    /// Fills `destination` with the images, which a list without them
-    /// leaves out.
-    fn prepare(&self, destination: &Path, transfer: &Transfer) -> Result<(), String> {
-        if self.sources.is_empty() {
-            return Ok(());
-        }
-        images::prepare(
-            destination,
-            self.sources,
-            &self.paths,
-            self.validate,
-            transfer,
-        )
+        Ok(())
     }
 }
 
-/// Refuses floppy images no one drive takes.
-fn check_floppies(floppies: &Shelf) -> Result<(), String> {
-    if floppies.paths.is_empty() {
-        return Ok(());
-    }
-    floppies.paths.iter().try_for_each(|path| floppy(path))?;
-    thufur_config::bundle::floppy_drive(&floppies.paths).map(drop)
-}
-
-fn floppy(path: &Path) -> Result<(), String> {
-    thufur_config::bundle::floppy_media(path).map(drop)
-}
-
-/// A disk to keep, resize or make, by its entry in the storage list.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiskEntry {
     pub name: String,
-    /// What makes the disk, or none to keep the one the VM has.
+    /// None keeps the existing disk.
     pub disk: Option<DiskSource>,
 }
 
@@ -212,14 +192,12 @@ pub(crate) fn package_path(
     Err("A virtual machine package with this name and identity already exists.".into())
 }
 
-/// Runs a `thufur disk` operation and returns what it prints.
 fn image_command(resources: &Resources, arguments: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     let mut command = resources.vmm_command();
     run(command.arg("disk").args(arguments)).and_then(disk_output)
 }
 
-/// Runs a `thufur snapshot` operation on the stopped `package`, whose lock it
-/// takes, and returns what it prints.
+/// The snapshot command acquires the stopped package's lock.
 pub fn snapshot_command(
     resources: &Resources,
     operation: &str,
@@ -236,7 +214,6 @@ pub fn snapshot_command(
     Ok(String::from_utf8_lossy(&printed).trim_end().into())
 }
 
-/// Completes what a crash interrupted of the stopped package's snapshots.
 pub fn recover_snapshots(resources: &Resources, package: &Path) -> Result<(), String> {
     if !thufur_config::snapshot::pending(package)? {
         return Ok(());
@@ -254,12 +231,11 @@ fn disk_output(result: Output) -> Result<Vec<u8>, String> {
     command_output(result).map_err(|error| format!("Disk operation failed: {error}"))
 }
 
-/// What an operation of the VMM's command line printed, or why it failed.
 fn command_output(result: Output) -> Result<Vec<u8>, String> {
     if !result.status.success() {
         let error = String::from_utf8_lossy(&result.stderr);
         let error = error.trim();
-        // A VMM that dies before it prints, such as one its sandbox refuses, tells only how.
+        // A sandbox denial can terminate the VMM before it writes an error.
         let error = if error.is_empty() {
             result.status.to_string()
         } else {
@@ -270,21 +246,18 @@ fn command_output(result: Output) -> Result<Vec<u8>, String> {
     Ok(result.stdout)
 }
 
-/// A qcow2 disk's virtual size and allocated bytes; images with a backing
-/// file are refused.
 fn inspect_disk(resources: &Resources, disk: &Path) -> Result<DiskInfo, String> {
     let info = image_command(resources, &["info".as_ref(), disk.as_os_str()])
         .map_err(|e| e.replace("Disk operation failed", "Cannot inspect VM disk"))?;
     serde_json::from_slice(&info).map_err(|e| e.to_string())
 }
 
-/// The machine's hard disks in boot order, each an independent qcow2 image.
 pub fn standalone_disks(
     resources: &Resources,
     package: &Path,
     config: &Config,
 ) -> Result<Vec<PathBuf>, String> {
-    let disks = thufur_config::bundle::disks(package, config)?;
+    let disks = bundle::disks(package, config)?;
     for disk in &disks {
         inspect_disk(resources, disk)?;
     }
@@ -297,52 +270,81 @@ pub struct DiskInfo {
     pub allocated: u64,
 }
 pub fn disk_info(resources: &Resources, package: &Path, entry: &str) -> Result<DiskInfo, String> {
-    inspect_disk(resources, &thufur_config::bundle::disk(package, entry)?)
-}
-
-/// Counts what `images`, `floppies` and `disks` copy or import as
-/// `transfer`'s to do.
-fn expect(transfer: &Transfer, images: &Shelf, floppies: &Shelf, disks: &[DiskEntry]) {
-    images.expect(transfer);
-    floppies.expect(transfer);
-    for source in disks {
-        if let Some(DiskSource::Import { path }) = &source.disk {
-            transfer.expect_file(path);
-        }
-    }
-}
-
-/// Checks that `sources` name the configuration's disks in order.
-fn match_disks(config: &Config, sources: &[DiskEntry]) -> Result<(), String> {
-    if config
-        .storage
-        .disks()
-        .ne(sources.iter().map(|source| source.name.as_str()))
-    {
-        return Err("The disks must match the storage configuration.".into());
-    }
-    Ok(())
-}
-
-fn check_blackberry(config: &Config, disks: &[DiskEntry]) -> Result<(), String> {
-    if config.guest.kind == crate::config::Guest::BlackBerry10
-        && disks
-            .iter()
-            .any(|source| matches!(source.disk, Some(DiskSource::New { .. })))
-        && config.storage.optical_images().next().is_none()
-    {
-        return Err("A new BlackBerry disk requires a boot image. Import the installed simulator disk otherwise.".into());
-    }
-    Ok(())
+    inspect_disk(resources, &bundle::disk(package, entry)?)
 }
 
 pub struct Sources {
-    pub images: Vec<ImageSource>,
     pub floppies: Vec<ImageSource>,
     pub disks: Vec<DiskEntry>,
-    /// Automatic setup's account, whose answer medium a new machine carries
-    /// as its removable disk.
     pub setup: Option<setup::Setup>,
+}
+
+impl Sources {
+    fn prepare(
+        &self,
+        mut config: Config,
+        package: &Path,
+        held: &StorageConfig,
+        transfer: &Transfer,
+    ) -> Result<(Config, Shelf<'_>), String> {
+        config.name = config.name.trim().into();
+        config.sharing = crate::sharing::canonicalize(config.sharing)?;
+        let root = thufur_platform::plain_path(package);
+        // A disconnected installation disc must not prevent unrelated edits.
+        for entry in &mut config.storage.media {
+            if let Some(path) = Medium::of(entry).and_then(Medium::external)
+                && !held.media.contains(entry)
+            {
+                if !path.is_absolute() {
+                    return Err(format!("Choose an optical image on this host: {entry}"));
+                }
+                *entry = bundle::external_image(path)?;
+            }
+            if let Ok(path) = Path::new(entry).strip_prefix(&root)
+                && let Some(name) = held.bundled_name(IMAGES, path)
+            {
+                *entry = format!("{IMAGES}/{name}");
+            }
+        }
+        config.validate()?;
+        config.check_host()?;
+        if config
+            .storage
+            .disks()
+            .ne(self.disks.iter().map(|disk| disk.name.as_str()))
+        {
+            return Err("The disks must match the storage configuration.".into());
+        }
+        if config
+            .storage
+            .floppy_images()
+            .ne(self.floppies.iter().map(|image| image.name.as_str()))
+        {
+            return Err("The images must match the ordered storage list.".into());
+        }
+        if config.guest.kind == Guest::BlackBerry10
+            && self
+                .disks
+                .iter()
+                .any(|source| matches!(source.disk, Some(DiskSource::New { .. })))
+            && config.storage.optical_images().next().is_none()
+        {
+            return Err("A new BlackBerry disk requires a boot image. Import the installed simulator disk otherwise.".into());
+        }
+        let floppies = Shelf::new(FLOPPIES, &self.floppies, package, held.floppy_images())?;
+        if !floppies.paths.is_empty() {
+            bundle::floppy_drive(&floppies.paths)?;
+        }
+        for path in self.floppies.iter().filter_map(|image| image.path.as_ref()) {
+            transfer.expect_file(path);
+        }
+        for disk in &self.disks {
+            if let Some(DiskSource::Import { path }) = &disk.disk {
+                transfer.expect_file(path);
+            }
+        }
+        Ok((config, floppies))
+    }
 }
 
 pub fn create(
@@ -352,51 +354,35 @@ pub fn create(
     sources: Sources,
     transfer: &Transfer,
 ) -> Result<Machine, String> {
-    let Sources {
-        images,
-        floppies,
-        disks,
-        setup,
-    } = sources;
     config.id = Uuid::new_v4();
-    if let Some(setup) = &setup {
+    if let Some(setup) = &sources.setup {
         setup.validate(&config)?;
         config.storage.removable = Some(setup::ENTRY.into());
     }
-    config.name = config.name.trim().into();
-    config.sharing = crate::sharing::canonicalize(config.sharing)?;
-    let none = || (root, Vec::new());
-    let optical = config.storage.optical_images().collect();
-    let images = Shelf::new(IMAGES, optical, &images, none(), images::validate)?;
-    let listed = config.storage.floppy_images().collect();
-    let floppies = Shelf::new(FLOPPIES, listed, &floppies, none(), floppy)?;
-    check_floppies(&floppies)?;
-    match_disks(&config, &disks)?;
-    config.validate()?;
-    config.check_host()?;
-    check_blackberry(&config, &disks)?;
-    expect(transfer, &images, &floppies, &disks);
+    if config.storage.bundled_images().next().is_some() {
+        return Err("Choose an external optical image for a new machine.".into());
+    }
+    let (config, floppies) = sources.prepare(config, root, &StorageConfig::default(), transfer)?;
     let staging = root.join(format!(".import-{}", config.id));
     fs::create_dir(&staging).map_err(|e| e.to_string())?;
     let result = (|| {
-        for shelf in [&images, &floppies] {
-            shelf.prepare(&staging.join(shelf.directory), transfer)?;
+        if !sources.floppies.is_empty() {
+            floppies.prepare(&staging.join(FLOPPIES), transfer)?;
         }
-        if !disks.is_empty() {
+        if !sources.disks.is_empty() {
             fs::create_dir(staging.join(DISKS)).map_err(|e| e.to_string())?;
         }
-        for source in &disks {
+        for source in &sources.disks {
             let disk = source
                 .disk
                 .clone()
                 .ok_or("Cannot retain a disk that is not in this virtual machine.")?;
             prepare_disk(resources, disk, &staging.join(&source.name), transfer)?;
         }
-        if let Some(setup) = &setup {
-            let folder = staging.join(thufur_config::bundle::REMOVABLE);
+        if let Some(setup) = &sources.setup {
+            let folder = staging.join(bundle::REMOVABLE);
             fs::create_dir(&folder).map_err(|e| e.to_string())?;
-            // The first sign-in starts the Thufur Tools installer where the
-            // session will put the image in the drive.
+            // Only schedule the installer if the session can mount the Tools image.
             let tools = resources.tools.is_some() && config.supports_guest_tools();
             setup::write(
                 setup,
@@ -455,12 +441,7 @@ fn prepare_disk(
     }
 }
 
-/// Copies the package at `source` to the new directory `destination`: its
-/// own files and folders, cloned where the volume can, without its lock or
-/// its logs, which belong to the original.
 pub fn copy_package(source: &Path, destination: &Path, transfer: &Transfer) -> Result<(), String> {
-    /// What the package's folder `folder` holds, each folder before what is
-    /// in it and whether each entry is one.
     fn list(
         source: &Path,
         folder: &Path,
@@ -500,7 +481,7 @@ pub fn copy_package(source: &Path, destination: &Path, transfer: &Transfer) -> R
             return transfer.copy(&from, &to);
         }
         fs::create_dir(&to).map_err(|e| e.to_string())?;
-        // As the TPM's, which only the owner may read.
+        // The TPM directory must remain private to its owner.
         let permissions = fs::metadata(&from)
             .map_err(|e| e.to_string())?
             .permissions();
@@ -516,12 +497,10 @@ fn publish(root: &Path, staging: &Path, config: Config) -> Result<Machine, Strin
     write_config(staging, &config)?;
     let path = package_path(root, &config, None)?;
     sync_tree(staging)?;
-    thufur_config::bundle::rename(staging, &path).map_err(|e| e.to_string())?;
+    bundle::rename(staging, &path).map_err(|e| e.to_string())?;
     Ok(Machine { config, path })
 }
 
-/// Copies `machine` into the library at `root` as a machine of its own,
-/// named `name`.
 pub fn duplicate(
     root: &Path,
     machine: &Machine,
@@ -551,5 +530,5 @@ fn sync_tree(path: &Path) -> Result<(), String> {
             thufur_platform::sync_file(&entry.path()).map_err(|e| e.to_string())?;
         }
     }
-    thufur_config::bundle::sync_directory(path).map_err(|e| e.to_string())
+    bundle::sync_directory(path).map_err(|e| e.to_string())
 }

@@ -1,7 +1,4 @@
-//! The VM library. Its index is locked only to look up, add or remove VMs.
-//! Each VM serializes its own lifecycle and configuration operations, which
-//! may copy or convert disks for minutes, while listing, other VMs and its
-//! running session's controls stay available.
+//! Long operations lock a single VM so other machines stay responsive.
 use crate::{
     MachineView, Request, Resources, SnapshotView, display,
     links::Links,
@@ -24,26 +21,19 @@ use thufur_guest::protocol::message::FirmwareSetting;
 use thufur_vmm_protocol::Severity;
 use uuid::Uuid;
 
-/// The session of a machine that runs, or still stops.
 fn active(vm: &Vm) -> Option<Arc<Session>> {
     vm.session()
         .filter(|session| session.state().status.active())
 }
 
-/// A package of the library's, or one opened elsewhere, that could not be
-/// read, and why.
 #[derive(Clone, Serialize)]
 pub struct UnavailableMachine {
     pub path: PathBuf,
     pub error: String,
-    /// The identity of a package opened elsewhere, which keeps its place
-    /// while its disk is not connected.
+    /// The ID preserves the library entry while its volume is offline.
     pub id: Option<Uuid>,
 }
 
-/// The library as the app shows it: its machines, the packages that could
-/// not be read, and the copies and imports running, by the machine each
-/// makes or changes.
 #[derive(Serialize)]
 pub struct Library {
     pub machines: Vec<MachineView>,
@@ -51,8 +41,7 @@ pub struct Library {
     pub transfers: BTreeMap<Uuid, transfer::Progress>,
 }
 
-/// How to open a package whose identity is a machine's that is not
-/// available: as that machine, moved, or as a copy with its own identity.
+/// A moved package keeps its ID. A copy needs a new one.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
@@ -73,17 +62,11 @@ pub struct Manager {
     links: Mutex<Links>,
     _library_lock: thufur_platform::DirectoryLock,
     pub(crate) updates: crate::updates::Channels,
-    /// The manager itself, for a session that starts its machine again.
     this: Weak<Manager>,
-    /// The host's USB devices the app last said the user gave it.
     usb: Mutex<Vec<crate::api::UsbAccessory>>,
-    /// The copies and imports running now, by the machine each makes or
-    /// changes.
     transfers: Mutex<BTreeMap<Uuid, Arc<Transfer>>>,
 }
 
-/// One VM. `operation` is held for a whole lifecycle or configuration
-/// operation; the others only while reading or replacing their value.
 struct Vm {
     operation: Mutex<()>,
     machine: Mutex<Machine>,
@@ -127,7 +110,6 @@ impl Vm {
         }
     }
 
-    /// The VM's log store and error archive, opened on first use.
     fn logs(&self) -> Result<(logs::Store, logs::Archive), String> {
         let mut logs = self.logs.lock().unwrap();
         if let Some(logs) = &*logs {
@@ -152,7 +134,6 @@ impl Manager {
                 resources.vmm.display()
             ));
         }
-        // A host whose device library draws through its own backend names none.
         let backend = resources.backend.as_os_str().is_empty() || resources.backend.is_file();
         if !resources.firmware.is_dir() || !backend {
             return Err(
@@ -194,7 +175,6 @@ impl Manager {
                 transfers: Mutex::default(),
             };
             for path in entries {
-                // A package that was being made when the app stopped.
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if name.starts_with(".import-") {
                     let _ = fs::remove_dir_all(&path);
@@ -230,8 +210,6 @@ impl Manager {
         }))
     }
 
-    /// Adds the package at `path` to the library's machines, unless it
-    /// cannot be read or is a machine the library has.
     fn load_machine(&self, path: &Path) -> Result<Uuid, String> {
         if !fs::symlink_metadata(path)
             .map_err(|e| e.to_string())?
@@ -239,27 +217,19 @@ impl Manager {
         {
             return Err("VM package must be a directory, without a symlink.".into());
         }
-        // Another session or application running it keeps it as it is.
+        // Recovery requires exclusive access to the package.
         if let Ok(lock) = storage::lock(path) {
             storage::recover(path, &self.resources)?;
             drop(lock);
-            // A failure keeps the machine from starting, which tells it.
+            // Startup will report any remaining snapshot errors.
             let _ = storage::recover_snapshots(&self.resources, path);
         }
-        let config = storage::read_config(path)?;
-        thufur_config::bundle::disks(path, &config)?;
-        for name in config.storage.optical_images() {
-            storage::images::path(path, name)?;
-        }
-        thufur_config::bundle::floppy_drive_of(path, &config)?;
-        let id = config.id;
+        let machine = Machine::read(path)?;
+        let id = machine.config.id;
         if self.machines.lock().unwrap().contains_key(&id) {
             return Err("Duplicate virtual machine identity; import the package as a separate virtual machine.".into());
         }
-        self.insert(Machine {
-            config,
-            path: path.into(),
-        });
+        self.insert(machine);
         Ok(id)
     }
 
@@ -269,8 +239,6 @@ impl Manager {
             .collect()
     }
 
-    /// Loads the package linked as `id` at `path`, unless its disk is not
-    /// connected or it is no longer that machine.
     fn load_link(&self, id: Uuid, path: &Path) -> Result<(), String> {
         if !path.is_dir() {
             return Err(match path.strip_prefix("/Volumes") {
@@ -287,11 +255,7 @@ impl Manager {
         self.load_machine(path).map(|_| ())
     }
 
-    /// The machines whose packages are not available: those in the library
-    /// that cannot be read, and those opened elsewhere that are missing.
-    /// These leave the library's machines, unless an operation holds them,
-    /// and load again once their disk is back, as they may have changed on
-    /// another host meanwhile.
+    /// Reload reconnected packages because another host may have changed them.
     fn unavailable(&self) -> Vec<UnavailableMachine> {
         let mut unavailable = self.unavailable.lock().unwrap().clone();
         for (id, path) in self.linked() {
@@ -316,9 +280,7 @@ impl Manager {
         unavailable
     }
 
-    /// Reads again the library's package at `path` that could not be read,
-    /// as after the user fixed it outside the app; one gone from the library
-    /// leaves the list. A linked package is read again with each listing.
+    /// Linked packages retry automatically on each listing.
     fn reload(&self, path: &Path) {
         let mut unavailable = self.unavailable.lock().unwrap();
         let Some(at) = unavailable.iter().position(|machine| machine.path == path) else {
@@ -336,8 +298,7 @@ impl Manager {
         }
     }
 
-    /// Whether `vm`'s package is where the library has it, as one on a disk
-    /// that was disconnected is not; a running machine keeps its files open.
+    /// A running machine keeps its files open even if its path disappears.
     fn present(&self, vm: &Vm) -> bool {
         let path = vm.machine().path;
         path.parent() == Some(&self.root)
@@ -372,8 +333,7 @@ impl Manager {
             .ok_or_else(|| "VM was not found.".into())
     }
 
-    /// Runs `operation` as the VM's only lifecycle or configuration
-    /// operation, unless the VM was deleted while it waited.
+    /// A VM may be deleted while waiting for the operation lock.
     fn operate<T>(
         &self,
         id: Uuid,
@@ -385,8 +345,6 @@ impl Manager {
         operation(&vm)
     }
 
-    /// Runs `work` as the transfer of machine `id`, which the list shows
-    /// and a cancellation ends.
     fn transfer<T>(
         &self,
         id: Uuid,
@@ -411,8 +369,7 @@ impl Manager {
         self.usb.lock().unwrap().clone()
     }
 
-    /// What wakes the frontend, whose handlers only signal it: they must not
-    /// call the manager or block.
+    /// Update handlers must never block or call back into the manager.
     pub fn updates(&self) -> &crate::Channels {
         &self.updates
     }
@@ -436,7 +393,6 @@ impl Manager {
         views
     }
 
-    /// Ends the VM's finished session; fails while one is active.
     fn ensure_stopped(&self, id: Uuid, vm: &Vm) -> Result<(), String> {
         let mut slot = vm.session.lock().unwrap();
         if slot
@@ -458,7 +414,6 @@ impl Manager {
         self.vm(id).ok()?.session()?.display.snapshot(after)
     }
 
-    /// What seamless mode follows of the guest's desktop.
     pub fn desktop(&self, id: Uuid) -> Option<crate::session::Desktop> {
         Some(self.session(id).ok()?.desktop())
     }
@@ -477,7 +432,6 @@ impl Manager {
         self.session(id).map_or_else(|_| Vec::new(), |s| s.tray())
     }
 
-    /// The artwork of the guest's player, as an encoded image.
     pub fn artwork(&self, id: Uuid) -> Option<Vec<u8>> {
         self.session(id).ok()?.artwork()
     }
@@ -576,13 +530,11 @@ impl Manager {
             }
             Request::Create {
                 config,
-                images,
                 floppies,
                 disks,
                 setup,
             } => {
                 let sources = storage::Sources {
-                    images,
                     floppies,
                     disks,
                     setup,
@@ -636,7 +588,6 @@ impl Manager {
             }
             Request::Update {
                 config,
-                images,
                 floppies,
                 disks,
             } => {
@@ -651,7 +602,6 @@ impl Manager {
                     }
                     let owned = machine.path.parent() == Some(&self.root);
                     let sources = storage::Sources {
-                        images,
                         floppies,
                         disks,
                         setup: None,
@@ -677,7 +627,9 @@ impl Manager {
             })?,
             Request::Start { id } | Request::Restore { id } => {
                 let restore = matches!(request, Request::Restore { .. });
-                self.operate(id, |vm| self.launch(id, vm, restore))?;
+                if let Some(path) = self.operate(id, |vm| self.launch(id, vm, restore))? {
+                    return Ok(json!({"missing_image": path}));
+                }
             }
             Request::Pause { id } => self.session(id)?.action(Action::Pause)?,
             Request::Resume { id } => self.session(id)?.action(Action::Resume)?,
@@ -743,7 +695,7 @@ impl Manager {
             Request::DeleteSnapshot { id, snapshot } => self.operate(id, |vm| {
                 let path = vm.machine().path;
                 if active(vm).is_some() {
-                    // The next start takes it off the disks.
+                    // Defer disk cleanup until the next start.
                     return thufur_config::snapshot::retire(&path, snapshot);
                 }
                 let snapshot = snapshot.to_string();
@@ -869,11 +821,6 @@ impl Manager {
         Ok(json!({}))
     }
 
-    /// Opens the package at `path` where it is: a machine the library knows
-    /// by its place, one new to it linked in, or a copy of one it has, which
-    /// takes an identity of its own. Unless told, it leaves a package whose
-    /// identity is a machine's that is not available, which it may be moved
-    /// from or copied from, to the user.
     fn open_package(&self, path: &Path, resolution: Option<Resolution>) -> Result<Value, String> {
         let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
         if path.extension().and_then(|s| s.to_str()) != Some(storage::EXTENSION)
@@ -929,8 +876,6 @@ impl Manager {
         Ok(opened(id))
     }
 
-    /// Follows the package linked as `id` to `path`, where the app found it
-    /// after it moved or its disk came back under another name.
     fn relink(&self, id: Uuid, path: &Path) -> Result<Value, String> {
         let path = fs::canonicalize(path).map_err(|e| e.to_string())?;
         let Some(linked) = self.links.lock().unwrap().get(id).map(Path::to_owned) else {
@@ -955,9 +900,6 @@ impl Manager {
         Ok(json!({}))
     }
 
-    /// Moves `vm`'s package into the library, or into the folder
-    /// `destination`, where the library links it; to another volume, it is
-    /// copied and the original goes to the Trash.
     fn move_package(
         &self,
         id: Uuid,
@@ -1038,14 +980,11 @@ impl Manager {
             .ok_or_else(|| "This virtual machine has no running session.".into())
     }
 
-    /// Starts the stopped VM, claiming its resources against the sessions
-    /// already active.
-    fn launch(&self, id: Uuid, vm: &Vm, restore: bool) -> Result<(), String> {
+    fn launch(&self, id: Uuid, vm: &Vm, restore: bool) -> Result<Option<PathBuf>, String> {
         self.ensure_stopped(id, vm)?;
         let mut machine = vm.machine();
         storage::recover_snapshots(&self.resources, &machine.path)?;
-        // A session may have changed the file since: Thufur's display driver
-        // took the adapter's identity, or the guest ejected its answer disk.
+        // The guest may have changed display identity or ejected its setup disk.
         machine.config = storage::read_config(&machine.path)?;
         if restore {
             let saved = bundle::SAVED_STATE.trim_start_matches("State/");
@@ -1071,9 +1010,7 @@ impl Manager {
                 );
             }
         }
-        // A guest that shuts down to have a firmware setting changed starts
-        // again with it, from a thread of its own, since its session's
-        // worker ends first.
+        // The old session worker must exit before the VM can restart.
         let manager = self.this.clone();
         let relaunch: session::Relaunch = Box::new(move |setting| {
             std::thread::spawn(move || {
@@ -1092,17 +1029,16 @@ impl Manager {
             relaunch,
         );
         *vm.machine.lock().unwrap() = machine;
-        let session = Arc::new(session?);
+        let (session, missing) = session?;
+        let session = Arc::new(session);
         self.session_handles
             .lock()
             .unwrap()
             .insert(id, Some(session.handle()));
         *vm.session.lock().unwrap() = Some(session);
-        Ok(())
+        Ok(missing)
     }
 
-    /// Starts the stopped VM again with `setting` changed, as its guest
-    /// asked before it shut down.
     fn restart_with(&self, id: Uuid, setting: FirmwareSetting) {
         let result = self.operate(id, |vm| {
             self.ensure_stopped(id, vm)?;

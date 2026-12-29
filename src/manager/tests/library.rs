@@ -6,13 +6,12 @@ use std::{fs, path::PathBuf};
 use thufur_manager::{
     Manager, Request, Resolution,
     config::{Config, Guest, NetworkMode, PortMapping, Protocol},
-    storage::{self, DiskEntry, DiskSource, ImageSource},
+    storage::{self, DiskEntry, DiskSource},
     transfer::Transfer,
 };
 use thufur_platform::identity;
 use uuid::Uuid;
 
-/// A new machine's first disk, made by `disk`.
 fn first_disk(disk: DiskSource) -> Vec<DiskEntry> {
     vec![DiskEntry {
         name: "Disks/Disk.qcow2".into(),
@@ -40,7 +39,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
                 path: source.clone(),
             }),
             config: Config::preset(Guest::Windows).unwrap(),
-            images: Vec::new(),
         })
         .unwrap();
     let id = serde_json::from_value(created["id"].clone()).unwrap();
@@ -59,7 +57,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: DiskEntry::keep(&config),
             config,
-            images: Vec::new(),
         })
         .unwrap();
     assert_eq!(
@@ -78,7 +75,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
                     path: root.join("missing.raw"),
                 }),
                 config,
-                images: Vec::new(),
             })
             .is_err()
     );
@@ -92,7 +88,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: first_disk(DiskSource::New { size_mib: 2 << 10 }),
             config: machine.config,
-            images: Vec::new(),
         })
         .unwrap();
     let disk = manager.views()[0].machine.path.join("Disks/Disk.qcow2");
@@ -102,8 +97,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
         .unwrap();
     let info: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
     assert_eq!(info["size"], 2_u64 * 1024 * 1024 * 1024);
-    // A disk is made, linked rather than copied while another joins it
-    // ahead of the first, and both are removed.
     let mut config = manager.views()[0].machine.config.clone();
     let with_new = |config: &Config, entry: &str| {
         let mut disks = DiskEntry::keep(config);
@@ -117,7 +110,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: with_new(&config, "Disks/Data.qcow2"),
             config: config.clone(),
-            images: Vec::new(),
         })
         .unwrap();
     let data = manager.views()[0].machine.path.join("Disks/Data.qcow2");
@@ -128,7 +120,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: with_new(&config, "Disks/Data 2.qcow2"),
             config: config.clone(),
-            images: Vec::new(),
         })
         .unwrap();
     assert_eq!(identity(&data), Some(original));
@@ -142,7 +133,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: DiskEntry::keep(&config),
             config,
-            images: Vec::new(),
         })
         .unwrap();
     assert!(!data.exists() && !data.with_file_name("Data 2.qcow2").exists());
@@ -152,42 +142,34 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     bytes[16 * 2048..16 * 2048 + 7].copy_from_slice(b"\x01CD001\x01");
     fs::write(&media, &bytes).unwrap();
     let mut config = manager.views()[0].machine.config.clone();
-    let names = ["Installation.iso", "Extras.img", "Tools.iso"];
-    config.storage.media = [
-        "Images/Installation.iso",
-        "Disks/Disk.qcow2",
-        "Images/Extras.img",
-        "Images/Tools.iso",
-    ]
-    .map(String::from)
-    .into();
-    manager
-        .request(Request::Update {
-            floppies: Vec::new(),
-            disks: DiskEntry::keep(&config),
-            config,
-            images: names
-                .iter()
-                .map(|name| ImageSource {
-                    name: (*name).into(),
-                    path: Some(media.clone()),
-                })
-                .collect(),
-        })
-        .unwrap();
+    let image = thufur_manager::config::bundle::external_image(&media).unwrap();
+    config.storage.media.insert(0, image.clone());
+    let update = |config: Config| Request::Update {
+        floppies: Vec::new(),
+        disks: DiskEntry::keep(&config),
+        config,
+    };
+    manager.request(update(config.clone())).unwrap();
     let machine = manager.views().remove(0).machine;
-    assert_eq!(
-        machine.config.storage.optical_images().collect::<Vec<_>>(),
-        names
-    );
-    for name in names {
-        assert_eq!(
-            fs::read(machine.path.join("Images").join(name)).unwrap(),
-            bytes
-        );
+    assert_eq!(machine.config.storage.media[0], image);
+    assert!(!machine.path.join("Images").exists());
+    let images = machine.path.join("Images");
+    fs::create_dir(&images).unwrap();
+    for name in ["Extras.img", "Tools.iso"] {
+        fs::write(images.join(name), &bytes).unwrap();
+        config.storage.media.push(format!("Images/{name}"));
     }
-    // A copy goes into the library as a machine of its own; moved to a
-    // folder, it stays in the library, opened where it is.
+    storage::write_config(&machine.path, &config).unwrap();
+    fs::remove_file(&media).unwrap();
+    drop(manager);
+    let manager = Manager::open(&library, resources.clone()).unwrap();
+    let machine = manager.views().remove(0).machine;
+    *config.storage.media.last_mut().unwrap() = images.join("Tools.iso").display().to_string();
+    config.hardware.cpus = 1;
+    manager.request(update(config)).unwrap();
+    let saved = storage::read_config(&machine.path).unwrap();
+    assert_eq!(saved.storage.media.last().unwrap(), "Images/Tools.iso");
+    fs::write(&media, &bytes).unwrap();
     let copied = manager
         .request(Request::Duplicate {
             id,
@@ -207,8 +189,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     assert_eq!(moved["linked"], true);
     let linked = fs::canonicalize(&elsewhere).unwrap().join("Copied.thufur");
     assert_eq!(fs::read(linked.join("Images/Tools.iso")).unwrap(), bytes);
-    // Opened again, it is the same machine; a copy of it made beside it is
-    // another, as is plain from the original still being there.
     let open = |path: &std::path::Path, resolution| {
         manager
             .request(Request::Open {
@@ -222,9 +202,7 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     storage::copy_package(&linked, &beside, &Transfer::default()).unwrap();
     let beside: Uuid = serde_json::from_value(open(&beside, None)["id"].clone()).unwrap();
     assert_ne!(beside, copied);
-    // The library keeps them while their folder is gone, as on a disk that
-    // is not connected; a package with the identity of one is then the user's
-    // to call a move or a copy.
+    // An offline original makes moves indistinguishable from copies.
     let gone = root.join("Gone");
     fs::rename(&elsewhere, &gone).unwrap();
     let list = manager.request(Request::List).unwrap();
@@ -242,18 +220,11 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     assert!(gone.join("Copied.thufur/config.toml").is_file());
     assert_eq!(manager.views().len(), 1);
     let mut config = machine.config;
-    config.storage.media = ["Images/Tools.iso", "Disks/Disk.qcow2", "Images/Extras.img"]
+    config.storage.media = ["Images/Tools.iso", "Disks/Disk.qcow2"]
         .map(String::from)
         .into();
-    manager
-        .request(Request::Update {
-            floppies: Vec::new(),
-            disks: DiskEntry::keep(&config),
-            images: ImageSource::keep(config.storage.optical_images()),
-            config,
-        })
-        .unwrap();
-    assert!(!machine.path.join("Images/Installation.iso").exists());
+    manager.request(update(config)).unwrap();
+    assert!(!machine.path.join("Images/Extras.img").exists());
     assert_eq!(
         fs::read(machine.path.join("Images/Tools.iso")).unwrap(),
         bytes
@@ -268,11 +239,9 @@ fn commits_owned_packages_and_preserves_failed_imports() {
                     path: root.join("missing.raw"),
                 }),
                 config: Config::preset(Guest::Windows).unwrap(),
-                images: Vec::new()
             })
             .is_err()
     );
-    // An import the user stops fails as cancelled and leaves nothing.
     let sparse = root.join("sparse.raw");
     let size = 64 << 30;
     thufur_platform::create_sparse(&sparse)
@@ -290,7 +259,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
                     path: sparse.clone(),
                 }),
                 config,
-                images: Vec::new(),
             })
         });
         let done = || {
@@ -318,7 +286,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             .count(),
         0
     );
-    // A machine needs no disk, as a live system does not.
     let mut diskless = Config::preset(Guest::Windows).unwrap();
     diskless.name = "Diskless".into();
     diskless.storage.media.clear();
@@ -328,7 +295,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
             floppies: Vec::new(),
             disks: Vec::new(),
             config: diskless,
-            images: Vec::new(),
         })
         .unwrap();
     let diskless: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
@@ -343,7 +309,6 @@ fn commits_owned_packages_and_preserves_failed_imports() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A bridged network takes no port mappings, and only it names an interface.
 #[test]
 fn bridged_network_is_validated() {
     let mut config = Config::preset(Guest::Windows).unwrap();
@@ -362,9 +327,6 @@ fn bridged_network_is_validated() {
     assert!(config.validate().is_err());
 }
 
-/// A package the app left in the middle of an update or a save comes back to
-/// one state: an update that had not committed is undone, one that had is
-/// completed, and an uncommitted saved state goes.
 #[test]
 fn interrupted_packages_recover() {
     let root = std::env::temp_dir().join(format!("thufur-recover-{}", Uuid::new_v4()));
@@ -381,7 +343,7 @@ fn interrupted_packages_recover() {
         names
     };
 
-    // Stopped while staging: the old configuration and disks stay.
+    // An uncommitted update must roll back.
     let staging = root.join("Staging.thufur");
     write(staging.join("config.toml"), "old");
     write(staging.join("config.toml.new"), "new");
@@ -398,8 +360,7 @@ fn interrupted_packages_recover() {
         "old"
     );
 
-    // Stopped after committing: each swap completes wherever it stopped,
-    // with what the update kept still linked, and an unsaved state goes.
+    // A committed update must complete even if only some directories were swapped.
     let committed = root.join("Committed.thufur");
     write(committed.join("config.toml"), "new");
     write(committed.join("Disks.previous/Removed.qcow2"), "removed");
@@ -437,7 +398,6 @@ fn interrupted_packages_recover() {
     assert_eq!(names(committed.join("Floppies")), ["New.img"]);
     assert!(names(committed.join("State")).is_empty());
 
-    // A committed saved state keeps what goes with it.
     let saved = root.join("Saved.thufur");
     for name in ["run.vmstate", "hardware.json", "preview.png"] {
         write(saved.join("State").join(name), "");

@@ -11,16 +11,14 @@ pub enum Architecture {
 }
 
 impl Architecture {
-    /// Guest architectures, the host's own first.
+    /// The host architecture comes first.
     pub const RUNNABLE: &'static [Self] = if cfg!(target_arch = "x86_64") {
         &[Self::X86_64, Self::X86, Self::Aarch64]
     } else {
         &[Self::Aarch64, Self::X86_64, Self::X86]
     };
-    /// The host's own architecture, which runs without emulation.
     pub const HOST: Self = Self::RUNNABLE[0];
 
-    /// Whether the host's processor runs the architecture itself.
     pub fn native(self) -> bool {
         self == Self::HOST || (self == Self::X86 && Self::HOST == Self::X86_64)
     }
@@ -32,8 +30,6 @@ impl Architecture {
         }
     }
 
-    /// The bundle's UEFI variable store, in `Firmware`, made from the
-    /// firmware's store of the same name.
     pub fn vars_file(self) -> &'static str {
         match self {
             Self::Aarch64 => "Firmware/uefi-arm64-vars.fd",
@@ -45,7 +41,6 @@ impl Architecture {
         self.vars_file().trim_start_matches("Firmware/")
     }
 
-    /// Whether its machines may boot from BIOS; ARM64's boot from UEFI alone.
     pub fn bios(self) -> bool {
         self != Self::Aarch64
     }
@@ -68,9 +63,7 @@ impl Chipset {
         }
     }
 
-    /// How many data disks the chipset's controller holds beside the system
-    /// disk and the optical drive: PIIX IDE's two free positions, or AHCI's
-    /// four free ports.
+    /// One controller slot is reserved for the optical drive.
     pub fn disks(self) -> usize {
         match self {
             Self::I440fx => thufur_vmm_protocol::IDE_DISKS,
@@ -90,10 +83,7 @@ impl Chipset {
     }
 }
 
-/// What a machine may carry. Every board carries the catalog's devices but
-/// BlackBerry 10's, which carries only those it was made for; `recommended`
-/// names the models this guest has drivers for, each list's default first;
-/// the app offers the whole catalog with those first.
+/// Recommended models have guest drivers. The default comes first.
 #[derive(Debug, Serialize)]
 pub struct Capabilities {
     pub blackberry_devices: &'static [BlackBerryDevice],
@@ -101,11 +91,9 @@ pub struct Capabilities {
     pub chipsets: &'static [Chipset],
     pub uefi_architectures: &'static [Architecture],
     pub uefi_chipsets: &'static [Chipset],
-    /// The architectures whose machines carry Thufur Tools, for which an
-    /// agent and its image exist.
+    /// Architectures with both an agent and an installer image.
     pub guest_tools_architectures: &'static [Architecture],
     pub sound_cards: &'static [SoundModel],
-    /// The sound cards that record from the host's sound input.
     pub recording_sound_cards: Vec<SoundModel>,
     pub network_adapters: &'static [NetworkModel],
     pub disks: [DiskLimit; 3],
@@ -116,7 +104,7 @@ pub struct Capabilities {
 #[derive(Debug, Serialize)]
 pub struct Board {
     pub architecture: Architecture,
-    /// The guest's chipsets for the architecture, the default first.
+    /// The first chipset is the default.
     pub chipsets: Vec<Chipset>,
     pub uefi_chipsets: Vec<Chipset>,
     pub bios: bool,
@@ -149,12 +137,10 @@ impl Capabilities {
         board.expect("a board for each architecture")
     }
 
-    /// Every sound card, those the guest has drivers for first.
     pub fn sound_choices(&self) -> Vec<SoundModel> {
         recommended_first(self.recommended.sound_cards, self.sound_cards)
     }
 
-    /// Every network adapter, those the guest has drivers for first.
     pub fn network_choices(&self, architecture: Architecture) -> Vec<NetworkModel> {
         let recommended = self.recommended.network_adapters(architecture);
         recommended_first(recommended, self.network_adapters)
@@ -176,7 +162,6 @@ impl Recommended {
     }
 }
 
-/// Each architecture's recommended adapters: `pc` on the x86 ones.
 const fn adapters(pc: &'static [NetworkModel], arm64: &'static [NetworkModel]) -> [Adapters; 3] {
     [
         Adapters {
@@ -206,8 +191,7 @@ impl Capabilities {
                 sound_cards: &[SoundModel::Hda, SoundModel::Ac97],
                 network_adapters: adapters(&[Rtl8139], &[Vmxnet3]),
             },
-            // Every sound card and adapter here has a driver in the kernel;
-            // PCnet's is not built for ARM64.
+            // The ARM64 kernel omits the PCnet driver.
             Guest::Linux => Recommended {
                 sound_cards: &[SoundModel::Hda, SoundModel::Ac97, SoundModel::Es1371],
                 network_adapters: adapters(&[Vmxnet3, Rtl8139, Pcnet], &[Vmxnet3, Rtl8139]),
@@ -295,15 +279,12 @@ impl Config {
             .contains(&self.hardware.architecture)
     }
 
-    /// Whether the shared folder is a virtio-fs device, which Linux mounts
-    /// with no driver of Thufur's; other guests reach it through the agent.
+    /// Linux mounts virtio-fs directly. Other guests need the agent.
     pub fn has_shared_folder_device(&self) -> bool {
         self.guest.kind == Guest::Linux && self.supports_guest_tools()
     }
 
-    /// Whether VMware's backdoor port serves its guest RPC: on a PC or an
-    /// ARM64 machine that keeps the setting on. BlackBerry 10's board has no
-    /// such port.
+    /// BlackBerry 10 has no VMware backdoor port.
     pub fn has_vmport(&self) -> bool {
         self.hardware.vmport && self.guest.kind != Guest::BlackBerry10
     }
@@ -320,11 +301,7 @@ impl Config {
         self.network.model.unwrap_or(default)
     }
 
-    /// Moves the machine to `architecture`, onto the first of the guest's
-    /// chipsets for it unless its own is one, only those booting from UEFI,
-    /// and with UEFI, if `uefi`. A chipset without UEFI boots from BIOS, and
-    /// Secure Boot goes with UEFI. Then clears the devices the guest has no
-    /// drivers for there.
+    /// Preserve the chipset when the target architecture and firmware allow it.
     pub fn select(&mut self, architecture: Architecture, uefi: bool) {
         let capabilities = self.capabilities();
         let board = capabilities.board(architecture);
@@ -354,8 +331,7 @@ impl Config {
         self.drop_unrecommended();
     }
 
-    /// Clears the sound card and network adapter the guest has no drivers
-    /// for on this architecture, which then follow the defaults.
+    /// Fall back to defaults for devices without guest drivers.
     pub fn drop_unrecommended(&mut self) {
         let recommended = self.capabilities().recommended;
         if (self.audio.model).is_some_and(|card| !recommended.sound_cards.contains(&card)) {
@@ -422,12 +398,31 @@ mod tests {
         assert!(config.validate().is_err());
         config.storage.media.remove(0);
         config.validate().unwrap();
-        // A machine needs no disk, as a live system's does not.
         config.storage.media = vec!["Images/Live.iso".into()];
         config.validate().unwrap();
-        // An entry names its folder.
-        config.storage.media = vec!["Live.iso".into()];
+        config.storage.media.extend([
+            r"D:\ISO\Live.iso".into(),
+            "/media/Live.iso".into(),
+            r"\\server\share\Live.iso".into(),
+        ]);
+        config.validate().unwrap();
+        assert!(
+            config
+                .storage
+                .media()
+                .all(|medium| medium.name() == "Live.iso")
+        );
+        config.storage.media.push("/media/Live.iso".into());
         assert!(config.validate().is_err());
+        for path in [
+            "Live.iso",
+            r"\\server",
+            r"\\server\share",
+            "/media/../Live.iso",
+        ] {
+            config.storage.media = vec![path.into()];
+            assert!(config.validate().is_err());
+        }
     }
 
     #[test]
@@ -458,8 +453,6 @@ mod tests {
                     }
                 }
             }
-            // A machine moved to an offered architecture runs there, with
-            // UEFI where it was asked for and the board has it.
             for &architecture in capabilities.architectures {
                 for uefi in [false, true] {
                     let mut moved = Config::blank("Test", guest, None).unwrap();
@@ -470,7 +463,6 @@ mod tests {
                 }
             }
         }
-        // Moving drops the adapter the guest has no driver for there.
         let mut config =
             Config::blank("Test", Guest::Windows, Some(Architecture::Aarch64)).unwrap();
         config.network.model = Some(NetworkModel::Vmxnet3);

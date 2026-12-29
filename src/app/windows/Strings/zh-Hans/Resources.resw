@@ -510,6 +510,9 @@
   <data name="MicrophoneDescription" xml:space="preserve">
     <value>虚拟机录音时才会打开麦克风。</value>
   </data>
+  <data name="MissingImage" xml:space="preserve">
+    <value>“{path}”不可用。虚拟机已启动，DVD 驱动器为空。</value>
+  </data>
   <data name="ModelContextProtocol" xml:space="preserve">
     <value>模型上下文协议</value>
   </data>

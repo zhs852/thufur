@@ -1,14 +1,8 @@
-//! A machine bundle: a `NAME.thufur` directory holding `config.toml` and the
-//! hidden lock that keeps one front end running it at a time, and everything
-//! else in folders by purpose: the disks in `Disks`, the optical images in
-//! `Images`, the floppy images in `Floppies`, the UEFI variables and the
-//! TPM's state in `Firmware`, the saved run state in `State`, snapshots in
-//! `Snapshots`, the shared folders' state in `Sharing` and logs in `Logs`.
-use crate::Config;
+use crate::{Config, Optical};
 use std::{
     collections::HashSet,
     fs::{self, File},
-    io::Read,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 pub use thufur_platform::{rename, sync_directory, sync_parents};
@@ -26,15 +20,10 @@ pub const FIRMWARE: &str = "Firmware";
 pub const STATE: &str = "State";
 pub const SNAPSHOTS: &str = "Snapshots";
 
-/// The saved run state, its hardware and the picture it shows, in `State`,
-/// beside a state and picture being saved, `pending.vmstate` and
-/// `preview.pending.png`.
 pub const SAVED_STATE: &str = "State/run.vmstate";
 pub const SAVED_HARDWARE: &str = "State/hardware.json";
 pub const SAVED_PREVIEW: &str = "State/preview.png";
-/// What `State` holds beside a saved state, which goes when there is none:
-/// a state and picture being saved, and the hardware and picture of a state
-/// that was never committed or has been restored.
+/// Only a committed save owns the hardware and preview files.
 pub const UNCOMMITTED_STATE: [&str; 4] = [
     "pending.vmstate",
     "preview.pending.png",
@@ -55,9 +44,7 @@ pub fn read_config(path: &Path) -> Result<Config, String> {
     Ok(parse_config(&config_text(path)?)?.0)
 }
 
-/// The keys of the bundle's `config.toml` this version does not know, which
-/// a later version or a typo left. They do not stop the machine, and writing
-/// the configuration keeps them.
+/// Unknown keys are reported and preserved so newer bundles remain editable.
 pub fn unknown_keys(path: &Path) -> Result<Vec<String>, String> {
     Ok(parse_config(&config_text(path)?)?.1)
 }
@@ -95,9 +82,7 @@ pub fn write_config(path: &Path, config: &Config) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// `config` as the text of the bundle's `config.toml`. Where a value is
-/// unchanged the file stays as written, with its comments, its order and the
-/// keys this version does not know.
+/// Keep comments, ordering and unknown keys when updating config.toml.
 pub fn config_toml(path: &Path, config: &Config) -> Result<String, String> {
     let text = to_toml(config)?;
     let text = match config_text(path) {
@@ -110,16 +95,14 @@ pub fn config_toml(path: &Path, config: &Config) -> Result<String, String> {
     Ok(text)
 }
 
-/// Turns Secure Boot on or off in the stopped bundle's `config.toml`. The
-/// caller holds the bundle's lock.
+/// The caller must hold the stopped bundle's lock.
 pub fn set_secure_boot(path: &Path, on: bool) -> Result<(), String> {
     let mut config = read_config(path)?;
     config.boot.secure_boot = on;
     write_config(path, &config)
 }
 
-/// Gives the stopped bundle Thufur's display adapter, where its machine can
-/// have it, with Secure Boot on or off. The caller holds the bundle's lock.
+/// The caller must hold the stopped bundle's lock.
 pub fn set_thufur_display(path: &Path, secure_boot: bool) -> Result<(), String> {
     let mut config = read_config(path)?;
     if config.supports_adapter_identity() {
@@ -129,8 +112,6 @@ pub fn set_thufur_display(path: &Path, secure_boot: bool) -> Result<(), String> 
     write_config(path, &config)
 }
 
-/// The configuration `old` with the values of `new`, or `None` when `old`
-/// is no configuration to keep.
 fn merged(old: &str, new: &str) -> Option<String> {
     let unknown = parse_config(old).ok()?.1.into_iter().collect();
     let mut document: toml_edit::DocumentMut = old.parse().ok()?;
@@ -183,7 +164,6 @@ fn merge(
     }
 }
 
-/// Whether two items are equal however they are spelled.
 fn same(a: &toml_edit::Item, b: &toml_edit::Item) -> bool {
     let value = |item: &toml_edit::Item| {
         let mut document = toml_edit::DocumentMut::new();
@@ -205,7 +185,6 @@ pub fn owned_file(package: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-/// The file `name` in the bundle's `directory`, both owned by it.
 pub fn owned_in(package: &Path, directory: &str, name: &str) -> Result<PathBuf, String> {
     let folder = existing_folder(package, directory)?
         .ok_or_else(|| format!("Missing {directory} in the VM package."))?;
@@ -239,6 +218,115 @@ pub fn image(package: &Path, name: &str) -> Result<PathBuf, String> {
     owned_in(package, IMAGES, name)
 }
 
+pub fn saved_hardware(package: &Path) -> Result<impl Read, String> {
+    let name = SAVED_HARDWARE.trim_start_matches("State/");
+    let path = owned_in(package, STATE, name)?;
+    Ok(File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(128 * 1024))
+}
+
+#[derive(serde::Deserialize)]
+pub struct SavedMedia {
+    pub optical: SavedOptical,
+}
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct SavedOptical {
+    pub image: Option<PathBuf>,
+}
+
+impl SavedOptical {
+    pub fn resolve(&self, package: &Path, config: &Config) -> Result<Option<PathBuf>, String> {
+        let Some(path) = &self.image else {
+            return Ok(None);
+        };
+        let path = if path.is_absolute() {
+            path.clone()
+        } else {
+            let name = config
+                .storage
+                .bundled_name(IMAGES, path)
+                .ok_or("The saved optical image must belong to this virtual machine.")?;
+            image(package, name)?
+        };
+        validate_iso(&path)?;
+        Ok(Some(path))
+    }
+}
+
+pub fn is_iso(file: &File) -> std::io::Result<bool> {
+    use thufur_platform::FileExt;
+    let mut descriptor = [0; 6];
+    match file.read_exact_at(&mut descriptor, 16 * 2048 + 1) {
+        Ok(()) => Ok(&descriptor == b"CD001\x01"),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn inspect_iso(path: &Path) -> io::Result<()> {
+    if fs::metadata(path)?.is_file() && is_iso(&File::open(path)?)? {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Not an ISO 9660 image.",
+        ))
+    }
+}
+
+pub fn validate_iso(path: &Path) -> Result<(), String> {
+    inspect_iso(path).map_err(|e| format!("{}: {e}", thufur_platform::plain_path(path).display()))
+}
+
+pub fn external_image(path: &Path) -> Result<String, String> {
+    let entry = image_entry(path)?;
+    validate_iso(Path::new(&entry))?;
+    Ok(entry)
+}
+
+pub fn image_entry(path: &Path) -> Result<String, String> {
+    let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    thufur_platform::plain_path(&path)
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "Invalid image path.".into())
+}
+
+pub fn optical_path(package: &Path, optical: Optical) -> Result<PathBuf, String> {
+    match optical {
+        Optical::Bundled(name) => image(package, name),
+        Optical::External(path) => Ok(path.to_owned()),
+    }
+}
+
+/// Only skip an unavailable external disc if a hard disk can take its place.
+pub fn startup_image(
+    package: &Path,
+    config: &Config,
+    missing: impl FnOnce(&Path),
+) -> Result<Option<PathBuf>, String> {
+    let Some(optical) = config.storage.optical_images().next() else {
+        return Ok(None);
+    };
+    if let Optical::External(path) = optical {
+        let result = if path.is_absolute() {
+            inspect_iso(path)
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        };
+        if let Err(error) = result {
+            if !thufur_platform::unavailable(&error) || config.storage.disks().next().is_none() {
+                return Err(format!("{}: {error}", path.display()));
+            }
+            missing(path);
+            return Ok(None);
+        }
+    }
+    optical_path(package, optical).map(Some)
+}
+
 pub fn floppy(package: &Path, name: &str) -> Result<PathBuf, String> {
     owned_in(package, FLOPPIES, name)
 }
@@ -260,8 +348,6 @@ pub fn floppy_drive(images: &[PathBuf]) -> Result<FloppyDrive, String> {
         .ok_or_else(|| "One drive cannot take both 5¼-inch and 3½-inch floppy disks.".into())
 }
 
-/// The machine's floppy drive with its first image in it, if its storage
-/// lists floppy images.
 pub fn floppy_drive_of(package: &Path, config: &Config) -> Result<Option<Floppy>, String> {
     let images = config
         .storage
@@ -277,7 +363,6 @@ pub fn floppy_drive_of(package: &Path, config: &Config) -> Result<Option<Floppy>
     }))
 }
 
-/// The disk at `entry`, `Disks/NAME`, in the bundle's `Disks` directory.
 pub fn disk(package: &Path, entry: &str) -> Result<PathBuf, String> {
     let name = entry
         .strip_prefix("Disks/")
@@ -309,9 +394,7 @@ pub fn removable(package: &Path, config: &Config) -> Result<Option<PathBuf>, Str
     owned_in(package, REMOVABLE, name).map(Some)
 }
 
-/// Takes the removable disk the guest ejected out of the machine at `package`
-/// and deletes it: automatic setup's answer file, which holds the account's
-/// password, has done its work.
+/// The ejected setup image still contains the account password.
 pub fn forget_removable(package: &Path) -> Result<(), String> {
     let config = read_config(package)?;
     let Some(image) = removable(package, &config)? else {
@@ -327,8 +410,6 @@ pub fn forget_removable(package: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives a UEFI machine at `path` its variable store, copied from the
-/// template in `firmware` on first launch.
 pub fn variables(
     path: &Path,
     config: &Config,
@@ -447,7 +528,7 @@ mod tests {
         );
         assert_eq!(config.sharing.entries.len(), 1);
         assert_eq!(config.tools.clipboard, crate::Clipboard::ToGuest);
-        // One from a larger host reads as well and only cannot run here.
+        // A configuration from a larger host can still be edited here.
         config.hardware.memory = u32::MAX;
         config.validate().unwrap();
         assert!(config.check_host().is_err());

@@ -1,5 +1,3 @@
-//! Machine bundles: creating a blank one, and the machine description a
-//! bundle runs as, with the firmware and render backend it runs on.
 use crate::discard;
 use clap::Args;
 use serde_json::json;
@@ -10,8 +8,7 @@ use thufur_vmm::block::qcow2::{Layout, Qcow2};
 use thufur_vmm::{control::Launch, machine::saved::Image};
 use thufur_vmm_protocol as protocol;
 
-// The configuration plans memory with the device library's working set
-// without linking that library, which the app's manager does not need.
+// Check the memory budget without linking the device library into the manager.
 const _: () =
     assert!(thufur_config::graphics::STAGING as u64 == thufur_svga::WORKING_SET_BYTES >> 20);
 
@@ -38,8 +35,7 @@ impl ResourceArgs {
         let bin = executable
             .parent()
             .ok_or("the executable has no directory")?;
-        // A distribution and the app's runtime keep bin, lib and share side
-        // by side; a build tree keeps target/PROFILE below its root.
+        // Installed binaries live in bin. Cargo builds use target/PROFILE.
         let found = |given: &Option<PathBuf>, candidates: &[PathBuf], what: &str| {
             given
                 .clone()
@@ -68,7 +64,6 @@ impl ResourceArgs {
             ],
             "render backend; pass --backend DYLIB",
         )?;
-        // Other hosts draw through the device library's own Vulkan backend.
         #[cfg(not(target_os = "macos"))]
         let backend = PathBuf::new();
         Ok(Resources { firmware, backend })
@@ -86,12 +81,9 @@ pub struct Opened {
     pub start: Launch,
     pub guest_tools: bool,
     pub clipboard: thufur_config::clipboard::Clipboard,
-    /// Whether the guest's tools may run programs for the monitor.
     pub commands: bool,
-    /// Whether the guest's heads follow the viewport's size.
     pub auto_resize: bool,
     pub sharing: thufur_config::sharing::Config,
-    /// Whether a cold boot may use hardware virtualization.
     pub accelerated: bool,
     pub capabilities: Capabilities,
     pub clones: Option<discard::Clones>,
@@ -99,8 +91,6 @@ pub struct Opened {
     bridge: Option<Bridged>,
 }
 
-/// The bridge the command line starts for a machine, and the directory of
-/// its sockets, removed once it stops.
 struct Bridged {
     link: thufur_network::Bridge,
     sockets: bundle::RuntimeDirectory,
@@ -128,8 +118,7 @@ fn bridge_as_root(config: &Config) -> Result<Bridged, String> {
                 .into(),
         );
     }
-    // Root goes once the bridge starts, and with it the moving to another
-    // interface: an automatic bridge stays on the one it starts on.
+    // After dropping privileges the bridge cannot switch interfaces.
     let interface = match &config.network.interface {
         Some(name) => name.clone(),
         None => {
@@ -156,7 +145,6 @@ fn bridge_as_root(config: &Config) -> Result<Bridged, String> {
     Ok(bridged)
 }
 
-/// The user and group that ran sudo.
 #[cfg(target_os = "macos")]
 fn invoker() -> Option<(u32, u32)> {
     let id = |name: &str| std::env::var(name).ok()?.parse().ok();
@@ -268,12 +256,23 @@ pub fn open(
         .then(|| bundle::tpm_state(path, mode == Mode::Run && !restore))
         .transpose()?;
     let firmware = config.firmware();
-    let optical = config
-        .storage
-        .optical_images()
-        .next()
-        .map(|name| bundle::image(path, name))
-        .transpose()?;
+    let optical = if restore
+        && path
+            .join(bundle::SAVED_HARDWARE)
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
+        let media: bundle::SavedMedia = serde_json::from_reader(bundle::saved_hardware(path)?)
+            .map_err(|e| format!("Cannot read saved hardware: {e}"))?;
+        media.optical.resolve(path, &config)?
+    } else {
+        bundle::startup_image(path, &config, |image| {
+            eprintln!(
+                "thufur: {} is unavailable, leaving the optical drive empty",
+                image.display()
+            );
+        })?
+    };
     let floppy = bundle::floppy_drive_of(path, &config)?;
     let graphics = graphics_memory(&config, saved.as_ref())?;
     // Check the bundle before asking for permission.
@@ -364,14 +363,12 @@ pub struct Blank {
     /// on this host.
     #[arg(long)]
     pub architecture: Option<Architecture>,
-    /// An installer or other optical image to copy into the bundle, which
-    /// the machine then starts from.
+    /// An ISO image to boot from in place. Keep the file at this location.
     #[arg(long, value_name = "IMAGE")]
     pub optical: Option<PathBuf>,
 }
 
 impl Blank {
-    /// What an agent's `create` call asks for.
     pub fn from_arguments(arguments: &serde_json::Value) -> Result<Self, String> {
         let text = |key: &str| arguments[key].as_str();
         Ok(Self {
@@ -390,34 +387,16 @@ pub fn create(path: &Path, blank: &Blank) -> Result<(), String> {
         .and_then(|name| name.to_str())
         .ok_or("the bundle needs a name")?;
     let mut config = Config::blank(name, blank.guest, blank.architecture)?;
-    let optical = blank
-        .optical
-        .as_deref()
-        .map(|image| {
-            let name = image.file_name().and_then(|name| name.to_str());
-            let name = name.filter(|name| thufur_config::image_name(name));
-            Ok::<_, String>((
-                image,
-                name.ok_or("the optical image needs a plain file name")?,
-            ))
-        })
-        .transpose()?;
-    if let Some((_, name)) = optical {
+    if let Some(image) = &blank.optical {
         config
             .storage
             .media
-            .insert(0, thufur_config::optical_entry(name));
+            .insert(0, bundle::external_image(image)?);
+        config.validate()?;
     }
     fs::create_dir(path).map_err(|e| format!("creating {}: {e}", path.display()))?;
     let result = (|| {
-        let images = path.join(bundle::IMAGES);
-        fs::create_dir(&images).map_err(|e| e.to_string())?;
         fs::create_dir(path.join(bundle::DISKS)).map_err(|e| e.to_string())?;
-        if let Some((image, name)) = optical {
-            // A clone where the filesystem makes one, so it costs no space.
-            fs::copy(image, images.join(name))
-                .map_err(|e| format!("copying {}: {e}", image.display()))?;
-        }
         let text = toml_text(&config)?;
         fs::write(path.join("config.toml"), text).map_err(|e| e.to_string())?;
         Qcow2::create(
@@ -433,7 +412,6 @@ pub fn create(path: &Path, blank: &Blank) -> Result<(), String> {
     result
 }
 
-/// The template's `config.toml`, its choices described in comments.
 fn toml_text(config: &Config) -> Result<String, String> {
     const HEADER: &str = "\
 # A Thufur machine. Edit this file, then run the bundle with `thufur run`.
@@ -483,10 +461,11 @@ fn toml_text(config: &Config) -> Result<String, String> {
 # network.model            vmxnet3, rtl8139 or pcnet, or leave it out for the default
 # network.interface        the host interface to bridge to, or leave it out for automatic
 # network.port_mappings    [{ protocol = \"tcp\", host_port = 2222, guest_port = 22 }]
-# storage.media            the machine's storage in boot order, each a path in
-#                          the bundle: disks as Disks/NAME, made with
+# storage.media            the machine's storage in boot order, each a path:
+#                          disks as Disks/NAME, made with
 #                          `thufur disk create` (three on i440fx, five on q35
-#                          and virt), optical images as Images/NAME, and
+#                          and virt), optical images as absolute paths or
+#                          Images/NAME, and
 #                          floppy images of 360 KB to 2.88 MB as
 #                          Floppies/NAME, on x86 with a BIOS. Each drive boots
 #                          at its first image

@@ -1,5 +1,3 @@
-//! The storage page: the machine's disks and images in boot order, each
-//! with what makes it.
 use super::{Editing, Editor, Message, dialogs::Question, rows::Row};
 use crate::{
     app::shared,
@@ -63,7 +61,7 @@ impl Editor {
             _ => (tr("FactDisk"), icons::STORAGE),
         };
         let details = match &medium.source {
-            Source::Keep => kind.to_owned(),
+            Source::Keep => medium.external_image().unwrap_or(kind).to_owned(),
             &Source::New(mib) => tr_f("NewDiskValue", &[("size", &model::memory(mib))]),
             &Source::Resize(mib) => tr_f("DiskValue", &[("size", &model::memory(mib))]),
             Source::Import(path) => {
@@ -98,7 +96,6 @@ impl Editor {
         (medium.entry.clone(), card)
     }
 
-    /// Removes medium `index`, asking first about one the machine has.
     pub(super) fn remove(&mut self, index: usize) {
         let Some(Editing { draft, .. }) = self.editing() else {
             return;
@@ -112,8 +109,6 @@ impl Editor {
         }
     }
 
-    /// Asks the size of a new disk, or of disk `index`, which only grows:
-    /// one the machine has reports its size and the space it uses first.
     pub(super) fn ask_size(&mut self, index: Option<usize>, context: &ComponentContext<Self>) {
         let Some(Editing { draft, presets, .. }) = self.editing() else {
             return;
@@ -203,10 +198,6 @@ impl Editor {
         });
     }
 
-    /// Adds the chosen files as what they hold: disk images as disks, ISO
-    /// 9660 images as discs, and a raw image of a floppy disk's size as
-    /// what the user says it is, since only its size tells. A machine
-    /// without a floppy drive takes such an image as a disk.
     pub(super) fn imported(&mut self, paths: Vec<PathBuf>, mut selection: MediaSelection) {
         let Some(editing) = self.editing() else {
             return;
@@ -218,7 +209,6 @@ impl Editor {
         self.sort(paths, selection, unsure);
     }
 
-    /// Adds the files once the user has said what each of `unsure` is.
     pub(super) fn sort(
         &mut self,
         paths: Vec<PathBuf>,

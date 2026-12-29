@@ -1,6 +1,3 @@
-//! The application: the manager over the library, the windows on it, the
-//! manager's updates brought to the main thread, and the operations the
-//! windows run on machines.
 use crate::{
     agents::{AgentStatus, Start},
     console::Console,
@@ -35,7 +32,6 @@ use uuid::Uuid;
 
 pub const ID: &str = "moe.zhs.thufur";
 const TOOLS: &str = "Thufur Tools.iso";
-/// How often the library reads a copy's progress, which sends no update.
 const POLL: Duration = Duration::from_millis(250);
 
 const STYLE: &str = "
@@ -105,7 +101,6 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// Tells why the library could not open, then quits.
 fn failed(application: &adw::Application, error: &str) {
     let window = adw::ApplicationWindow::builder()
         .application(application)
@@ -127,33 +122,24 @@ pub struct App {
     pub library: Library,
     consoles: RefCell<HashMap<Uuid, Console>>,
     logs: RefCell<HashMap<Option<Uuid>, Rc<Logs>>>,
-    /// The snapshots dialog that shows, if any.
     pub snapshots: RefCell<std::rc::Weak<Snapshots>>,
-    /// The operation each machine runs, which keeps others off it.
     operations: RefCell<HashMap<Uuid, Operation>>,
-    /// Why each machine's last operation on its run failed, until another
-    /// starts.
     errors: RefCell<HashMap<Uuid, String>>,
-    /// The copies the user stopped, whose failure is not an error.
+    /// Suppress errors from transfers the user cancelled.
     cancelled: RefCell<HashSet<Uuid>>,
     polling: RefCell<Option<glib::SourceId>>,
-    /// The save transactions sent to be committed, which a later state may
-    /// still show as ready.
+    /// A refresh can report the same save as ready until the commit finishes.
     committing: RefCell<HashSet<(Uuid, u64)>>,
-    /// Set while the app saves or shuts its machines down to quit.
     pub(crate) closing: Cell<bool>,
     pub(crate) settings: RefCell<Settings>,
     pub(crate) agents: RefCell<Agents>,
     pub(crate) agent_status: RefCell<AgentStatus>,
-    /// The agents' starts announced, so that each is announced once.
     pub(crate) announced: RefCell<HashSet<Start>>,
     pub(crate) preferences: RefCell<Option<Rc<Preferences>>>,
-    /// Set while the app runs for agents without having shown a window.
+    /// An agent started the app and no window has opened yet.
     pub(crate) background: Cell<bool>,
     pub(crate) leaving: RefCell<Option<glib::SourceId>>,
-    /// The Thufur Tools image, when the app has one.
     pub(crate) tools: Option<PathBuf>,
-    /// The third-party notices, when the app has them.
     pub(crate) notices: Option<PathBuf>,
     packages: crate::packages::Packages,
     pub(crate) usb: crate::usb::Devices,
@@ -171,7 +157,6 @@ impl App {
         crate::mpris::supply();
         let resources = resources()?;
         let tools = resources.tools.clone();
-        // Installed beside the firmware, or where a build leaves them.
         let notices = [
             resources.firmware.join("Licenses.txt"),
             resources.firmware.join("../licenses/linux/Licenses.txt"),
@@ -229,7 +214,6 @@ impl App {
         }
         app.usb.start(&app);
         app.state_changed();
-        // `thufur-mcp` starts the app for an agent with no window to show.
         let weak = Rc::downgrade(&app);
         app.library.window.connect_visible_notify(move |window| {
             if let Some(app) = weak.upgrade().filter(|_| window.is_visible()) {
@@ -273,7 +257,6 @@ impl App {
             }
         });
         self.application.add_action(&show);
-        // The library is the app's main window: closing it quits.
         let app = Rc::downgrade(self);
         self.library.window.connect_close_request(move |_| {
             if let Some(app) = app.upgrade() {
@@ -281,7 +264,6 @@ impl App {
             }
             glib::Propagation::Stop
         });
-        // A session ending terminates the app, which keeps what runs.
         // SAFETY: The handler takes no data and runs on the main context.
         unsafe { g_unix_signal_add(libc::SIGTERM, Some(terminated), std::ptr::null_mut()) };
     }
@@ -312,8 +294,7 @@ impl App {
         self.poll();
     }
 
-    /// Commits a saved state as soon as it is ready: the manager has written
-    /// everything that goes with it, and this app keeps no grants to add.
+    /// No file grants need saving before the commit.
     fn commit(&self, id: Uuid, generation: u64) {
         if !self.committing.borrow_mut().insert((id, generation)) {
             return;
@@ -333,7 +314,6 @@ impl App {
         });
     }
 
-    /// Reads the library again and again while a copy runs.
     fn poll(&self) {
         let copying = self.operations.borrow().values().any(|o| o.transfers());
         let mut polling = self.polling.borrow_mut();
@@ -359,8 +339,6 @@ impl App {
         }
     }
 
-    /// Shows the windows of machine `id`'s guest in windows of their own, or
-    /// the guest whole again.
     pub fn set_seamless(&self, id: Uuid, on: bool) {
         if let Some(console) = self.consoles.borrow().get(&id) {
             console.set_seamless(on);
@@ -371,7 +349,6 @@ impl App {
         (self.manager.views().into_iter()).find(|view| view.machine.config.id == id)
     }
 
-    /// Shows machine `id`'s console, opening it if needed.
     pub fn console(self: &Rc<Self>, id: Uuid) {
         if let Some(console) = self.consoles.borrow().get(&id) {
             console.present();
@@ -387,8 +364,6 @@ impl App {
         self.consoles.borrow_mut().insert(id, console);
     }
 
-    /// Shows the app's logs with no `id`, or machine `id`'s, reading them
-    /// again if they show already.
     pub fn logs(self: &Rc<Self>, id: Option<Uuid>) {
         if let Some(logs) = self.logs.borrow().get(&id) {
             logs.load();
@@ -418,7 +393,6 @@ impl App {
         self.operations.borrow().get(&id).copied()
     }
 
-    /// What a machine is doing, as its page and console title say it.
     pub fn state_label(&self, view: &MachineView) -> String {
         let id = view.machine.config.id;
         let activity = self.operation(id).and_then(|o| o.activity());
@@ -428,7 +402,6 @@ impl App {
             .unwrap_or_else(|| crate::model::status(view.state.status).to_owned())
     }
 
-    /// Changes the settings and keeps them.
     pub fn keep_settings(&self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings.borrow_mut());
         if let Err(error) = self.settings.borrow().save() {
@@ -436,7 +409,6 @@ impl App {
         }
     }
 
-    /// Changes the preferences, keeps them, and shows them in the consoles.
     pub fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
         self.keep_settings(change);
         for console in self.consoles.borrow().values() {
@@ -444,8 +416,6 @@ impl App {
         }
     }
 
-    /// Why the machine's run or its last operation on it failed, or its
-    /// display.
     pub fn failure(&self, view: &MachineView) -> Option<String> {
         let id = view.machine.config.id;
         (self.errors.borrow().get(&id).cloned())
@@ -453,8 +423,6 @@ impl App {
             .or_else(|| view.state.display_error.clone())
     }
 
-    /// Whether the failure is the last operation's, which the user may
-    /// dismiss.
     pub fn dismissible(&self, id: Uuid) -> bool {
         self.errors.borrow().contains_key(&id)
     }
@@ -465,7 +433,6 @@ impl App {
         }
     }
 
-    /// Whether the machine takes no operation now, as it runs one or saves.
     pub fn unavailable(&self, view: &MachineView) -> bool {
         self.operations
             .borrow()
@@ -473,8 +440,7 @@ impl App {
             || view.state.status == Status::Saving
     }
 
-    /// A guest that never powers off must not hold its machine, even while
-    /// another operation runs.
+    /// A hung guest must still allow a forced stop during shutdown.
     pub fn can_force_stop(&self, view: &MachineView) -> bool {
         self.operation(view.machine.config.id) != Some(Operation::ForceStop)
             && view.state.status.active()
@@ -486,8 +452,6 @@ impl App {
             && !self.cancelled.borrow().contains(&id)
     }
 
-    /// Runs an operation that takes nothing but the machine, if the machine
-    /// takes it now; a started machine shows its console.
     pub fn perform(self: &Rc<Self>, operation: Operation, id: Uuid) {
         let (Some(view), Some(request)) = (self.view(id), operation.request(id)) else {
             return;
@@ -501,7 +465,10 @@ impl App {
             return;
         }
         let shows = view.machine.config.graphics.enabled;
-        self.run(operation, id, request, move |app, _| {
+        self.run(operation, id, request, move |app, answer| {
+            if let Some(path) = answer["missing_image"].as_str() {
+                app.library.alert(&gettext_f("“{path}” is unavailable. The virtual machine started with an empty optical drive.", &[("path", path)]));
+            }
             if shows && matches!(operation, Operation::Start | Operation::Restore) {
                 app.console(id);
             }
@@ -525,7 +492,6 @@ impl App {
         );
     }
 
-    /// Moves the machine's package into `destination`, or into the library.
     pub fn move_to(self: &Rc<Self>, id: Uuid, destination: Option<PathBuf>) {
         if self.view(id).is_none_or(|view| self.unavailable(&view)) {
             return;
@@ -538,8 +504,6 @@ impl App {
         );
     }
 
-    /// Stops the copy that makes or changes machine `id`, which then fails
-    /// as cancelled.
     pub fn cancel(self: &Rc<Self>, id: Uuid) {
         if !self.can_cancel(id) {
             return;
@@ -552,8 +516,6 @@ impl App {
         });
     }
 
-    /// Opens the package at `path` where it is; one with the identity of a
-    /// machine that is not available asks how first.
     pub fn open_package(self: &Rc<Self>, path: PathBuf, resolution: Option<Resolution>) {
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
@@ -574,8 +536,6 @@ impl App {
         });
     }
 
-    /// Removes a linked machine from the library, keeping its package, also
-    /// while the package cannot be read.
     pub fn unlink(self: &Rc<Self>, id: Uuid) {
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
@@ -586,7 +546,6 @@ impl App {
         });
     }
 
-    /// Reads again a package of the library's that could not be read.
     pub fn reload(self: &Rc<Self>, path: PathBuf) {
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
@@ -597,10 +556,6 @@ impl App {
         });
     }
 
-    /// Sends `request`, the work of `operation` on machine `id`, which
-    /// shows as the machine's activity meanwhile; then `done` with the
-    /// answer. A failure is the library's to tell for an operation on the
-    /// library, and the machine's otherwise.
     pub fn run(
         self: &Rc<Self>,
         operation: Operation,
@@ -626,8 +581,6 @@ impl App {
         });
     }
 
-    /// Tells why an operation on machine `id` failed: over its console, where
-    /// the user acted, or else on its page.
     fn tell(&self, id: Uuid, error: String) {
         match self.consoles.borrow().get(&id) {
             Some(console) => self.library.alert_over(console.window(), &error),
@@ -637,7 +590,6 @@ impl App {
         }
     }
 
-    /// The manager's answer to `request`, which some take long to give.
     pub async fn ask(&self, request: Request) -> Result<serde_json::Value, String> {
         let manager = Arc::clone(&self.manager);
         gio::spawn_blocking(move || manager.request(request))
@@ -663,7 +615,6 @@ unsafe extern "C" fn terminated(_: glib::ffi::gpointer) -> glib::ffi::gboolean {
     glib::ffi::G_SOURCE_REMOVE
 }
 
-/// Runs `action` on the app in the main thread.
 pub(crate) fn with(action: impl FnOnce(&Rc<App>)) {
     APP.with(|current| {
         if let Some(app) = current.borrow().as_ref().and_then(std::rc::Weak::upgrade) {
@@ -672,8 +623,6 @@ pub(crate) fn with(action: impl FnOnce(&Rc<App>)) {
     });
 }
 
-/// A manager update handler that runs `action` once in the main thread
-/// however many updates come before it runs.
 fn signal(action: fn(&App)) -> Box<dyn Fn() + Send + Sync> {
     let pending = Arc::new(AtomicBool::new(false));
     Box::new(move || {
@@ -681,8 +630,7 @@ fn signal(action: fn(&App)) -> Box<dyn Fn() + Send + Sync> {
             return;
         }
         let pending = Arc::clone(&pending);
-        // The app's own requests bring updates too, in the middle of what
-        // made them, so this never runs at once as `invoke` may.
+        // `invoke` can reenter the request that triggered this update.
         glib::MainContext::default().spawn(async move {
             pending.store(false, Ordering::Release);
             with(|app| action(app));
@@ -690,7 +638,6 @@ fn signal(action: fn(&App)) -> Box<dyn Fn() + Send + Sync> {
     })
 }
 
-/// The library's folder: `Machines` in the app's data folder.
 fn library() -> Result<PathBuf, String> {
     let data = glib::user_data_dir();
     if !data.is_absolute() {
@@ -699,8 +646,6 @@ fn library() -> Result<PathBuf, String> {
     Ok(data.join(ID).join("Machines"))
 }
 
-/// What the manager runs, beside the app: a distribution keeps bin and
-/// share side by side, and a build tree keeps target/PROFILE below its root.
 fn resources() -> Result<Resources, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let bin = executable
@@ -713,14 +658,12 @@ fn resources() -> Result<Resources, String> {
     .into_iter()
     .find(|folder| folder.join(Architecture::HOST.firmware()).is_file())
     .ok_or(gettext("The app’s firmware is missing."))?;
-    // Installed beside the firmware, or where a build leaves it.
     let tools = [firmware.join(TOOLS), firmware.join("../tools").join(TOOLS)]
         .into_iter()
         .find(|image| image.is_file());
     Ok(Resources {
         vmm: bin.join("thufur"),
         firmware: canonical(&firmware)?,
-        // The device library draws through its own backend here.
         backend: PathBuf::new(),
         tools: tools.as_deref().map(canonical).transpose()?,
         trash: true,

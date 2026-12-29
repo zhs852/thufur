@@ -1,7 +1,3 @@
-//! `thufur mcp`: the Model Context Protocol on standard input and output.
-//! It runs each machine it starts as `thufur run --headless --monitor
-//! unix:…` and drives it through that monitor, opening no port; calls for a
-//! machine the app runs go to the app's socket when the app allows agents.
 use crate::bundle;
 use serde_json::{Value, json};
 use std::{
@@ -16,10 +12,9 @@ use std::{
 use thufur_mcp::{Kind, Tools, text, tool};
 use thufur_platform::LocalStream;
 
-/// The time between a gesture's pointer states, so the guest sees each.
+/// Space pointer events so the guest sees each step.
 const PACE: Duration = Duration::from_millis(20);
 
-/// What this server adds to the machine tools' guidance.
 const INSTRUCTIONS: &str = "This server runs Thufur virtual machine bundles without a window: \
     create or check a bundle, then run it. When the Thufur app allows agents, list also shows the \
     machines in its library, and run starts one of them in the app, in the background unless \
@@ -29,7 +24,7 @@ struct Machine {
     child: Child,
     monitor: BufReader<LocalStream>,
     runtime: thufur_config::bundle::RuntimeDirectory,
-    /// The size of its last screenshot, which clicks are given in.
+    /// Click coordinates refer to the last screenshot.
     size: (u32, u32),
 }
 
@@ -40,7 +35,6 @@ impl Machine {
         picture(&fs::read(&file).map_err(|e| e.to_string())?)
     }
 
-    /// Sends one monitor line and waits for its answer, skipping events.
     fn request(&mut self, line: &str) -> Result<Value, String> {
         writeln!(self.monitor.get_mut(), "{line}")
             .map_err(|e| format!("the machine stopped: {e}"))?;
@@ -80,9 +74,7 @@ fn app_socket() -> Option<PathBuf> {
     thufur_mcp::socket::agents().filter(|socket| socket.exists())
 }
 
-/// The connection to the app, opened at the first call that finds the app
-/// allowing agents and then kept, since the app counts it as one agent and
-/// can end it; once ended, it is not reopened.
+/// Reconnecting would undo the user's decision to disconnect an agent.
 #[derive(Default)]
 enum App {
     #[default]
@@ -118,7 +110,7 @@ struct Server {
 }
 
 impl Server {
-    /// Calls a tool of the app's, or `None` when the app does not take it.
+    /// None lets the caller handle the request locally.
     fn app_call(&mut self, name: &str, arguments: &Value) -> Option<Result<Vec<Value>, String>> {
         if let App::Unopened = self.app {
             self.app = App::connect(&app_socket()?, &self.client_info)?;
@@ -149,15 +141,11 @@ impl Server {
         })
     }
 
-    /// The app's library, one bundle and its state a line, when the app allows
-    /// agents.
     fn app_library(&mut self) -> Option<String> {
         let content = self.app_call("list", &json!({}))?.ok()?;
         Some(content.first()?["text"].as_str()?.to_owned())
     }
 
-    /// Whether the app allows agents and has the bundle at `path` in its
-    /// library.
     fn in_app(&mut self, path: &Path) -> bool {
         self.app_library().is_some_and(|library| {
             library.lines().any(|line| {
@@ -167,7 +155,6 @@ impl Server {
         })
     }
 
-    /// Calls a tool of the app's for a machine this server does not run.
     fn forward(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
         self.app_call(name, arguments).unwrap_or_else(|| {
             Err(if let App::Ended = self.app {
@@ -179,7 +166,6 @@ impl Server {
     }
 }
 
-/// Serves MCP until standard input ends, then quits the machines it runs.
 pub fn serve() -> Result<(), String> {
     let mut server = Server::default();
     thufur_mcp::serve(
@@ -212,8 +198,7 @@ impl Tools for Server {
                     "architecture": {"type": "string", "enum": thufur_config::Architecture::RUNNABLE,
                         "description": "The guest's usual architecture on this host by default."},
                     "optical": {"type": "string", "description":
-                        "An installer image to copy into the bundle, which the machine then \
-                         starts from."}}),
+                        "An ISO image to boot from in place. Keep the file at this location."}}),
                 &["path"],
                 Kind::Action,
             ),
@@ -340,7 +325,6 @@ impl Tools for Server {
                     if matches!(name, "snapshot" | "restore_snapshot") && !self.in_app(&path) {
                         return operate_stopped(&path, name, arguments);
                     }
-                    // The app runs it, if anyone does.
                     let mut arguments = arguments.clone();
                     arguments["path"] = json!(path);
                     return self.forward(name, &arguments);
@@ -355,7 +339,6 @@ impl Tools for Server {
     }
 }
 
-/// Takes or restores a snapshot of a bundle no one runs.
 fn operate_stopped(path: &Path, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
     let string = |key: &str| arguments[key].as_str();
     if name == "snapshot" {
@@ -509,7 +492,7 @@ fn operate(
         "snapshot" => {
             let staged = thufur_config::snapshot::begin(path, string("name")?)?;
             let picture = staged.preview();
-            // A machine without a display has no picture, and part of one is of no use.
+            // Discard partial previews so the snapshot remains usable.
             if (machine.request(&format!("screenshot {}", picture.display()))).is_err() {
                 let _ = std::fs::remove_file(picture);
             }
@@ -522,7 +505,7 @@ fn operate(
     }
 }
 
-/// Waits for a head that just began showing a window to give its picture.
+/// A new window can appear before its first frame.
 fn window_picture(machine: &mut Machine, head: u64, file: &Path) -> Result<Vec<u8>, String> {
     let mut attempts = 20;
     loop {
@@ -535,8 +518,6 @@ fn window_picture(machine: &mut Machine, head: u64, file: &Path) -> Result<Vec<u
     }
 }
 
-/// A file of this process's own in the temporary directory, for a file
-/// crossing through the monitor.
 fn staging() -> Result<PathBuf, String> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -559,8 +540,6 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Runs the bundle at `path` in a child process and connects to its
-/// monitor.
 fn start(path: &Path, restore: bool) -> Result<Machine, String> {
     // Consent to bridge comes before the monitor.
     let consent =
@@ -612,7 +591,7 @@ fn start(path: &Path, restore: bool) -> Result<Machine, String> {
         child,
         runtime,
         monitor: BufReader::new(stream),
-        // The size a headless machine starts at, until a screenshot tells.
+        // Use the initial headless resolution until the first screenshot.
         size: thufur_vmm_protocol::VIEWPORT,
     })
 }

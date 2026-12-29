@@ -5,15 +5,11 @@ use crate::{
 };
 use std::path::PathBuf;
 
-/// The images Quick Setup installs from.
 pub const INSTALLERS: &[&str] = &["iso", "qcow2", "vmdk", "vhd", "vhdx", "vdi", "img", "raw"];
 
-/// Quick Setup's choices, from which it makes the machine anew when one
-/// changes.
 pub struct Quick {
     pub file: PathBuf,
-    /// The disc's name in the machine, or none for a disk image.
-    pub disc: Option<String>,
+    pub disc: Option<SelectedImage>,
     pub guest: Guest,
     pub architecture: Architecture,
     pub cpus: u32,
@@ -23,17 +19,14 @@ pub struct Quick {
 }
 
 impl Quick {
-    /// Takes what the disc installs, Other when it does not tell, and the
-    /// preset's processors, memory and disk size; Other, which has no
-    /// machine of its own, takes Windows's.
+    /// Other uses the Windows defaults because it has no preset.
     pub fn new(presets: &Presets, file: PathBuf, selection: MediaSelection) -> Self {
-        let image = selection.images.into_iter().next();
-        let (disc, system) = image.map_or((None, None), |image| (Some(image.name), image.system));
+        let disc = selection.images.into_iter().next();
+        let system = disc.as_ref().and_then(|image| image.system.as_ref());
         let guest = system
-            .as_ref()
             .and_then(|system| system.guest)
             .unwrap_or(Guest::Other);
-        let architecture = (system.as_ref())
+        let architecture = system
             .and_then(|system| system.architectures.first().copied())
             .unwrap_or(Architecture::HOST);
         let hardware = presets.config(guest).hardware;
@@ -49,7 +42,7 @@ impl Quick {
         }
     }
 
-    /// The system's architectures, the host's own first.
+    /// Prefer the host architecture to avoid emulation.
     pub fn architectures(&self) -> Vec<Architecture> {
         let offered = Capabilities::for_guest(self.guest).architectures;
         Architecture::RUNNABLE
@@ -68,9 +61,6 @@ impl Quick {
         }
     }
 
-    /// The preset's machine on the chosen system and architecture, a
-    /// 64-bit one booting from UEFI and x86 from BIOS, that installs from
-    /// the disc onto a new disk, or has the disk image as its disk.
     pub fn draft(&self, presets: &Presets) -> Draft {
         let preset = presets.get(self.guest);
         let mut config = presets.config(self.guest);
@@ -82,20 +72,12 @@ impl Quick {
         config.hardware.memory = self.memory;
         preset.fit(&mut config.hardware);
         let mut draft = Draft::new(config, true, self.disk_size);
-        let files = [self.file.clone()];
-        match &self.disc {
-            Some(disc) => {
-                let image = SelectedImage {
-                    index: 0,
-                    name: disc.clone(),
-                    system: None,
-                };
-                draft.add(&files, &[], &[image], &[]);
-            }
-            None => {
-                draft.media.retain(|medium| !medium.is_disk());
-                draft.add(&files, &[0], &[], &[]);
-            }
+        let files = std::slice::from_ref(&self.file);
+        if self.disc.is_some() {
+            draft.add(files, &[], self.disc.as_slice(), &[]);
+        } else {
+            draft.media.retain(|medium| !medium.is_disk());
+            draft.add(files, &[0], &[], &[]);
         }
         draft
     }

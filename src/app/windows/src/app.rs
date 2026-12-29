@@ -35,15 +35,12 @@ pub struct Shared {
     next: AtomicU64,
     consoles: Mutex<HashMap<Uuid, Option<usize>>>,
     pub exiting: AtomicBool,
-    /// Set while the manager saves what the editor made.
     pub saving: AtomicBool,
     pub settings: Mutex<Settings>,
     pub agents: Mutex<Agents>,
     selection: Mutex<Option<Uuid>>,
     pub presenting: AtomicBool,
-    /// The third-party notices.
     pub notices: PathBuf,
-    /// The image that installs Thufur Tools in a guest.
     pub tools: Option<PathBuf>,
     pub usb: Mutex<Vec<UsbAccessory>>,
     pub recovery: Mutex<usb::Recovery>,
@@ -54,7 +51,7 @@ struct Runs {
     operations: HashMap<Uuid, Operation>,
     errors: HashMap<Uuid, String>,
     alerts: Vec<String>,
-    /// The copies the user stopped, whose failure is not an error.
+    /// Suppress errors from transfers the user cancelled.
     cancelled: HashSet<Uuid>,
 }
 
@@ -197,7 +194,7 @@ impl Shared {
         }
     }
 
-    /// Notes the window of machine `id`, `Some(None)` while WinUI makes it.
+    /// Some(None) reserves the slot while WinUI creates the window.
     pub fn set_console(&self, id: Uuid, window: Option<Option<usize>>) {
         let mut consoles = self.consoles.lock().unwrap();
         match window {
@@ -206,7 +203,6 @@ impl Shared {
         };
     }
 
-    /// Brings the window of machine `id` to the front, or has `open` make it.
     pub fn show_console(&self, id: Uuid, open: impl FnOnce()) {
         let window = self.consoles.lock().unwrap().get(&id).copied();
         match window {
@@ -240,7 +236,6 @@ impl Shared {
         }
     }
 
-    /// Has the library show machine `id`, once it lists it.
     pub fn select(&self, id: Option<Uuid>) {
         *self.selection.lock().unwrap() = id;
         self.notify(false);
@@ -250,7 +245,6 @@ impl Shared {
         self.selection.lock().unwrap().take()
     }
 
-    /// Has the library tell `error`.
     pub fn alert(&self, error: String) {
         self.runs.lock().unwrap().alerts.push(error);
         self.notify(false);
@@ -260,8 +254,6 @@ impl Shared {
         std::mem::take(&mut self.runs.lock().unwrap().alerts)
     }
 
-    /// A turn-off overrides a running operation, so that a guest that never
-    /// powers off cannot hold its machine.
     pub fn can(&self, operation: Operation, view: &MachineView) -> bool {
         let running = self.operation(view.machine.config.id);
         operation.allowed(view.state.status)
@@ -284,7 +276,6 @@ impl Shared {
         }
     }
 
-    /// Moves the machine's package into `destination`, or into the library.
     pub fn move_to(&'static self, id: Uuid, destination: Option<PathBuf>) {
         self.run(Operation::Move, id, Request::Move { id, destination });
     }
@@ -307,7 +298,11 @@ impl Shared {
             let mut copy = None;
             match answer {
                 Ok(answer) if operation == Operation::Duplicate => copy = identity(&answer),
-                Ok(_) => {}
+                Ok(answer) => {
+                    if let Some(path) = answer["missing_image"].as_str() {
+                        runs.alerts.push(tr_f("MissingImage", &[("path", path)]));
+                    }
+                }
                 Err(_) if cancelled => {}
                 Err(error) if operation.library() => runs.alerts.push(error),
                 Err(error) => {
@@ -327,8 +322,6 @@ impl Shared {
         runs.operations.get(&id).is_some_and(|o| o.transfers()) && !runs.cancelled.contains(&id)
     }
 
-    /// Stops the copy that makes or changes machine `id`, which then fails
-    /// as cancelled.
     pub fn cancel(&'static self, id: Uuid) {
         if self.can_cancel(id) {
             self.runs.lock().unwrap().cancelled.insert(id);
@@ -337,7 +330,6 @@ impl Shared {
         }
     }
 
-    /// Brings the library's window to the front.
     pub fn present(&self) {
         self.presenting.store(true, Ordering::Release);
         self.notify(false);
@@ -377,8 +369,7 @@ impl Shared {
     }
 }
 
-/// Off the UI thread, so that a save finishes while the windows wait for it
-/// or are gone.
+/// Saving must finish even when the UI thread is waiting or its windows are gone.
 fn committer() -> mpsc::Sender<()> {
     let (wake, woken) = mpsc::channel::<()>();
     std::thread::spawn(move || {
@@ -404,8 +395,7 @@ pub fn identity(answer: &serde_json::Value) -> Option<Uuid> {
     Uuid::parse_str(answer.get("id")?.as_str()?).ok()
 }
 
-/// Disks stay out of local app data, which a packaged app's uninstall
-/// removes and another channel of the app cannot see.
+/// Uninstall removes local app data, and other release channels cannot see it.
 fn library() -> Result<PathBuf, String> {
     let profile = shell::known_folder(&FOLDERID_Profile).ok_or(tr("DataFolderUnknown"))?;
     Ok(profile.join("Thufur"))
@@ -426,7 +416,6 @@ fn resources() -> Result<Resources, String> {
     Ok(Resources {
         vmm: bin.join("thufur.exe"),
         firmware: canonical(&firmware)?,
-        // The device library draws through its own backend here.
         backend: PathBuf::new(),
         tools: tools.as_deref().map(canonical).transpose()?,
         trash: true,

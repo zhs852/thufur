@@ -1,8 +1,5 @@
 import Foundation
 
-// The fields of the manager's requests beside `operation` and `id`, as its `api::Request` reads
-// them.
-
 struct PresetRequest: Encodable, Sendable { var guest: Guest }
 
 struct InspectMediaRequest: Encodable, Sendable {
@@ -13,16 +10,15 @@ struct InspectMediaRequest: Encodable, Sendable {
 
 struct DiskInfoRequest: Encodable, Sendable { var disk: String }
 
-/// A machine to create or update; `setup` only when created.
+/// Only creation takes `setup`.
 struct SaveRequest: Encodable {
   var config: VMConfig
-  var images: [ImageSource]
   var floppies: [ImageSource]
   var disks: [DiskEntry]
   var setup: AutomaticSetup?
 }
 
-/// An image of the storage list, with the file it imports or null.
+/// A null path keeps the existing floppy image.
 struct ImageSource: Encodable {
   var name: String
   var path: String?
@@ -34,7 +30,7 @@ struct ImageSource: Encodable {
   }
 }
 
-/// A disk of the storage list, with what makes it or null to keep it.
+/// A null disk source keeps the existing file.
 struct DiskEntry: Encodable {
   enum Source: Encodable {
     case `import`(path: String)
@@ -73,14 +69,13 @@ struct OpenRequest: Encodable, Sendable {
   var resolution: PackageResolution?
 }
 
-/// For `reload` and `relink`.
 struct PathRequest: Encodable, Sendable { var path: String }
 
 struct DuplicateRequest: Encodable, Sendable { var name: String }
 
 struct MoveRequest: Encodable, Sendable { var destination: String? }
 
-/// The image to put in drive `device`, or null to empty it.
+/// A null image ejects the medium.
 struct ChangeMediaRequest: Encodable, Sendable {
   var device: String
   var image: String?
@@ -104,13 +99,11 @@ struct USBDetachRequest: Encodable, Sendable { var device: UInt64 }
 
 struct USBDevicesRequest: Encodable, Sendable { var devices: [USBAccessory] }
 
-/// For `commit_state`, and with the `error` that stopped it for `cancel_state`.
 struct SavedStateRequest: Encodable, Sendable {
   var generation: UInt64
   var error: String?
 }
 
-/// For the operations that change a machine's snapshots: which one, and the name it takes.
 struct SnapshotRequest: Encodable, Sendable {
   var snapshot: String?
   var name: String?
@@ -213,7 +206,6 @@ enum DragEvent: Encodable, Sendable {
   }
 }
 
-/// For `seamless` and `host_pointer`.
 struct SwitchRequest: Encodable, Sendable { var on: Bool }
 
 struct WindowRequest: Encodable, Sendable {
@@ -241,7 +233,6 @@ enum WindowControl: Encodable, Sendable {
 
 struct MediaRequest: Encodable, Sendable { var command: MediaCommand }
 
-/// What the guest's player is asked, in the guest protocol's spelling.
 enum MediaCommand: Encodable, Sendable {
   case play, pause, toggle, next, previous
   /// To a position in microseconds.
@@ -254,7 +245,7 @@ enum MediaCommand: Encodable, Sendable {
     case .toggle: try container.encode("Toggle")
     case .next: try container.encode("Next")
     case .previous: try container.encode("Previous")
-    // A dictionary's keys keep their case under the snake case strategy.
+    // The snake case encoder preserves dictionary keys.
     case .seek(let microseconds): try container.encode(["Seek": microseconds])
     }
   }
@@ -262,8 +253,6 @@ enum MediaCommand: Encodable, Sendable {
 
 struct LaunchRequest: Encodable, Sendable { var application: UInt32 }
 
-/// A click on an icon of the guest's notification area, and where on which
-/// head its program shows what it opens.
 struct TrayClickRequest: Encodable, Sendable {
   var icon: UInt32
   var click: TrayClick
@@ -272,7 +261,6 @@ struct TrayClickRequest: Encodable, Sendable {
   var y: UInt32
 }
 
-/// A click as the guest's taskbar sends it, in the guest protocol's spelling.
 enum TrayClick: String, Encodable, Sendable {
   case left = "Left"
   case right = "Right"
@@ -282,5 +270,4 @@ enum TrayClick: String, Encodable, Sendable {
 
 struct AgentsRequest: Encodable, Sendable { var socket: String? }
 
-/// For `read_log` and `export_log`.
 struct LogRequest: Encodable, Sendable { var session: String }

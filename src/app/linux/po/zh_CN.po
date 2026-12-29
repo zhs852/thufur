@@ -1020,3 +1020,6 @@ msgstr "此后的更改将会丢失。"
 
 msgid "The snapshot can’t be recovered."
 msgstr "快照删除后无法恢复。"
+
+msgid "“{path}” is unavailable. The virtual machine started with an empty optical drive."
+msgstr "“{path}”不可用。虚拟机已启动，光盘驱动器为空。"

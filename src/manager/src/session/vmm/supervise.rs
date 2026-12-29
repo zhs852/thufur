@@ -1,16 +1,12 @@
-//! Supervising a running VMM: the machine's events, the session's actions
-//! and, once the VMM ends, the session's state.
 use super::*;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// The keys and buttons the guest holds, so that they can be released.
 #[derive(Default)]
 struct Held {
     keys: BTreeSet<u8>,
     buttons: u8,
     position: (u16, u16),
-    /// Relative motion for the next pointer request, instead of the position.
     motion: Option<(i32, i32)>,
 }
 
@@ -66,8 +62,7 @@ impl Held {
         Ok(requests)
     }
 
-    /// The manager's buttons are left, middle and right from bit 0; the
-    /// tablet's are left, right and middle.
+    /// The tablet swaps the manager's middle and right button bits.
     fn pointer(&mut self, buttons: u8, requests: &mut Vec<Request>) {
         self.buttons = buttons;
         let (x, y) = self.position;
@@ -88,13 +83,8 @@ pub(in crate::session) struct Session {
     pub path: PathBuf,
     pub restore: bool,
     pub preview: Arc<Mutex<Option<Arc<crate::display::Preview>>>>,
-    /// The session of Thufur Tools and VMware's guest RPC, which takes power
-    /// operations before the power button when VMware Tools listens, and
-    /// the window's size where the native display driver does not run.
     pub tools: Option<Arc<thufur_desktop::Tools>>,
     pub auto_resize: bool,
-    /// The firmware setting the guest asked to start again with, and what
-    /// starts it once the guest has shut down.
     pub firmware: Arc<Mutex<Option<FirmwareSetting>>>,
     pub relaunch: crate::session::Relaunch,
 }
@@ -145,7 +135,7 @@ pub(in crate::session) fn supervise(
         },
     )
     .and_then(|mut running| running.run());
-    // A stop the user forced while a request waited ends the VMM as it is.
+    // A forced stop can interrupt a pending VMM request.
     let forced = matches!(&result, Err(error) if error == FORCED);
     if forced {
         state.update(|state| state.status = Status::Stopping);
@@ -163,7 +153,6 @@ pub(in crate::session) fn supervise(
     display.close();
     receiver.close();
     let _ = display_worker.join();
-    // The VMM has ended, and with it its standard error.
     let stderr = stderr.finish();
     if let Err(error) = &result {
         let _ = log.record(Severity::Error, error, stderr);
@@ -177,7 +166,6 @@ pub(in crate::session) fn supervise(
         state.absolute_pointer = true;
         state.ports.clear();
         state.usb.clear();
-        // What the guest's tools said held only while it ran.
         state.tools = None;
         state.tools_outdated = false;
         state.vmware_tools = None;
@@ -192,8 +180,6 @@ pub(in crate::session) fn supervise(
         };
         state.error = result.as_ref().err().cloned();
     });
-    // A guest that shut down to have a firmware setting changed starts
-    // again with it.
     let setting = *firmware.lock().unwrap();
     if result.is_ok()
         && !forced
@@ -214,7 +200,6 @@ struct Machine {
     auto_resize: bool,
 }
 
-/// What the run borrows from the session that outlives it.
 struct Context<'a> {
     child: &'a mut Child,
     log: &'a Archive,
@@ -229,13 +214,10 @@ struct Running<'a> {
     connection: Connection,
     machine: Machine,
     context: Context<'a>,
-    /// The package, whose `State` holds the saved state.
     package: PathBuf,
     held: Held,
-    /// Each head's size as the window asks for it, which VMware Tools lay
-    /// out left to right.
+    /// VMware Tools arrange heads from left to right.
     heads: BTreeMap<u32, (u32, u32)>,
-    /// The status a save returns to if it does not complete.
     before_save: Status,
     commit_deadline: Option<Instant>,
     battery_check: Instant,
@@ -249,9 +231,7 @@ impl<'a> Running<'a> {
     fn start(control: Control, machine: Machine, context: Context<'a>) -> Result<Self, String> {
         let mut connection =
             Connection::new(control, context.log.clone(), Arc::clone(context.receiver));
-        // A fresh machine's head is connected before any console shows it;
-        // a console that opens gives its own size after this. A restored
-        // machine keeps the viewport it was saved with.
+        // Only new guests need a viewport. Restored guests keep their saved one.
         if !machine.restore && machine.hardware.graphics.is_some() {
             let (width, height) = protocol::VIEWPORT;
             connection.send(Request::Viewport {
@@ -303,8 +283,6 @@ impl<'a> Running<'a> {
                 };
             }
             let next = self.checks()?;
-            // Commands and the VMM's events wake the loop; otherwise it waits
-            // for the next of its once-a-second checks.
             match self
                 .context
                 .receiver
@@ -333,8 +311,7 @@ impl<'a> Running<'a> {
         matches!(self.state().get().status, Status::Running | Status::Paused)
     }
 
-    /// The guest's tools, Thufur's or else VMware's, shut it down as the user
-    /// asked, where the power button might only put it to sleep.
+    /// Prefer guest tools because the power button may put the guest to sleep.
     fn guest_shutdown(&self) -> bool {
         self.machine
             .tools
@@ -348,7 +325,6 @@ impl<'a> Running<'a> {
             protocol::Event::Running => {
                 let state_path = self.context.state_path;
                 if self.machine.restore && state_path.is_file() {
-                    // The VMM read the state before it ran.
                     let _ = fs::remove_file(state_path);
                     let _ = fs::remove_file(state_path.with_file_name("hardware.json"));
                     let _ = fs::remove_file(state_path.with_file_name("preview.png"));
@@ -363,8 +339,7 @@ impl<'a> Running<'a> {
                 }
             }
             protocol::Event::Reset => {
-                // A guest that restarts rather than powering off no longer
-                // waits for its firmware setting.
+                // A guest restart cancels the pending firmware change.
                 *self.context.firmware.lock().unwrap() = None;
                 self.held = Held::default();
                 self.ves.disconnect();
@@ -375,8 +350,7 @@ impl<'a> Running<'a> {
             }
             protocol::Event::NativeDisplay(active) => {
                 state.update(|state| state.native_display_active = active);
-                // Thufur's display driver takes the window's size, so VMware
-                // Tools registering later get none.
+                // Late VMware Tools registration must not override native resizing.
                 if active && let Some(tools) = &self.machine.tools {
                     tools.guest_topology(&[]);
                 }
@@ -407,8 +381,7 @@ impl<'a> Running<'a> {
                 state.update(|state| state.error = Some(text));
             }
             protocol::Event::Report(report) => {
-                // Failed GPU work leaves the guest's picture wrong; anything
-                // else, such as a rejected draw, is logged.
+                // Show a warning only when GPU failure invalidates the frame.
                 if report.breaks_display() && state.get().display_error.is_none() {
                     let message = report.message.clone();
                     state.update(|state| state.display_error = Some(message));
@@ -425,8 +398,6 @@ impl<'a> Running<'a> {
         if let Err(error) = thufur_config::bundle::forget_removable(&self.package) {
             self.log_error(&error);
         }
-        // As Install Thufur Tools does; the installed agent ejects the image
-        // again.
         if let Some(image) = self.machine.removable.tools_after_setup.take() {
             let operation = peripherals::Operation::Media {
                 device: peripherals::OPTICAL.into(),
@@ -439,8 +410,6 @@ impl<'a> Running<'a> {
         }
     }
 
-    /// The once-a-second checks and a save the app takes too long to commit;
-    /// when the next is due.
     fn checks(&mut self) -> Result<Instant, String> {
         let state = self.context.state;
         if self
@@ -490,7 +459,6 @@ impl<'a> Running<'a> {
         .unwrap_or_else(Instant::now))
     }
 
-    /// Carries out a session's action; whether the VMM has ended.
     fn action(&mut self, action: Action) -> Result<bool, String> {
         const UNAVAILABLE: &str =
             "This action is unavailable in the virtual machine's current state.";
@@ -534,9 +502,7 @@ impl<'a> Running<'a> {
                 self.connection.request(Request::Resume)?;
                 release(&mut self.connection, &mut self.held)?;
             }
-            // Reset is the machine's own, as its reset button: tools that
-            // still answer for a guest that sleeps or is shutting down would
-            // take a restart and never carry it out.
+            // Guest tools can acknowledge a restart without carrying it out.
             Action::Restart => {
                 release(&mut self.connection, &mut self.held)?;
                 self.connection.request(Request::Reset)?;
@@ -544,17 +510,13 @@ impl<'a> Running<'a> {
             Action::SaveState => self.save_state()?,
             Action::CommitState(generation) => return self.commit_state(generation),
             Action::CancelState(generation, error) => self.cancel_state(generation, error)?,
-            // The guest's tools shut it down as its user would, or else one
-            // press of the power button does, as on hardware. Either way the
-            // guest may ask its user first, and the machine runs, taking
-            // input, until it powers off. A paused one runs again so that it
-            // can hear the request.
+            // Keep input live for guest shutdown prompts.
             Action::Stop => {
                 if state.get().status == Status::Paused {
                     self.connection.request(Request::Resume)?;
                     release(&mut self.connection, &mut self.held)?;
                 }
-                // A sleeping guest's tools cannot hear; the button wakes it.
+                // A sleeping guest cannot answer a shutdown request from its tools.
                 if state.get().asleep || !self.guest_shutdown() {
                     self.connection.send(Request::PowerButton)?;
                 }
@@ -579,7 +541,6 @@ impl<'a> Running<'a> {
                         height: info.height,
                         refresh_mhz: info.refresh,
                     })?;
-                    // Thufur's display driver takes the size itself.
                     self.heads.insert(info.head, (info.width, info.height));
                     if self.machine.auto_resize
                         && !state.get().native_display_active
@@ -597,8 +558,6 @@ impl<'a> Running<'a> {
                 };
                 let _ = reply.send(result);
             }
-            // The VMM keeps these for every machine of the session, from the
-            // first on.
             Action::HostPointer(on) => {
                 self.connection.send(Request::HostPointer(on))?;
             }
@@ -628,13 +587,12 @@ impl<'a> Running<'a> {
         Ok(true)
     }
 
-    /// Takes the snapshot `name` while the machine holds still. One that
-    /// fails partway goes when the machine next starts.
+    /// Startup removes incomplete snapshots.
     fn snapshot(&mut self, name: &str) -> Result<Uuid, String> {
         let staged = thufur_config::snapshot::begin(&self.package, name)?;
         if let Some(frame) = self.context.display.primary() {
             let picture = staged.preview();
-            // The snapshot is whole without its picture, but not with part of one.
+            // Discard partial previews so the snapshot remains usable.
             if (crate::display::Preview::copy(&frame).write_png(&picture)).is_err() {
                 let _ = std::fs::remove_file(picture);
             }
@@ -689,8 +647,7 @@ impl<'a> Running<'a> {
         Ok(())
     }
 
-    /// Whether save transaction `generation` is the one waiting for its
-    /// commit; a late commit must not end a later one.
+    /// A late commit must never complete a newer save.
     fn save_waits(&self, generation: u64) -> bool {
         let snapshot = self.state().get();
         snapshot.save_ready && snapshot.save_generation == generation
@@ -753,8 +710,6 @@ impl<'a> Running<'a> {
         Ok(())
     }
 
-    /// The session ended: the guest powers off as the user asked, unless the
-    /// user forces a stop.
     fn disconnected(&mut self) -> Result<(), String> {
         let _ = release(&mut self.connection, &mut self.held);
         let state = self.context.state;
@@ -785,8 +740,7 @@ impl<'a> Running<'a> {
     }
 }
 
-/// Thufur's display driver runs, so an automatic identity becomes Thufur's
-/// from the next start.
+/// Use the native identity on the next boot once the Thufur driver has run.
 fn follow_driver(package: &Path) -> Result<(), String> {
     let mut config = crate::storage::read_config(package)?;
     if config.graphics.identity != crate::graphics::Identity::Automatic {
@@ -796,7 +750,6 @@ fn follow_driver(package: &Path) -> Result<(), String> {
     crate::storage::write_config(package, &config)
 }
 
-/// Follows BlackBerry 10's VES service through its forwarded port.
 fn probe_ves(ves: &mut ves::Connection, state: &SessionState) {
     let snapshot = state.get();
     let port = snapshot
@@ -823,8 +776,6 @@ fn release(connection: &mut Connection, held: &mut Held) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the machine a USB device of the host's, or takes one off, and
-/// lists it as the VMM answered.
 fn usb(connection: &mut Connection, usb: Usb, state: &SessionState) -> Result<(), String> {
     match usb {
         Usb::Attach {
@@ -838,7 +789,7 @@ fn usb(connection: &mut Connection, usb: Usb, state: &SessionState) -> Result<()
             })?;
             state.update(|state| state.usb.push(UsbDevice { id: device, name }));
         }
-        // A device the VMM said left is off already.
+        // The VMM may already have reported the device gone.
         Usb::Detach(device) if !state.get().usb.iter().any(|usb| usb.id == device) => {}
         Usb::Detach(device) => {
             connection.request(Request::UsbDetach(device))?;
@@ -848,7 +799,6 @@ fn usb(connection: &mut Connection, usb: Usb, state: &SessionState) -> Result<()
     Ok(())
 }
 
-/// Changes the disc or the floppy disk, or does nothing for a query.
 fn change(
     connection: &mut Connection,
     operation: peripherals::Operation,
@@ -859,7 +809,10 @@ fn change(
     };
     match device.as_str() {
         peripherals::OPTICAL => {
-            let image = image.as_deref().map(peripherals::insertable).transpose()?;
+            let image = image
+                .as_deref()
+                .map(|image| removable.insertable(image))
+                .transpose()?;
             connection.request(Request::Optical(image.clone()))?;
             if let Some(image) = &image
                 && !removable.images.contains(image)
@@ -886,9 +839,6 @@ fn change(
     Ok(())
 }
 
-/// Pauses the machine, takes the preview of a machine with a display
-/// adapter and saves the machine to `pending.vmstate` beside `path`, leaving
-/// it paused.
 fn save(
     connection: &mut Connection,
     display: &Display,
@@ -916,7 +866,6 @@ fn save(
     let hardware_path = path.with_file_name("hardware.json");
     let picture_path = path.with_file_name("preview.pending.png");
     let result = (|| {
-        // The saved state and what goes with it live in `State`.
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         if let Some(picture) = &picture {
             picture.write_png(&picture_path)?;
@@ -934,7 +883,6 @@ fn save(
     result
 }
 
-/// Drops a saved state that was not committed and continues as before.
 fn cancel(connection: &mut Connection, path: &Path, original: Status) -> Result<(), String> {
     for name in thufur_config::bundle::UNCOMMITTED_STATE {
         let _ = fs::remove_file(path.with_file_name(name));

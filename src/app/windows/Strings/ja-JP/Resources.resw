@@ -510,6 +510,9 @@
   <data name="MicrophoneDescription" xml:space="preserve">
     <value>マイクは仮想マシンが録音しているときにのみオンになります。</value>
   </data>
+  <data name="MissingImage" xml:space="preserve">
+    <value>「{path}」を使用できないため、仮想マシンはDVD ドライブが空の状態で起動しました。</value>
+  </data>
   <data name="ModelContextProtocol" xml:space="preserve">
     <value>モデルコンテキストプロトコル</value>
   </data>

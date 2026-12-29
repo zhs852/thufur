@@ -135,8 +135,7 @@ impl Library {
                         .into(),
                     Item::New | Item::Settings => entry.into(),
                 };
-                // WinUI drops the mark and the focus of an item that moves, so
-                // each place keeps its item and only what it shows changes.
+                // Moving rows loses WinUI focus and selection.
                 KeyedView::new(place.to_string(), entry)
             })
             .collect()
@@ -236,7 +235,6 @@ impl Library {
         filled_page(narrow, header, reader)
     }
 
-    /// The ways to add a machine.
     fn new_page(&self, context: &ViewContext<Self>) -> View {
         let links = (
             cards::link(
@@ -292,7 +290,6 @@ impl Library {
         page(self.narrow(), header, children)
     }
 
-    /// A copy's progress, which a button stops.
     fn copy_view(&self, view: &MachineView, context: &ViewContext<Self>) -> Option<View> {
         let id = view.machine.config.id;
         let activity = (shared().operation(id))
@@ -330,8 +327,7 @@ pub(super) fn tag(item: &Item) -> String {
     }
 }
 
-/// An item's content, which reaches under its icon so that the pointer takes
-/// the item anywhere.
+/// The icon must also act as a drag handle.
 fn grip(id: Uuid, content: Vec<View>, context: &ViewContext<Library>) -> Border {
     const ICON: f64 = 44.0;
     Border::new()
@@ -347,8 +343,7 @@ fn grip(id: Uuid, content: Vec<View>, context: &ViewContext<Library>) -> Border 
         )
 }
 
-/// Fixed tones that read on both themes, since windows-reactor 0.101 exposes
-/// no system status brushes.
+/// windows-reactor 0.101 lacks system status brushes.
 fn status_dot(view: &MachineView) -> Option<Ellipse> {
     let color = match view.state.status {
         Status::Paused | Status::Saved => Color::rgb(0xc1, 0x9c, 0x00),
@@ -430,7 +425,7 @@ fn groups(view: &MachineView) -> Vec<KeyedView> {
             Medium::Optical(_) => tr("FactDvdDrive"),
             Medium::Floppy(_) => tr("FactFloppyDrive"),
         };
-        (title, Some(medium.name().to_owned()))
+        (title, Some(medium.label()))
     });
     groups.extend(group(
         "storage",

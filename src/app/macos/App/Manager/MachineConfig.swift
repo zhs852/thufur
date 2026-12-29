@@ -50,7 +50,7 @@ enum Architecture: String, Codable, Sendable {
     case .arm64: "Arm64"
     }
   }
-  /// The Mac's own architecture, whatever the app runs as: Apple silicon's even under Rosetta.
+  /// Rosetta can hide the host's native architecture.
   static let host: Architecture = {
     var arm64: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -92,15 +92,13 @@ enum NetworkAdapter: String, Codable, Sendable {
   }
 }
 
-/// What a machine may carry: every model of the catalog, and the ones the guest has drivers for,
-/// each list's default first.
+/// Recommended models have guest drivers. The default comes first.
 struct GuestCapabilities: Decodable, Sendable {
   var blackberryDevices: [BlackBerryDevice]
   var architectures: [Architecture]
   var chipsets: [Chipset]
   var guestToolsArchitectures: [Architecture]
   var soundCards: [SoundCard]
-  /// The sound cards that record from the Mac's sound input.
   var recordingSoundCards: [SoundCard]
   var networkAdapters: [NetworkAdapter]
   var disks: [DiskLimit]
@@ -114,7 +112,7 @@ struct GuestCapabilities: Decodable, Sendable {
 
   struct Board: Decodable, Sendable {
     var architecture: Architecture
-    /// The guest's chipsets for the architecture, the default first.
+    /// The first chipset is the default.
     var chipsets: [Chipset]
     var uefiChipsets: [Chipset]
     var bios: Bool
@@ -163,8 +161,12 @@ struct VMConfig: Codable, Sendable {
   var storage: StorageConfig
   var sharing: SharingConfig
   var tools: ToolsConfig
-  /// Whether Thufur Tools, or VMware Tools through the backdoor port, can
-  /// serve the guest: every system but BlackBerry 10.
+
+  var filePaths: Set<String> {
+    Set(sharing.entries.map(\.path)).union(
+      storage.media.compactMap { StorageDevice(entry: $0).externalImage })
+  }
+
   var supportsIntegration: Bool { guest.kind != .blackberry10 }
   var supportsAdapterIdentity: Bool {
     hardware.architecture == .arm64
@@ -183,7 +185,6 @@ struct SharingConfig: Codable, Equatable, Sendable {
   var enabled: Bool
   var entries: [SharedEntry]
 
-  /// Shares `paths` read-only, after the items already shared, each once.
   mutating func add(_ paths: [String]) {
     for path in paths where !entries.contains(where: { $0.path == path }) {
       entries.append(SharedEntry(path: path, writable: false))
@@ -193,7 +194,6 @@ struct SharingConfig: Codable, Equatable, Sendable {
 
 struct ToolsConfig: Codable, Sendable {
   var clipboard: ClipboardMode
-  /// Whether agents and the command line may run programs in the guest.
   var commands: Bool
 }
 
@@ -232,8 +232,7 @@ struct HardwareConfig: Codable, Sendable {
   var cpus: Int
   var memory: Int
   var tpm: Bool
-  /// Whether the guest finds a serial port; `config.toml` alone chooses, and the app only keeps
-  /// it.
+  /// Only config.toml sets the serial port. Preserve it on save.
   var serial: Bool
 }
 
@@ -251,13 +250,12 @@ struct BootConfig: Codable, Sendable {
 struct AudioConfig: Codable, Sendable {
   var enabled: Bool
   var input: Bool
-  /// The sound card, when not the guest's default.
   var model: SoundCard?
 }
 
 struct GraphicsConfig: Codable, Sendable {
   var enabled: Bool
-  /// The graphics memory in MiB; automatic when absent.
+  /// Graphics memory in MiB. Omit for automatic sizing.
   var memory: Int?
   var autoResize: Bool
   var identity: AdapterIdentity
@@ -276,10 +274,8 @@ enum AdapterIdentity: String, Codable, CaseIterable, Sendable {
 struct NetworkConfig: Codable, Sendable {
   var enabled: Bool
   var mode: NetworkMode
-  /// The adapter, when not the guest's default on its architecture.
   var model: NetworkAdapter?
-  /// The interface a bridged network uses; when absent, the first with a
-  /// link in the Mac's service order, followed as that changes.
+  /// An unset bridge follows the first active interface in service order.
   var interface: String?
   var portMappings: [PortMapping]
 }
@@ -296,8 +292,7 @@ enum NetworkMode: String, Codable, Sendable, CaseIterable, Identifiable {
 }
 
 struct StorageConfig: Codable, Sendable {
-  /// The disks as `Disks/NAME`, the optical images as `Images/NAME` and the floppy images as
-  /// `Floppies/NAME`, in boot order.
+  /// Media in boot order. Only optical images may use absolute paths.
   var media: [String]
 }
 
@@ -307,7 +302,6 @@ struct Preset: Decodable, Sendable {
   var memoryMin: Int
   var memoryMax: Int
   var cpuMax: Int
-  /// The sizes of a disk the app makes or grows, and a new machine's, in MiB.
   var diskMinMib: Int
   var diskMaxMib: Int
   var diskDefaultMib: Int?
@@ -320,7 +314,6 @@ struct Preset: Decodable, Sendable {
   var graphicsMax: GraphicsMax
   var graphicsStep: Int
 
-  /// `hardware` within what the guest takes and this Mac has.
   func fit(_ hardware: inout HardwareConfig) {
     hardware.cpus = min(max(hardware.cpus, 1), cpuMax)
     hardware.memory = min(max(hardware.memory, memoryMin), memoryMax)

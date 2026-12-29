@@ -1020,3 +1020,6 @@ msgstr "それ以降の変更は失われます。"
 
 msgid "The snapshot can’t be recovered."
 msgstr "削除したスナップショットは復元できません。"
+
+msgid "“{path}” is unavailable. The virtual machine started with an empty optical drive."
+msgstr "「{path}」を使用できないため、仮想マシンは光学式ドライブが空の状態で起動しました。"

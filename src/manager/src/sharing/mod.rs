@@ -1,20 +1,7 @@
-//! File sharing: the items a machine shares, which Thufur Tools serve as the
-//! guest's shared folder.
 use std::{fs, path::Path};
 pub use thufur_config::sharing::{Config, Entry};
-use thufur_platform::plain_path;
+use thufur_platform::{plain_path, unavailable};
 
-/// Whether an item is missing or out of reach, which a configuration may
-/// name until it returns.
-fn unavailable(error: &std::io::Error) -> bool {
-    use std::io::ErrorKind;
-    matches!(
-        error.kind(),
-        ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
-    )
-}
-
-/// The configuration with each item's path resolved, once validated.
 pub(crate) fn canonicalize(mut config: Config) -> Result<Config, String> {
     if config.enabled {
         for entry in &mut config.entries {
@@ -42,8 +29,6 @@ pub(crate) fn validate_files(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// The items Thufur Tools share from `config`, named as they are on the
-/// host.
 pub(crate) fn folder_items(config: &Config) -> Vec<thufur_guest::folders::Item> {
     if !config.enabled {
         return Vec::new();

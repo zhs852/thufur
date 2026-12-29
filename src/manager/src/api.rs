@@ -15,12 +15,10 @@ pub struct Resources {
     pub vmm: PathBuf,
     pub firmware: PathBuf,
     pub backend: PathBuf,
-    /// The Thufur Tools image, which a machine's optical drive takes once
-    /// automatic setup's disk ejects.
+    /// Mount after Windows Setup ejects its answer disk.
     #[serde(default)]
     pub tools: Option<PathBuf>,
-    /// Whether removed storage and deleted machines go to the Trash, as in
-    /// the app; without, they are deleted.
+    /// If false, removal permanently deletes packages and storage.
     #[serde(default = "keeps_trash")]
     pub trash: bool,
     /// By default `Logs/Global` beside the library.
@@ -45,15 +43,13 @@ pub struct MachineView {
     #[serde(flatten)]
     pub machine: Machine,
     pub state: State,
-    /// Whether the package is outside the library, opened where it is.
+    /// Linked packages live outside the built-in library.
     pub linked: bool,
-    /// Why it runs on the translator, more slowly than it could.
     pub obstacle: Option<Obstacle>,
 }
 
 impl MachineView {
-    /// Whether the guest's Thufur Tools are older than the app's, or, on
-    /// Windows for ARM64, run without the display driver an update installs.
+    /// Updating Tools can restore a missing display driver on ARM64 Windows.
     pub fn tools_need_update(&self) -> bool {
         let (config, state) = (&self.machine.config, &self.state);
         state.tools_outdated
@@ -63,7 +59,6 @@ impl MachineView {
                 && !state.native_display_active)
     }
 
-    /// Whether a snapshot can be taken now, which needs a disk.
     pub fn can_take_snapshot(&self) -> bool {
         matches!(
             self.state.status,
@@ -72,12 +67,11 @@ impl MachineView {
     }
 }
 
-/// A snapshot as the app lists it.
 #[derive(Deserialize, Serialize)]
 pub struct SnapshotView {
     #[serde(flatten)]
     pub snapshot: thufur_config::snapshot::Snapshot,
-    /// The picture of its screen, which only one of a running machine has.
+    /// Only live snapshots can have a preview.
     pub preview: Option<PathBuf>,
 }
 
@@ -85,86 +79,70 @@ pub struct SnapshotView {
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     List,
-    /// What seamless mode follows of a running machine's desktop, which
-    /// changes apart from the list.
+    /// Seamless desktop updates arrive independently of library changes.
     Desktop {
         id: Uuid,
     },
     Preset {
         guest: Guest,
     },
-    /// `config` moved to `architecture`, with UEFI if `uefi`, as
-    /// [`Config::select`] moves it.
     Select {
         config: Config,
         architecture: Architecture,
         #[serde(default)]
         uefi: bool,
     },
-    /// `config` without the devices its guest has no drivers for.
     DropUnrecommended {
         config: Config,
     },
-    /// Sorts files chosen to import beside the machine's optical `images`
-    /// and `floppies`.
     InspectMedia {
         paths: Vec<PathBuf>,
         images: Vec<String>,
         floppies: Vec<String>,
     },
-    /// The size of the disk `disk`, by its entry in the storage list.
     DiskInfo {
         id: Uuid,
         disk: String,
     },
     Create {
         config: Config,
-        images: Vec<ImageSource>,
         floppies: Vec<ImageSource>,
         disks: Vec<DiskEntry>,
-        /// Automatic setup's account, for a Windows machine.
         #[serde(default)]
         setup: Option<Setup>,
     },
-    /// Opens a package where it is, `resolution` saying how when its
-    /// identity is a machine's that is not available.
+    /// When the original is offline, ask whether the package moved or was copied.
     Open {
         path: PathBuf,
         #[serde(default)]
         resolution: Option<crate::manager::Resolution>,
     },
-    /// Reads again a package of the library's that could not be read.
     Reload {
         path: PathBuf,
     },
-    /// Follows a linked package to where the app found it.
     Relink {
         id: Uuid,
         path: PathBuf,
     },
-    /// Copies a machine into the library as one of its own.
     Duplicate {
         id: Uuid,
         name: String,
     },
-    /// Moves a machine's package into the library, or, linked, into a folder.
     Move {
         id: Uuid,
         #[serde(default)]
         destination: Option<PathBuf>,
     },
-    /// Stops the copy or import that makes or changes machine `id`, which
-    /// then fails as cancelled and leaves what it had as it was.
+    /// Cancellation leaves the original package intact.
     Cancel {
         id: Uuid,
     },
-    /// Removes a linked machine from the library, keeping its package.
+    /// Unlinking leaves the package on disk.
     Unlink {
         id: Uuid,
     },
     Update {
         config: Config,
-        images: Vec<ImageSource>,
         floppies: Vec<ImageSource>,
         disks: Vec<DiskEntry>,
     },
@@ -189,9 +167,7 @@ pub enum Request {
         id: Uuid,
         config: crate::sharing::Config,
     },
-    /// Gives a running machine a USB device of the host's: the host's handle
-    /// for it, as `UsbAccessory::accessory`, its ID `device`, which names it
-    /// from then on, and the name the app shows.
+    /// Subsequent USB requests refer to the host handle by device ID.
     UsbAttach {
         id: Uuid,
         device: u64,
@@ -202,8 +178,7 @@ pub enum Request {
         id: Uuid,
         device: u64,
     },
-    /// The host's USB devices the user gave the app, which its agents list
-    /// and give to machines.
+    /// Agents can only attach devices the user granted to the app.
     UsbDevices {
         devices: Vec<UsbAccessory>,
     },
@@ -244,12 +219,10 @@ pub enum Request {
     Snapshots {
         id: Uuid,
     },
-    /// Takes a snapshot of a machine, stopped or running, which then goes on.
     CreateSnapshot {
         id: Uuid,
         name: String,
     },
-    /// Returns a stopped machine to `snapshot`.
     RestoreSnapshot {
         id: Uuid,
         snapshot: Uuid,
@@ -259,13 +232,12 @@ pub enum Request {
         snapshot: Uuid,
         name: String,
     },
-    /// Deletes a snapshot; a running machine's disks give up its space once
-    /// it stopped.
+    /// A running machine reclaims disk space after it stops.
     DeleteSnapshot {
         id: Uuid,
         snapshot: Uuid,
     },
-    /// A key going down or up, by its USB HID keyboard usage.
+    /// Keys use USB HID usage codes.
     Key {
         id: Uuid,
         usage: u8,
@@ -279,12 +251,10 @@ pub enum Request {
         dx: i32,
         dy: i32,
         buttons: u8,
-        /// Moves by `dx` and `dy` instead, as a mouse does, while the guest
-        /// holds the pointer.
+        /// Relative motion while the guest captures the pointer.
         #[serde(default)]
         relative: bool,
     },
-    /// The wheel's turn, as the VMM's request has it.
     Wheel {
         id: Uuid,
         vertical: i16,
@@ -305,8 +275,7 @@ pub enum Request {
         id: Uuid,
         focused: bool,
     },
-    /// Files dragged across the machine's view, at a position in a guest
-    /// head's pixels.
+    /// Drop coordinates use guest display pixels.
     Drag {
         id: Uuid,
         event: Drag,
@@ -315,8 +284,7 @@ pub enum Request {
         id: Uuid,
         on: bool,
     },
-    /// Whether the console shows the guest's pointer as the host's own, so
-    /// that its pictures leave the guest's out.
+    /// Suppress the guest cursor in frames when the console draws it locally.
     HostPointer {
         id: Uuid,
         on: bool,
@@ -342,8 +310,6 @@ pub enum Request {
     Tray {
         id: Uuid,
     },
-    /// Clicks an icon of the guest's notification area, whose program shows
-    /// what it opens at that place on head `head`.
     TrayClick {
         id: Uuid,
         icon: u32,
@@ -352,8 +318,6 @@ pub enum Request {
         x: u32,
         y: u32,
     },
-    /// Closes the menu the last secondary click on an icon of the guest's
-    /// notification area opened, if it is still open.
     TrayDismiss {
         id: Uuid,
     },
@@ -364,7 +328,6 @@ pub enum Request {
     Agents {
         socket: Option<PathBuf>,
     },
-    /// Whether agents are allowed and which clients are connected.
     AgentStatus,
     DisconnectAgent {
         id: Uuid,
@@ -376,8 +339,7 @@ pub enum Request {
         id: Option<Uuid>,
         session: Uuid,
     },
-    /// The log as the user shares it, without private paths and request
-    /// arguments.
+    /// Exclude private paths and request arguments from shared logs.
     ExportLog {
         id: Option<Uuid>,
         session: Uuid,
@@ -397,13 +359,12 @@ pub struct UsbAccessory {
     pub product: u16,
     /// `low`, `full`, `high` or `super`.
     pub speed: String,
-    /// The XPC representation on macOS, the usbfs node on Linux or, on
-    /// Windows, the path of the device's own WinUSB interface or else its
-    /// instance ID. Texts are UTF-8.
+    /// XPC data on macOS, a usbfs node on Linux, or a WinUSB path or instance ID on
+    /// Windows. Paths and IDs use UTF-8.
     pub accessory: Vec<u8>,
 }
 
-/// What the app asks of a guest window, in its head's pixels.
+/// Coordinates use guest display pixels.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowControl {
@@ -421,7 +382,6 @@ pub enum WindowControl {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "drag", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Drag {
-    /// Files from the host entered the view.
     Enter {
         paths: Vec<PathBuf>,
         head: u32,
@@ -447,8 +407,7 @@ pub enum Drag {
 mod tests {
     use super::Request;
 
-    /// `flatten` beside `deny_unknown_fields` refuses every field it would
-    /// flatten, so requests the app sends are checked as text.
+    /// Serde rejects flattened fields under `deny_unknown_fields`.
     #[test]
     fn the_apps_nested_requests_parse() {
         let id = "00000000-0000-0000-0000-000000000000";
@@ -467,31 +426,27 @@ mod tests {
     }
 }
 
-/// The icon of what one of the guest's windows belongs to, for the launcher.
 #[derive(Clone, Serialize)]
 pub struct GuestWindowIcon {
     pub window: u64,
-    /// As a PNG, in Base64.
+    /// Base64-encoded PNG.
     pub icon: String,
 }
 
-/// An icon of the guest's notification area, for the launcher.
 #[derive(Clone, Serialize)]
 pub struct GuestTrayIcon {
     pub id: u32,
     pub tip: String,
-    /// Whether Windows shows it on the taskbar rather than among the hidden
-    /// icons.
+    /// Visible on the taskbar when true.
     pub promoted: bool,
-    /// Its image as a PNG, in Base64, once the guest sent it.
+    /// Base64-encoded PNG once available.
     pub image: Option<String>,
 }
 
-/// An application the guest can open, for the launcher.
 #[derive(Clone, Serialize)]
 pub struct GuestApplication {
     pub id: u32,
     pub name: String,
-    /// Its icon as a PNG, in Base64, once the guest sent it.
+    /// Base64-encoded PNG once available.
     pub icon: Option<String>,
 }

@@ -8711,6 +8711,35 @@
           }
         }
       }
+    },
+    "missingImage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is unavailable. The virtual machine started with an empty optical drive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を使用できないため、仮想マシンは光学式ドライブが空の状態で起動しました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”不可用。虚拟机已启动，光盘驱动器为空。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」無法使用。虛擬機器已啟動，光碟機為空。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

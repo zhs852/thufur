@@ -86,7 +86,7 @@ struct VMOverview: View {
               ForEach(machine.config.storage.media, id: \.self) { entry in
                 let device = StorageDevice(entry: entry)
                 LabeledContent {
-                  value(device.name)
+                  value(device.name).help(device.externalImage ?? device.name)
                 } label: {
                   Label(device.title, systemImage: device.symbol)
                 }
@@ -119,10 +119,7 @@ struct VMOverview: View {
       }.accessibilityIdentifier("machine-overview")
     }
   }
-  /// What the guest says of itself while it runs: Thufur Tools first, as
-  /// they serve the machine whenever they run, then VMware Tools. The tools
-  /// row reads as each set names itself, untranslated, as the system and
-  /// host name do.
+  /// Prefer Thufur Tools when both agents report guest information.
   @ViewBuilder private var guest: some View {
     let thufur = machine.state.tools
     let vmware = machine.state.vmwareTools

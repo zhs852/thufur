@@ -18,11 +18,9 @@ final class AppModel: ObservableObject {
   let displayChanges = PassthroughSubject<String, Never>()
   @Published private(set) var operations: [String: Operation] = [:]
   @Published private(set) var transfers: [String: TransferProgress] = [:]
-  /// The machines whose copy or import the user stopped, which then fails without an error.
   private var cancelledTransfers: Set<String> = []
   @Published var controlErrors: [String: String] = [:]
-  /// The library's sheet; the chooser stacks Quick Setup or the editor on itself, and clearing
-  /// this closes both.
+  /// Clearing the chooser also dismisses its Quick Setup or editor sheet.
   @Published var sheet: LibrarySheet?
   @Published var sharingDraft: FileSharingDraft?
   @Published private(set) var agents = AgentStatus() {
@@ -39,8 +37,6 @@ final class AppModel: ObservableObject {
   @Published private(set) var busy = false
   @Published private(set) var closing = false
   @Published var error: String?
-  /// A package opened whose identity is a machine's that is not available,
-  /// for the user to call a move or a copy.
   @Published var packageConflict: URL?
   private var volumeObservers: [NSObjectProtocol] = []
   private lazy var packageWatcher = PackageWatcher { [weak self] in self?.reload($0) }
@@ -88,7 +84,7 @@ final class AppModel: ObservableObject {
   func inspectImage(_ url: URL) async throws -> ChosenImage {
     let file = SelectedFile(url: url)
     let disc = try await selectMedia([file], images: [], floppies: []).images.first
-    return ChosenImage(file: file, disc: disc?.name, system: disc?.system)
+    return ChosenImage(file: file, disc: disc)
   }
   func moveMachines(from offsets: IndexSet, to destination: Int) {
     var items = libraryItems
@@ -129,7 +125,6 @@ final class AppModel: ObservableObject {
   func logText(id: String? = nil, session: String) async throws -> LogText {
     try await send(.readLog, id: id, LogRequest(session: session), as: LogText.self)
   }
-  /// The log as the user shares it, without private paths and request arguments.
   func exportLog(id: String? = nil, session: String) async throws -> String {
     try await send(.exportLog, id: id, LogRequest(session: session), as: String.self)
   }
@@ -137,8 +132,10 @@ final class AppModel: ObservableObject {
     let _: Empty = try await send(.clearLogs, id: id, as: Empty.self)
   }
   private(set) var manager: ManagerClient?
-  private let fileAccess = FileAccess()
-  private var opticalFiles: [String: [String: SelectedFile]] = [:]
+  private let fileAccess: FileAccess
+  init(fileAccess: FileAccess = FileAccess()) { self.fileAccess = fileAccess }
+
+  private var mediaFiles: [String: [String: SelectedFile]] = [:]
   private var stateTask: Task<Void, Never>?
   private var statePending = false
   let desktops = GuestDesktops()
@@ -164,9 +161,7 @@ final class AppModel: ObservableObject {
   }
   private func setFrame(_ frame: DisplayFrame?, id: String) {
     let previous = frames[id]
-    // SwiftUI needs presence, geometry and heads turning off; Metal reads
-    // every new frame directly without invalidating the library and every
-    // console's view tree.
+    // Metal reads frames directly. Publishing every frame would redraw all SwiftUI windows.
     if previous?.width != frame?.width || previous?.height != frame?.height
       || previous?.heads.map(\.off) != frame?.heads.map(\.off)
     {
@@ -254,11 +249,9 @@ final class AppModel: ObservableObject {
     seamless[id]?.bringForward(window)
   }
 
-  /// Whether a connected Thufur Tools agent lacks file sharing, which an alert then says; false
-  /// with no agent connected.
   func toolsLackFileSharing(_ machine: Machine) -> Bool {
     guard let tools = machine.state.tools, !tools.folders else { return false }
-    // A menu that asked finishes closing first.
+    // Let the invoking menu close before presenting the alert.
     DispatchQueue.main.async {
       let alert = NSAlert()
       alert.messageText = L10n.featureUnsupported.text
@@ -288,9 +281,6 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// `config` moved to `architecture`, with UEFI if `uefi`, as the manager's rules move it: onto
-  /// a chipset of the guest's for it, booting from UEFI where only UEFI boots, and without the
-  /// devices the guest has no drivers for there.
   func select(_ architecture: Architecture, in config: VMConfig, uefi: Bool = false) throws
     -> VMConfig
   {
@@ -302,8 +292,7 @@ final class AppModel: ObservableObject {
     try configured(config, .dropUnrecommended, ConfigRequest(config: config))
   }
 
-  /// `config` as the manager's rule `operation` leaves it. The rules leave port mappings as they
-  /// are, so each keeps the identity its row has.
+  /// Manager rules preserve port mappings, so keep their SwiftUI row identities.
   private func configured<Fields: Encodable>(
     _ config: VMConfig, _ operation: Operation, _ fields: Fields
   ) throws -> VMConfig {
@@ -321,14 +310,12 @@ final class AppModel: ObservableObject {
     closing || savingToQuit || operations[id] != nil || machine(id: id) == nil
       || machine(id: id)?.state.status == .saving
   }
-  /// A guest that never powers off must not hold the app, even while it quits.
+  /// A hung guest must still allow a forced stop while the app quits.
   func canForceStop(id: String) -> Bool {
     !savingToQuit && operations[id] != .forceStop && machine(id: id)?.state.status.active == true
       && machine(id: id)?.state.status != .saving
   }
-  /// What covers the machine's display while it is busy. Shutting down covers nothing: Shut Down,
-  /// at quit too, only presses the power button, and the guest shows what it does until it powers
-  /// off, as a forced stop ends the display at once.
+  /// Keep the display live for shutdown prompts.
   func activity(id: String) -> String? {
     switch machine(id: id)?.state.status {
     case .starting: return L10n.startingProgress.text
@@ -348,8 +335,6 @@ final class AppModel: ObservableObject {
   func open(libraryPath: String? = nil) {
     guard manager == nil, !busy else { return }
     busy = true
-    // The packages opened elsewhere need their access before the library
-    // reads them.
     let packages = fileAccess.resolvePackages()
     Task { [self] in
       defer { busy = false }
@@ -395,9 +380,7 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Follows what seamless mode shows of each running guest's desktop, apart
-  /// from the library, which it would otherwise refresh whole each time a
-  /// guest window moved.
+  /// Moving a guest window must not refresh the whole library.
   private func receiveDesktops() {
     guard !closing else { return }
     desktopPending = true
@@ -423,8 +406,7 @@ final class AppModel: ObservableObject {
   private func refresh() async throws {
     let library = try await send(.list, as: Library.self)
     let previous = Dictionary(uniqueKeysWithValues: machines.map { ($0.id, $0.state) })
-    // A hold that ended takes up the guest pointer's last place, which the
-    // console needs before it lets go.
+    // The console needs the final guest pointer position before releasing capture.
     for machine in library.machines
     where previous[machine.id]?.pointerHeld != nil && machine.state.pointerHeld == nil {
       await refreshDesktop(id: machine.id)
@@ -438,10 +420,10 @@ final class AppModel: ObservableObject {
       let old = previous[machine.id]
       if old?.pid != machine.state.pid {
         peripherals[machine.id] = nil
-        opticalFiles[machine.id] = nil
+        mediaFiles[machine.id] = nil
       }
       if machine.state.status == .stopped {
-        fileAccess.prune(id: machine.id, paths: Set(machine.config.sharing.entries.map(\.path)))
+        fileAccess.prune(id: machine.id, paths: machine.config.filePaths)
       }
       if machine.state.status.active, old?.pid != machine.state.pid {
         setFrame(nil, id: machine.id)
@@ -475,9 +457,6 @@ final class AppModel: ObservableObject {
     agents = try await send(.agentStatus, as: AgentStatus.self)
   }
 
-  /// Serves the running machines to agents through the App Group container,
-  /// where the `thufur-mcp` helper and `thufur mcp` find the socket, unless
-  /// `access` is never, and keeps the choice where the helper reads it.
   func setAgentAccess(_ access: AgentAccess) {
     guard !updatingAgents else { return }
     guard
@@ -501,10 +480,7 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Announces a run an agent started: opens its window when the agent asked, or otherwise
-  /// notifies the user, since a run in the background shows nowhere they are looking. Only
-  /// starts are announced, once each; an agent that uses a running machine shows in its row,
-  /// subtitle and console.
+  /// Background starts need a notification because no console opens.
   private func announceAgents() {
     for start in agents.started where !announcedStarts.contains(start) {
       guard let machine = machine(id: start.machine) else { continue }
@@ -564,8 +540,7 @@ final class AppModel: ObservableObject {
   ) {
     Task {
       guard operation == .forceStop ? canForceStop(id: id) : !unavailable(id: id) else { return }
-      // The console takes back a guest asked to shut down while its agent
-      // can still give it the console's size.
+      // Leave seamless mode while the agent can still resize the guest to the console.
       if operation == .stop || operation == .restart { setSeamless(false, id: id) }
       operations[id] = operation
       controlErrors[id] = nil
@@ -576,18 +551,21 @@ final class AppModel: ObservableObject {
       do {
         if operation == .changeMedia {
           peripherals[id] = try await send(operation, id: id, fields, as: PeripheralState.self)
-          if let file { opticalFiles[id, default: [:]][file.path] = file }
+          if let file { mediaFiles[id, default: [:]][file.path] = file }
           if let machine = machine(id: id) {
-            let paths = Set(machine.config.sharing.entries.map(\.path))
+            let paths = machine.config.filePaths
               .union(peripherals[id]?.disks.compactMap(\.image) ?? [])
             fileAccess.prune(id: id, paths: paths)
           }
+        } else if operation == .start {
+          let started = try await send(operation, id: id, fields, as: Started.self)
+          if let path = started.missingImage { controlErrors[id] = L10n.missingImage(path).text }
         } else {
           let _: Empty = try await send(operation, id: id, fields, as: Empty.self)
         }
         if operation == .delete {
           fileAccess.forget(id: id)
-          opticalFiles[id] = nil
+          mediaFiles[id] = nil
           previews.forget(id: id)
           peripherals[id] = nil
         }
@@ -614,7 +592,7 @@ final class AppModel: ObservableObject {
       let grants = try fileAccess.prepare(files, paths: Set(config.entries.map(\.path)))
       let _: Empty = try await send(
         .sharing, id: id, SharingRequest(config: config), as: Empty.self)
-      fileAccess.retain(grants, id: id)
+      fileAccess.retain(grants, id: id, sharing: config)
       try await refresh()
       controlErrors[id] = nil
     } catch {
@@ -649,11 +627,14 @@ final class AppModel: ObservableObject {
       }
       var submitted = false
       do {
-        // Saved execution state needs access to its mounted temporary disc on restore.
-        // This stores only the grant; startup media still comes from the VM configuration.
-        let mounted = Set(peripherals[machine.id]?.disks.compactMap(\.image) ?? [])
-        let files = Array(opticalFiles[machine.id, default: [:]].values)
-        fileAccess.retain(try fileAccess.prepare(files, paths: mounted), id: machine.id)
+        let disks = peripherals[machine.id]?.disks ?? []
+        let files = Array(mediaFiles[machine.id, default: [:]].values)
+        for disk in disks where disk.removable {
+          guard let path = disk.image else { continue }
+          let grants = try fileAccess.prepare(
+            files, paths: [path], readOnly: disk.device == "optical")
+          fileAccess.retain(grants, id: machine.id, sharing: machine.config.sharing)
+        }
         let _: Empty = try await send(
           .commitState, id: machine.id,
           SavedStateRequest(generation: machine.state.saveGeneration), as: Empty.self)
@@ -714,41 +695,39 @@ final class AppModel: ObservableObject {
     try await send(.diskInfo, id: id, DiskInfoRequest(disk: disk), as: DiskInfo.self)
   }
 
-  /// Saves `draft`, or creates it, with Automatic Setup's account if it takes one, and selects
-  /// the new machine, whose identity it returns.
   @discardableResult
   func save(_ draft: MachineDraft, sharingFiles: [SelectedFile] = []) async throws -> String? {
     busy = true
     defer { busy = false }
     let config = draft.saved
     let storage = draft.storage
-    let paths = Set(config.sharing.entries.map(\.path))
-    let grants = try fileAccess.prepare(sharingFiles, paths: paths)
+    let paths = config.filePaths
+    let grants =
+      try fileAccess.prepare(
+        storage.importFiles, paths: Set(storage.opticalImages.map(\.device.entry)), readOnly: true)
+      + fileAccess.prepare(sharingFiles, paths: paths)
     let fields = SaveRequest(
-      config: config, images: storage.imageRequests, floppies: storage.floppyRequests,
+      config: config, floppies: storage.floppyRequests,
       disks: storage.diskRequests, setup: draft.usesAutomaticSetup ? draft.setup : nil)
     var created: String?
     if draft.creating {
       let identity = try await transferring(id: config.id) {
         try await send(.create, fields, as: Identity.self)
       }
-      fileAccess.retain(grants, id: identity.id)
+      fileAccess.retain(grants, id: identity.id, sharing: config.sharing)
       selectedID = identity.id
       created = identity.id
     } else {
       let _: Empty = try await transferring(id: config.id) {
         try await send(.update, fields, as: Empty.self)
       }
-      fileAccess.retain(grants, id: config.id)
+      fileAccess.retain(grants, id: config.id, sharing: config.sharing)
       fileAccess.prune(id: config.id, paths: paths)
     }
     try await refresh()
     return created
   }
 
-  /// Opens the package at `url` where it is. `resolution` says whether one
-  /// whose identity is a machine's that is not available was moved from it
-  /// or copied.
   func openPackage(_ url: URL, resolution: PackageResolution? = nil) {
     let file = SelectedFile(url: url)
     Task {
@@ -774,16 +753,12 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Follows the packages opened elsewhere to where their bookmarks found
-  /// them; the library shows those it cannot reach as unavailable.
   private func relink(_ packages: [String: String]) async {
     for (id, path) in packages {
       let _: Empty? = try? await send(.relink, id: id, PathRequest(path: path), as: Empty.self)
     }
   }
 
-  /// A disk connected, disconnected or renamed may hold packages opened
-  /// from it.
   private func observeVolumes() {
     guard volumeObservers.isEmpty else { return }
     let center = NSWorkspace.shared.notificationCenter
@@ -812,6 +787,7 @@ final class AppModel: ObservableObject {
   private func volumesChanged() {
     guard manager != nil, !closing else { return }
     Task {
+      fileAccess.resolveFiles()
       await relink(fileAccess.resolvePackages())
       do { try await refresh() } catch { self.error = error.localizedDescription }
     }
@@ -824,13 +800,12 @@ final class AppModel: ObservableObject {
       let copy = try await transferring(id: id) {
         try await send(.duplicate, id: id, DuplicateRequest(name: name), as: Identity.self)
       }
+      fileAccess.duplicate(id, to: copy.id)
       try await refresh()
       selectedID = copy.id
     }
   }
 
-  /// Moves the machine's package into the library, or, after asking where,
-  /// into a folder, from which the library opens it.
   func move(id: String, toLibrary: Bool) {
     var destination: SelectedFile?
     if !toLibrary {
@@ -861,14 +836,12 @@ final class AppModel: ObservableObject {
     Task {
       do {
         let _: Empty = try await send(.unlink, id: id, as: Empty.self)
-        fileAccess.unlink(id: id)
+        fileAccess.forget(id: id)
         try await refresh()
       } catch { self.error = error.localizedDescription }
     }
   }
 
-  /// Runs a library operation on a stopped machine, which shows as its
-  /// activity meanwhile.
   private func run(_ operation: Operation, id: String, _ body: @escaping () async throws -> Void) {
     guard !unavailable(id: id) else { return }
     operations[id] = operation
@@ -879,8 +852,7 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Runs `body`, the copy or import that makes or changes machine `id`. Stopped by the user,
-  /// it throws `CancellationError` whatever it failed with.
+  /// Treat any failure after the user stops a transfer as cancellation.
   private func transferring<T>(id: String, _ body: () async throws -> T) async throws -> T {
     defer { cancelledTransfers.remove(id) }
     do { return try await body() } catch {
@@ -888,7 +860,6 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Whether machine `id` is being copied or imported and has not been told to stop.
   func canCancelTransfer(id: String) -> Bool {
     transfers[id] != nil && !cancelledTransfers.contains(id)
   }
@@ -900,7 +871,6 @@ final class AppModel: ObservableObject {
     Task { let _: Empty? = try? await send(.cancel, id: id, as: Empty.self) }
   }
 
-  /// What the library shows over a machine whose package is being copied or moved.
   func transferActivity(id: String) -> String? {
     switch operations[id] {
     case .duplicate: L10n.copyingProgress.text
@@ -920,10 +890,7 @@ final class AppModel: ObservableObject {
     if panel.runModal() == .OK, let url = panel.url { openPackage(url) }
   }
 
-  /// Has the console's pictures leave the guest's pointer out, or show it
-  /// again. The manager keeps it for the machine's run, so it goes in any
-  /// state of the run, where the console would otherwise believe a choice
-  /// that never arrived.
+  /// The pointer mode lasts for the run, so send it even when input is paused.
   func hostPointer(_ on: Bool, id: String) {
     guard !closing, machine(id: id)?.state.status.active == true else { return }
     queue(.hostPointer, id: id, SwitchRequest(on: on))
@@ -949,7 +916,6 @@ final class AppModel: ObservableObject {
     queue(.release, id: id)
   }
 
-  /// Puts an input request in machine `id`'s queue, which takes it without waiting.
   private func queue(_ operation: Operation, id: String, _ fields: some Encodable = NoFields()) {
     do {
       try manager?.input(
@@ -970,16 +936,14 @@ final class AppModel: ObservableObject {
 
   func shutdown(completion: @escaping @MainActor () -> Void) {
     guard !closing else { return }
-    // A guest's windows stop following it once the app stops reading state,
-    // so its consoles show what it asks while it shuts down.
+    // Seamless windows stop updating when observation ends.
     for id in Array(seamless.keys) { setSeamless(false, id: id) }
     closing = true
     stateTask?.cancel()
     statePending = false
     previews.stop()
     Task {
-      // The display stays live while the guests shut down, so that a guest
-      // that takes its time or asks for something shows it.
+      // Keep frames live for guest shutdown prompts.
       let _: Empty? = try? await send(.shutdown, as: Empty.self)
       frameTask?.cancel()
       framesPending = false

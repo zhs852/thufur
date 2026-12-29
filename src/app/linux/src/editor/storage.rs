@@ -1,5 +1,3 @@
-//! The storage page: the machine's disks and images in boot order, each
-//! with what makes it, and the questions adding, sizing and removing ask.
 use super::{Editor, STORAGE, size_label, spin};
 use crate::i18n::{gettext, gettext_f};
 use adw::prelude::*;
@@ -50,7 +48,7 @@ impl Editor {
         };
         let size = |mib: u32| size_label(u64::from(mib) << 20);
         let details = match &medium.source {
-            Source::Keep => kind.to_owned(),
+            Source::Keep => medium.external_image().unwrap_or(kind).to_owned(),
             &Source::New(mib) => gettext_f("New Disk ({size})", &[("size", &size(mib))]),
             &Source::Resize(mib) => gettext_f("Disk ({size})", &[("size", &size(mib))]),
             Source::Import(path) => {
@@ -106,7 +104,6 @@ impl Editor {
         row
     }
 
-    /// Adds action `name` to `group`, which runs `run` on the editor.
     fn action(
         self: &Rc<Self>,
         group: &gio::SimpleActionGroup,
@@ -130,8 +127,6 @@ impl Editor {
         self.changed();
     }
 
-    /// Removes a disk or image, asking first about one the machine has,
-    /// whose file goes with it.
     fn remove(self: &Rc<Self>, index: usize) {
         let draft = self.draft.borrow();
         let Some(medium) = draft.media.get(index) else {
@@ -159,8 +154,6 @@ impl Editor {
         });
     }
 
-    /// Asks the size of a new disk, or of disk `index`, which only grows:
-    /// one the machine has reports its size and the space it uses.
     fn size(self: &Rc<Self>, index: Option<usize>) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -234,10 +227,6 @@ impl Editor {
         });
     }
 
-    /// Imports the files the user chooses as what they hold: disk images as
-    /// disks, ISO 9660 images as discs, and a raw image of a floppy disk's
-    /// size as what the user says it is, since only its size tells. A
-    /// machine without a floppy drive takes such an image as a disk.
     fn import(self: &Rc<Self>) {
         let Some(app) = self.app.upgrade() else {
             return;

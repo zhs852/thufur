@@ -18,7 +18,6 @@ use thufur_manager::{
 };
 use uuid::Uuid;
 
-/// A manager over a fresh library.
 fn open_manager() -> (PathBuf, std::sync::Arc<Manager>) {
     let library = test_directory();
     let manager = Manager::open(&library, resources()).unwrap();
@@ -49,7 +48,6 @@ fn create(manager: &Manager, config: Config) -> Uuid {
                 disk: Some(DiskSource::New { size_mib: 1 << 10 }),
             }],
             config,
-            images: Vec::new(),
         })
         .unwrap();
     serde_json::from_value(result["id"].clone()).unwrap()
@@ -110,7 +108,6 @@ fn save_and_restore(manager: &Manager, id: Uuid, display: bool) {
     wait(manager, id, Status::Stopped);
 }
 
-/// Returns the stopped machine to its snapshot "Running" and starts it.
 fn restore_snapshot(manager: &Manager, id: Uuid) {
     let snapshots = || manager.request(Request::Snapshots { id }).unwrap();
     let taken = snapshots();
@@ -124,7 +121,6 @@ fn restore_snapshot(manager: &Manager, id: Uuid) {
     let update = |disk| {
         manager.request(Request::Update {
             config: config.clone(),
-            images: Vec::new(),
             floppies: Vec::new(),
             disks: vec![DiskEntry {
                 name: "Disks/Disk.qcow2".into(),
@@ -150,7 +146,6 @@ fn restore_snapshot(manager: &Manager, id: Uuid) {
     manager.request(Request::Start { id }).unwrap();
     wait(manager, id, Status::Running);
 
-    // Deleted while the machine runs, it leaves the disks at the next start.
     manager
         .request(Request::DeleteSnapshot { id, snapshot })
         .unwrap();
@@ -248,7 +243,7 @@ fn guest_power_off_stops_a_q35_session() {
     fs::create_dir_all(&directory).unwrap();
     let source = directory.join("poweroff.raw");
     let mut disk = vec![0u8; 1024 * 1024];
-    // SeaBIOS real mode: wait about two seconds, then write S5 to PM1a.
+    // After about two seconds in SeaBIOS real mode, write S5 to PM1a.
     let code = [
         0xfa, 0x31, 0xc0, 0x8e, 0xd0, 0xbc, 0x00, 0x7c, 0xfb, 0xb4, 0x86, 0xb9, 0x20, 0x00, 0xba,
         0x00, 0x00, 0xcd, 0x15, 0xb8, 0x00, 0x20, 0xba, 0x04, 0x06, 0xef, 0xf4, 0xeb, 0xfd,
@@ -275,19 +270,14 @@ fn guest_power_off_stops_a_q35_session() {
                 }),
             }],
             config,
-            images: Vec::new(),
         })
         .unwrap();
     let id = serde_json::from_value(created["id"].clone()).unwrap();
     manager.request(Request::Start { id }).unwrap();
     wait(&manager, id, Status::Running);
-    // A window taking focus is no error on a machine without Thufur Tools.
     manager
         .request(Request::Focus { id, focused: true })
         .unwrap();
-    // The floppy drive, below the optical drive, holds the machine's floppy
-    // disk, empties, and takes a disk from outside the machine that it can
-    // read.
     let drives = manager.request(Request::Peripherals { id }).unwrap();
     let inside = drives["floppies"][0].as_str().unwrap().to_owned();
     assert_eq!(drives["disks"][1]["device"], "optical");
@@ -306,15 +296,12 @@ fn guest_power_off_stops_a_q35_session() {
     let outside = change(Some(floppy.clone())).unwrap();
     assert_eq!(outside["floppies"].as_array().unwrap().len(), 2);
     change(Some(inside.into())).unwrap();
-    // Shut Down presses the power button, which this guest ignores: the
-    // machine keeps running, not stopping, until it powers off itself.
+    // This guest ignores the power button, so shutdown must leave it interactive.
     manager.request(Request::Stop { id }).unwrap();
     thread::sleep(Duration::from_millis(300));
     wait(&manager, id, Status::Running);
     let view = wait(&manager, id, Status::Stopped);
     assert!(view.state.pid.is_none());
-    // The machine's log holds the refused media change alone: neither the
-    // firmware's output nor the requests that crossed the machine's stop.
     let mut records = Vec::new();
     let sessions = manager.request(Request::Logs { id: Some(id) }).unwrap();
     for session in sessions.as_array().unwrap() {
@@ -342,8 +329,6 @@ fn guest_power_off_stops_a_q35_session() {
 fn arm64_session_saves_and_restores_on_the_vmm() {
     let (library, manager) = open_manager();
     let id = create(&manager, session_config("VMM test", Chipset::Virt));
-    // An agent finds the machine in the library through `thufur mcp` and the
-    // app's socket, and runs it in the app.
     let socket = std::env::temp_dir().join(format!("thufur-agents-{}.sock", std::process::id()));
     let mut agents = Agents::default();
     agents.set(&manager, Some(socket.clone())).unwrap();
@@ -401,8 +386,6 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     assert_eq!(call("run", json!({}))["isError"], true);
     let shot = call("screenshot", json!({}));
     assert_eq!(shot["content"][0]["mimeType"], "image/png", "{shot}");
-    // The app's agents list the USB devices the user gave the app and give
-    // only those.
     let device = UsbAccessory {
         id: 42,
         name: "ESP32".into(),
@@ -451,7 +434,6 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     let mut other = BufReader::new(other);
     let mut line = String::new();
     assert_ne!(other.read_line(&mut line).unwrap(), 0);
-    // The first agent holds the machine until it disconnects.
     let mut other_call = |name: &str| {
         let request = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": name, "arguments": {"path": path}}});
@@ -485,7 +467,6 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     assert_eq!(connected["connected"].as_array().unwrap().len(), 1);
     assert_eq!(connected["connected"][0]["name"], "other-client");
     assert_eq!(connected["connected"][0]["machines"], json!([id]));
-    // The run the first client started outlasts its connection.
     assert_eq!(connected["started"][0]["name"], "Thufur Test");
     drop(other_call);
     agents.set(&manager, None).unwrap();
@@ -510,9 +491,37 @@ fn pc_session_saves_and_restores_on_the_vmm() {
     for display in [true, false] {
         let mut config = session_config(&format!("PC test {display}"), Chipset::I440fx);
         config.graphics.enabled = display;
+        let folder = library.join("Media");
+        fs::create_dir_all(&folder).unwrap();
+        let disc = folder.join("Setup.iso");
+        let mut bytes = vec![0; 17 * 2048];
+        bytes[16 * 2048..16 * 2048 + 7].copy_from_slice(b"\x01CD001\x01");
+        fs::write(&disc, bytes).unwrap();
+        let path = thufur_manager::config::bundle::external_image(&disc).unwrap();
+        config.storage.media.push(path.clone());
         let id = create(&manager, config);
-        manager.request(Request::Start { id }).unwrap();
+        if !display {
+            fs::remove_file(&disc).unwrap();
+            fs::remove_dir(&folder).unwrap();
+            fs::write(&folder, []).unwrap();
+        }
+        let start = manager.request(Request::Start { id }).unwrap();
         wait(&manager, id, Status::Running);
+        let drives = manager.request(Request::Peripherals { id }).unwrap();
+        if display {
+            assert_eq!(drives["disks"][1]["image"], path);
+            manager
+                .request(Request::ChangeMedia {
+                    id,
+                    device: "optical".into(),
+                    image: None,
+                })
+                .unwrap();
+            fs::remove_file(&disc).unwrap();
+        } else {
+            assert_eq!(start["missing_image"], path);
+            assert!(drives["disks"][1]["image"].is_null());
+        }
         let deadline = Instant::now() + Duration::from_secs(20);
         while display && manager.frame(id, 0).is_none() {
             assert!(Instant::now() < deadline, "The BIOS drew no frame");

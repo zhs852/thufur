@@ -1,4 +1,3 @@
-//! Host operations shared by the VMM and its front ends.
 pub mod hypervisor;
 #[cfg(target_os = "linux")]
 mod mapping;
@@ -21,12 +20,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub fn unavailable(error: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        NotFound
+            | NotADirectory
+            | PermissionDenied
+            | NotConnected
+            | NetworkUnreachable
+            | HostUnreachable
+            | NetworkDown
+            | TimedOut
+    ) || offline(error)
+}
+
 pub fn guest_mac(id: &[u8; 16]) -> [u8; 6] {
     [0x52, 0x54, 0, id[13], id[14], id[15]]
 }
 
-/// Flushes a complete new file before it replaces the old one. The temporary
-/// file is always new, since an existing one could link to an unrelated file.
+/// An existing temporary path could link to an unrelated file.
 pub fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
     let nonce = getrandom::u64().map_err(io::Error::other)?;
     let staged = path.with_file_name(format!(".{nonce:016x}.tmp"));
@@ -127,8 +140,7 @@ pub fn disconnect(stream: &LocalStream) {
     windows::cancel(stream);
 }
 
-/// Whether Windows takes `name` as a file name. Guests on every host see
-/// shared names, and bundles on Windows hold them.
+/// Shared names must also work on Windows hosts.
 pub fn valid_name(name: &str) -> bool {
     let stem = name
         .split('.')

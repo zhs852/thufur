@@ -11,7 +11,10 @@ import XCTest
     else { throw XCTSkip("Run make build-macos first.") }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let library = directory.appendingPathComponent("Machines")
-    let model = AppModel()
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = AppModel(fileAccess: FileAccess(defaults: defaults))
     model.open(libraryPath: library.path)
     do {
       try await wait("library") { !model.busy && model.presets.count == Guest.allCases.count }
@@ -21,19 +24,41 @@ import XCTest
       config.hardware.cpus = 1
       config.audio.enabled = true
       config.network.enabled = false
-      let shared = directory.appendingPathComponent("Shared.txt")
-      try Data("host data".utf8).write(to: shared)
+      let disc = directory.appendingPathComponent("Setup.iso")
+      var iso = Data(count: 16 * 2048)
+      iso.append(contentsOf: [1, 67, 68, 48, 48, 49, 1])
+      try iso.write(to: disc)
+      let shared = directory.appendingPathComponent("Shared.iso")
+      try iso.write(to: shared)
+      let share = SelectedFile(url: shared)
       config.sharing = SharingConfig(
-        enabled: true, entries: [SharedEntry(path: shared.path, writable: true)])
-      let created = try await model.save(draft(config))
+        enabled: true, entries: [SharedEntry(path: share.path, writable: true)])
+      let file = SelectedFile(url: disc)
+      let selection = try await model.selectMedia([file], images: [], floppies: [])
+      var machine = draft(config)
+      XCTAssertTrue(
+        machine.storage.add([file], disks: [], images: selection.images, floppies: [], limit: 1))
+      let created = try await model.save(machine, sharingFiles: [share])
       let id = try XCTUnwrap(created)
+      func bookmarks() -> [String: Data] {
+        defaults.dictionary(forKey: "fileAccessBookmarks")?[id] as? [String: Data] ?? [:]
+      }
+      let writable = try XCTUnwrap(bookmarks()[share.path])
+      XCTAssertNotNil(bookmarks()[file.path])
+      let package = URL(fileURLWithPath: try XCTUnwrap(model.machine(id: id)?.path))
       model.displayOpened(id: id)
       model.perform(.start, id: id)
       try await wait("display") {
         model.machine(id: id)?.state.status == .running && !model.unavailable(id: id)
           && model.frame(id: id) != nil
       }
-      let package = URL(fileURLWithPath: try XCTUnwrap(model.machine(id: id)?.path))
+      model.perform(
+        .changeMedia, id: id, fields: ChangeMediaRequest(device: "optical", image: share.path),
+        file: SelectedFile(url: shared))
+      try await wait("mount shared disc") {
+        !model.unavailable(id: id)
+          && model.peripherals[id]?.disks.contains { $0.image == share.path } == true
+      }
       let state = package.appendingPathComponent("State/run.vmstate")
       let image = package.appendingPathComponent("State/preview.png")
       let hardware = package.appendingPathComponent("State/hardware.json")
@@ -43,6 +68,7 @@ import XCTest
           || model.controlErrors[id] != nil
       }
       XCTAssertEqual(model.machine(id: id)?.state.status, .saved)
+      XCTAssertEqual(bookmarks()[share.path], writable)
       XCTAssertNil(model.machine(id: id)?.state.error)
       XCTAssertNil(model.controlErrors[id])
       XCTAssertNil(model.machine(id: id)?.state.pid)
@@ -68,6 +94,9 @@ import XCTest
       XCTAssertNotEqual(copy.id, id)
       XCTAssertEqual(copy.state.status, .saved)
       XCTAssertEqual(copy.config.sharing, config.sharing)
+      XCTAssertTrue(copy.config.storage.media.contains(file.path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: package.appendingPathComponent("Images").path))
       XCTAssertEqual(
         try Data(
           contentsOf: URL(fileURLWithPath: copy.path).appendingPathComponent("State/run.vmstate")),

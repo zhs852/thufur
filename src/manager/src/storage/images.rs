@@ -1,62 +1,15 @@
-use super::ImageSource;
-use crate::transfer::Transfer;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    fs::{self, File},
-    io::{Read, Seek, SeekFrom},
+    fs::File,
+    io::Read,
     path::{Path, PathBuf},
 };
+use thufur_config::bundle;
 
-pub use thufur_config::bundle::image as path;
-
-/// The files `sources` name: a new one at its path, a kept one where
-/// `kept` finds it in the package.
-pub(super) fn sources(
-    sources: &[ImageSource],
-    kept: impl Fn(&str) -> Result<PathBuf, String>,
-) -> Result<Vec<PathBuf>, String> {
-    sources
-        .iter()
-        .map(|image| match &image.path {
-            Some(path) => Ok(path.clone()),
-            None => kept(&image.name),
-        })
-        .collect()
-}
-
-/// Puts into `destination` the images `sources` name from `paths`, each
-/// new one checked by `validate`.
-pub(super) fn prepare(
-    destination: &Path,
-    sources: &[ImageSource],
-    paths: &[PathBuf],
-    validate: impl Fn(&Path) -> Result<(), String>,
-    transfer: &Transfer,
-) -> Result<(), String> {
-    fs::create_dir(destination).map_err(|e| e.to_string())?;
-    for (image, source) in sources.iter().zip(paths) {
-        if image.path.is_some() {
-            validate(source)?;
-        }
-        let file = destination.join(&image.name);
-        if file.exists() {
-            return Err("Image filenames must be distinct on this filesystem.".into());
-        }
-        // A kept image is the package's own, linked as its kept disks are.
-        match image.path {
-            Some(_) => transfer.copy(source, &file)?,
-            None => fs::hard_link(source, file).map_err(|e| e.to_string())?,
-        }
-    }
-    Ok(())
-}
-
-/// What a file's first bytes and size say it is.
 struct Contents {
     is_iso: bool,
     is_vmdk_descriptor: bool,
-    /// A disk image format that carries its own header.
     is_container: bool,
     size: u64,
 }
@@ -77,14 +30,7 @@ fn inspect(path: &Path) -> Result<Contents, String> {
             .iter()
             .any(|magic| header.starts_with(magic))
         || header.get(0x40..0x44) == Some(&[0x7f, 0x10, 0xda, 0xbe]);
-    file.seek(SeekFrom::Start(16 * 2048))
-        .map_err(|e| e.to_string())?;
-    let mut descriptor = [0; 7];
-    let is_iso = match file.read_exact(&mut descriptor) {
-        Ok(()) => &descriptor[1..6] == b"CD001" && descriptor[6] == 1,
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => false,
-        Err(error) => return Err(error.to_string()),
-    };
+    let is_iso = bundle::is_iso(&file).map_err(|e| e.to_string())?;
     Ok(Contents {
         is_iso,
         is_vmdk_descriptor,
@@ -93,11 +39,7 @@ fn inspect(path: &Path) -> Result<Contents, String> {
     })
 }
 
-/// What a choice of files holds, in the order chosen: its disk images; its
-/// optical images, which ISO 9660 marks, with the system each installs; and
-/// the raw images of a floppy disk's size, which only their size tells from
-/// a disk, so the user says which they are. Each image has the name it takes
-/// beside the machine's own of its kind.
+/// File indices preserve selection order. Size alone cannot identify a floppy.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct MediaSelection {
     pub disks: Vec<usize>,
@@ -112,8 +54,6 @@ pub struct SelectedImage {
     pub system: Option<super::disc::System>,
 }
 
-/// A name for the file at `path` that none of `names` has, which it then
-/// takes.
 fn unique(path: &Path, names: &mut BTreeSet<String>) -> Result<String, String> {
     let filename = path
         .file_name()
@@ -137,10 +77,6 @@ fn unique(path: &Path, names: &mut BTreeSet<String>) -> Result<String, String> {
     Ok(name)
 }
 
-/// Sorts `paths` into disks, optical images and possible floppy images,
-/// beside the machine's optical `images` and `floppies`. Every disk image
-/// imports, but not the extents a chosen VMDK descriptor names, which come
-/// with it.
 pub fn select(
     paths: &[PathBuf],
     images: &[String],
@@ -151,15 +87,13 @@ pub fn select(
         images: Vec::new(),
         floppies: Vec::new(),
     };
-    let taken = |names: &[String]| -> BTreeSet<_> {
-        names.iter().map(|name| name.to_lowercase()).collect()
-    };
-    let (mut image_names, mut floppy_names) = (taken(images), taken(floppies));
+    let mut selected: BTreeSet<_> = images.iter().cloned().collect();
+    let mut floppy_names = floppies.iter().map(|name| name.to_lowercase()).collect();
     let contents = paths
         .iter()
         .map(|path| inspect(path))
         .collect::<Result<Vec<_>, _>>()?;
-    // A split VMDK's extents come with its descriptor and import through it.
+    // Import VMDK extents only through their selected descriptor.
     let extents: BTreeSet<PathBuf> = paths
         .iter()
         .zip(&contents)
@@ -171,7 +105,10 @@ pub fn select(
         .collect();
     for (index, (path, contents)) in paths.iter().zip(&contents).enumerate() {
         if contents.is_iso {
-            let name = unique(path, &mut image_names)?;
+            let name = bundle::image_entry(path)?;
+            if !selected.insert(name.clone()) {
+                continue;
+            }
             let system = super::disc::detect(path);
             selection.images.push(SelectedImage {
                 index,
@@ -194,8 +131,6 @@ pub fn select(
     Ok(selection)
 }
 
-/// The files a VMDK descriptor names as its extents, from lines such as
-/// `RW 4192256 SPARSE "disk-s001.vmdk"`; none when it cannot be read.
 fn extents(descriptor: &Path) -> Vec<String> {
     let mut text = String::new();
     let read =
@@ -216,25 +151,11 @@ fn extents(descriptor: &Path) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn validate(path: &Path) -> Result<(), String> {
-    if !inspect(path)?.is_iso {
-        return Err(not_iso(path));
-    }
-    Ok(())
-}
-
-fn not_iso(path: &Path) -> String {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    format!("“{name}” is not an ISO 9660 image.")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    /// Every disk image chosen together imports, but the extents a chosen
-    /// VMDK descriptor names come with it; ISO 9660 makes an optical image,
-    /// and a raw file of a floppy disk's size a possible floppy image.
     #[test]
     fn every_chosen_disk_imports() {
         let folder = std::env::temp_dir().join(format!("thufur-select-{}", std::process::id()));
@@ -259,7 +180,14 @@ mod tests {
             write("three.img", &[0; 512]),
             write("Boot.img", &vec![0; 1_474_560]),
         ];
-        let selection = select(&paths, &["guest.iso".into()], &["boot.img".into()]).unwrap();
+        let name = bundle::external_image(&paths[1]).unwrap();
+        assert!(
+            select(&paths[1..2], std::slice::from_ref(&name), &[])
+                .unwrap()
+                .images
+                .is_empty()
+        );
+        let selection = select(&paths, &[], &["boot.img".into()]).unwrap();
         fs::remove_dir_all(&folder).unwrap();
         assert_eq!(
             selection,
@@ -267,7 +195,7 @@ mod tests {
                 disks: vec![0, 2, 4],
                 images: vec![SelectedImage {
                     index: 1,
-                    name: "guest 2.iso".into(),
+                    name,
                     system: None,
                 }],
                 floppies: vec![SelectedImage {

@@ -10,7 +10,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Canonical paths are as people write them here.
+pub(super) fn offline(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::NODEV | Errno::NXIO | Errno::STALE)
+    )
+}
+
 pub fn plain_path(path: &Path) -> PathBuf {
     path.to_owned()
 }
@@ -33,15 +40,12 @@ pub fn lock_directory(path: &Path) -> io::Result<DirectoryLock> {
     Ok(file)
 }
 
-/// Renames `from` to `to` and syncs the directories that hold them, so that
-/// the new name survives a power loss.
+/// Sync both parent directories so the new name survives power loss.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::rename(from, to)?;
     sync_parents(from, to)
 }
 
-/// Syncs the directories that hold `from` and `to` after a rename between
-/// them.
 pub fn sync_parents(from: &Path, to: &Path) -> std::io::Result<()> {
     let parent = |path: &Path| match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
@@ -82,8 +86,7 @@ pub fn identity(path: &Path) -> Option<FileId> {
     Some((metadata.dev(), metadata.ino()))
 }
 
-/// Keeps the identity of the file at `path` from passing to another: Linux
-/// reuses a removed file's inode number unless the file is still open.
+/// Holding the file open prevents Linux from reusing its inode.
 #[cfg(target_os = "linux")]
 pub(super) fn hold(path: &Path) -> Option<File> {
     use rustix::fs::{Mode, OFlags};
@@ -98,10 +101,8 @@ pub(super) fn hold(_: &Path) -> Option<File> {
     None
 }
 
-/// Whether the client closed its end altogether, as its process's end does,
-/// rather than only stopped writing, after which it still reads answers.
-/// macOS reports HUP with OUT on a half-close. Linux reports HUP only
-/// on a full close, even when it also reports OUT.
+/// A half-closed client can still read replies. macOS reports HUP with OUT on
+/// half-close. Linux reports HUP only on full close.
 pub fn peer_gone(stream: &LocalStream) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec};
     let mut fds = [PollFd::new(stream, PollFlags::OUT)];
@@ -139,8 +140,6 @@ pub fn create_sparse(path: &Path) -> io::Result<File> {
     File::create_new(path)
 }
 
-/// Clones `source` to the new file `to`, sharing its storage. Fails where the
-/// volume cannot.
 pub fn clone_file(source: &File, to: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     rustix::fs::fclonefileat(source, rustix::fs::CWD, to, rustix::fs::CloneFlags::empty())?;

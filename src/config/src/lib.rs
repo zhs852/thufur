@@ -1,6 +1,3 @@
-//! A Thufur machine's configuration, which both front ends share: the
-//! `config.toml` schema with its defaults and validation, the bundle that
-//! holds it, what the host offers, and the machine description the VMM runs.
 pub mod bundle;
 pub mod clipboard;
 pub mod firmware;
@@ -19,12 +16,11 @@ pub use hardware::{
     SoundModel,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, ops::RangeInclusive, str::FromStr, sync::OnceLock};
+use std::{collections::BTreeSet, ops::RangeInclusive, path::Path, str::FromStr, sync::OnceLock};
 use thufur_platform::hypervisor::{self, Obstacle};
 use uuid::Uuid;
 
-/// The sizes of a disk the app makes or grows, in MiB: 0.1 GiB, rounded to
-/// the nearest MiB, to 2 TiB.
+/// The minimum is 0.1 GiB rounded to the nearest MiB.
 pub const DISK_SIZE_MIB: RangeInclusive<u32> = 102..=2048 << 10;
 pub const PORT_MAPPING_MAX: usize = 32;
 
@@ -50,7 +46,6 @@ pub enum Guest {
     Other,
 }
 
-/// A choice by the name `config.toml` gives it, as a command line names it.
 fn named<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, String> {
     toml::Value::String(name.into())
         .try_into()
@@ -74,7 +69,7 @@ impl FromStr for Architecture {
 }
 
 impl Guest {
-    /// The least memory in MiB and the most CPUs its systems take.
+    /// Minimum RAM in MiB and maximum CPU count.
     fn bounds(self) -> (u32, u32) {
         match self {
             Self::Windows | Self::Other => (256, 32),
@@ -83,7 +78,7 @@ impl Guest {
         }
     }
 
-    /// The least and most memory in MiB and the most CPUs on this host.
+    /// Minimum and maximum RAM in MiB, then the host's CPU limit.
     pub fn limits(self) -> Result<(u32, u32, u32), String> {
         static HOST: OnceLock<Result<HostResources, String>> = OnceLock::new();
         HOST.get_or_init(HostResources::read)
@@ -121,7 +116,6 @@ impl BlackBerryDevice {
     }
 }
 
-/// The BIOS of machines without UEFI; the VGA BIOS lies beside it.
 const BIOS: &str = "bios-x86.bin";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -182,22 +176,16 @@ pub struct HardwareConfig {
     pub cpus: u32,
     /// The guest's memory in MiB.
     pub memory: u32,
-    /// Whether the machine carries a TPM 2.0, which Windows 11 requires and
-    /// guests older than Windows 8 have no driver for.
+    /// Windows 11 requires TPM 2.0. Guests older than Windows 8 lack a driver.
     #[serde(default = "enabled")]
     pub tpm: bool,
-    /// Whether the guest finds a serial port, which `thufur run --serial`
-    /// connects; without that its output goes to the machine's log.
+    /// Serial output goes to the log unless the CLI connects with `--serial`.
     #[serde(default)]
     pub serial: bool,
-    /// Whether VMware's backdoor port serves its guest RPC and time, which
-    /// VMware Tools and open-vm-tools use; the display's own calls are
-    /// always there.
+    /// Disabling VMware guest RPC and time services leaves display calls available.
     #[serde(default = "enabled")]
     pub vmport: bool,
-    /// Whether a cold boot uses hardware virtualization where the host has
-    /// it; without, the machine always runs on the translator. A saved
-    /// machine resumes on the backend that saved it.
+    /// Applies only to cold boots. A saved machine resumes on its original backend.
     #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub accelerated: bool,
 }
@@ -222,8 +210,6 @@ pub struct BootConfig {
     pub firmware: Firmware,
     #[serde(default)]
     pub secure_boot: bool,
-    /// A kernel UEFI starts in place of the boot devices; without one the
-    /// machine boots from its storage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<KernelConfig>,
 }
@@ -238,10 +224,7 @@ impl BootConfig {
 #[serde(default)]
 pub struct AudioConfig {
     pub enabled: bool,
-    /// Whether the guest records from the host's sound input, the device its
-    /// sound settings select.
     pub input: bool,
-    /// The sound card, when not the guest's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<SoundModel>,
 }
@@ -260,14 +243,10 @@ impl Default for AudioConfig {
 #[serde(default)]
 pub struct ToolsConfig {
     pub clipboard: crate::clipboard::Clipboard,
-    /// Whether the command line and connected agents may run programs in
-    /// the guest; off unless the user turns it on.
     pub commands: bool,
 }
 
-/// Direct kernel boot: the firmware starts `image` through its EFI stub with
-/// `initrd` and `cmdline`.
-/// Relative paths are in the bundle.
+/// UEFI loads the kernel via its EFI stub. Relative paths start in the bundle.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct KernelConfig {
     pub image: std::path::PathBuf,
@@ -282,7 +261,6 @@ pub struct KernelConfig {
 pub struct NetworkConfig {
     pub enabled: bool,
     pub mode: NetworkMode,
-    /// The adapter, when not the default of the guest on its architecture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<NetworkModel>,
     /// The host chooses a bridge interface when this is absent.
@@ -324,30 +302,20 @@ impl Default for NetworkConfig {
     }
 }
 
-/// How a machine's adapter reaches the host's network.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NetworkMode {
-    /// Behind the host's address, through the user network.
     #[default]
     Nat,
-    /// On the host's network as a device of its own.
     Bridged,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct StorageConfig {
-    /// The machine's storage in boot order, each entry a path in the bundle:
-    /// a disk as `Disks/NAME`, an optical image as `Images/NAME`, or a floppy
-    /// image as `Floppies/NAME`, which gives a PC with a BIOS its floppy
-    /// drive. Each disk boots in its place, and each drive in its first
-    /// image's.
+    /// Boot order. Only the first image of each drive is mounted at startup.
     pub media: Vec<String>,
-    /// A removable disk as `Removable/NAME`, a raw image written in place,
-    /// which the machine carries after its disks and outside the boot order:
-    /// the answer file of Windows Setup, which looks for one only on
-    /// removable media.
+    /// Windows Setup only looks for its answer file on removable media.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removable: Option<String>,
 }
@@ -356,45 +324,81 @@ pub const FIRST_DISK: &str = "Disks/Disk.qcow2";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Medium<'a> {
-    /// A disk, by its path in the bundle.
+    /// Disk entries keep the `Disks/` prefix.
     Disk(&'a str),
-    Optical(&'a str),
+    Optical(Optical<'a>),
     Floppy(&'a str),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Optical<'a> {
+    Bundled(&'a str),
+    External(&'a Path),
+}
+
 impl<'a> Medium<'a> {
-    /// The medium at `entry`, which names one of the bundle's three folders.
     pub fn of(entry: &'a str) -> Option<Self> {
-        let (folder, name) = entry.split_once('/')?;
-        match folder {
-            bundle::DISKS => Some(Self::Disk(entry)),
-            bundle::IMAGES => Some(Self::Optical(name)),
-            bundle::FLOPPIES => Some(Self::Floppy(name)),
+        match entry.split_once('/') {
+            Some((bundle::DISKS, _)) => Some(Self::Disk(entry)),
+            Some((bundle::IMAGES, name)) => Some(Self::Optical(Optical::Bundled(name))),
+            Some((bundle::FLOPPIES, name)) => Some(Self::Floppy(name)),
+            // Keep paths from another host editable even when they cannot be mounted here.
+            _ if entry.starts_with('/')
+                || entry.starts_with(r"\\")
+                || matches!(entry.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic()) =>
+            {
+                Some(Self::Optical(Optical::External(Path::new(entry))))
+            }
             _ => None,
         }
     }
 
     pub fn name(self) -> &'a str {
         match self {
-            Self::Disk(entry) => entry.trim_start_matches("Disks/"),
-            Self::Optical(name) | Self::Floppy(name) => name,
+            Self::Disk(entry) => entry.strip_prefix("Disks/").unwrap_or(entry),
+            Self::Optical(Optical::Bundled(name)) | Self::Floppy(name) => name,
+            Self::Optical(Optical::External(path)) => {
+                path.to_str().unwrap().rsplit(['/', '\\']).next().unwrap()
+            }
+        }
+    }
+
+    pub fn label(self) -> String {
+        self.external()
+            .map_or_else(|| self.name().to_owned(), |path| path.display().to_string())
+    }
+
+    pub fn external(self) -> Option<&'a Path> {
+        match self {
+            Self::Optical(Optical::External(path)) => Some(path),
+            _ => None,
         }
     }
 }
 
-pub fn optical_entry(name: &str) -> String {
-    format!("{}/{name}", bundle::IMAGES)
-}
-
 impl StorageConfig {
-    /// The entries validation accepted.
     pub fn media(&self) -> impl Iterator<Item = Medium<'_>> {
         self.media.iter().filter_map(|entry| Medium::of(entry))
     }
-    pub fn optical_images(&self) -> impl Iterator<Item = &str> {
+    pub fn optical_images(&self) -> impl Iterator<Item = Optical<'_>> {
         self.media().filter_map(|medium| match medium {
-            Medium::Optical(name) => Some(name),
+            Medium::Optical(image) => Some(image),
             _ => None,
+        })
+    }
+    pub fn bundled_name<'a>(&self, directory: &str, path: &'a Path) -> Option<&'a str> {
+        if path.parent() != Some(Path::new(directory))
+            || !self.media.iter().any(|entry| Path::new(entry) == path)
+        {
+            return None;
+        }
+        path.file_name()?.to_str()
+    }
+
+    pub fn bundled_images(&self) -> impl Iterator<Item = &str> {
+        self.optical_images().filter_map(|image| match image {
+            Optical::Bundled(name) => Some(name),
+            Optical::External(_) => None,
         })
     }
     pub fn floppy_images(&self) -> impl Iterator<Item = &str> {
@@ -430,8 +434,6 @@ impl Config {
                 && self.graphics.identity == graphics::Identity::Thufur
     }
 
-    /// Why a cold boot runs on the translator although the host's processor
-    /// has the machine's architecture, as the VMM chooses.
     pub fn obstacle(&self) -> Option<Obstacle> {
         let wanted = self.hardware.accelerated
             && self.hardware.architecture.native()
@@ -447,8 +449,6 @@ impl Config {
         }
     }
 
-    /// A blank ARM64 Windows machine named `name`, every setting at its
-    /// default, for a new bundle the user then edits.
     pub fn template(name: &str) -> Self {
         Self {
             id: Uuid::new_v4(),
@@ -487,9 +487,6 @@ impl Config {
         }
     }
 
-    /// A blank machine named `name` for `guest` on `architecture`, or on the
-    /// guest's usual one: the hardware a current system of that architecture
-    /// expects, for a new bundle the user then edits.
     pub fn blank(
         name: &str,
         guest: Guest,
@@ -511,7 +508,6 @@ impl Config {
         let (hardware, boot) = (&mut config.hardware, &mut config.boot);
         match hardware.architecture {
             Architecture::Aarch64 => {}
-            // A modern 64-bit system boots from UEFI on Q35.
             Architecture::X86_64 if guest != Guest::BlackBerry10 => {
                 (hardware.chipset, boot.firmware) = (Chipset::Q35, Firmware::Uefi);
             }
@@ -521,7 +517,6 @@ impl Config {
                 (hardware.cpus, hardware.memory) = (2, 2048);
             }
         }
-        // What this host cannot give, a smaller machine does without.
         let (_, memory, cpus) = config.limits()?;
         let hardware = &mut config.hardware;
         (hardware.cpus, hardware.memory) = (hardware.cpus.min(cpus), hardware.memory.min(memory));
@@ -529,9 +524,6 @@ impl Config {
         Ok(config)
     }
 
-    /// The machine a new bundle of `guest` starts from: Windows and Linux on
-    /// the host's own architecture, where they run at full speed, and
-    /// BlackBerry 10 on the one board it boots.
     pub fn preset(guest: Guest) -> Option<Self> {
         let name = match guest {
             Guest::Other => return None,
@@ -593,8 +585,22 @@ impl Config {
         let mut entries = BTreeSet::new();
         for entry in &self.storage.media {
             let medium = Medium::of(entry)
-                .ok_or_else(|| format!("“{entry}” must be in Disks/, Images/ or Floppies/."))?;
-            if !image_name(medium.name()) || !entries.insert(entry.to_lowercase()) {
+                .ok_or_else(|| format!("“{entry}” must be in Disks/, Images/ or Floppies/ or an absolute optical image path."))?;
+            if medium.external().is_some() {
+                if entry.chars().any(char::is_control)
+                    || matches!(medium.name(), "" | "." | "..")
+                    || entry.split(['/', '\\']).any(|part| part == "..")
+                    || entry.strip_prefix(r"\\").is_some_and(|unc| {
+                        let mut parts = unc.split(['/', '\\']);
+                        matches!(parts.next(), None | Some("" | "." | "?"))
+                            || matches!(parts.next(), None | Some("" | "."))
+                            || parts.next().is_none()
+                    })
+                    || !entries.insert(entry.to_owned())
+                {
+                    return Err(format!("Invalid or repeated optical image path: {entry}"));
+                }
+            } else if !image_name(medium.name()) || !entries.insert(entry.to_lowercase()) {
                 return Err(
                     "Storage filenames must be unique and contain no path separators.".into(),
                 );
@@ -685,8 +691,7 @@ impl Config {
         Ok(())
     }
 
-    /// Refuses more memory or CPUs than this host has, which a valid
-    /// configuration from another host may ask for.
+    /// A valid bundle can exceed this host's resources.
     pub fn check_host(&self) -> Result<(), String> {
         let (_, max_ram, max_cpus) = self.limits()?;
         if self.hardware.memory > max_ram {

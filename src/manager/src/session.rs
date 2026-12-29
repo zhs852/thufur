@@ -20,6 +20,7 @@ use std::{
     collections::BTreeSet,
     fs,
     net::{TcpListener, UdpSocket},
+    path::PathBuf,
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -27,16 +28,14 @@ use std::{
     thread::{self, JoinHandle},
     time::Instant,
 };
+use thufur_config::bundle;
 use thufur_guest::protocol::message::FirmwareSetting;
 use thufur_network::{Bridge, Bridged};
 use thufur_vmm_protocol::Severity;
 use uuid::Uuid;
 
-/// What the manager does once a guest that asked to restart with a firmware
-/// setting changed has shut down.
 pub(crate) type Relaunch = Box<dyn FnOnce(FirmwareSetting) + Send>;
 
-/// How long a file an outside client moves may take to cross.
 const FILE: std::time::Duration = std::time::Duration::from_secs(600);
 
 pub enum Action {
@@ -45,7 +44,6 @@ pub enum Action {
         std::sync::mpsc::SyncSender<Result<crate::peripherals::Peripherals, String>>,
     ),
     Usb(Usb, std::sync::mpsc::SyncSender<Result<(), String>>),
-    /// Takes the named snapshot of the machine as it runs.
     Snapshot(String, std::sync::mpsc::SyncSender<Result<Uuid, String>>),
     Pause,
     Resume,
@@ -59,16 +57,12 @@ pub enum Action {
     DisplayInfo(crate::display::Info),
     HostPointer(bool),
     DesktopPaced(bool),
-    /// Whether the bridge's network is there, which the guest sees as its
-    /// adapter's cable.
+    /// The guest sees bridge connectivity as the adapter's cable state.
     NetworkCable(bool),
     Ves(ves::Control),
 }
 
-/// What the app asks of a machine's USB devices from the host.
 pub enum Usb {
-    /// The host's handle for a device, as `api::UsbAccessory::accessory`,
-    /// named by its ID.
     Attach {
         device: u64,
         name: String,
@@ -79,9 +73,7 @@ pub enum Usb {
 
 pub struct Session {
     pub(crate) memory: u32,
-    /// The Thufur Tools session on the host's pasteboard, for machines that
-    /// carry them, until the machine ends: the manager keeps this session
-    /// for its state until the machine's next start.
+    /// Clipboard access must end before the manager releases session state.
     tools: Arc<Mutex<Option<Arc<thufur_desktop::Tools>>>>,
     artwork: Arc<Mutex<Option<Vec<u8>>>>,
     applications: Arc<Mutex<Vec<crate::api::GuestApplication>>>,
@@ -96,13 +88,11 @@ pub struct Session {
     pub(crate) archive: Archive,
     recorded_transport_error: Mutex<Option<String>>,
     preview: Arc<Mutex<Option<Arc<crate::display::Preview>>>>,
-    /// Whether seamless mode and the console show the host's own pointer.
     host_pointers: Mutex<[bool; 2]>,
-    /// Whether the displays publish slowly, as no viewer shows them.
+    /// Slow down frame delivery when no viewer is visible.
     desktop_paced: Arc<AtomicBool>,
 }
 
-/// The viewers that may show the host's own pointer over the guest.
 const SEAMLESS: usize = 0;
 const CONSOLE: usize = 1;
 
@@ -153,37 +143,29 @@ impl Session {
         updates: &crate::updates::Channels,
         restore: bool,
         relaunch: Relaunch,
-    ) -> Result<Self, String> {
+    ) -> Result<(Self, Option<PathBuf>), String> {
         machine.config.validate()?;
         machine.config.check_host()?;
         let host = crate::host::Resources::read()?;
         let lock = storage::lock(&machine.path)?;
         let disks = storage::standalone_disks(resources, &machine.path, &machine.config)?;
-        let removable_disk = thufur_config::bundle::removable(&machine.path, &machine.config)?;
-        let iso = machine
-            .config
-            .storage
-            .optical_images()
-            .next()
-            .map(|name| storage::images::path(&machine.path, name))
-            .transpose()?;
+        let removable_disk = bundle::removable(&machine.path, &machine.config)?;
         let floppies = machine
             .config
             .storage
             .floppy_images()
-            .map(|name| thufur_config::bundle::floppy(&machine.path, name))
+            .map(|name| bundle::floppy(&machine.path, name))
             .collect::<Result<Vec<_>, _>>()?;
         let floppy_drive = (!floppies.is_empty())
-            .then(|| thufur_config::bundle::floppy_drive(&floppies))
+            .then(|| bundle::floppy_drive(&floppies))
             .transpose()?;
         let reservations = occupied.reserve_ports(&machine.config.network.port_mappings)?;
-        let runtime = thufur_config::bundle::runtime_directory("display")?;
+        let runtime = bundle::runtime_directory("display")?;
         let archive = logs.archive(&machine.config.name);
         for key in storage::unknown_keys(&machine.path).unwrap_or_default() {
             let message = format!("config.toml has no key {key}; it stays as written.");
             let _ = archive.record(Severity::Warning, &message, None);
         }
-        // The Thufur Tools session reports its agent once the state exists.
         let reported = Arc::new(tools::Reported::default());
         if !restore {
             storage::write_config(&machine.path, &machine.config)
@@ -194,20 +176,16 @@ impl Session {
             Arc::clone(&updates.state),
         ));
         let (display_worker, service) = display.listen(&runtime)?;
+        let mut missing_image = None;
         let setup = (|| {
             fs::create_dir(runtime.join("tmp")).map_err(|e| e.to_string())?;
             let images = machine
                 .config
                 .storage
                 .optical_images()
-                .map(|name| storage::images::path(&machine.path, name))
+                .map(|image| bundle::optical_path(&machine.path, image))
                 .collect::<Result<Vec<_>, _>>()?;
-            thufur_config::bundle::variables(
-                &machine.path,
-                &machine.config,
-                &resources.firmware,
-                restore,
-            )?;
+            bundle::variables(&machine.path, &machine.config, &resources.firmware, restore)?;
             let hardware = profile::Hardware::for_launch(
                 &machine.config,
                 &machine.path,
@@ -233,20 +211,15 @@ impl Session {
             } else {
                 source
             };
-            // The VMM keeps the TPM's permanent state in one file.
             let tpm = hardware
                 .tpm
-                .then(|| thufur_config::bundle::tpm_state(&machine.path, !restore))
+                .then(|| bundle::tpm_state(&machine.path, !restore))
                 .transpose()?;
-            let saved = hardware
-                .optical
-                .as_ref()
-                .and_then(|optical| optical.image.as_ref())
-                .map(|image| machine.path.join(image));
-            let optical = if hardware.optical.is_some() {
-                saved
-            } else {
-                iso.clone()
+            let optical = match &hardware.optical {
+                Some(saved) => saved.resolve(&machine.path, &machine.config)?,
+                None => bundle::startup_image(&machine.path, &machine.config, |path| {
+                    missing_image = Some(path.to_owned())
+                })?,
             };
             let floppy = match restore {
                 true => hardware
@@ -282,8 +255,6 @@ impl Session {
                     thufur_config::machine::Files {
                         bundle: &machine.path,
                         disks: &disks,
-                        // A guest that ejected the disk before its state was
-                        // saved has the drive empty.
                         removable: if hardware.removable_ejected {
                             Some(None)
                         } else {
@@ -306,7 +277,7 @@ impl Session {
                         service: Some(&service),
                     },
                 ),
-                restore: restore.then(|| machine.path.join(thufur_config::bundle::SAVED_STATE)),
+                restore: restore.then(|| machine.path.join(bundle::SAVED_STATE)),
             };
             drop(reservations);
             let translate = !machine.config.hardware.accelerated;
@@ -360,7 +331,7 @@ impl Session {
         let stderr = logs::Tail::follow(child.stderr.take().unwrap());
         let session_archive = archive.clone();
         let blackberry_device = machine.config.guest.blackberry_device;
-        let state_path = machine.path.join(thufur_config::bundle::SAVED_STATE);
+        let state_path = machine.path.join(bundle::SAVED_STATE);
         let preview = Arc::new(Mutex::new(None));
         let saved_preview = Arc::clone(&preview);
         let graphics_reservation = hardware.graphics_reservation();
@@ -397,25 +368,28 @@ impl Session {
             );
             ended.lock().unwrap().take();
         });
-        Ok(Self {
-            memory: machine.config.hardware.memory,
-            tools,
-            artwork: Arc::clone(&reported.artwork),
-            applications: Arc::clone(&reported.applications),
-            window_icons: Arc::clone(&reported.window_icons),
-            tray: Arc::clone(&reported.tray),
-            graphics_reservation,
-            blackberry_device,
-            state,
-            display,
-            commands: Arc::clone(&reported.commands),
-            worker: Mutex::new(Some(worker)),
-            archive,
-            recorded_transport_error: Mutex::new(None),
-            preview,
-            host_pointers: Mutex::new([false; 2]),
-            desktop_paced: Arc::clone(&reported.desktop_paced),
-        })
+        Ok((
+            Self {
+                memory: machine.config.hardware.memory,
+                tools,
+                artwork: Arc::clone(&reported.artwork),
+                applications: Arc::clone(&reported.applications),
+                window_icons: Arc::clone(&reported.window_icons),
+                tray: Arc::clone(&reported.tray),
+                graphics_reservation,
+                blackberry_device,
+                state,
+                display,
+                commands: Arc::clone(&reported.commands),
+                worker: Mutex::new(Some(worker)),
+                archive,
+                recorded_transport_error: Mutex::new(None),
+                preview,
+                host_pointers: Mutex::new([false; 2]),
+                desktop_paced: Arc::clone(&reported.desktop_paced),
+            },
+            missing_image,
+        ))
     }
 
     pub fn desktop(&self) -> Desktop {
@@ -459,8 +433,6 @@ impl Session {
             Action::Input(_) | Action::DisplayInfo(_) | Action::NetworkCable(_) => {
                 matches!(status, Status::Running | Status::Paused)
             }
-            // How the viewers show the pointer holds for the whole run, from
-            // its start on.
             Action::HostPointer(_) | Action::DesktopPaced(_) => status.active(),
             Action::Ves(_) => status == Status::Running,
         };
@@ -489,13 +461,12 @@ impl Session {
         ) {
             self.state.update(|state| state.error = None);
         }
-        // A paused machine's player gives Now Playing back until it resumes.
+        // A paused guest must release Now Playing until it resumes.
         if let Ok(tools) = self.tools() {
             match action {
                 Action::Pause => tools.set_media(false),
                 Action::Resume => {
                     tools.set_media(tools.policy().media);
-                    // The agent sends its player again.
                     tools.set_policy(tools.policy());
                 }
                 _ => {}
@@ -517,7 +488,7 @@ impl Session {
     pub(crate) fn snapshot(&self, name: String) -> Result<Uuid, String> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         self.action(Action::Snapshot(name, sender))?;
-        // The VMM bounds how long the machine's disks may take.
+        // The VMM enforces the snapshot timeout.
         receiver
             .recv()
             .map_err(|_| "The virtual machine stopped before the snapshot was complete.")?
@@ -568,8 +539,7 @@ impl Session {
         }
     }
 
-    /// The machine's window gained or lost focus, which the clipboard needs
-    /// to cross. A machine without Thufur Tools has no clipboard to care.
+    /// Clipboard sharing follows window focus.
     pub fn focus(&self, focused: bool) {
         if let Ok(tools) = self.tools() {
             tools.focus(focused);
@@ -608,7 +578,7 @@ impl Session {
         self.tools()?.read_clipboard()
     }
 
-    /// As the guest's signed-in user, ending the program after `limit`.
+    /// Run as the signed-in user for at most `limit`.
     pub fn run(
         &self,
         program: &str,
@@ -619,7 +589,6 @@ impl Session {
         self.tools()?.run(program, arguments, directory, limit)
     }
 
-    /// As the guest's signed-in user.
     pub fn put_file(&self, path: &str, bytes: Vec<u8>) -> Result<u64, String> {
         let size = bytes.len() as u64;
         let source = Box::new(std::io::Cursor::new(bytes));
@@ -670,14 +639,11 @@ impl Session {
         self.host_pointer(SEAMLESS, on)
     }
 
-    /// Shows the guest's pointer as the console's host pointer from now on,
-    /// or draws it in the console's pictures again.
     pub fn console_pointer(&self, on: bool) -> Result<(), String> {
         self.host_pointer(CONSOLE, on)
     }
 
-    /// Records whether a viewer shows the host's own pointer; the pictures
-    /// leave the guest's out while any does.
+    /// Omit the cursor from frames while any viewer draws it locally.
     fn host_pointer(&self, viewer: usize, on: bool) -> Result<(), String> {
         let mut viewers = self.host_pointers.lock().unwrap();
         viewers[viewer] = on;
@@ -704,8 +670,6 @@ impl Session {
         self.tray.lock().unwrap().clone()
     }
 
-    /// Clicks an icon of the guest's notification area, whose program shows
-    /// what it opens at `at`.
     pub fn tray_click(
         &self,
         icon: u32,
@@ -716,8 +680,6 @@ impl Session {
         Ok(())
     }
 
-    /// Closes the menu the last secondary click on an icon of the guest's
-    /// notification area opened, if it is still open.
     pub fn tray_dismiss(&self) -> Result<(), String> {
         self.tools()?.tray_dismiss();
         Ok(())
@@ -803,8 +765,7 @@ impl Session {
     }
 }
 impl Drop for Session {
-    /// Closing the commands presses the power button of a running machine
-    /// and waits for it to power off.
+    /// Closing the command channel requests shutdown and waits for power-off.
     fn drop(&mut self) {
         self.commands.close();
         self.join();
@@ -824,8 +785,6 @@ impl SessionHandle {
             return Err("Invalid host display information.".into());
         }
         let state = self.state.get();
-        // Every board takes the window's size: SVGA 3 through its own
-        // monitor, SVGA II through VMware Tools.
         if matches!(state.status, Status::Running | Status::Paused) {
             self.commands.send(Action::DisplayInfo(info))?;
         }
@@ -875,10 +834,7 @@ impl SessionHandle {
     }
 }
 
-/// Whether a seamless window list leaves no picture of the desktop to show:
-/// every window the app shows has its own window head, as a crop would show
-/// the desktop, and so would a window in full screen, whose head is the
-/// desktop's. A list the guest cannot give shows the console.
+/// Cropped and full-screen windows still need the desktop image.
 fn paces_desktop(windows: Option<&[thufur_guest::protocol::message::Window]>) -> bool {
     use thufur_guest::protocol::message::WindowKind;
     windows.is_some_and(|windows| {
@@ -917,16 +873,13 @@ mod tests {
     fn the_desktop_waits_only_while_no_window_is_a_crop() {
         let captured = window(WindowKind::Normal, Some(8), false);
         assert!(paces_desktop(Some(std::slice::from_ref(&captured))));
-        // A pet's layer and a minimized window show no crop.
         let layer = window(WindowKind::Overlay, None, false);
         let minimized = window(WindowKind::Normal, None, true);
         assert!(paces_desktop(Some(&[captured.clone(), layer, minimized])));
         let menu = window(WindowKind::Menu, None, false);
         assert!(!paces_desktop(Some(&[captured.clone(), menu])));
-        // A game in exclusive full screen shows as the desktop's head.
         let full_screen = window(WindowKind::Normal, Some(0), false);
         assert!(!paces_desktop(Some(&[captured, full_screen])));
-        // The console shows the guest when it cannot list its windows.
         assert!(!paces_desktop(None));
     }
 }

@@ -1,7 +1,3 @@
-//! A machine's settings while the user edits them, as the manager saves
-//! them: the configuration, the storage list with what makes each entry,
-//! and the account automatic setup creates; with what each operating
-//! system's preset allows.
 mod quick;
 
 use crate::{
@@ -22,13 +18,12 @@ pub use quick::{INSTALLERS, Quick};
 pub enum Source {
     Keep,
     Import(PathBuf),
-    /// A new disk, of this many MiB.
+    /// Size in MiB.
     New(u32),
-    /// The machine's disk, grown to this many MiB.
+    /// Target size in MiB.
     Resize(u32),
 }
 
-/// One entry of the storage list, by its path in the package.
 #[derive(Clone)]
 pub struct Medium {
     pub entry: String,
@@ -48,6 +43,10 @@ impl Medium {
         self.kind().map_or(&self.entry, config::Medium::name)
     }
 
+    pub fn external_image(&self) -> Option<&str> {
+        self.kind()?.external()?.to_str()
+    }
+
     pub fn size(&self) -> Option<u32> {
         match self.source {
             Source::New(size) | Source::Resize(size) => Some(size),
@@ -56,7 +55,6 @@ impl Medium {
     }
 }
 
-/// The account Windows Setup creates.
 #[derive(Clone)]
 pub struct Account {
     pub enabled: bool,
@@ -65,7 +63,6 @@ pub struct Account {
 }
 
 impl Account {
-    /// An account named after `user`, if Windows takes the name.
     pub fn new(user: String) -> Self {
         Self {
             enabled: true,
@@ -84,36 +81,32 @@ impl Account {
 #[derive(Clone)]
 pub struct Draft {
     pub config: Config,
-    /// The storage list in boot order.
+    /// Boot order.
     pub media: Vec<Medium>,
-    /// The entries the machine has, whose removal sends a file to the
-    /// trash once saved.
+    /// Only files owned by the package can go to the Trash on save.
     pub saved: BTreeSet<String>,
     pub account: Account,
     pub creating: bool,
 }
 
 impl Draft {
-    /// `config` as the editor opens it: a new machine has no name of its
-    /// own yet and makes each disk it names, of `disk_size` MiB.
     pub fn new(mut config: Config, creating: bool, disk_size: Option<u32>) -> Self {
-        let media = (config.storage.media.iter())
-            .map(|entry| {
-                let disk = matches!(config::Medium::of(entry), Some(config::Medium::Disk(_)));
-                Medium {
-                    entry: entry.clone(),
-                    source: match disk_size {
-                        Some(size) if creating && disk => Source::New(size),
-                        _ => Source::Keep,
-                    },
-                }
-            })
-            .collect();
-        let saved = if creating {
-            BTreeSet::new()
-        } else {
-            config.storage.media.iter().cloned().collect()
-        };
+        let mut saved = BTreeSet::new();
+        let mut media = Vec::with_capacity(config.storage.media.len());
+        for entry in &config.storage.media {
+            let kind = config::Medium::of(entry);
+            if !creating && kind.and_then(config::Medium::external).is_none() {
+                saved.insert(entry.clone());
+            }
+            let source = match (kind, disk_size) {
+                (Some(config::Medium::Disk(_)), Some(size)) if creating => Source::New(size),
+                _ => Source::Keep,
+            };
+            media.push(Medium {
+                entry: entry.clone(),
+                source,
+            });
+        }
         if creating {
             config.name.clear();
         }
@@ -126,15 +119,11 @@ impl Draft {
         }
     }
 
-    /// An existing machine's `config` as the editor opens it, with no more
-    /// than this host has.
     pub fn edit(mut config: Config, presets: &Presets) -> Self {
         presets.get(config.guest.kind).fit(&mut config.hardware);
         Self::new(config, false, None)
     }
 
-    /// Runs `change` on the configuration, then settles what the change
-    /// leaves inconsistent.
     pub fn configure(&mut self, presets: &Presets, change: impl FnOnce(&mut Config)) {
         let config = &mut self.config;
         let display = (config.guest.kind, config.svga3());
@@ -160,8 +149,6 @@ impl Draft {
         }
     }
 
-    /// Takes the preset of `guest`, keeping the machine's name, storage,
-    /// sharing, integration and display.
     pub fn set_guest(&mut self, presets: &Presets, guest: Guest) {
         let preset = presets.get(guest);
         self.configure(presets, |config| {
@@ -199,9 +186,7 @@ impl Draft {
             .any(|disk| matches!(disk.source, Source::New(_)))
     }
 
-    /// Whether Windows Setup takes the account: only Windows installing on
-    /// a new disk, since a machine whose disks are all imported has a
-    /// system already, which would never take the answer disk or eject it.
+    /// An imported OS may never eject the setup disk.
     fn uses_account(&self) -> bool {
         self.creating
             && self.config.guest.kind == Guest::Windows
@@ -213,8 +198,6 @@ impl Draft {
         self.config.hardware.chipset.disks()
     }
 
-    /// Whether the machine has a floppy drive: an x86 PC that boots from
-    /// BIOS.
     pub fn takes_floppies(&self) -> bool {
         self.config.hardware.architecture != Architecture::Aarch64
             && self.config.boot.firmware == Firmware::Bios
@@ -227,9 +210,7 @@ impl Draft {
             && (!self.uses_account() || self.account.valid())
     }
 
-    /// Adds a disk named after `file`, or a new one of `size` MiB, with a
-    /// name no other disk has. The name is the package's first disk's in
-    /// any language, so a machine's files read the same wherever it opens.
+    /// Keep disk filenames independent of the app's language.
     pub fn add_disk(&mut self, file: Option<PathBuf>, size: u32) {
         let base = (file.as_deref())
             .and_then(|file| file.file_stem())
@@ -250,9 +231,7 @@ impl Draft {
         });
     }
 
-    /// Adds the chosen `files` as `selection` sorts them, the `disks` among
-    /// them as disks up to the chipset's limit; false when some did not
-    /// fit.
+    /// Returns false if the chipset could not fit every selected disk.
     pub fn add(
         &mut self,
         files: &[PathBuf],
@@ -268,36 +247,38 @@ impl Draft {
                 fits = false;
             }
         }
-        let named = (images.iter().map(|image| (config::bundle::IMAGES, image))).chain(
-            floppies
-                .iter()
-                .map(|floppy| (config::bundle::FLOPPIES, floppy)),
-        );
-        for (folder, selected) in named {
+        for image in images {
             self.media.push(Medium {
-                entry: format!("{folder}/{}", selected.name),
-                source: Source::Import(files[selected.index].clone()),
+                entry: image.name.clone(),
+                source: Source::Keep,
+            });
+        }
+        for floppy in floppies {
+            self.media.push(Medium {
+                entry: format!("{}/{}", config::bundle::FLOPPIES, floppy.name),
+                source: Source::Import(files[floppy.index].clone()),
             });
         }
         fits
     }
 
-    /// The names of the optical images and of the floppy images it holds.
     pub fn image_names(&self) -> (Vec<String>, Vec<String>) {
-        let names = |optical| self.images(optical).map(|(_, name)| name.into()).collect();
-        (names(true), names(false))
+        let images = self
+            .media
+            .iter()
+            .filter_map(|medium| medium.external_image().map(str::to_owned))
+            .collect();
+        let floppies = self.floppies().map(|(_, name)| name.into()).collect();
+        (images, floppies)
     }
 
-    /// The optical or else the floppy images, with their names.
-    fn images(&self, optical: bool) -> impl Iterator<Item = (&Medium, &str)> {
-        (self.media.iter()).filter_map(move |medium| match medium.kind()? {
-            config::Medium::Optical(name) if optical => Some((medium, name)),
-            config::Medium::Floppy(name) if !optical => Some((medium, name)),
+    fn floppies(&self) -> impl Iterator<Item = (&Medium, &str)> {
+        self.media.iter().filter_map(|medium| match medium.kind()? {
+            config::Medium::Floppy(name) => Some((medium, name)),
             _ => None,
         })
     }
 
-    /// The request that saves it, with the name `default` when left empty.
     pub fn request(&self, default: &str) -> Request {
         let mut config = self.config.clone();
         config.name = match config.name.trim() {
@@ -309,17 +290,16 @@ impl Draft {
             .iter()
             .map(|medium| medium.entry.clone())
             .collect();
-        let images = |optical| {
-            (self.images(optical))
-                .map(|(medium, name)| ImageSource {
-                    name: name.into(),
-                    path: match &medium.source {
-                        Source::Import(path) => Some(path.clone()),
-                        _ => None,
-                    },
-                })
-                .collect()
-        };
+        let floppies = self
+            .floppies()
+            .map(|(medium, name)| ImageSource {
+                name: name.into(),
+                path: match &medium.source {
+                    Source::Import(path) => Some(path.clone()),
+                    _ => None,
+                },
+            })
+            .collect();
         let disks = (self.disks())
             .map(|disk| DiskEntry {
                 name: disk.entry.clone(),
@@ -334,8 +314,7 @@ impl Draft {
         if self.creating {
             Request::Create {
                 config,
-                images: images(true),
-                floppies: images(false),
+                floppies,
                 disks,
                 setup: self.uses_account().then(|| Setup {
                     account: self.account.name.clone(),
@@ -345,16 +324,13 @@ impl Draft {
         } else {
             Request::Update {
                 config,
-                images: images(true),
-                floppies: images(false),
+                floppies,
                 disks,
             }
         }
     }
 }
 
-/// What a disk of `mib` MiB reads as, in whole GiB as the size fields take
-/// it.
 pub fn gib(mib: u32) -> u32 {
     mib.div_ceil(1024)
 }

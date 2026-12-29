@@ -9,11 +9,8 @@ struct StorageEditor: View {
   let creating: Bool
   let diskRange: ClosedRange<Int>
   let diskLimit: Int
-  /// Whether the machine can have a floppy drive: an x86 PC without UEFI.
   let floppies: Bool
-  /// The disk the size sheet makes or grows.
   @State private var sizing: Sizing?
-  /// The selection whose removal waits for confirmation, since it holds a saved device.
   @State private var removing: Set<StorageDevice> = []
 
   enum Sizing: Identifiable {
@@ -35,29 +32,29 @@ struct StorageEditor: View {
     selectedImage.map { $0.device.isDisk && $0.mode != .import } == true
   }
 
-  /// The table's height with every row in view: the form scrolls, since a table inside one
-  /// cannot.
+  /// The form handles scrolling, so the table must fit all rows.
   private var listHeight: CGFloat {
-    CGFloat(28 + 24 * max(storage.devices.count, 3))
+    CGFloat(28 + 24 * max(storage.images.count, 3))
   }
 
   var body: some View {
     Section {
       VStack(spacing: 0) {
-        Table(of: StorageRow.self, selection: $storage.selection) {
+        Table(of: EditorImage.self, selection: $storage.selection) {
           TableColumn("") { row in
-            Image(systemName: row.id.symbol).foregroundStyle(.secondary)
+            Image(systemName: row.device.symbol).foregroundStyle(.secondary)
           }
           .width(20)
           TableColumn(L10n.name.text) { row in
-            Text(row.id.name).lineLimit(1).truncationMode(.middle)
+            Text(row.device.name).lineLimit(1).truncationMode(.middle)
+              .help(row.device.externalImage ?? row.device.name)
           }
           TableColumn(L10n.typeLabel.text) { row in
-            Text(row.id.title).foregroundStyle(.secondary)
+            Text(row.device.title).foregroundStyle(.secondary)
           }
           .width(90)
         } rows: {
-          ForEach(storage.devices) { row in TableRow(row).draggable(row.id.entry) }
+          ForEach(storage.images) { row in TableRow(row).draggable(row.device.entry) }
             .dropDestination(for: String.self) { index, entries in
               storage.move(entries, to: index)
             }
@@ -115,7 +112,6 @@ struct StorageEditor: View {
     let image = storage.images.first {
       if case .disk(let entry) = sizing { $0.device == .disk(entry) } else { false }
     }
-    // Only a disk the VM already has reports its size.
     let existing: String? =
       switch sizing {
       case .disk(let entry) where image?.mode == .keep || image?.mode == .resize: entry
@@ -137,11 +133,11 @@ struct StorageEditor: View {
     }
   }
 
-  /// Removes the selection, asking first when saving would send a file the VM has to the Trash.
   private func remove() {
     let selection = storage.selection
     let saved = storage.images.contains { image in
-      selection.contains(image.device) && storage.saved.contains(image.id) && image.file == nil
+      selection.contains(image.device) && storage.saved.contains(image.device.entry)
+        && image.file == nil
         && ![.new, .import].contains(image.mode)
     }
     if saved {
@@ -151,9 +147,6 @@ struct StorageEditor: View {
     }
   }
 
-  /// Imports the files the user chooses as what they hold: disk images as disks, ISO 9660 images as
-  /// optical images, and a raw image of a floppy disk's size as what the user says it is, since
-  /// only its size tells. A machine without a floppy drive takes such an image as a disk.
   private func importMedia() {
     let panel = NSOpenPanel()
     panel.title = L10n.importAction.text
@@ -162,7 +155,7 @@ struct StorageEditor: View {
     panel.allowsMultipleSelection = true
     panel.allowedContentTypes = MediaTypes.disk + MediaTypes.optical + MediaTypes.floppy
     panel.allowsOtherFileTypes = true
-    // The editor's window, which the questions after the panel are sheets on.
+    // Capture the sheet parent before the panel becomes the key window.
     let window = NSApp.keyWindow
     guard panel.runModal() == .OK else { return }
     let urls = panel.urls
@@ -170,7 +163,7 @@ struct StorageEditor: View {
       do {
         let files = urls.map { SelectedFile(url: $0) }
         let selection = try await model.selectMedia(
-          files, images: storage.opticalImages.map(\.device.name),
+          files, images: storage.opticalImages.map(\.device.entry),
           floppies: storage.floppyImages.map(\.device.name))
         var disks = selection.disks
         var chosen: [MediaSelection.Image] = []

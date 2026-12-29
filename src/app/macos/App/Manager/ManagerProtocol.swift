@@ -71,12 +71,13 @@ struct Empty: Decodable, Sendable {}
 
 struct Identity: Decodable, Sendable { var id: String }
 
-/// A package opened where it is: the machine it is, or none when its identity is a machine's
-/// that is not available, for the user to call a move or a copy.
+/// A missing ID means the user must distinguish a moved package from a copy.
 struct OpenedPackage: Decodable, Sendable {
   var id: String?
   var linked: Bool?
 }
+
+struct Started: Decodable, Sendable { var missingImage: String? }
 
 struct MovedPackage: Decodable, Sendable {
   var path: String
@@ -88,8 +89,6 @@ struct ManagerFailure: LocalizedError, Sendable {
   var errorDescription: String? { message }
 }
 
-/// What chosen files hold: disks, optical images with the system each installs, and raw images of
-/// a floppy disk's size.
 struct MediaSelection: Decodable {
   let disks: [Int]
   let images: [Image]
@@ -101,8 +100,7 @@ struct MediaSelection: Decodable {
   }
 }
 
-/// The system an installation disc installs, as far as its files tell: the architectures it boots
-/// on, ARM64 first.
+/// Architectures the installer boots, ARM64 first.
 struct InstalledSystem: Decodable {
   var guest: Guest?
   var architectures: [Architecture]
@@ -113,7 +111,7 @@ struct DiskInfo: Decodable, Sendable {
   var allocated: UInt64
 }
 
-/// A snapshot of a machine, whose picture only one taken while it ran has.
+/// Only live snapshots can have a preview.
 struct Snapshot: Decodable, Identifiable, Sendable {
   var id: String
   var name: String

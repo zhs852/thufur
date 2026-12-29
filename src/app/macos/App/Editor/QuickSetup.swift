@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Quick Setup's settings for a virtual machine that installs from `image`: what it installs, as
-/// far as the image tells, and the preset's hardware, all adjustable.
 struct QuickSetup: View {
   @ObservedObject var model: AppModel
   let image: ChosenImage
@@ -10,23 +8,20 @@ struct QuickSetup: View {
   @State private var architecture: Architecture
   @State private var name = ""
   @State private var hardware: HardwareConfig?
-  /// The new disk's size in GB.
+  /// Disk size in GB.
   @State private var diskSize: Decimal?
   @State private var setup = AutomaticSetup()
   @State private var saving = false
   @State private var error: String?
-  /// The preset's machine on the chosen system and architecture, which the manager's rules make
-  /// once per choice.
   @State private var selected: VMConfig?
 
-  /// Takes what `image` installs, Other when it does not tell, and the preset's processors,
-  /// memory and disk size; Other, which has no disk of its own, takes Windows's size.
+  /// Other uses the Windows defaults because it has no preset.
   init(model: AppModel, image: ChosenImage) {
     self.model = model
     self.image = image
-    let guest = image.system?.guest ?? .other
+    let guest = image.disc?.system?.guest ?? .other
     _guest = State(initialValue: guest)
-    _architecture = State(initialValue: image.system?.architectures.first ?? .host)
+    _architecture = State(initialValue: image.disc?.system?.architectures.first ?? .host)
     let windows = model.presets[.windows]
     _hardware = State(initialValue: (model.presets[guest]?.config ?? windows?.config)?.hardware)
     let size = model.presets[guest]?.diskDefaultMib ?? windows?.diskDefaultMib
@@ -35,7 +30,7 @@ struct QuickSetup: View {
 
   private var preset: Preset? { model.presets[guest] }
 
-  /// The system's architectures, the Mac's own first, since the others run emulated.
+  /// Prefer the host architecture to avoid emulation.
   private var architectures: [Architecture] {
     let offered = preset?.capabilities.architectures ?? []
     return ([.host] + [.arm64, .x64, .x86].filter { $0 != .host }).filter(offered.contains)
@@ -45,8 +40,6 @@ struct QuickSetup: View {
     architectures.contains(architecture) ? architecture : architectures.first
   }
 
-  /// Moves the preset's machine to the chosen system and architecture: a 64-bit machine boots
-  /// from UEFI, x86 from BIOS.
   private func select() {
     guard var config = preset?.config ?? model.presets[.windows]?.config else {
       selected = nil
@@ -77,10 +70,9 @@ struct QuickSetup: View {
     let storage = StorageEdit(
       config: config, creating: true, diskSize: diskSize.map { DiskSize.mib(gigabytes: $0) })
     var draft = MachineDraft(config: config, storage: storage, setup: setup, creating: true)
-    // A disc installs on the new disk; a disk image is the machine's disk.
     if let disc = image.disc {
       _ = draft.storage.add(
-        [image.file], disks: [], images: [.init(index: 0, name: disc)], floppies: [], limit: 0)
+        [image.file], disks: [], images: [disc], floppies: [], limit: 0)
     } else {
       draft.storage.remove(Set(draft.storage.disks.map(\.device)))
       _ = draft.storage.add(
@@ -106,7 +98,6 @@ struct QuickSetup: View {
     .interactiveDismissDisabled(saving)
   }
 
-  /// The image and the machine's settings, in the editor's order after the name.
   private var settings: some View {
     Form {
       Section {
@@ -154,10 +145,7 @@ struct QuickSetup: View {
   }
 }
 
-/// An installation image: a disc, by the name it takes in the machine, with the system it installs,
-/// or a disk image.
 struct ChosenImage {
   let file: SelectedFile
-  let disc: String?
-  let system: InstalledSystem?
+  let disc: MediaSelection.Image?
 }

@@ -1,8 +1,3 @@
-//! The library's content page, for the chosen item: for a machine, its name
-//! and state in the header with its menu, a banner for its failure, its copy
-//! or what slows it, its screen, which starts, restores, resumes or opens it,
-//! and what it is made of; for a package that could not be read, why, and a
-//! way to try again; for an empty library, a way to make a machine.
 use crate::{
     actions,
     app::{App, ID},
@@ -24,40 +19,28 @@ use thufur_manager::{
     session::Status,
 };
 
-/// How often the still follows the screen. The console shows it live; a
-/// copy of the whole screen each frame would cost the host for nothing.
+/// Copying every frame for the library would duplicate the live console's work.
 const STILL: Duration = Duration::from_secs(60);
-/// How soon to look again when a started machine has no picture yet.
 const FIRST_STILL: Duration = Duration::from_secs(2);
-/// The placeholder's size, a common screen's.
 const SCREEN: (i32, i32) = (1280, 800);
 
 pub struct Details {
     pub page: adw::NavigationPage,
     stack: gtk::Stack,
-    /// The machine's name over its state.
     title: adw::WindowTitle,
     banner: adw::Banner,
-    /// What the banner's button does: dismiss a failure or stop a copy.
     banner_action: Rc<Cell<Option<&'static str>>>,
-    /// Opens the console of a machine that has one, as its screen does
-    /// while it runs.
     open: gtk::Button,
     more: gtk::MenuButton,
-    /// What the menu was made for, so that an update leaves an open menu be.
+    /// Rebuilding an unchanged menu would close it during a refresh.
     menu: RefCell<Option<(Key, Option<Status>, bool)>>,
-    /// The machine's screen as it last looked, or a placeholder.
     screen: gtk::AspectFrame,
     shown: gtk::Stack,
     still: gtk::Picture,
-    /// The placeholder's guest icon, or its button.
     mark: gtk::Stack,
     icon: gtk::Image,
-    /// What the screen does when clicked; a button shows it unless it
-    /// opens the console.
     primary: RefCell<Option<&'static str>>,
     start: gtk::Button,
-    /// Fades the still under its button.
     scrim: gtk::Box,
     play: gtk::Button,
     groups: gtk::Box,
@@ -227,7 +210,6 @@ impl Details {
         details
     }
 
-    /// Takes stills while the page shows, and none once it is gone.
     fn follow(&self) {
         let app = self.app.clone();
         self.page.connect_map(move |_| {
@@ -272,8 +254,6 @@ impl Details {
         self.more.set_visible(false);
     }
 
-    /// Shows item `key` as `listing` has it, and returns the actions its
-    /// page names, which the window takes; nothing once it is gone.
     pub fn show(
         &self,
         app: &Rc<App>,
@@ -368,8 +348,6 @@ impl Details {
         actions::package(app, package)
     }
 
-    /// Copies the running machine's screen into the still, away from the
-    /// main thread, unless the window shows nowhere.
     fn capture(&self, app: &Rc<App>) {
         let Some(Key::Machine(id)) = self.key() else {
             return;
@@ -412,8 +390,6 @@ impl Details {
         });
     }
 
-    /// The picture saved with the machine's state, which a machine without a
-    /// display lacks.
     fn saved_still(&self, view: &MachineView) {
         let path = view.machine.path.join(bundle::SAVED_PREVIEW);
         match gdk::Texture::from_filename(path) {
@@ -445,8 +421,7 @@ impl Details {
 
     fn show_placeholder(&self) {
         self.screen.set_ratio(ratio(SCREEN));
-        // The stack is as tall as its tallest page, and only a picture asks
-        // for the height its width calls for.
+        // The hidden picture still determines the stack's height.
         let (width, height) = SCREEN;
         self.still
             .set_paintable(Some(&gdk::Paintable::new_empty(width, height)));
@@ -454,8 +429,6 @@ impl Details {
         self.arrange();
     }
 
-    /// Puts the button where it covers nothing: in the placeholder for the
-    /// icon, or over the still.
     fn arrange(&self) {
         let button = self.start.action_name().is_some();
         let still = self.shown.visible_child_name().as_deref() == Some("still");
@@ -465,8 +438,6 @@ impl Details {
         self.scrim.set_visible(button && still);
     }
 
-    /// A copy's progress, which a button stops, a failure, which a button
-    /// dismisses when it is the app's own, or why the machine runs slowly.
     fn banner(&self, app: &App, view: &MachineView) {
         let id = view.machine.config.id;
         let copying = app.operation(id).filter(|operation| operation.transfers());
@@ -571,7 +542,7 @@ impl Details {
                 Medium::Optical(_) => gettext("CD/DVD"),
                 Medium::Floppy(_) => gettext("Floppy Disk"),
             };
-            storage.push((title, Some(medium.name().to_owned())));
+            storage.push((title, Some(medium.label())));
         }
         if !storage.is_empty() {
             self.group(gettext("Storage"), &storage);
@@ -605,8 +576,6 @@ impl Details {
         }
     }
 
-    /// A group of rows, each a title and its value; a row without a value
-    /// is left out.
     fn group(&self, title: &str, rows: &[(&str, Option<String>)]) {
         let group = adw::PreferencesGroup::builder().title(title).build();
         for (title, value) in rows {
@@ -645,7 +614,6 @@ fn ratio((width, height): (i32, i32)) -> f32 {
     width as f32 / height as f32
 }
 
-/// A page's content in the width GNOME's boxed lists take, scrolling.
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     let clamp = adw::Clamp::builder()
         .child(child)
@@ -654,8 +622,7 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .margin_start(12)
         .margin_end(12)
         .build();
-    // Scrolled by its natural height, as a picture that may shrink has
-    // none it needs.
+    // A shrinkable picture has no minimum height.
     let viewport = gtk::Viewport::builder()
         .child(&clamp)
         .vscroll_policy(gtk::ScrollablePolicy::Natural)
@@ -667,7 +634,6 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .build()
 }
 
-/// A package's name, without its extension.
 pub fn package_name(package: &UnavailableMachine) -> String {
     package.path.file_stem().map_or_else(
         || package.path.display().to_string(),

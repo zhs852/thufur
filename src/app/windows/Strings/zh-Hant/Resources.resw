@@ -510,6 +510,9 @@
   <data name="MicrophoneDescription" xml:space="preserve">
     <value>只有在虛擬機器錄音時，才會開啟麥克風。</value>
   </data>
+  <data name="MissingImage" xml:space="preserve">
+    <value>「{path}」無法使用。虛擬機器已啟動，DVD 光碟機為空。</value>
+  </data>
   <data name="ModelContextProtocol" xml:space="preserve">
     <value>模型情境協定</value>
   </data>
