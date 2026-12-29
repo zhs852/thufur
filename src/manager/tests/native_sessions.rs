@@ -36,6 +36,9 @@ fn session_config(name: &str, chipset: Chipset) -> Config {
     // Restore touches all guest RAM, even when only the firmware has run.
     config.hardware.memory = config.limits().unwrap().0;
     config.audio.enabled = false;
+    // These machines run on their own, without anyone at the keyboard, so
+    // they do not pause themselves while the test watches them.
+    config.power.pause_after_idle_minutes = Some(0);
     config
 }
 

@@ -32,6 +32,7 @@ struct VMDisplay: NSViewRepresentable {
     view.autoResizeActive = machine.autoResizeDisplayActive
     view.acceptsInput =
       !model.unavailable(id: machine.id) && machine.state.status == .running
+    view.resumeOnClick = machine.state.status == .paused
     view.pointerHold = machine.state.pointerHeld
     view.absolutePointer = machine.state.absolutePointer
     view.smoothScaling = smoothScaling
@@ -102,6 +103,9 @@ final class DisplayView: NSView {
       }
     }
   }
+  /// Whether a click on the greyed-out display resumes the machine, which
+  /// the user does rather than reaching for the toolbar.
+  var resumeOnClick = false
   var autoResizeActive = false {
     didSet {
       if oldValue != autoResizeActive {
@@ -772,6 +776,7 @@ final class DisplayView: NSView {
   /// forward takes it over too: AppKit keeps that click from a view that
   /// does not accept it, and a click is the only way in.
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    if resumeOnClick { return true }
     guard let event, agentHolds, !captured else { return false }
     return isInsideDisplay(event)
   }
@@ -782,6 +787,12 @@ final class DisplayView: NSView {
     if captured || !pointerInsideDisplay { takingOver = false }
   }
   override func mouseDown(with event: NSEvent) {
+    // A paused machine's display is greyed out; a click on it resumes the
+    // machine, as the toolbar's button does.
+    if resumeOnClick {
+      if let vmID { model?.perform(.resume, id: vmID) }
+      return
+    }
     // While an agent holds the machine, the press only starts the takeover.
     if agentHolds && !captured { takingOver = isInsideDisplay(event) }
     if declined && isInsideDisplay(event) {

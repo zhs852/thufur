@@ -65,6 +65,7 @@ struct VMEditor: View {
               }
             case .network: network
             case .integration: integration
+            case .power: power
             }
           }.formStyle(.grouped)
             .contentMargins(.top, 0, for: .scrollContent)
@@ -194,6 +195,7 @@ struct VMEditor: View {
         let media = config.storage
         let shared = config.sharing
         let tools = config.tools
+        let power = config.power
         let hardware = config.hardware
         let graphics = config.graphics
         if let recommended = preset.config {
@@ -202,6 +204,7 @@ struct VMEditor: View {
           config.storage = media
           config.sharing = shared
           config.tools = tools
+          config.power = power
         } else {
           config.guest.blackberryDevice = nil
           do {
@@ -218,6 +221,16 @@ struct VMEditor: View {
         fitGraphicsMemory()
       }
     }
+  }
+
+  private var power: some View {
+    IdlePauseSection(
+      minutes: Binding(
+        get: { config.power?.pauseAfterIdleMinutes },
+        set: { minutes in
+          config.power = minutes.map { PowerConfig(pauseAfterIdleMinutes: $0) }
+        }),
+      defaultMinutes: model.agents.enabled ? 0 : IdlePauseSection.unsetMinutes)
   }
 
   private var hardware: some View {
@@ -479,7 +492,7 @@ struct EditorActions: View {
 }
 
 private enum EditorSection: String, CaseIterable, Identifiable {
-  case general, hardware, display, storage, audio, network, integration
+  case general, hardware, display, storage, audio, network, integration, power
   var id: Self { self }
   var label: String {
     switch self {
@@ -490,11 +503,13 @@ private enum EditorSection: String, CaseIterable, Identifiable {
     case .audio: L10n.audio.text
     case .network: L10n.network.text
     case .integration: L10n.integration.text
+    case .power: L10n.power.text
     }
   }
   var subtitle: String? {
     switch self {
     case .integration: L10n.integrationDescription.text
+    case .power: L10n.powerDescription.text
     default: nil
     }
   }
@@ -507,6 +522,7 @@ private enum EditorSection: String, CaseIterable, Identifiable {
     case .audio: "speaker.wave.2"
     case .network: "network"
     case .integration: "sparkles"
+    case .power: "power"
     }
   }
 }

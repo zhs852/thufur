@@ -169,6 +169,17 @@ struct VMConsoleView: View {
           }
         }
       }
+      // A paused machine's picture is greyed out; a click on it resumes the
+      // machine, which the hint says.
+      .overlay(alignment: .bottom) {
+        if machine.state.status == .paused {
+          Text(L10n.pausedHint.text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
+        }
+      }
       // The clock starts again with each reset, which takes the display
       // away for the firmware rather than for the guest. A machine the guest
       // put to sleep is dark at once.

@@ -1,6 +1,12 @@
 use crate::config::PortMapping;
 use serde::Serialize;
-use std::sync::{Arc, Condvar, Mutex};
+use std::{
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -160,6 +166,13 @@ pub(super) struct SessionState {
     pub(super) updates: Arc<crate::Updates>,
     pub(super) desktop: Mutex<Desktop>,
     pub(super) desktop_updates: Arc<crate::Updates>,
+    /// When the host last did something with the machine: input, a window
+    /// change or any other request that means someone is using it. A machine
+    /// left alone long enough pauses itself when its configuration asks.
+    pub(super) activity: Mutex<Instant>,
+    /// Whether agents may use the machines now, shared with the manager: a
+    /// machine that leaves its idle pause unset stays running while they may.
+    pub(super) agents_enabled: Arc<AtomicBool>,
 }
 
 impl SessionState {
@@ -185,6 +198,20 @@ impl SessionState {
             self.changed.notify_all();
         }
         changed
+    }
+
+    pub(super) fn touch(&self) {
+        *self.activity.lock().unwrap() = Instant::now();
+    }
+
+    /// How long nothing has been done with the machine.
+    pub(super) fn idle(&self) -> Duration {
+        self.activity.lock().unwrap().elapsed()
+    }
+
+    /// Whether agents may use the machines now.
+    pub(super) fn agents_enabled(&self) -> bool {
+        self.agents_enabled.load(Ordering::Acquire)
     }
 
     pub(super) fn desktop(&self) -> Desktop {

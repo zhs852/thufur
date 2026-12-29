@@ -362,6 +362,27 @@ fn bridged_network_is_validated() {
     assert!(config.validate().is_err());
 }
 
+/// Pausing when idle is off at 0 or waits up to a day of minutes, and a
+/// machine that leaves it unset follows the agents.
+#[test]
+fn idle_pause_is_bounded() {
+    let mut config = Config::preset(Guest::Windows).unwrap();
+    assert_eq!(
+        config.power.pause_minutes(false),
+        thufur_manager::config::IDLE_PAUSE_DEFAULT_MINUTES
+    );
+    assert_eq!(config.power.pause_minutes(true), 0);
+    config.power.pause_after_idle_minutes = Some(thufur_manager::config::IDLE_PAUSE_MAX_MINUTES);
+    config.validate().unwrap();
+    assert_eq!(
+        config.power.pause_minutes(true),
+        thufur_manager::config::IDLE_PAUSE_MAX_MINUTES
+    );
+    config.power.pause_after_idle_minutes =
+        Some(thufur_manager::config::IDLE_PAUSE_MAX_MINUTES + 1);
+    assert!(config.validate().is_err());
+}
+
 /// A package the app left in the middle of an update or a save comes back to
 /// one state: an update that had not committed is undone, one that had is
 /// completed, and an uncommitted saved state goes.

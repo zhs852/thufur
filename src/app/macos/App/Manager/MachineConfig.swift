@@ -163,6 +163,9 @@ struct VMConfig: Codable, Sendable {
   var storage: StorageConfig
   var sharing: SharingConfig
   var tools: ToolsConfig
+  /// The idle pause, when the machine has one; the manager leaves the key out
+  /// while it is off.
+  var power: PowerConfig?
   /// Whether Thufur Tools, or VMware Tools through the backdoor port, can
   /// serve the guest: every system but BlackBerry 10.
   var supportsIntegration: Bool { guest.kind != .blackberry10 }
@@ -195,6 +198,14 @@ struct ToolsConfig: Codable, Sendable {
   var clipboard: ClipboardMode
   /// Whether agents and the command line may run programs in the guest.
   var commands: Bool
+}
+
+/// When a machine pauses itself after a stretch without host input.
+struct PowerConfig: Codable, Equatable, Sendable {
+  /// Minutes without keyboard or mouse input before the machine pauses; 0
+  /// keeps it running, and absent follows the default: one minute, or none
+  /// while agents may use the machine.
+  var pauseAfterIdleMinutes: Int?
 }
 
 enum ClipboardMode: String, CaseIterable, Codable, Identifiable, Sendable {

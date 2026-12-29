@@ -93,6 +93,8 @@ pub(in crate::session) struct Session {
     /// the window's size where the native display driver does not run.
     pub tools: Option<Arc<thufur_desktop::Tools>>,
     pub auto_resize: bool,
+    /// When the machine pauses itself after a stretch without host input.
+    pub power: crate::config::PowerConfig,
     /// The firmware setting the guest asked to start again with, and what
     /// starts it once the guest has shut down.
     pub firmware: Arc<Mutex<Option<FirmwareSetting>>>,
@@ -119,6 +121,7 @@ pub(in crate::session) fn supervise(
         preview,
         tools,
         auto_resize,
+        power,
         firmware,
         relaunch,
     } = session;
@@ -133,6 +136,7 @@ pub(in crate::session) fn supervise(
             preview,
             tools,
             auto_resize,
+            power,
         },
         Context {
             child: &mut child.0,
@@ -212,6 +216,7 @@ struct Machine {
     preview: Arc<Mutex<Option<Arc<crate::display::Preview>>>>,
     tools: Option<Arc<thufur_desktop::Tools>>,
     auto_resize: bool,
+    power: crate::config::PowerConfig,
 }
 
 /// What the run borrows from the session that outlives it.
@@ -243,6 +248,11 @@ struct Running<'a> {
     exit: Option<Exit>,
     next_ves_probe: Instant,
     ves: ves::Connection,
+    /// When the machine pauses itself after a stretch without host input.
+    power: crate::config::PowerConfig,
+    /// How long it may go without host input now, which follows the agents
+    /// the machine leaves to the default.
+    pause_limit: Option<Duration>,
 }
 
 impl<'a> Running<'a> {
@@ -273,6 +283,8 @@ impl<'a> Running<'a> {
             .and_then(Path::parent)
             .unwrap()
             .to_path_buf();
+        let power = machine.power;
+        let pause_limit = pause_limit(power, context.state.agents_enabled());
         Ok(Self {
             connection,
             machine,
@@ -287,6 +299,8 @@ impl<'a> Running<'a> {
             exit: None,
             next_ves_probe: Instant::now(),
             ves: ves::Connection::default(),
+            power,
+            pause_limit,
         })
     }
 
@@ -459,6 +473,34 @@ impl<'a> Running<'a> {
                 state.save_ready = false;
                 state.error = Some(error.into());
             });
+        }
+        let limit = pause_limit(self.power, state.agents_enabled());
+        if limit != self.pause_limit {
+            // The agents a machine leaves its pause to may come and go while
+            // it runs; the stretch it now has counts from this moment.
+            self.pause_limit = limit;
+            state.touch();
+        }
+        if let Some(limit) = limit
+            && state.get().status == Status::Running
+            && state.idle() >= limit
+        {
+            // A machine nobody has touched for long enough pauses itself,
+            // keeping its memory and open programs as they are.
+            let released = release(&mut self.connection, &mut self.held);
+            let paused = released.and_then(|()| self.connection.request(Request::Pause));
+            match paused {
+                Ok(()) => {
+                    self.ves.suspend();
+                    state.update(|state| state.ves_ready = false);
+                }
+                Err(error) => {
+                    let message = format!("Could not pause the idle virtual machine: {error}");
+                    let _ = self.context.log.record(Severity::Warning, &message, None);
+                }
+            }
+            // A failed attempt waits another full stretch before trying again.
+            state.touch();
         }
         if self.battery_check.elapsed() >= Duration::from_secs(1) {
             self.battery_check = Instant::now();
@@ -823,6 +865,13 @@ fn release(connection: &mut Connection, held: &mut Held) -> Result<(), String> {
     Ok(())
 }
 
+/// How long the machine may go without host input before it pauses itself,
+/// which its own setting gives, or the default when it leaves that unset.
+fn pause_limit(power: crate::config::PowerConfig, agents: bool) -> Option<Duration> {
+    let minutes = power.pause_minutes(agents);
+    (minutes > 0).then(|| Duration::from_secs(u64::from(minutes) * 60))
+}
+
 /// Gives the machine a USB device of the host's, or takes one off, and
 /// lists it as the VMM answered.
 fn usb(connection: &mut Connection, usb: Usb, state: &SessionState) -> Result<(), String> {
@@ -943,4 +992,26 @@ fn cancel(connection: &mut Connection, path: &Path, original: Status) -> Result<
         connection.request(Request::Resume)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A machine that leaves its pause unset follows the agents, and one
+    /// that sets it keeps its own stretch.
+    #[test]
+    fn an_unset_pause_follows_the_agents() {
+        let unset = crate::config::PowerConfig::default();
+        assert_eq!(pause_limit(unset, true), None);
+        assert_eq!(pause_limit(unset, false), Some(Duration::from_secs(60)));
+        let own = crate::config::PowerConfig {
+            pause_after_idle_minutes: Some(5),
+        };
+        assert_eq!(pause_limit(own, true), Some(Duration::from_secs(300)));
+        let off = crate::config::PowerConfig {
+            pause_after_idle_minutes: Some(0),
+        };
+        assert_eq!(pause_limit(off, false), None);
+    }
 }

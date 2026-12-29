@@ -16,7 +16,10 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use thufur_config::bundle;
@@ -80,6 +83,17 @@ pub struct Manager {
     /// The copies and imports running now, by the machine each makes or
     /// changes.
     transfers: Mutex<BTreeMap<Uuid, Arc<Transfer>>>,
+    /// Whether agents may use the machines, which decides the idle pause of
+    /// machines that leave it to the default.
+    agents_enabled: Arc<AtomicBool>,
+}
+
+impl Manager {
+    /// Records whether agents may use the machines, for the sessions that
+    /// leave their idle pause unset.
+    pub(crate) fn set_agents_enabled(&self, on: bool) {
+        self.agents_enabled.store(on, Ordering::Release);
+    }
 }
 
 /// One VM. `operation` is held for a whole lifecycle or configuration
@@ -192,6 +206,7 @@ impl Manager {
                 this: this.clone(),
                 usb: Mutex::default(),
                 transfers: Mutex::default(),
+                agents_enabled: Arc::new(AtomicBool::new(false)),
             };
             for path in entries {
                 // A package that was being made when the app stopped.
@@ -1088,8 +1103,11 @@ impl Manager {
             &logs,
             &occupied,
             &self.updates,
-            restore,
-            relaunch,
+            session::Launch {
+                restore,
+                agents_enabled: Arc::clone(&self.agents_enabled),
+                relaunch,
+            },
         );
         *vm.machine.lock().unwrap() = machine;
         let session = Arc::new(session?);

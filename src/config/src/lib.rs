@@ -166,6 +166,9 @@ pub struct Config {
     pub sharing: crate::sharing::Config,
     #[serde(default)]
     pub tools: ToolsConfig,
+    /// When the machine pauses itself after a stretch without host input.
+    #[serde(default, skip_serializing_if = "PowerConfig::is_default")]
+    pub power: PowerConfig,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -263,6 +266,45 @@ pub struct ToolsConfig {
     /// Whether the command line and connected agents may run programs in
     /// the guest; off unless the user turns it on.
     pub commands: bool,
+}
+
+/// The longest stretch of idle time a machine may be set to pause after, in
+/// minutes: a whole day. Zero turns the pause off.
+pub const IDLE_PAUSE_MAX_MINUTES: u32 = 24 * 60;
+
+/// How long a machine that leaves its idle pause unset waits while agents
+/// may not use it, in minutes.
+pub const IDLE_PAUSE_DEFAULT_MINUTES: u32 = 1;
+
+/// When a machine pauses itself after a stretch without host input, as a
+/// guest that is left alone on a laptop saves its battery.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct PowerConfig {
+    /// Minutes without keyboard or mouse input before the machine pauses; 0
+    /// keeps it running, and absent follows the default: one minute, or
+    /// none while agents may use the machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pause_after_idle_minutes: Option<u32>,
+}
+
+impl PowerConfig {
+    /// Whether the settings are all at their defaults, which leaves the
+    /// section out of `config.toml`.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Minutes of idle time before the machine pauses itself: its own
+    /// setting, or the default when it leaves that unset, which pauses after
+    /// a minute unless agents may use the machine.
+    pub fn pause_minutes(&self, agents: bool) -> u32 {
+        self.pause_after_idle_minutes.unwrap_or(if agents {
+            0
+        } else {
+            IDLE_PAUSE_DEFAULT_MINUTES
+        })
+    }
 }
 
 /// Direct kernel boot: the firmware starts `image` through its EFI stub with
@@ -484,6 +526,7 @@ impl Config {
             },
             sharing: crate::sharing::Config::default(),
             tools: ToolsConfig::default(),
+            power: PowerConfig::default(),
         }
     }
 
@@ -583,6 +626,7 @@ impl Config {
             },
             sharing: crate::sharing::Config::default(),
             tools: ToolsConfig::default(),
+            power: PowerConfig::default(),
         })
     }
 
@@ -590,6 +634,13 @@ impl Config {
         self.validate_hardware()?;
         self.graphics.validate(self.svga3())?;
         self.sharing.validate()?;
+        if let Some(minutes) = self.power.pause_after_idle_minutes
+            && minutes > IDLE_PAUSE_MAX_MINUTES
+        {
+            return Err(format!(
+                "Use 0 (off) or up to {IDLE_PAUSE_MAX_MINUTES} minutes for pausing when idle."
+            ));
+        }
         let mut entries = BTreeSet::new();
         for entry in &self.storage.media {
             let medium = Medium::of(entry)

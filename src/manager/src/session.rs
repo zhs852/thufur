@@ -36,6 +36,17 @@ use uuid::Uuid;
 /// setting changed has shut down.
 pub(crate) type Relaunch = Box<dyn FnOnce(FirmwareSetting) + Send>;
 
+/// What a session starts with: how the machine comes up, who may use it
+/// and what starts it again after its guest asks.
+pub(crate) struct Launch {
+    /// Whether the machine comes up from a saved state.
+    pub restore: bool,
+    /// Whether agents may use the machines, which decides the idle pause of
+    /// a machine that leaves it to the default.
+    pub agents_enabled: Arc<AtomicBool>,
+    pub relaunch: Relaunch,
+}
+
 /// How long a file an outside client moves may take to cross.
 const FILE: std::time::Duration = std::time::Duration::from_secs(600);
 
@@ -151,9 +162,13 @@ impl Session {
         logs: &logs::Store,
         occupied: &Reservations,
         updates: &crate::updates::Channels,
-        restore: bool,
-        relaunch: Relaunch,
+        launch: Launch,
     ) -> Result<Self, String> {
+        let Launch {
+            restore,
+            agents_enabled,
+            relaunch,
+        } = launch;
         machine.config.validate()?;
         machine.config.check_host()?;
         let host = crate::host::Resources::read()?;
@@ -352,6 +367,8 @@ impl Session {
             changed: Condvar::new(),
             desktop: Mutex::default(),
             desktop_updates: Arc::clone(&updates.desktop),
+            activity: Mutex::new(Instant::now()),
+            agents_enabled,
         });
         let _ = reported.state.set(Arc::clone(&state));
         let receiver = Arc::clone(&reported.commands);
@@ -369,6 +386,7 @@ impl Session {
         let tools = Arc::new(Mutex::new(tools));
         let ended = Arc::clone(&tools);
         let auto_resize = machine.config.graphics.resizes();
+        let power = machine.config.power;
         let asked_firmware = Arc::clone(&reported.firmware);
         let worker = thread::spawn(move || {
             let _lock = lock;
@@ -387,6 +405,7 @@ impl Session {
                     preview: saved_preview,
                     tools: guest_power,
                     auto_resize,
+                    power,
                     firmware: asked_firmware,
                     relaunch,
                 },
@@ -478,6 +497,14 @@ impl Session {
             return Err(
                 "This action is unavailable in the virtual machine's current state.".into(),
             );
+        }
+        // A cable plugged by the bridge, or the console looking at the
+        // machine's drives every couple of seconds, is not someone using it.
+        if !matches!(
+            action,
+            Action::NetworkCable(_) | Action::Peripheral(crate::peripherals::Operation::Query, _)
+        ) {
+            self.state.touch();
         }
         if !matches!(
             action,
@@ -571,6 +598,9 @@ impl Session {
     /// The machine's window gained or lost focus, which the clipboard needs
     /// to cross. A machine without Thufur Tools has no clipboard to care.
     pub fn focus(&self, focused: bool) {
+        if focused {
+            self.state.touch();
+        }
         if let Ok(tools) = self.tools() {
             tools.focus(focused);
         }
@@ -616,23 +646,27 @@ impl Session {
         directory: Option<&str>,
         limit: std::time::Duration,
     ) -> Result<thufur_guest::Ran, String> {
+        self.state.touch();
         self.tools()?.run(program, arguments, directory, limit)
     }
 
     /// As the guest's signed-in user.
     pub fn put_file(&self, path: &str, bytes: Vec<u8>) -> Result<u64, String> {
+        self.state.touch();
         let size = bytes.len() as u64;
         let source = Box::new(std::io::Cursor::new(bytes));
         self.tools()?.put_file(path, source, size, FILE)
     }
 
     pub fn get_file(&self, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+        self.state.touch();
         let sink = thufur_guest::protocol::transfer::Bytes::new(limit);
         self.tools()?.get_file(path, Box::new(sink.clone()), FILE)?;
         Ok(sink.take())
     }
 
     pub fn drag(&self, event: crate::api::Drag) -> Result<(), String> {
+        self.state.touch();
         use crate::api::Drag;
         use thufur_desktop::DragEvent;
         use thufur_guest::protocol::message::Position;
@@ -688,6 +722,7 @@ impl Session {
         &self,
         command: thufur_guest::protocol::message::MediaCommand,
     ) -> Result<(), String> {
+        self.state.touch();
         self.tools()?.media_command(command);
         Ok(())
     }
@@ -712,6 +747,7 @@ impl Session {
         click: thufur_guest::protocol::message::TrayClick,
         at: thufur_guest::protocol::message::Position,
     ) -> Result<(), String> {
+        self.state.touch();
         self.tools()?.tray_click(icon, click, at);
         Ok(())
     }
@@ -724,6 +760,7 @@ impl Session {
     }
 
     pub fn launch_application(&self, application: u32) -> Result<(), String> {
+        self.state.touch();
         self.tools()?.launch(application);
         Ok(())
     }
@@ -739,6 +776,7 @@ impl Session {
     ) -> Result<(), String> {
         use crate::api::WindowControl as Api;
         use thufur_guest::protocol::message::{Rect, WindowControl};
+        self.state.touch();
         let tools = self.tools()?;
         tools.window_control(
             window,
@@ -827,6 +865,7 @@ impl SessionHandle {
         // Every board takes the window's size: SVGA 3 through its own
         // monitor, SVGA II through VMware Tools.
         if matches!(state.status, Status::Running | Status::Paused) {
+            self.state.touch();
             self.commands.send(Action::DisplayInfo(info))?;
         }
         Ok(())
@@ -837,6 +876,7 @@ impl SessionHandle {
         if !matches!(state.status, Status::Running | Status::Paused) {
             return Ok(());
         }
+        self.state.touch();
         let result = match &event {
             Event::Key { usage, .. } if !input::KEYBOARD_USAGES.contains(usage) => {
                 return Err("This key is unsupported.".into());

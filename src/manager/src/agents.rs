@@ -74,10 +74,11 @@ impl Agents {
             return Ok(());
         }
         self.stop();
+        manager.set_agents_enabled(false);
         let Some(socket) = socket else { return Ok(()) };
         let listener = thufur_mcp::socket::bind(&socket).map_err(|e| e.to_string())?;
         let stopping = Arc::new(AtomicBool::new(false));
-        let (manager, connections) = (Arc::downgrade(manager), Arc::clone(&self.connections));
+        let (weak, connections) = (Arc::downgrade(manager), Arc::clone(&self.connections));
         let starts = Arc::clone(&self.starts);
         let flag = Arc::clone(&stopping);
         let thread = thread::spawn(move || {
@@ -85,7 +86,7 @@ impl Agents {
                 if flag.load(Ordering::Acquire) {
                     break;
                 }
-                accept(stream, &manager, &connections, &starts);
+                accept(stream, &weak, &connections, &starts);
             }
         });
         self.listener = Some(Listener {
@@ -93,6 +94,7 @@ impl Agents {
             stopping,
             thread,
         });
+        manager.set_agents_enabled(true);
         Ok(())
     }
 

@@ -16,4 +16,10 @@ enum VMFormat {
           width: .narrow, usage: .asProvided,
           numberFormatStyle: .number.precision(.fractionLength(0))))
   }
+
+  /// A stretch of idle time in whole hours or minutes: "15 minutes", "1 hour".
+  static func idleTime(_ minutes: Int) -> String {
+    Duration.seconds(minutes * 60).formatted(
+      .units(allowed: [.hours, .minutes], width: .wide, maximumUnitCount: 1))
+  }
 }

@@ -447,6 +447,7 @@ mod tests {
         );
         assert_eq!(config.sharing.entries.len(), 1);
         assert_eq!(config.tools.clipboard, crate::Clipboard::ToGuest);
+        assert_eq!(config.power.pause_after_idle_minutes, None);
         // One from a larger host reads as well and only cannot run here.
         config.hardware.memory = u32::MAX;
         config.validate().unwrap();
