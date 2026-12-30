@@ -1,4 +1,3 @@
-//! Bounded input spans; draw and instance counts retain their full DX width.
 #![forbid(unsafe_code)]
 
 #[repr(C)]

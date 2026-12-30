@@ -1,4 +1,3 @@
-//! Blts build ordered DMA; MMIO flips validate the later address update.
 use super::super::{allocations, objects, raw::*, record};
 use crate::protocol::allocation::PRIMARY;
 mod blt;

@@ -1,6 +1,3 @@
-//! The Mac's resolver, mDNSResponder, through libSystem's DNS Service
-//! Discovery client: one record query at a time, whose answers arrive on a
-//! socket the caller polls.
 use super::{Record, Results, encode};
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
@@ -64,8 +61,6 @@ pub struct Lookup {
 unsafe impl Send for Lookup {}
 
 impl Lookup {
-    /// Asks for the `kind` records of class `class` at `name`, escaped as
-    /// the resolver writes names.
     pub fn start(name: &str, kind: u16, class: u16) -> io::Result<Self> {
         let name = CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
         let mut results = Box::<Results>::default();
@@ -91,13 +86,11 @@ impl Lookup {
         Ok(Self { reference, results })
     }
 
-    /// The socket that becomes readable as the resolver answers.
     pub fn fd(&self) -> RawFd {
         // SAFETY: the reference is live until the lookup drops.
         unsafe { DNSServiceRefSockFD(self.reference) }
     }
 
-    /// Takes the answers waiting on the socket, without blocking.
     pub fn read(&mut self) -> &Results {
         // Each call reads one answer and blocks without one, so it runs only
         // while the socket has one waiting.

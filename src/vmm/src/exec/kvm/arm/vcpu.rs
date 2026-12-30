@@ -1,6 +1,6 @@
-//! A KVM vCPU and its run loop. Another thread stops a running vCPU with a
-//! signal whose handler sets the thread's `immediate_exit`, so a signal that
-//! lands before `KVM_RUN` still returns it at once.
+//! Another thread stops a running vCPU via a signal whose handler sets
+//! `immediate_exit`, so a signal arriving before `KVM_RUN` still returns
+//! immediately.
 use super::{Kvm, failed};
 use crate::exec::kvm::{Cpu, Registration};
 use crate::{
@@ -31,8 +31,6 @@ const X0: u64 = core(0);
 /// After x0 to x30 and SP.
 const PC: u64 = core(64);
 
-/// Every register KVM lists for the vCPU, by its ID, with whether it is
-/// on (`KVM_MP_STATE_*`) and the SError it has pending.
 #[derive(Deserialize, Serialize)]
 pub struct VcpuState {
     registers: Vec<(u64, Vec<u8>)>,
@@ -50,8 +48,6 @@ pub struct KvmVcpu<'a> {
 }
 
 impl<'a> KvmVcpu<'a> {
-    /// Creates vCPU `index` of `vm` on the calling thread, out of reset: the
-    /// boot vCPU on and the others off until PSCI's CPU_ON.
     pub(super) fn create(vm: &'a Kvm, index: u32, cpu: &'a Cpu) -> Result<Self> {
         let mut fd = vm
             .vm
@@ -109,8 +105,8 @@ impl<'a> KvmVcpu<'a> {
         Ok(())
     }
 
-    /// The IDs of the vCPU's registers. KVM's list is longer than
-    /// kvm-bindings' wrapper takes, so this asks for its length first.
+    /// KVM's register list can exceed `kvm-bindings`'s fixed-size wrapper, so
+    /// query its length first.
     fn registers(&self) -> Result<Vec<u64>> {
         let mut list = vec![0u64];
         loop {
@@ -137,8 +133,6 @@ impl<'a> KvmVcpu<'a> {
         }
     }
 
-    /// Makes the guest's access fault as an external abort, as one that
-    /// reaches no device does on hardware.
     fn abort(&self) -> Result<()> {
         let mut events = self
             .fd
@@ -154,8 +148,6 @@ impl<'a> KvmVcpu<'a> {
 impl Vcpu for KvmVcpu<'_> {
     type State = VcpuState;
 
-    /// Starts execution at the highest level with interrupts masked, as KVM
-    /// resets it, and `context` in x0.
     fn set_entry(&mut self, pc: u64, context: u64) -> Result<()> {
         self.set(X0, context)?;
         self.set(PC, pc)
@@ -287,7 +279,6 @@ impl Vcpu for KvmVcpu<'_> {
     }
 }
 
-/// A register's size in bytes, which its ID gives.
 fn size(id: u64) -> usize {
     1 << ((id & KVM_REG_SIZE_MASK) >> KVM_REG_SIZE_SHIFT)
 }

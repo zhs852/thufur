@@ -1,5 +1,3 @@
-//! A D3D12 device: its runtime callbacks, kernel objects and definitions.
-//!
 //! DX objects live in a context's tables, so each queue runs what it has not
 //! seen before its lists. A space's surfaces, views and samplers are shared by
 //! its contexts, so the device's own context runs them once and queues wait.
@@ -10,7 +8,6 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Mutex;
 
-/// Object kinds of the DX context tables.
 pub(super) const RTV: usize = 0;
 pub(super) const DSV: usize = 1;
 pub(super) const LAYOUT: usize = 3;
@@ -23,11 +20,9 @@ pub(super) const UAV: usize = 11;
 pub(super) const SHADER: usize = 10;
 const KINDS: usize = 12;
 
-/// Where placed surface IDs start, and how many a device has.
 const PLACED_BASE: u32 = 0x4000_0000;
 const PLACED_PER_DEVICE: u32 = 0x30_0000;
 
-/// A framed command with the allocations it names.
 pub(super) struct Entry {
     pub framed: Vec<u32>,
     pub allocations: Vec<u32>,
@@ -36,7 +31,6 @@ pub(super) struct Entry {
     pub since: Option<u64>,
 }
 
-/// A queue's progress through the log: what it has appended.
 struct Cursor {
     queue: usize,
     caught: u64,
@@ -49,7 +43,6 @@ struct Release {
     holders: Vec<usize>,
 }
 
-/// IDs of one kind, with their retired slots.
 #[derive(Default)]
 struct Ids {
     next: u32,
@@ -65,7 +58,6 @@ impl Ids {
     }
 }
 
-/// A render target or depth view of a surface.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Target {
     pub surface: u32,
@@ -73,8 +65,6 @@ pub(super) struct Target {
     pub kind: u32,
 }
 
-/// A shader's view of a surface: format, shape (a `view_class`), first mip,
-/// mips, first layer, layers, plane and a volume UAV's layer window.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Image {
     pub surface: u32,
@@ -87,17 +77,12 @@ pub(super) struct Definitions {
     pub high: [u32; KINDS],
     pub log: BTreeMap<u64, Entry>,
     pub next: u64,
-    /// Where each object's definition is in the log.
     positions: HashMap<(usize, u32), Vec<u64>>,
-    /// Destructions every queue may not have run yet, oldest first.
     destructions: VecDeque<u64>,
-    /// How far each queue has run, by its address.
     cursors: Vec<Cursor>,
     /// Allocations of destroyed objects that queues may still hold in
     /// unsubmitted batches.
     releases: Vec<Release>,
-    /// Commands for the device's context, and the fence value that follows
-    /// them once submitted.
     pub space: Vec<u32>,
     pub space_serial: u64,
     surfaces: Ids,
@@ -108,13 +93,11 @@ pub(super) struct Definitions {
     images: HashMap<Image, u32>,
     pub image_views: HashMap<u32, Image>,
     interned_samplers: HashMap<[u32; 11], u32>,
-    /// What a surface's destruction retires.
     surface_targets: HashMap<u32, Vec<Target>>,
     surface_images: HashMap<u32, Vec<Image>>,
 }
 
 impl Definitions {
-    /// How a target view's kind is defined and destroyed.
     #[allow(non_snake_case)]
     const fn TARGET_OPCODES(kind: usize) -> (u32, u32) {
         match kind {
@@ -130,7 +113,6 @@ impl Definitions {
         id
     }
 
-    /// Logs a command each queue's context must have run to use this object.
     pub fn define(
         &mut self,
         kind: usize,
@@ -157,9 +139,6 @@ impl Definitions {
         self.next += 1;
     }
 
-    /// Drops an object's definitions and logs its destruction for the queues
-    /// that ran them. Its ID is free again once this is logged.
-    /// Returns where the object was first defined.
     pub fn destroy(&mut self, kind: usize, id: u32, opcode: u32) -> Option<u64> {
         let positions = self.positions.remove(&(kind, id))?;
         for position in &positions {
@@ -217,7 +196,6 @@ impl Definitions {
         (dropped, free)
     }
 
-    /// Every allocation still waiting, as the device goes.
     pub fn drain_releases(&mut self) -> Vec<u32> {
         self.releases.drain(..).map(|r| r.allocation).collect()
     }
@@ -226,15 +204,12 @@ impl Definitions {
         self.cursors.push(Cursor { queue, caught: 0 });
     }
 
-    /// Drops a queue that has finished its work, returning the allocations
-    /// that frees.
     pub fn forget(&mut self, queue: usize) -> Vec<u32> {
         self.cursors.retain(|c| c.queue != queue);
         self.trim();
         self.submitted(queue).1
     }
 
-    /// Records a queue's progress and drops destructions all queues have run.
     pub fn advance(&mut self, queue: usize) {
         let next = self.next;
         if let Some(cursor) = self.cursors.iter_mut().find(|c| c.queue == queue) {
@@ -256,13 +231,11 @@ impl Definitions {
         }
     }
 
-    /// Queues a command for the device's context.
     pub fn space(&mut self, opcode: u32, words: &[u32]) {
         self.space.extend([opcode, words.len() as u32 * 4]);
         self.space.extend_from_slice(words);
     }
 
-    /// The render target or depth view with this description.
     pub fn target(&mut self, target: Target, words: &[u32]) -> u32 {
         if let Some(&id) = self.targets.get(&target) {
             return id;
@@ -325,7 +298,6 @@ impl Definitions {
         Some(index)
     }
 
-    /// Retires what views a surface has.
     pub fn surface_gone(&mut self, surface: u32) {
         for target in self.surface_targets.remove(&surface).unwrap_or_default() {
             if let Some(id) = self.targets.remove(&target) {
@@ -385,15 +357,11 @@ pub(super) struct Device {
     pub window_bits: u32,
     /// Whether DDI 0102 was negotiated: lists then send D12_DYNAMIC.
     pub vulkan: bool,
-    /// Signalled by the device's context after what queues wait for.
     pub space_fence: D3DKMT_HANDLE,
-    /// Orders tile mapping updates after a queue's earlier work.
     pub tile_fence: D3DKMT_HANDLE,
     pub tile_serial: core::sync::atomic::AtomicU64,
 }
 
-/// The device a handle names.
-///
 /// # Safety
 ///
 /// `device` is a live device the runtime handed over, and outlives the
@@ -404,7 +372,6 @@ pub(super) unsafe fn device<'a>(device: D3D12DDI_HDEVICE) -> &'a Device {
 }
 
 impl Device {
-    /// Kernel services for a device-level call, which needs no context.
     pub fn services(&self) -> Kernel {
         Kernel {
             adapter: self.adapter,
@@ -416,7 +383,6 @@ impl Device {
         }
     }
 
-    /// Reports a failed call to the runtime, which removes the device.
     pub fn fail(&self, result: HRESULT) {
         // SAFETY: The runtime supplies the callback table for the device's life.
         unsafe {
@@ -431,15 +397,12 @@ impl Device {
         }
     }
 
-    /// The record the D3D11 helpers take for a device.
     pub fn legacy_handle(&self) -> D3D10DDI_HDEVICE {
         D3D10DDI_HDEVICE {
             pDrvPrivate: (&raw const self.legacy).cast_mut().cast(),
         }
     }
 
-    /// Submits what the device's context owes, returning the value a queue
-    /// waits for before it may use it.
     pub fn publish_space(&self) -> Result<u64, HRESULT> {
         let mut definitions = self.definitions.lock().map_err(|_| THUFUR_FAIL)?;
         if !definitions.space.is_empty() {
@@ -474,7 +437,6 @@ impl Device {
         Ok(u64::from_le_bytes(data[16..].try_into().unwrap()))
     }
 
-    /// How many pipelines the device still builds for the scans sent to it.
     pub fn pipelines_building(&self) -> Result<u64, HRESULT> {
         use crate::protocol::context::{BUILDING_BYTES, BUILDING_ID};
         let mut data = [0u8; BUILDING_BYTES];
@@ -483,7 +445,6 @@ impl Device {
         Ok(u64::from_le_bytes(data[8..].try_into().unwrap()))
     }
 
-    /// How a reserved texture of this description lies in tiles.
     pub fn tiling(
         &self,
         placement: crate::protocol::dx12::Placement,
@@ -494,7 +455,6 @@ impl Device {
         Ok(crate::protocol::dx12::Tiling::decode(word, placement))
     }
 
-    /// What a texture of this description takes in the segment.
     pub fn placed_bytes(
         &self,
         placement: crate::protocol::dx12::Placement,
@@ -518,7 +478,6 @@ impl Device {
         Err(THUFUR_INVALIDARG)
     }
 
-    /// Sends a query to the KMD, which answers in `data`.
     fn escape(&self, data: &mut [u8]) -> Result<(), HRESULT> {
         // SAFETY: The runtime retains this device and its callback table; the
         // escape's buffer outlives the call.
@@ -706,8 +665,6 @@ unsafe extern "system" fn deallocate(device: HANDLE, args: *const D3DDDICB_DEALL
     }
 }
 
-/// Frees what a D3D11 helper lists through D3D12's own callback.
-///
 /// # Safety
 /// `list` holds `count` handles the runtime allocated for `device`.
 unsafe fn deallocate_list(
@@ -768,7 +725,6 @@ pub(super) unsafe extern "system" fn format_support(
 }
 
 impl Device {
-    /// The protocol's `FORMAT_*` features the host gives a format.
     fn format_features(&self, format: DXGI_FORMAT) -> u64 {
         super::super::format::native(format)
             .ok()
@@ -781,7 +737,6 @@ impl Device {
     }
 }
 
-/// The formats D3D12 lets a typed UAV load whose texels a shader decodes.
 fn typed_load(format: DXGI_FORMAT) -> bool {
     matches!(
         format,
@@ -857,5 +812,4 @@ pub(super) unsafe extern "system" fn quality_levels(
     };
 }
 
-/// Exposed for the D3D11 helpers a queue reuses.
 pub(super) type Legacy = d3d11::Device;

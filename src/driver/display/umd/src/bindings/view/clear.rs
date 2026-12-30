@@ -1,4 +1,3 @@
-//! ClearView retains runtime state and emits bounded native region commands.
 use super::super::raw::*;
 use super::{View, device};
 use crate::protocol::{

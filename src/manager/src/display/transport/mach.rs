@@ -38,8 +38,6 @@ impl Surface {
         IOSurfaceRef::lookup_from_mach_port(port.name()).map(Self)
     }
 
-    /// Whether the surface holds a `width` by `height` BGRA image in rows
-    /// of `stride` bytes.
     pub(super) fn holds(&self, width: u32, height: u32, stride: u32) -> bool {
         let surface = &self.0;
         surface.width() == width as usize
@@ -51,8 +49,6 @@ impl Surface {
             && stride >= width * 4
     }
 
-    /// The image of a surface that [holds](Surface::holds) `height` rows of
-    /// `stride` bytes.
     pub(super) fn image(&self, height: u32, stride: u32) -> &[u8] {
         // SAFETY: The receiver checked that the allocation covers the rows,
         // and the sender does not write them during the lease.
@@ -73,7 +69,6 @@ impl Surface {
     }
 }
 
-/// A frame's send-once reply, which acknowledges its sequence when dropped.
 pub(super) struct Ack {
     reply: Option<Port>,
     sequence: u64,
@@ -250,7 +245,6 @@ impl Drop for Receiver {
     }
 }
 
-/// A received pointer message; `None` reports a malformed one.
 fn pointer(incoming: &mut Incoming, well_formed: bool) -> Option<Received> {
     let message = &incoming.message;
     if !well_formed

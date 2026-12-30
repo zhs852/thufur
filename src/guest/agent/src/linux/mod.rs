@@ -1,11 +1,3 @@
-//! The Linux backend: the carrier through usbfs, the clipboard through
-//! Wayland's data-control protocol, the shared folder through virtio-fs, the
-//! player through MPRIS, the guest's names through netlink, shutting down
-//! through logind, and the installer that sets up the udev rule and the
-//! autostart entry.
-//!
-//! `thufur-agent` takes `run` (the default) in a user's graphical session,
-//! as the autostart entry starts it, and `install` and `uninstall` as root.
 mod carrier;
 mod clipboard;
 mod desktop;
@@ -20,7 +12,6 @@ use thufur_guest_protocol::message::{Capability, Feature};
 
 pub(crate) type Shared = crate::runtime::Shared<desktop::Guest>;
 
-/// How often the agent looks for the carrier while it is absent.
 const ABSENT: Duration = Duration::from_millis(500);
 
 pub fn main() -> ExitCode {
@@ -40,8 +31,6 @@ pub fn main() -> ExitCode {
     }
 }
 
-/// Runs the agent in this session: one epoch for each arrival of the
-/// carrier, announcing what this desktop can do.
 fn run() -> Result<(), String> {
     let guest = desktop::Guest::default();
     let mut features = vec![Feature::EXEC];

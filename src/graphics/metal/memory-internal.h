@@ -1,6 +1,4 @@
-/* Working storage, staging, residency and what each charges against the
- * budget. Part of internal.h,
- * which includes it after the context. */
+/* Included by internal.h after MetalContext. */
 #ifndef THUFUR_METAL_MEMORY_INTERNAL_H
 #define THUFUR_METAL_MEMORY_INTERNAL_H
 

@@ -60,7 +60,6 @@ pub fn compressed_bytes(format: u32) -> Option<u32> {
     }
 }
 
-/// Tight byte pitch and stored row count, including partial compression blocks.
 pub fn row_layout(format: u32, width: u32, height: u32) -> Option<[u32; 2]> {
     let (columns, rows, unit) = if let Some(unit) = compressed_bytes(format) {
         (width.div_ceil(4), height.div_ceil(4), unit)
@@ -155,7 +154,6 @@ pub fn typeless_format(format: u32) -> bool {
     )
 }
 
-/// Color layouts whose guest component bits are shared by typed views.
 pub fn color_family(format: u32) -> Option<u32> {
     Some(match format {
         25 | 46..=48 | 122 => 46,
@@ -177,7 +175,6 @@ pub fn color_family(format: u32) -> Option<u32> {
     })
 }
 
-/// Copies share raw storage across typed color and depth interpretations.
 pub fn copy_compatible(source: u32, target: u32) -> bool {
     let (source, target) = (storage_format(source), storage_format(target));
     let family = |format| match format {
@@ -208,7 +205,6 @@ pub fn conversion_blocks(source: u32, target: u32) -> Option<[u32; 2]> {
         .then_some([source_block, target_block])
 }
 
-/// SM4.1's single-channel gather set, including typed aliases and depth views.
 pub fn gather_format(format: u32) -> bool {
     matches!(format, 33 | 34 | 62 | 81 | 88 | 90 | 93 | 95 | 131 | 133)
 }
@@ -265,8 +261,6 @@ pub struct Surface {
 }
 
 impl Surface {
-    /// What the device asks about keeping this surface in its allocation, if
-    /// it is a texture of a shape that can be placed.
     pub fn placement(&self) -> Option<crate::dx12::Placement> {
         let [width, height, volume] = self.dimensions;
         let (kind, depth) = if self.flags & 1 != 0 {

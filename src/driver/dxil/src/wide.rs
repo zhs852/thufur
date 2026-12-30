@@ -1,6 +1,3 @@
-//! 64-bit integers, as two lanes, low word first, on the 32-bit instructions
-//! the device already runs: carry and borrow forms, 32-bit high products and
-//! `movc`, with division a 64-step loop.
 use crate::lower::{Arguments, Location, Lower, Pointer, temp_read, temp_write};
 use crate::module::{BinaryOp, CastOp, Constant, Type, ValueId};
 use crate::tokens::{Index, Operand, op};
@@ -18,7 +15,6 @@ impl Lower<'_> {
         Ok(matches!(self.ty(id)?, Type::Integer(64)))
     }
 
-    /// A 64-bit value's words as sources.
     pub(crate) fn wide(&mut self, id: ValueId) -> Result<Pair> {
         if let Some(constant) = self.constant(id) {
             let bits = match constant {
@@ -51,7 +47,6 @@ impl Lower<'_> {
         temp_read(lane)
     }
 
-    /// Two destinations at once, as `umul`, `uaddc` and `usubb` give them.
     fn compute_two(&mut self, opcode: u32, a: &Operand, b: &Operand) -> (Operand, Operand) {
         let (first, second) = (self.lane(), self.lane());
         self.out
@@ -100,8 +95,6 @@ impl Lower<'_> {
         ]
     }
 
-    /// A shift by the low six bits of `amount`; `kind` is `op::ISHL`,
-    /// `op::USHR` or `op::ISHR`.
     fn shift_pair(&mut self, kind: u32, a: &Pair, amount: &Operand) -> Pair {
         let n = self.compute(op::AND, &[amount, &literal(63)]);
         let big = self.compute(op::UGE, &[&n, &literal(32)]);
@@ -133,7 +126,6 @@ impl Lower<'_> {
         [low, high]
     }
 
-    /// Whether `a` is below `b`, as all ones or zero.
     pub(crate) fn below(&mut self, a: &Pair, b: &Pair, signed: bool) -> Operand {
         let high = if signed { op::ILT } else { op::ULT };
         let less = self.compute(high, &[&a[1], &b[1]]);
@@ -149,8 +141,7 @@ impl Lower<'_> {
         self.compute(op::AND, &[&low, &high])
     }
 
-    /// Unsigned quotient and remainder: restoring division, a bit a step
-    /// from the top. A divisor of zero gives all ones and the dividend.
+    /// Restoring division; divisor 0 yields all ones and the dividend.
     fn divide_pairs(&mut self, a: &Pair, b: &Pair) -> (Pair, Pair) {
         let state = self.register();
         let rest = self.register();
@@ -171,7 +162,6 @@ impl Lower<'_> {
         self.out.emit(op::END_IF, &[]);
         self.out
             .emit(op::IADD, &[&temp_write(step), &counter, &literal(u32::MAX)]);
-        // The remainder shifted up by one, the bit it pushes out kept.
         let out_bit = |lane: u32| Operand::temp_lane(rest, lane);
         let rest_write = |lane: u32| Operand::temp_write(rest, 1 << lane);
         self.out
@@ -184,14 +174,12 @@ impl Lower<'_> {
             .emit(op::OR, &[&temp_write(r_high.1), &r_high.0, &out_bit(1)]);
         self.out
             .emit(op::ISHL, &[&temp_write(r_low.1), &r_low.0, &literal(1)]);
-        // The dividend's bit at the counter.
         let big = self.compute(op::UGE, &[&counter, &literal(32)]);
         let word = self.compute(op::MOVC, &[&big, &a[1], &a[0]]);
         let bit = self.compute(op::USHR, &[&word, &counter]);
         let bit = self.compute(op::AND, &[&bit, &literal(1)]);
         self.out
             .emit(op::OR, &[&temp_write(r_low.1), &r_low.0, &bit]);
-        // Subtract where the remainder reaches the divisor.
         let remainder = [r_low.0.clone(), r_high.0.clone()];
         let below = self.below(&remainder, b, false);
         let reaches = self.compute(op::NOT, &[&below]);
@@ -218,8 +206,6 @@ impl Lower<'_> {
         ([q_low.0, q_high.0], [r_low.0, r_high.0])
     }
 
-    /// Signed division through magnitudes: the quotient is negative when
-    /// the signs differ, the remainder takes the dividend's.
     fn divide_signed(&mut self, a: &Pair, b: &Pair, remainder: bool) -> Pair {
         let zero = [literal(0), literal(0)];
         let a_negative = self.compute(op::ILT, &[&a[1], &literal(0)]);
@@ -295,7 +281,6 @@ impl Lower<'_> {
         rhs: ValueId,
     ) -> Result<()> {
         let (a, b) = (self.wide(lhs)?, self.wide(rhs)?);
-        // Each is whether it is signed, whether to swap, whether to invert.
         let value = match predicate {
             32 => self.equal(&a, &b),
             33 => {
@@ -420,11 +405,9 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// An unsigned 64-bit integer as the nearest float: its top 32 bits from
-    /// the highest set one, the rest as a sticky bit, converted once and
-    /// scaled by a power of two, which rounds as one conversion would.
+    /// Converts u64 to f32 via top 32 bits + sticky bit and power-of-two scaling
+    /// to avoid double rounding.
     fn float_of(&mut self, a: &Pair) -> Operand {
-        // Leading zeros of the high word, which is zero only for small values.
         let leading = self.compute(op::FIRSTBIT_HI, &[&a[1]]);
         let small = self.compute(op::IEQ, &[&a[1], &literal(0)]);
         let leading = self.compute(op::MOVC, &[&small, &literal(32), &leading]);
@@ -442,9 +425,7 @@ impl Lower<'_> {
         self.compute(op::MOVC, &[&small, &low, &value])
     }
 
-    /// A non-negative float's integer part as an unsigned 64-bit integer:
-    /// its high word is the float divided by 2^32, exactly, and the rest
-    /// fits the low word.
+    /// Dividing by 2^32 is exact in float, leaving the remainder within u32.
     fn integer_of(&mut self, value: &Operand) -> Pair {
         const TWO_TO_32: u32 = 0x4f80_0000;
         const TWO_TO_MINUS_32: u32 = 0x2f80_0000;
@@ -458,8 +439,6 @@ impl Lower<'_> {
         [low, high]
     }
 
-    /// `dx.op` calls with a 64-bit overload: bit counts and searches,
-    /// reversal, and integer min and max.
     pub(crate) fn wide_operation(
         &mut self,
         number: u32,

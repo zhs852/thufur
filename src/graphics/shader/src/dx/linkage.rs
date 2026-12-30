@@ -1,4 +1,3 @@
-//! Class-instance tables select existing, statically checked shader routines.
 use super::*;
 
 #[derive(Default)]

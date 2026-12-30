@@ -1,11 +1,3 @@
-//! Model-specific registers and the fast system calls they configure:
-//! EFER with long mode's enable, SYSCALL's and SYSENTER's targets, FS's,
-//! GS's and the kernel's GS bases, the TSC and its deadline, IA32_APIC_BASE,
-//! the memory-type registers, which the translator keeps but ignores, and
-//! the signature and miscellaneous enables firmware reads, at CPL 0;
-//! SYSCALL and SYSRET between 64-bit or compatibility code at CPL 0 and 3
-//! and SYSENTER and SYSEXIT in protected mode, through the flat segments
-//! their MSRs select. Any other MSR raises #GP.
 use crate::{
     State,
     apic::{self, APIC_BASE},
@@ -21,10 +13,7 @@ const FEATURE_CONTROL: u64 = 0x3a;
 const SIGNATURE_ID: u64 = 0x8b;
 const MTRR_CAPABILITIES: u64 = 0xfe;
 const ARCH_CAPABILITIES: u64 = 0x10a;
-/// No rogue data cache loads, speculative store bypass, microarchitectural
-/// data sampling, page-size change machine checks, TSX aborts, stale MMIO
-/// data, branch history injection, gather data sampling or register file
-/// sampling: the translator runs one instruction after another.
+/// All speculation-mitigation bits set: the translator executes instructions sequentially.
 const UNAFFECTED: u64 = 1
     | 1 << 4
     | 1 << 5
@@ -40,7 +29,6 @@ pub const SYSENTER_CS: u64 = 0x174;
 pub const SYSENTER_EIP: u64 = 0x176;
 const UPDATE_TRIGGER: u64 = 0x79;
 const MISC_ENABLE: u64 = 0x1a0;
-/// Machine check capabilities, with no banks, and status.
 const MCG_CAP: u64 = 0x179;
 const MCG_STATUS: u64 = 0x17a;
 const MTRR_VARIABLE: u64 = 0x200;
@@ -59,21 +47,16 @@ pub const FS_BASE: u64 = 0xc000_0100;
 pub const GS_BASE: u64 = 0xc000_0101;
 pub const KERNEL_GS_BASE: u64 = 0xc000_0102;
 
-/// EFER's SYSCALL enable, long mode enable and active, and no-execute
-/// enable.
 pub const EFER_SCE: u64 = 1;
 pub const EFER_LME: u64 = 1 << 8;
 pub const EFER_LMA: u64 = 1 << 10;
 pub const EFER_NXE: u64 = 1 << 11;
 
-/// The RFLAGS bits SYSRET restores from R11.
 const RESTORED: u64 = 0x3c_7fd7;
-/// Eight variable ranges, fixed ranges and write combining.
 const MTRRS: u64 = 8 | 1 << 8 | 1 << 10;
 const PAT_RESET: u64 = 0x0007_0406_0007_0406;
 const MISC_RESET: u64 = 1;
 
-/// The registers firmware and kernels write back as they found them.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Stored {
@@ -117,7 +100,6 @@ fn stored(state: &mut State, index: u64) -> Option<&mut u64> {
     })
 }
 
-/// RDMSR: the MSR ECX names into EDX:EAX.
 pub(crate) fn read(state: &mut State) -> Raise<()> {
     let index = state.regs[1] & 0xffff_ffff;
     let value = match index {
@@ -144,9 +126,6 @@ pub(crate) fn read(state: &mut State) -> Raise<()> {
     Ok(())
 }
 
-/// WRMSR: EDX:EAX into the MSR ECX names; returns whether address
-/// translation changed. Long mode's enable changes only while paging is
-/// off, and EFER.LMA follows CR0.
 pub(crate) fn write(state: &mut State, signals: &thufur_translator::Signals) -> Raise<bool> {
     let value = state.regs[2] << 32 | state.regs[0] & 0xffff_ffff;
     let address = |value: u64| canonical(value).then_some(value).ok_or_else(|| general(0));
@@ -185,9 +164,6 @@ pub(crate) fn write(state: &mut State, signals: &thufur_translator::Signals) -> 
     Ok(false)
 }
 
-/// SYSCALL from 64-bit or compatibility code: RCX and R11 keep `next` and
-/// RFLAGS, SFMASK's flags clear, and CS and SS become STAR's flat segments
-/// at CPL 0 before LSTAR or CSTAR.
 pub(crate) fn syscall(state: &mut State, next: u64) -> Raise<()> {
     if state.efer & EFER_SCE == 0 || state.efer & EFER_LMA == 0 {
         return Err(invalid());
@@ -206,8 +182,6 @@ pub(crate) fn syscall(state: &mut State, next: u64) -> Raise<()> {
     Ok(())
 }
 
-/// SYSRET from CPL 0 to 64-bit code or, where `narrow`, compatibility code
-/// at CPL 3: RIP and RFLAGS from RCX and R11, and STAR's flat segments.
 pub(crate) fn sysret(state: &mut State, narrow: bool) -> Raise<()> {
     if state.efer & EFER_SCE == 0 {
         return Err(invalid());
@@ -226,7 +200,6 @@ pub(crate) fn sysret(state: &mut State, narrow: bool) -> Raise<()> {
     Ok(())
 }
 
-/// SYSENTER: CPL 0 at the MSRs' CS, ESP and EIP, with IF and VM clear.
 pub(crate) fn sysenter(state: &mut State) -> Raise<()> {
     let [selector, stack, target] = state.msrs.sysenter;
     let selector = selector & 0xfffc;
@@ -245,8 +218,6 @@ pub(crate) fn sysenter(state: &mut State) -> Raise<()> {
     Ok(())
 }
 
-/// SYSEXIT to CPL 3, at ECX's stack and EDX's target; `wide` is the 64-bit
-/// form.
 pub(crate) fn sysexit(state: &mut State, wide: bool) -> Raise<()> {
     let selector = state.msrs.sysenter[0] & 0xfffc;
     if state.cr0 & CR0_PE == 0 || selector == 0 || cpl(state) != 0 {

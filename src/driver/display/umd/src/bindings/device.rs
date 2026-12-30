@@ -1,4 +1,3 @@
-//! Runtime-owned device storage and kernel object lifetime.
 use super::{
     execution::{Execution, Kernel},
     raw::*,

@@ -1,11 +1,6 @@
-//! D3D12's binding source. A D3D12 shader reads the root block at the
-//! device address its push constants hold at `ROOT_ADDRESS`, and resolves
-//! each access in place: a heap offset from a root word, the descriptor the
-//! guest wrote in its heap, then a view in the heap's sets or a VA through
-//! the address space's window table. Guest bytes can change at any time, so
-//! every read checks what the descriptor holds, and a mismatch reads as
-//! unbound; a read whose address is not mapped reads the root block's own
-//! first words, which are always there, and discards them.
+//! D3D12 root-block binding. Guest heap bytes can change at any time, so
+//! every read validates the descriptor and mismatches read as unbound; an
+//! unmapped VA reads and discards the root block's own first words.
 use super::resources::Image;
 use super::{HEAP_SETS, ROOT_ADDRESS, STORAGE_VIEWS, VIEW_PARAM_BYTES};
 use crate::bytecode::Error;
@@ -27,10 +22,8 @@ const WINDOW_COUNT: u32 = 19;
 const VIEW_COUNT: u32 = 20;
 const WORDS: u32 = ROOT_WORDS_OFFSET / 4;
 
-/// The types and variables a D3D12 shader reads its bindings through.
 pub(in crate::spirv) struct Heap {
     pub(super) ulong: Word,
-    /// A pointer to words in physical storage, and to one of them.
     pub(super) words: Word,
     word: Word,
     push: Word,
@@ -40,7 +33,6 @@ pub(in crate::spirv) struct Heap {
     samplers: Option<Word>,
 }
 
-/// A descriptor's words, valid or all zero.
 #[derive(Clone, Copy)]
 pub(super) struct Record {
     pub(super) kind: Word,
@@ -55,7 +47,6 @@ impl Emitter<'_> {
         self.p.dx.as_ref().and_then(|b| b.root.as_ref())
     }
 
-    /// Declares what a D3D12 shader reads its bindings through.
     pub(super) fn declare_heap(&mut self, mutable_views: bool) {
         for capability in [
             Capability::PhysicalStorageBufferAddresses,
@@ -114,7 +105,6 @@ impl Emitter<'_> {
         Ok(self.b.constant_bit64(ty, value))
     }
 
-    /// The root block's device address.
     fn root_address(&mut self) -> Result<Word, Error> {
         let (ulong, push) = (self.heap()?.ulong, self.heap()?.push);
         let member = self.int(0);
@@ -122,7 +112,6 @@ impl Emitter<'_> {
         self.load(ulong, pointer)
     }
 
-    /// The word at `index` of the words at device address `address`.
     pub(super) fn word_at(&mut self, address: Word, index: Word) -> Result<Word, Error> {
         let pointer = self.word_pointer_at(address, index)?;
         self.b
@@ -136,7 +125,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// A pointer to the word at `index` of the words at `address`.
     pub(super) fn word_pointer_at(&mut self, address: Word, index: Word) -> Result<Word, Error> {
         let (words, word) = (self.heap()?.words, self.heap()?.word);
         let base = self
@@ -149,7 +137,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// Root block word `index`.
     pub(super) fn root_word(&mut self, index: Word) -> Result<Word, Error> {
         let root = self.root_address()?;
         self.word_at(root, index)
@@ -160,7 +147,6 @@ impl Emitter<'_> {
         self.root_word(index)
     }
 
-    /// The 64-bit value of two words.
     pub(super) fn pair(&mut self, low: Word, high: Word) -> Result<Word, Error> {
         let ulong = self.heap()?.ulong;
         let low = self.b.u_convert(ulong, None, low).map_err(|_| failure())?;
@@ -181,8 +167,6 @@ impl Emitter<'_> {
         self.pair(low, high)
     }
 
-    /// The 64-bit value of root words `word` and the one after, which may
-    /// be a register's.
     pub(super) fn root_va(&mut self, word: Word) -> Result<Word, Error> {
         let first = self.uint(WORDS);
         let at = self
@@ -272,8 +256,6 @@ impl Emitter<'_> {
         Ok((address, valid, room))
     }
 
-    /// Descriptor `index` of heap `heap`; all zero where the heap or the
-    /// descriptor is not mapped.
     fn record_words<const N: usize>(&mut self, heap: u32, index: Word) -> Result<[Word; N], Error> {
         const { assert!(N <= DESCRIPTOR_BYTES as usize / 4) }
         let ulong = self.heap()?.ulong;
@@ -346,8 +328,6 @@ impl Emitter<'_> {
         Ok((self.word_pointer_at(address, zero)?, bound))
     }
 
-    /// The heap index of a register's descriptor at `element`; `None` for a
-    /// register the root signature leaves out, which reads as unbound.
     pub(super) fn table_index(
         &mut self,
         kind: RangeKind,
@@ -384,7 +364,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// Whether `value` is below the space's view table.
     fn in_table(&mut self, value: Word) -> Result<Word, Error> {
         let count = self.root_field(VIEW_COUNT)?;
         self.b
@@ -392,7 +371,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// The view parameter word `word` of view `view`.
     fn view_param(&mut self, view: Word, word: u32) -> Result<Word, Error> {
         let params = self.root_ulong(VIEW_PARAMS)?;
         let stride = self.uint(VIEW_PARAM_BYTES / 4);
@@ -436,11 +414,8 @@ impl Emitter<'_> {
         self.select(self.t.uint, held, value, zero)
     }
 
-    /// The view array entry of a texture argument's descriptor at
-    /// `element` and its flags, or the matching null descriptor if the
-    /// view is missing or incompatible. `class` is a `view_class` shape with its
-    /// returns. The view parameters must agree with the descriptor even
-    /// when a single layer is read as an array.
+    /// View parameters must match the descriptor even when a single layer is
+    /// read as an array.
     pub(super) fn heap_view(
         &mut self,
         argument: usize,
@@ -461,11 +436,8 @@ impl Emitter<'_> {
         self.view_entry(image, index, class, storage)
     }
 
-    /// The heap index of the `kind` descriptor a dynamic array index names,
-    /// as the rewriter packs it (`(range + 1) << ELEMENT_BITS | element`) or
-    /// as a plain range ID: of a declared range, or with `registers` of an
-    /// SRV register too. Past the heap for a range the root signature leaves
-    /// out, so it reads as unbound.
+    /// Unpacks a dynamic index or plain range ID to its heap index; returns
+    /// `u32::MAX` (past the heap) when omitted from the root signature.
     pub(super) fn packed_index(
         &mut self,
         raw: Word,
@@ -517,9 +489,6 @@ impl Emitter<'_> {
         Ok(index)
     }
 
-    /// The view array entry of the descriptor at heap index `index`, and
-    /// its flags, zero when unbound. `image` is the
-    /// descriptor kind an image view of the argument's register has.
     pub(super) fn view_entry(
         &mut self,
         image: u32,
@@ -580,7 +549,6 @@ impl Emitter<'_> {
         Ok((entry, self.select(uint, bound, flags, zero)?))
     }
 
-    /// The view array of image type `ty`, sampled or storage.
     pub(super) fn heap_array(&mut self, ty: Word, storage: bool) -> Result<Word, Error> {
         let (set, binding) = if storage && !self.heap()?.mutable_views {
             (HEAP_SETS[1], STORAGE_VIEWS)
@@ -629,7 +597,6 @@ impl Emitter<'_> {
         Ok((pointer, held))
     }
 
-    /// A pointer to entry `view` of a view array of image type `ty`.
     pub(super) fn heap_entry(&mut self, array: Word, ty: Word, view: Word) -> Result<Word, Error> {
         self.decorate(view, Decoration::NonUniform, &[]);
         let pointer = self.chain(ty, StorageClass::UniformConstant, array, &[view])?;
@@ -637,9 +604,8 @@ impl Emitter<'_> {
         Ok(pointer)
     }
 
-    /// The sampler table's entry for element `element` of sampler register
-    /// `slot` and its parameters' word 6, whose bit 28 says its coordinates are not
-    /// normalized; entry zero where the root signature leaves it out.
+    /// Returns `(entry, params_word_6)` (bit 28: unnormalized coords); entry 0
+    /// when omitted from the root signature.
     pub(super) fn heap_sampler(&mut self, slot: u32, element: Word) -> Result<(Word, Word), Error> {
         let (uint, boolean) = (self.t.uint, self.t.boolean);
         let root = self.root().ok_or_else(failure)?;
@@ -700,8 +666,6 @@ impl Emitter<'_> {
         Ok((sampler, shadow))
     }
 
-    /// Words from the root block's word `word` on, as a buffer: root
-    /// constants.
     pub(super) fn root_constants(&mut self, word: u32) -> Result<Word, Error> {
         let root = self.root_address()?;
         let offset = self.ulong(u64::from(ROOT_WORDS_OFFSET + 4 * word))?;

@@ -1,4 +1,3 @@
-//! The guest-backed commands: what each may do and where it goes.
 use super::commands::{Route, route};
 use crate::base::*;
 use std::ffi::{CStr, CString};
@@ -34,7 +33,6 @@ fn context_lifetime(cmd: u32) -> bool {
     )
 }
 
-/// The object table whose entry a command changes through its first word.
 fn command_table(route: Route, cmd: u32) -> Option<u32> {
     match route {
         Route::Surface => Some(VMSVGA_OTABLE_SURFACE),
@@ -185,8 +183,6 @@ impl State {
         Ok(())
     }
 
-    /// Runs the guest-backed command at the FIFO's head, or returns false when
-    /// `cmd` is not one.
     pub fn gb_command(&mut self, cmd: u32, bytes: u32) -> bool {
         if !(SVGA_3D_CMD_SET_OTABLE_BASE..=SVGA_3D_CMD_DX_STAGING_BUFFER_COPY).contains(&cmd) {
             return false;

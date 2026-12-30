@@ -1,4 +1,3 @@
-//! Guest range traversal; the host owns physical translation and dirty marking.
 use super::Range;
 use zerocopy::FromZeros;
 

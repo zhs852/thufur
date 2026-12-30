@@ -1,5 +1,3 @@
-//! Scanout leases the GPU writes itself, in linear memory of its own that
-//! the VMM, the window and the window's GPU read where it is, as a dma-buf.
 use super::{
     Vulkan,
     commands::Staging,
@@ -17,7 +15,6 @@ const DMA_BUF: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeF
 
 #[derive(Default)]
 pub struct Leases {
-    /// The buffer over each lease's memory, which goes after the lease.
     held: Vec<(Weak<Mapping>, Staging)>,
     /// The device cannot share its memory, whatever it says.
     refused: bool,
@@ -38,7 +35,6 @@ impl Leases {
 }
 
 impl Vulkan {
-    /// The buffer over the lease's memory, which the first pass gives it.
     pub(super) fn lease_buffer(&self, lease: &Image) -> Option<vk::Buffer> {
         let mut leases = self.leases.borrow_mut();
         leases.collect(self.device());
@@ -61,7 +57,6 @@ impl Vulkan {
     }
 }
 
-/// A buffer of `bytes` bytes and its memory as others map it.
 fn share(context: &Context, bytes: usize) -> Option<(Staging, Mapping)> {
     let device = &context.device;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(DMA_BUF);
@@ -79,7 +74,6 @@ fn share(context: &Context, bytes: usize) -> Option<(Staging, Mapping)> {
     Some((staging, mapping))
 }
 
-/// Backs `staging`'s buffer with memory of its own, and maps that.
 fn memory(context: &Context, staging: &mut Staging) -> Option<Mapping> {
     let (device, buffer) = (&context.device, staging.buffer);
     // SAFETY: The buffer is live.

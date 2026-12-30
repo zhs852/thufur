@@ -1,6 +1,3 @@
-//! The i440FX chipset: the host bridge, the PIIX3 functions, the PIIX4's
-//! power management and PIIX IDE, and a second PIIX3 UHCI for the host's
-//! USB devices.
 use super::{
     Attached, Storage, Usb, Wires, attach_tablet, bus,
     interrupts::{Route, isa, lines},
@@ -28,18 +25,12 @@ pub(super) const SLOTS: Slots = Slots {
     sound: 4,
     shared_folder: 7,
 };
-/// The USB 2 controller's slot, after the catalog's.
 const EHCI_SLOT: u8 = 5;
-/// A second PIIX3 UHCI, as QEMU adds one, whose two ports take the host's
-/// full- and low-speed devices.
 const UHCI_SLOT: u8 = 6;
 const CHIPSET_SLOT: u8 = 1;
 const IDE_FUNCTION: u8 = 1;
 const USB_FUNCTION: u8 = 2;
 const PM_FUNCTION: u8 = 3;
-/// The IDE positions of the hard disks in order: the primary's master and
-/// slave, then the secondary's slave; the optical drive is the secondary
-/// master.
 const HARD_DISKS: [usize; thufur_vmm_protocol::IDE_DISKS] = [0, 1, 3];
 const OPTICAL: usize = 2;
 

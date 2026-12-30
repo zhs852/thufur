@@ -1,4 +1,3 @@
-//! The DX compute stage shares register lowering and argument tables with graphics.
 use super::{failure, instructions};
 use crate::{bytecode::Error, program::Program};
 use std::fmt::Write;

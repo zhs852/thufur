@@ -1,7 +1,3 @@
-//! DX draws: a vertex shader, optional hull and domain shaders, an optional
-//! geometry shader and an optional pixel shader fetching their vertices and
-//! indices from native buffers, with each stage's views and samplers in a
-//! set of its own.
 use super::{
     INVALID, Vulkan,
     bindings::{Bound, Stage},
@@ -29,14 +25,10 @@ use thufur_shader::{
 use thufur_svga::guest::LineState;
 use zerocopy::IntoBytes;
 
-/// What an input no element feeds reads.
 const ZERO_INPUT: [u32; 4] = [0; 4];
 
-/// A vertex input's fetch, and the buffer and offset feeding it unless it
-/// reads `ZERO_INPUT`.
 type Input = (Fetch, Option<(vk::Buffer, u64)>);
 
-/// The topology of an SVGA3D primitive type, if Vulkan draws it alone.
 fn topology(kind: u32) -> Option<vk::PrimitiveTopology> {
     use vk::PrimitiveTopology as T;
     Some(match kind {
@@ -54,10 +46,7 @@ fn topology(kind: u32) -> Option<vk::PrimitiveTopology> {
     })
 }
 
-/// Viewport `index` of a DX draw and its scissor in `area`: the pixels
-/// whose centers the viewport covers, inside the index's scissor rectangle
-/// when scissors are on. An empty viewport keeps a size Vulkan takes and
-/// scissors everything.
+/// Empty viewports use a 1x1 size for Vulkan validity and scissor everything.
 fn viewport_of(
     r: &ThufurRasterState,
     index: usize,
@@ -115,7 +104,6 @@ fn viewport_of(
 /// What a draw under a forced sample count with color targets uses that
 /// the generated geometry shader cannot take.
 struct ForcedDraw {
-    /// A geometry shader of its own.
     geometry: bool,
     captured: bool,
     /// Layer or viewport indices, or more than one viewport.
@@ -126,7 +114,6 @@ struct ForcedDraw {
 }
 
 impl Vulkan {
-    /// Whether target-independent rasterization takes draw `d`.
     fn forceable(&self, d: &ForcedDraw) -> Result<(), i32> {
         let features = &self.context.features;
         let why = if !features.geometry || !features.int64 {
@@ -183,7 +170,6 @@ impl Vulkan {
         Ok((vk::Extent2D { width, height }, samples, [x, y]))
     }
 
-    /// A DX stage's program in `slot`, if the slot holds one.
     fn dx_program(&self, stage: u32, slot: u32) -> Result<Option<std::rc::Rc<Compiled>>, i32> {
         if slot == u32::MAX {
             return Ok(None);
@@ -192,7 +178,6 @@ impl Vulkan {
         Ok(program.program.dx.is_some().then_some(program))
     }
 
-    /// Each vertex shader input's element: its buffer, offset and fetch.
     fn fetched(
         &self,
         g: &ThufurGeometryDraw,
@@ -602,7 +587,6 @@ impl Vulkan {
         let pipeline = |key: &Key| self.pipeline(key, &vertex, pixel.as_deref(), between);
         let mut passes = [None; 4];
         let limit = self.context.limits.max_geometry_output_components as usize;
-        // Whether a program may write memory beside the attachments.
         let stores = |program: &Compiled| {
             (program.resources.iter()).any(|r| r.access != dx::Access::View)
                 || program

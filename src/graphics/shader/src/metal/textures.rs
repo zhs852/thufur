@@ -1,5 +1,3 @@
-//! A resource's Metal texture type, and the load and size helpers generated
-//! for each resource a program reads without a sampler.
 use crate::bytecode::*;
 use crate::program::Program;
 use std::fmt::Write;
@@ -26,7 +24,6 @@ pub(super) fn texture_type(p: &Program, sampler: u8) -> String {
     typed_texture(p, sampler, scalar(p, sampler))
 }
 
-/// The integer view a packed UAV reads and writes through, in a slot's shape.
 pub(super) fn integer_type(p: &Program, sampler: u8) -> String {
     typed_texture(p, sampler, "uint")
 }

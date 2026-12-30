@@ -30,15 +30,12 @@ unsafe fn statics(class: &str, id: u128) -> Result<IInspectable> {
     unsafe { query(&RoGetActivationFactory(&HSTRING::from(class))?, id) }
 }
 
-/// The method at `place` among the object's interface's own, which has the
-/// function type `F`.
 unsafe fn method<F: Copy>(object: &IInspectable, place: usize) -> F {
     const { assert!(size_of::<F>() == size_of::<usize>()) };
     // SAFETY: As the caller names it.
     unsafe { *(*object.as_raw().cast::<*const F>()).add(OWN + place) }
 }
 
-/// The object that the property getter at `place` answers.
 unsafe fn get(object: &IInspectable, place: usize) -> Result<IInspectable> {
     type Get = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
     let mut found = null_mut();
@@ -52,7 +49,6 @@ unsafe fn get(object: &IInspectable, place: usize) -> Result<IInspectable> {
     }
 }
 
-/// Fills the display with `window`, or ends that.
 pub fn full_screen(window: usize, on: bool) -> Result<()> {
     type GetFromWindowId = unsafe extern "system" fn(*mut c_void, u64, *mut *mut c_void) -> HRESULT;
     type SetPresenterByKind = unsafe extern "system" fn(*mut c_void, i32) -> HRESULT;
@@ -77,7 +73,6 @@ pub fn full_screen(window: usize, on: bool) -> Result<()> {
     }
 }
 
-/// A pointer's shape as WinUI takes it.
 pub struct Shape(IInspectable);
 
 impl Shape {
@@ -98,11 +93,9 @@ impl Shape {
     }
 }
 
-/// An element of WinUI's content.
 pub struct Element(IInspectable);
 
 impl Element {
-    /// Whether this is a Border in `window`.
     pub fn is_border_of(&self, window: usize) -> bool {
         type GetId = unsafe extern "system" fn(*mut c_void, *mut u64) -> HRESULT;
         // SAFETY: IUIElement's XamlRoot, IXamlRoot2's
@@ -121,8 +114,6 @@ impl Element {
             && id().is_ok_and(|id| id == window as u64)
     }
 
-    /// Gives the pointer `shape` as the mouse moves over the element, or
-    /// the usual one.
     pub fn set_cursor(&self, shape: Option<&Shape>) {
         type Put = unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT;
         let shape = shape.map_or(null_mut(), |shape| shape.0.as_raw());
@@ -158,7 +149,6 @@ impl GotFocus_Impl for Handler_Impl {
     }
 }
 
-/// Hears of each element of this thread's windows that gets the focus.
 pub struct FocusWatch {
     manager: IInspectable,
     token: i64,

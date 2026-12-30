@@ -1,16 +1,12 @@
-//! Guest memory regions: GMR and GMR2 definitions, their page budget and
-//! the accesses commands make through them.
 use crate::{base::*, host::Access};
 use std::sync::Arc;
 use thufur_svga::{memory, staging};
 
 const PAGE: u64 = SVGA_GMR_PAGE_SIZE as u64;
-/// The bytes every GMR together may map.
 const BUDGET: u64 = (SVGA_GMRS_MAX_PAGES as u64) << SVGA_GMR_PAGE_SHIFT;
 /// The VRAM-backed framebuffer the stock driver relocates buffers to: an
 /// offset into the device's own VRAM, never guest RAM.
 pub const FRAMEBUFFER: u32 = 0xffff_fffe;
-/// Accesses one framebuffer transfer may make.
 const FRAMEBUFFER_WORK: u32 = 1 << 20;
 
 impl Gmr {
@@ -32,8 +28,6 @@ impl Gmr {
 }
 
 impl State {
-    /// Whether `length` bytes for region `id` fit the budget with the
-    /// others.
     fn gmr_budget(&self, id: u32, length: u64) -> bool {
         let others = self
             .gmrs
@@ -53,8 +47,6 @@ impl State {
         self.gmrs.iter_mut().for_each(Gmr::clear);
     }
 
-    /// Defines the selected region from the descriptor chain at a page, or
-    /// deletes it for page zero.
     pub fn gmr_define(&mut self, descriptor_ppn: u32) -> bool {
         let id = self.gmr_id;
         if id >= SVGA_GMR_MAX_IDS {
@@ -90,7 +82,6 @@ impl State {
         }
     }
 
-    /// Defines a GMR2 of unmapped pages, which remaps fill.
     pub fn gmr2_define(&mut self, id: u32, pages: u32) -> bool {
         trace_vmware_gmr2_define(id, pages);
         let length = u64::from(pages) << SVGA_GMR_PAGE_SHIFT;
@@ -110,8 +101,6 @@ impl State {
         true
     }
 
-    /// Remaps pages of a GMR2 to the page numbers a command gives, inline
-    /// or through another region.
     pub fn gmr2_remap(&mut self, header: [u32; 4], data: &[u32]) -> bool {
         let [id, flags, offset, pages] = header;
         trace_vmware_gmr2_remap(id, flags, offset, pages);
@@ -206,7 +195,6 @@ impl State {
         Ok(())
     }
 
-    /// An access through a region, or the VRAM framebuffer.
     pub fn gmr_io(&mut self, id: u32, offset: u64, access: Access, work: Option<&mut u32>) -> bool {
         // The stock driver relocates VRAM buffers to the framebuffer ID:
         // an offset into the device's VRAM with the same two-pass

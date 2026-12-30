@@ -1,6 +1,3 @@
-//! The host file operations block backends need beyond the standard library:
-//! ordering points, durable flushes and hole punching; and the user network's
-//! shared UDP sockets and the socket network's buffers.
 use socket2::{Domain, Protocol, Socket, Type};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -47,8 +44,7 @@ pub fn barrier(file: &File) -> io::Result<()> {
     fcntl(file, libc::F_BARRIERFSYNC)
 }
 
-/// Orders every write issued before against every write issued after: Linux
-/// has no cheaper barrier than making the data durable.
+/// Non-macOS hosts have no cheaper write barrier than `sync_data`.
 #[cfg(not(target_os = "macos"))]
 pub fn barrier(file: &File) -> io::Result<()> {
     file.sync_data()
@@ -60,16 +56,14 @@ pub fn full_sync(file: &File) -> io::Result<()> {
     fcntl(file, libc::F_FULLFSYNC)
 }
 
-/// Makes every write issued before durable, through the drive's cache, which
-/// Linux's `fsync` flushes.
+/// Flushes through the drive's cache (`fsync` on Linux).
 #[cfg(not(target_os = "macos"))]
 pub fn full_sync(file: &File) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Frees the host storage behind `len` bytes at `offset`, which then read as
-/// zero; only whole filesystem blocks are freed. Advisory: a filesystem that
-/// cannot punch keeps the bytes.
+/// Advisory: frees only whole filesystem blocks and ignores filesystems that
+/// do not support hole punching.
 #[cfg(unix)]
 pub fn punch(file: &File, offset: u64, len: u64) {
     const BLOCK: u64 = 4096;

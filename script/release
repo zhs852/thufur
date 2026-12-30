@@ -1,9 +1,4 @@
 #!/bin/sh
-# Archive the App Store build with cloud-managed signing and export it for App
-# Store Connect, then show the entitlements the exported app was signed with.
-# `release upload` sends the exported archive to App Store Connect, and
-# `release dmg` exports the archive with Developer ID, has Apple notarize it
-# and packages the notarized app as the website's disk image.
 set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"
@@ -12,8 +7,6 @@ archive=$output/Thufur.xcarchive
 exported=$output/export
 team=Q6778FGCPH
 
-# Export options for `destination`, export or upload, by `method`, by default
-# the App Store's.
 options() {
     method=${2:-app-store-connect}
     plist=$output/ExportOptions-$method-$1.plist
@@ -32,8 +25,6 @@ EOF
     printf '%s\n' "$plist"
 }
 
-# Prints the entitlements of the code at `path` and names the `wanted` ones
-# it lacks.
 entitlements() {
     path=$1
     shift
@@ -110,8 +101,6 @@ dmg)
     # notary service through the Xcode account.
     xcodebuild -exportArchive -archivePath "$archive" -exportPath "$direct" \
         -exportOptionsPlist "$(options upload developer-id)" -allowProvisioningUpdates
-    # The stapled app can be exported once Apple accepts it, usually within
-    # minutes.
     tries=0
     until xcodebuild -exportNotarizedApp -archivePath "$archive" -exportPath "$direct" >"$output/notarized.log" 2>&1; do
         if grep -qiE 'invalid|rejected' "$output/notarized.log"; then

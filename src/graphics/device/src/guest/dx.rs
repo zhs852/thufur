@@ -1,4 +1,3 @@
-//! DX contexts and their objects.
 mod caps;
 mod clear;
 mod context;
@@ -29,21 +28,17 @@ const SAMPLED_STAGES: usize = 3;
 const RESOURCE_BINDINGS: usize = THUFUR_DX_RESOURCE_BINDINGS as usize;
 /// Color view formats that read a depth surface: (view, surface).
 const DEPTH_AS_COLOR: [(u32, u32); 2] = [(88, 8), (131, 76)];
-/// View formats whose values are not normalized fixed point.
 const UNNORMALIZED_FORMATS: [u32; 14] = [24, 25, 33, 34, 35, 36, 50, 62, 63, 66, 82, 76, 147, 148];
 
-/// A compiled shader of the traditional stages.
 pub struct DxShader {
     pub stage: u32,
     pub slot: u32,
     pub bindings: bindings::ShaderBindings,
 }
 
-/// One stage's bound resources, as the backend last took them.
 struct Sampling {
     /// The legacy stages' binding record; SM5 stages keep theirs by context.
     bindings: Handle,
-    /// Whether the fields below describe what the stage has bound.
     bound: bool,
     shader: u32,
     process: u32,
@@ -72,10 +67,8 @@ impl Default for Sampling {
 pub struct DxContext {
     id: u32,
     pub(crate) state: DxState,
-    /// Device copies of the guest's tables; empty until bound.
     tables: [Vec<u8>; COTABLES],
     sampling: [Sampling; SAMPLED_STAGES],
-    /// The stages each surface slot's contents feed, as a mask.
     sampling_sources: IdMap<u32>,
     stream: Handle,
     stream_targets: ThufurStreamTargets,
@@ -86,7 +79,6 @@ pub struct DxContext {
     /// Derived storage; canonical descriptors stay in table 2.
     sample_views: IdMap<SampleView>,
     pipeline_slot: u32,
-    /// What the draw state in the context's slot was last built from.
     pub(crate) render: Option<Box<render::RenderKey>>,
 }
 
@@ -154,7 +146,6 @@ impl State {
         }
     }
 
-    /// Whether the running process can reach a defined DX context.
     pub fn dx_exists(&mut self, cid: u32) -> bool {
         self.gb()
             .is_some_and(|gb| gb.dx_contexts.contains_key(&cid))
@@ -180,7 +171,6 @@ impl State {
             .map_or_else(Vec::new, |gb| gb.dx_contexts.keys().copied().collect())
     }
 
-    /// The traditional context slot that draws for a DX context.
     pub fn dx_slot(&mut self, cid: u32) -> Option<u32> {
         self.context_slot(cid, ContextKind::Dx, false)
     }
@@ -214,7 +204,6 @@ impl State {
         self.surface_mut(slot).content_generation = self.content_generation;
     }
 
-    /// After a write to a mip chain's base: its derived levels are stale.
     pub fn autogen_stale(&mut self, slot: u32, level: u32) {
         let surface = self.surface_mut(slot);
         if level == 0 && surface.autogen_filter != 0 {

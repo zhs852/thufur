@@ -1,13 +1,9 @@
-//! What a traditional context's shader tokens bind: the texture units they
-//! sample, their vertex inputs and their pixel profile.
 use crate::{bytecode, legacy, program};
 
-/// Whether `tokens` can be a shader's bytecode at all.
 fn tokens(tokens: &[u8]) -> Option<&[u8]> {
     (tokens.len() >= 8 && tokens.len().is_multiple_of(4)).then_some(tokens)
 }
 
-/// The texture units a shader samples, or why its bytecode is rejected.
 pub fn texture_mask(source: &[u8], stage: u32) -> Result<u32, bytecode::Error> {
     let source = tokens(source).ok_or(bytecode::Error {
         offset: 0,
@@ -48,7 +44,6 @@ pub fn vertex_inputs(source: &[u8]) -> Option<[u32; 8]> {
         .map(|p| p.input_semantics())
 }
 
-/// The pixel shader's profile, zero where it has none.
 pub fn pixel_profile(source: &[u8]) -> u32 {
     tokens(source)
         .and_then(|source| program::pixel_profile(source).ok())

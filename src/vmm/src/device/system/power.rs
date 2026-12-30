@@ -1,6 +1,3 @@
-//! ACPI power management as both PC chipsets have it: the PM1 event, control
-//! and timer registers, the general-purpose events and the APM ports. A
-//! chipset's function places them through its configuration space.
 use crate::{
     Result,
     bus::Device,
@@ -13,9 +10,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// The general-purpose event of a battery change.
 pub const GPE_BATTERY: u8 = 7;
-/// The APM command port, through which guests enter ACPI mode.
 pub const APM: u64 = 0xb2;
 pub const APM_SIZE: u64 = 2;
 const ACPI_ENABLE: u8 = 0xf1;
@@ -25,7 +20,6 @@ const STS_TIMER: u16 = 1 << 0;
 const STS_POWER_BUTTON: u16 = 1 << 8;
 const CNT_SCI: u16 = 1 << 0;
 const CNT_SLEEP: u16 = 1 << 13;
-/// The ACPI timer's frequency and the bits it counts.
 const TIMER_HZ: u128 = 3_579_545;
 const TIMER_MASK: u64 = 0xff_ffff;
 const NANOS: u128 = 1_000_000_000;
@@ -40,7 +34,6 @@ pub struct State {
     apm: [u8; 2],
 }
 
-/// What a sleep request does.
 pub trait Sleep: Send + Sync {
     /// S5, the only state the tables offer.
     fn power_off(&self);
@@ -90,8 +83,6 @@ impl Power {
         self.sci.set(events || general);
     }
 
-    /// Arms the timer for the next overflow while the guest wants to hear of
-    /// it.
     fn schedule(&self, state: &State) {
         let Some(timer) = self.timer.get() else {
             return;
@@ -110,7 +101,6 @@ impl Power {
         self.schedule(&state);
     }
 
-    /// Asks the guest to shut down.
     pub fn power_button(&self) {
         let mut state = self.state.lock().unwrap();
         state.status |= STS_POWER_BUTTON;

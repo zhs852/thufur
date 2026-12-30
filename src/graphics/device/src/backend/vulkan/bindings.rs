@@ -1,6 +1,3 @@
-//! A DX stage's resources: the views and samplers the device binds, kept
-//! for draws, and the descriptor set a draw writes from them. An unbound
-//! view reads zero from an empty image or buffer of its shape.
 use super::{
     INVALID, Vulkan,
     commands::{Shared, Staging},
@@ -22,8 +19,6 @@ use thufur_svga::mips::TextureKind;
 /// bound bits, then how the shader computes comparisons.
 pub type Bound = Vec<u32>;
 
-/// What the device bound for one stage's shader: through `Geometry`, or
-/// through `ShaderModel5` once the native extension is on.
 pub struct Stage {
     resources: Vec<ThufurDXResourceView>,
     samplers: Samplers,
@@ -45,7 +40,6 @@ impl Stage {
         }
     }
 
-    /// Whether a view bound here is of an image drawn into.
     pub(super) fn reads(&self, images: &HashMap<u32, Image>, shared: &Shared) -> bool {
         (self.resources.iter())
             .filter_map(|view| images.get(&view.texture))
@@ -53,12 +47,9 @@ impl Stage {
     }
 }
 
-/// The views unbound arguments read: an image of each shape, numeric type
-/// and access, and a texel buffer of each numeric type, sampled and stored.
 #[derive(Default)]
 pub struct Empty {
     images: Vec<(Shape, Numeric, Access, Image, vk::ImageView)>,
-    /// Zeros that unbound texel and storage buffers read.
     zeros: Option<Staging>,
     texels: [Option<[vk::BufferView; 3]>; 2],
     /// The counter of a counted buffer bound without one, whose value
@@ -86,7 +77,6 @@ impl Empty {
     }
 }
 
-/// The four-channel format of a numeric type.
 fn wide(numeric: Numeric) -> vk::Format {
     match numeric {
         Numeric::Float => vk::Format::R8G8B8A8_UNORM,
@@ -95,8 +85,6 @@ fn wide(numeric: Numeric) -> vk::Format {
     }
 }
 
-/// The format of a storage view for `access`, the bound one's unless
-/// atomics update it.
 fn storage_format(access: Access, format: vk::Format) -> Option<vk::Format> {
     match (access, format) {
         (Access::Atomic, vk::Format::R32_UINT | vk::Format::R32_SINT | vk::Format::R32_SFLOAT) => {
@@ -203,7 +191,6 @@ fn mark_view(
     }
 }
 
-/// A view's descriptor, as written into the set.
 enum Written {
     Image(vk::DescriptorImageInfo),
     Storage(vk::DescriptorImageInfo),
@@ -211,7 +198,6 @@ enum Written {
 }
 
 impl Vulkan {
-    /// The empty image an unbound view of `shape` reads.
     fn empty_image(
         &self,
         shape: Shape,
@@ -259,7 +245,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// A buffer of one zero vector, for unbound texel and storage buffers.
     pub(super) fn zeros(&self) -> Result<vk::Buffer, i32> {
         if let Some(zeros) = &self.empty.borrow().zeros {
             return Ok(zeros.buffer);
@@ -274,7 +259,6 @@ impl Vulkan {
         Ok(buffer)
     }
 
-    /// The counter a counted buffer bound without one counts in.
     pub(super) fn spare_counter(&self) -> Result<vk::Buffer, i32> {
         if let Some(counter) = &self.empty.borrow().counter {
             return Ok(counter.buffer);
@@ -286,8 +270,6 @@ impl Vulkan {
         Ok(buffer)
     }
 
-    /// The empty texel buffer an unbound buffer view reads, or a written
-    /// typed UAV buffer stores to.
     pub(super) fn empty_texels(
         &self,
         numeric: Numeric,
@@ -315,8 +297,6 @@ impl Vulkan {
         Ok(views[index])
     }
 
-    /// The storage view of a UAV's image: in the UAV's format, or as
-    /// `R32_UINT` for atomics, at one level.
     fn storage_view(
         &self,
         image: &Image,
@@ -381,7 +361,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// The view of a bound image as `resource` declares it.
     fn image_view(
         &self,
         image: &Image,
@@ -439,7 +418,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// The texel buffer view a buffer view's image carries.
     fn texel_view(&self, image: &Image) -> Result<vk::BufferView, i32> {
         let texel = image.texel.as_ref().ok_or(INVALID)?;
         // SAFETY: `physical` is the instance's device.
@@ -482,9 +460,6 @@ impl Vulkan {
             .fold(0, |mask, r| mask | 1 << r.argument)
     }
 
-    /// A traditional stage's resource set for `program`, written from what
-    /// the device bound, and its bound bits; its shader computes the
-    /// comparisons of the arguments in `computed`.
     pub(super) fn stage_set(
         &self,
         program: &Compiled,
@@ -500,8 +475,6 @@ impl Vulkan {
         self.bound_set(program, stage, bound, memory, computed)
     }
 
-    /// A DX stage's resource set for `program`, from what the device bound
-    /// for it.
     pub(super) fn bound_set(
         &self,
         program: &Compiled,
@@ -532,11 +505,6 @@ impl Vulkan {
         self.resource_set(program, layout, views, sampler, memory, computed)
     }
 
-    /// A DX stage's resource set for `program`, written from the views,
-    /// samplers and buffers bound, and its bound words: the bits of the
-    /// texture arguments in the first eight, then those of the buffers,
-    /// then how the shader computes the comparisons of the arguments in
-    /// `computed`, whose samplers leave them out.
     pub(super) fn resource_set(
         &self,
         program: &Compiled,

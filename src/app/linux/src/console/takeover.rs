@@ -1,6 +1,3 @@
-//! Who drives the guest while an agent uses the machine: the agent, whose
-//! pointer the pictures then show so that the user can watch it, until the
-//! user clicks inside, and again once their pointer or focus leaves.
 use super::hold::Hold;
 use crate::screen::{Cursor, Screen};
 use std::{
@@ -16,7 +13,6 @@ pub struct Takeover {
     send: Rc<dyn Fn(Request)>,
     id: Uuid,
     agent: Cell<bool>,
-    /// Whether the user drives a machine that an agent uses.
     user: Cell<bool>,
     inside: Cell<bool>,
     changed: RefCell<Option<Box<dyn Fn()>>>,
@@ -36,12 +32,10 @@ impl Takeover {
         })
     }
 
-    /// Calls `changed` whenever who drives the guest changes.
     pub fn on_change(&self, changed: impl Fn() + 'static) {
         self.changed.replace(Some(Box::new(changed)));
     }
 
-    /// Whether the user's input goes to the guest.
     pub fn driving(&self) -> bool {
         !self.agent.get() || self.user.get()
     }
@@ -68,7 +62,6 @@ impl Takeover {
         self.change(|| self.user.set(self.agent.get()));
     }
 
-    /// The user's pointer or focus left the console, or they let go.
     pub fn leave(&self) {
         self.change(|| {
             if self.user.replace(false) {

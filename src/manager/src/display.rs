@@ -57,7 +57,6 @@ impl Preview {
         }
     }
 
-    /// The picture as an opaque PNG, which every host's toolkit reads.
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let rgb = thufur_vmm_protocol::png::rgb_from_bgra(
             &self.pixels,
@@ -88,7 +87,6 @@ pub struct Display {
     latest: Mutex<Scene>,
     pub error: Mutex<Option<String>>,
     cancelled: AtomicBool,
-    /// Ends the receiver's wait while it lives.
     waker: Mutex<Option<<Receiver as Receive>::Waker>>,
     updates: Arc<crate::Updates>,
     state_updates: Arc<crate::Updates>,
@@ -113,8 +111,6 @@ impl Display {
         self.latest.lock().unwrap().pool_bytes()
     }
 
-    /// Starts receiving the VM's leases at a new service for the session
-    /// whose runtime directory is `runtime`, which the VM connects to.
     pub fn listen(self: &Arc<Self>, runtime: &Path) -> Result<(JoinHandle<()>, String), String> {
         self.cancelled.store(false, Ordering::Release);
         *self.error.lock().unwrap() = None;

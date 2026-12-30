@@ -1,25 +1,12 @@
-//! Pipelines a DX context needs, prepared before the batch that names them
-//! runs.
+//! Pre-compiles pipelines ahead of execution via `PIPELINE_NEEDED` and `PIPELINE_SCAN`.
 //!
-//! A driver marks a draw or dispatch whose pipeline the device may not have
-//! with PIPELINE_NEEDED. Before a render batch starts, the device follows its
-//! state commands up to each mark on a copy of the context's bindings and
-//! starts every build the marks need, side by side; the batch starts once
-//! they are built. Until then a preemption returns it to its driver and other
-//! contexts run, so a long compile never meets Windows' GPU timeout. The scan stops at the first
-//! command that is neither state nor work, since a definition may change what
-//! a later binding names; a mark past it is prepared where it stands, so a
-//! driver ends its batch before marking after such a command.
-//!
-//! A build can take seconds, and a batch waiting for one at the head of the
-//! render node holds every packet behind it: Windows resubmits a preempted
-//! batch first again, finds no progress and resets the engine. A driver
-//! that knows it adds pipelines therefore sends them ahead in a batch that
-//! begins with PIPELINE_SCAN, whose payload is a stream of state commands
-//! and marks. The device prepares those marks from a copy of the context's
-//! bindings and lets the batch complete without waiting for the builds,
-//! which the driver then waits for on the CPU (REG_PIPELINES_BUILDING), as a
-//! native driver compiles in its own thread, before it submits the work.
+//! Compilation can take seconds, which would trigger Windows' GPU timeout (TDR) if
+//! a batch stalls at the head of the render node (Windows resubmits a preempted
+//! batch first again, sees no progress, and resets the engine). Drivers therefore
+//! send state and marks ahead in a `PIPELINE_SCAN` batch that completes immediately
+//! while the device compiles in the background, then wait on `REG_PIPELINES_BUILDING`
+//! before submitting work. Scanning stops at the first command that is neither
+//! state nor work, since a definition may change what later bindings name.
 use crate::{registers::*, word};
 
 #[repr(u32)]
@@ -45,8 +32,6 @@ impl Kind {
     }
 }
 
-/// PIPELINE_NEEDED's payload: the slot that takes the pipeline the context's
-/// bound state describes, and what will use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Needed {
     pub slot: u32,
@@ -69,14 +54,10 @@ impl Needed {
     }
 }
 
-/// What a command is to the scan ahead of a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// Changes only the context's bound state; the scan applies it.
     State,
-    /// Changes neither bindings nor what they name; the scan passes it.
     Work,
-    /// Ends the scan.
     Stop,
 }
 
@@ -115,15 +96,9 @@ pub fn class(opcode: u32) -> Class {
         | 1251..=1254
         | 1258 => Class::Work,
         CLEAR_VIEW | SET_PIPELINE | PIPELINE_NEEDED | PIPELINE_SCAN => Class::Work,
-        // A D3D12 list's vertex and index buffers, and the stencil, depth
-        // bias and strip cut state its pipeline and list set.
         D12_VERTEX_BUFFERS | D12_INDEX_BUFFER | D12_DYNAMIC => Class::State,
-        // Root arguments and descriptor heaps are data the shaders read at
-        // run time, not part of a pipeline; barriers, copies, fills,
-        // indirect work, resolves and predication change no bindings. A
-        // D3D12 list sets its root arguments before nearly every draw, so a
-        // scan that stopped there prepared one pipeline a batch, and the
-        // queue's new pipelines compiled one after another.
+        // Runtime data and non-binding ops do not affect pipeline state; treating
+        // D12_ROOT as Stop would serialize pipeline compilation to one per draw.
         D12_ROOT | D12_HEAPS | D12_COPY_BUFFER | D12_COPY_IMAGE | D12_BARRIER | D12_FILL
         | D12_INDIRECT | D12_RESOLVE | D12_PREDICATE => Class::Work,
         _ => Class::Stop,

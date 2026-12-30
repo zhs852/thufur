@@ -1,4 +1,3 @@
-//! D3D12 on the native extension, as the Windows driver binds it.
 use super::*;
 use thufur_driver_protocol::registers::{
     D3D12_MIN_MAX_FILTERING, D12_BARRIER, D12_COPY_IMAGE, D12_SURFACE, FORMAT_SPARSE,
@@ -89,9 +88,6 @@ fn setup(guest: &Guest) -> (Pipeline<'_>, Extension<'_>) {
     (p, e)
 }
 
-/// D3D12's binding: a descriptor the guest writes in its heap reaches a view
-/// and a constant buffer through VA windows, and a surface placed by VA keeps
-/// its pixels when paging moves it.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn d3d12() {
@@ -131,9 +127,6 @@ fn d3d12() {
     p.filled(GREEN);
 }
 
-/// Runs `part` where `texture_bindings` left an address space, with the
-/// mapping a typed UAV's view names. A device that lacks what one part needs
-/// still runs the others.
 fn in_space(part: impl FnOnce(&Pipeline, &Extension, u32)) {
     use thufur_driver_protocol::registers::{D3D12_VIEW_ACCESS, REG_D3D12_FEATURES};
     let guest = Guest::new(options());
@@ -182,7 +175,6 @@ fn texture_bindings(p: &Pipeline, e: &Extension) {
         add o0.xyzw, r0.xyzw, cb0[0].xyzw
         ret
     ";
-    // Texel (1, 2) of an 8x8 float texture is what the copy puts there.
     let mut texels = vec![0.0f32; 8 * 8 * 4];
     texels[(2 * 8 + 1) * 4..(2 * 8 + 2) * 4].copy_from_slice(&[0.25, 0.5, 0.0, 1.0]);
     let raw: Vec<u8> = texels.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -316,7 +308,6 @@ fn texture_bindings(p: &Pipeline, e: &Extension) {
         bind_shader(p, sid, 2, &tokens);
         check_draw(p, e, &DRAW, [0.5, 0.5, 0.5, 1.0]);
     }
-    // The same with b0 as root constants in words 8 to 11.
     let mut tokens = sm4::assemble(PIXEL);
     tokens.extend([0x08a9_2d13, 2]);
     tokens.extend([1, 0, 3, 3, 0, 0, 5]);
@@ -481,8 +472,6 @@ fn typed_uavs(p: &Pipeline, e: &Extension, uav: u32) {
         commands.extend(copy_and_barrier(sid, [8, 8], READBACK, 8 * f.unit, true));
         e.execute(&commands);
         commands.clear();
-        // The typed view at 20 + 2n, the integer one at 21 + 2n; u1 to u3
-        // are heap indices 13 to 15.
         for (view, format) in [(20 + 2 * n, f.format), (21 + 2 * n, f.integer)] {
             commands.extend(command(
                 98306,
@@ -517,9 +506,6 @@ fn typed_uavs(p: &Pipeline, e: &Extension, uav: u32) {
 
 fn indexed_views(p: &Pipeline, e: &Extension, uav: u32) {
     let guest = p.guest;
-    // An SM5.1 UAV array whose element a register selects, as Godot's
-    // shaders index image arrays: r0.x + 1 picks u0[1] of u0[0:1], heap
-    // index 2 + 14 + 1, so only the second image takes the store.
     const INDEXED: &str = "
         ps_5_1
         dcl_uav_typed_texture2d (float,float,float,float) u0[0:1], space=0
@@ -569,10 +555,9 @@ fn indexed_views(p: &Pipeline, e: &Extension, uav: u32) {
         );
     }
 
-    // A plain register beside an array of its shape that a register indexes,
-    // as Godot's material texture beside its scene arrays: t1[5] is range 1
-    // at its first element, so it reads its own descriptor, heap index
-    // 2 + 30, and not the one after it, which views the empty image.
+    // Plain register beside a dynamically indexed array of the same shape (as
+    // Godot binds material textures): t1[5] must read its own descriptor at
+    // heap 32, not the next slot.
     const PLAIN: &str = "
         ps_5_1
         dcl_resource_texture2d (float,float,float,float) t0[0:1], space=0
@@ -599,10 +584,6 @@ fn indexed_views(p: &Pipeline, e: &Extension, uav: u32) {
 
 fn descriptor_heaps(p: &Pipeline, e: &Extension) {
     let guest = p.guest;
-    // Shader model 6.6's heaps, which a register indexes as ranges of the
-    // system's space: a texture and a sampler from each heap, a constant
-    // buffer, and raw, structured and typed UAV buffers, each of its own
-    // range ID.
     const HEAPED: &str = "
         ps_5_1
         dcl_constantbuffer cb0[0:0xffffffff][1], dynamicIndexed, space=0xfffffff1
@@ -692,7 +673,6 @@ fn descriptor_heaps(p: &Pipeline, e: &Extension) {
     e.execute(&command(98306, &grown));
     guest.write(SEGMENT + 7 * 32, &bytes(&[4, 2000, 0, 0, 0, 0, 0, 0]));
     check_draw(p, e, &DRAW, [0.5, 0.5, 0.5, 1.0]);
-    // A placed surface takes a freed kernel surface's slot.
     const LEGACY: u32 = 0x77;
     guest.define(LEGACY, 68, 8, 8, 0);
     let view = [41, LEGACY, 68, PLANE, 0, 1, 0, 1, 0, 0, 0x1688];
@@ -708,10 +688,6 @@ fn descriptor_heaps(p: &Pipeline, e: &Extension) {
 
 fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     let guest = p.guest;
-    // 64-bit atomics through a root UAV: each of the 64 pixels adds a value
-    // whose low words carry, raises a maximum and tries to claim a word
-    // pair, and stores the sum it saw. Atomic adds see every multiple of the
-    // value once.
     const ATOMICS: &str = "
         ps_5_0
         dcl_uav_raw u0
@@ -750,9 +726,6 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     let mut seen: Vec<u64> = (0..64).map(|n| pair(64 + 8 * n) / step).collect();
     seen.sort_unstable();
     assert_eq!(seen, (0..64).collect::<Vec<_>>());
-    // The same on texels of an R32G32_UINT image, as SM6.6 requires them,
-    // with the integer view and layout a host that cannot store the format
-    // in place takes; u1 is heap index 18.
     const TEXELS: &str = "
         ps_5_0
         dcl_uav_typed_texture2d (uint,uint,uint,uint) u1
@@ -804,8 +777,8 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     assert_eq!(pair(8), 63 << 32 | 63);
     assert_eq!(pair(16) >> 32, 0xabc);
     assert!((1..=64).contains(&(pair(16) as u32)));
-    // Every lane of 256 compute groups adds to the same words; lanes of one
-    // SIMD group spinning on the lock one of them held hung the GPU.
+    // Every lane of 256 compute groups contends on the same words; SIMD lanes
+    // spinning on a lock held by another lane in the same group can hang the GPU.
     const CONTENDED: &str = "
         cs_5_0
         dcl_uav_raw u0
@@ -825,8 +798,6 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     e.execute(&command(1253, &[256, 1, 1]));
     let counted = guest.read(SEGMENT + 11 * PAGE, 8);
     assert_eq!(u64::from_le_bytes(counted.try_into().unwrap()), 256 * 64);
-    // The same on groupshared words, whose low words carry, then one lane of
-    // each group adds its group's total to the UAV.
     const SHARED: &str = "
         cs_5_0
         dcl_uav_raw u0
@@ -890,8 +861,6 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
     let stepped = guest.read(SEGMENT + 11 * PAGE, 20);
     assert_eq!(stepped[..4], 40u32.to_le_bytes());
     assert_eq!(stepped[16..], 40u32.to_le_bytes());
-    // An ExecuteIndirect of three dispatches with a count of two, which the
-    // GPU reads.
     const ARGUMENTS: u64 = WIDE + 256;
     guest.write(SEGMENT + 11 * PAGE, &[0; 8]);
     guest.write(SEGMENT + 11 * PAGE + 256, &bytes(&[1; 9]));
@@ -912,7 +881,6 @@ fn atomics_and_dispatch(p: &Pipeline, e: &Extension, uav: u32) {
 }
 
 fn pipeline_marks(p: &Pipeline, e: &Extension) {
-    /// A point on the center of pixel (0, 0).
     const POINT: &str = "
         vs_4_0
         dcl_output_siv o0.xyzw, position
@@ -1018,7 +986,6 @@ fn indirect_draws(p: &Pipeline, e: &Extension) {
 }
 
 fn paging_views(p: &Pipeline, e: &Extension) {
-    // Paging moves the texture; the view follows without the guest asking.
     e.page(&paging(7, 0, 0, 8 * PAGE, 2 * PAGE, &[4 * PAGE]));
     e.page(&paging(
         4,
@@ -1030,7 +997,6 @@ fn paging_views(p: &Pipeline, e: &Extension) {
     ));
     check_draw(p, e, &DRAW, [0.5, 0.5, 0.5, 1.0]);
 
-    // An unmapped page reads zero and drops writes, though the GPU has read it.
     e.page(&paging(4, SPACE, 0, CONSTANTS, PAGE, &[]));
     let mut copy = va(CONSTANTS).to_vec();
     copy.extend(va(STAGING + (2 * 8 + 1) * 16));
@@ -1044,13 +1010,9 @@ fn paging_views(p: &Pipeline, e: &Extension) {
 fn sample_counts(p: &Pipeline, e: &Extension) {
     let guest = p.guest;
     p.send(1161, &[u32::MAX; 9]);
-    // Forced-sample passes without targets at pixel frequency, as Godot's
-    // Forward+ draws through Dozen: 4 to 16 forced samples over the upper-left
-    // half of a 30x17 viewport, and 4 over a 480x270 one, whose diagonal
-    // leaves helper lanes, and a shader that takes a derivative, then, where
-    // it covers samples, leaves a loop once the wave's first value is its own
-    // with a ballot of only itself, before counting itself, the samples it
-    // covers, a derivative other than 1 and a wrong ballot in its pixel's word.
+    // Forced-sample passes without targets at pixel frequency (as Godot's
+    // Forward+ draws through Dozen): the diagonal leaves helper lanes that
+    // must not break derivatives or wave ballots.
     const HALF: &str = "
         vs_4_0
         dcl_input_sgv v0.x, vertex_id
@@ -1156,10 +1118,6 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
     p.viewport(0, 0, 8, 8);
     p.send(1150, &[0, 1]);
 
-    // DDI 0102's sample counts without outputs: no target, 4 and then 16
-    // samples forced, and a sample-frequency shader that sets its sample's
-    // bit and counts itself in a raw UAV per pixel, under D3D12's dynamic
-    // state. Every pixel is covered: each sample runs once.
     const PER_SAMPLE: &str = "
         ps_5_0
         dcl_uav_raw u1
@@ -1180,7 +1138,6 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
     record.extend(va(VA + 10 * PAGE + 1024));
     record.extend([0, 0]);
     guest.write(SEGMENT + 30 * 32, &bytes(&record));
-    // u1 is table word 0 at offset 28: heap index 30.
     let mut tokens = sm4::assemble(PER_SAMPLE);
     tokens.extend([0x08a9_2d13, 1]);
     tokens.extend([2, 0, 1, 1, 0, 0, 28]);
@@ -1221,8 +1178,6 @@ fn sample_counts(p: &Pipeline, e: &Extension) {
 
 fn stream_output(p: &Pipeline, e: &Extension) {
     let guest = p.guest;
-    // Stream output into the address space appends where the guest's
-    // counter says and moves it: two draws of three points fill the target.
     const TARGET: u64 = VA + 11 * PAGE + 0x8000;
     const FILLED: u64 = VA + 11 * PAGE + 0xc000;
     guest.write(SEGMENT + 11 * PAGE + 0x8000, &[0xcc; 112]);
@@ -1266,10 +1221,6 @@ fn stream_output(p: &Pipeline, e: &Extension) {
 
 fn reserved_textures(p: &Pipeline, e: &Extension) {
     let guest = p.guest;
-    // A reserved texture of two tiles side by side with only the first
-    // mapped: copies reach that tile alone, the other reads zero, and a
-    // fetch says which it found; mapping the second shows what its page
-    // holds, all 1.0 in any tile layout.
     const TILED: u32 = SURFACE + 13;
     const RESERVED: u64 = VA + 24 * PAGE;
     let shape = |width: u32, height: u32| Placement {
@@ -1360,8 +1311,6 @@ fn reserved_textures(p: &Pipeline, e: &Extension) {
     assert!(row() == expected, "the mapped tile shows another page");
     assert_eq!(found(), [u32::MAX; 2]);
 
-    // A reserved D32_FLOAT texture of one tile, where the backend tiles
-    // depth, takes a row and gives it back.
     const DEPTH_TILED: u32 = SURFACE + 14;
     const DEPTH_RESERVED: u64 = VA + 26 * PAGE;
     let depth_shape = |width: u32, height: u32| Placement {
@@ -1405,11 +1354,6 @@ fn reserved_textures(p: &Pipeline, e: &Extension) {
     }
 }
 
-/// Compute reading images through root tables: an integer image gathered
-/// with an integer border, a B4G4R4A4 image, which the backend holds turned to its
-/// ABGR4 and copies turn back, the same bits as A4B4G4R4 through the swizzle
-/// the driver gives that view, and DDI 0102's anisotropic filter with a point
-/// mip; s1 and s2 each find their own descriptor.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn d3d12_sampling() {
@@ -1489,7 +1433,6 @@ fn d3d12_sampling() {
     let quarter = |n: u32| (n as f32 / 15.0).to_bits();
     let one = 1.0f32.to_bits();
     let cases: [(&str, [u32; 4]); 8] = [
-        // All four taps past the edge take the border.
         (
             "gather4 r0.xyzw, l(-1.0, -1.0, 0, 0), t0.xyzw, s1.x",
             [border; 4],
@@ -1575,8 +1518,6 @@ fn d3d12_sampling() {
             );
         }
     }
-    // Both 4-bit images copy out as they came in, and a B4G4R4A4 clear to
-    // (2, 3, 4, 1) / 15 copies out as D3D packs it.
     let copy_out = |sid: u32| {
         e.execute(&copy_and_barrier(sid, [2, 1], VA + 9 * PAGE, 256, false));
         guest.read(SEGMENT + 9 * PAGE, 4)

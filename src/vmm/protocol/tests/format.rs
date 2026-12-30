@@ -1,6 +1,5 @@
-//! The control protocol's format 1 bytes, in
-//! `tests/formats/1/control-protocol.txt`. `Start` carries the whole machine
-//! and grows most, so its first machine sets every field.
+//! Format-1 wire bytes in `tests/formats/1/control-protocol.txt`. The first
+//! `Start` sets every field because `Start` grows most.
 #[path = "support/corpus.rs"]
 mod protocol;
 
@@ -15,7 +14,6 @@ fn framed<T: Serialize>(message: &T) -> Vec<u8> {
     bytes
 }
 
-/// A value's place among its enum's variants on the wire.
 fn index<T: Serialize>(value: &T) -> u8 {
     postcard::to_stdvec(value).unwrap()[0]
 }
@@ -117,7 +115,6 @@ fn arm64(identity: Identity, secure_boot: bool) -> Start {
     }
 }
 
-/// A machine of another board, each of its fields its own.
 fn other(guest: Guest, platform: Platform, drive: FloppyDrive) -> Start {
     Start {
         machine: Machine {
@@ -227,7 +224,6 @@ fn windows_native() -> Start {
     start
 }
 
-/// A Linux machine, which mounts the shared folder's device.
 fn linux() -> Start {
     let mut start = other(Guest::Other, q35(), FloppyDrive::Hd35);
     let folder = SharedFolder {
@@ -439,7 +435,6 @@ fn file_replies() -> Vec<Result<FileReply, FileError>> {
     ]
 }
 
-/// Every variant of `T` appears among `values`.
 fn covers<T: Serialize + DeserializeOwned + Debug>(values: &[T]) {
     for (place, name) in variants::<T>().iter().enumerate() {
         assert!(
@@ -451,7 +446,6 @@ fn covers<T: Serialize + DeserializeOwned + Debug>(values: &[T]) {
     }
 }
 
-/// Adds `value` as a framed message under `label`.
 fn add<T>(corpus: &mut Corpus, label: &str, value: T)
 where
     T: Serialize + DeserializeOwned + Debug + PartialEq + 'static,

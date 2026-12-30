@@ -1,6 +1,3 @@
-//! SM5 work of DX contexts on the native extension: shader stages beyond the
-//! traditional three, UAVs, compute dispatch, tessellation, shader interfaces
-//! and indirect draws.
 use super::{DEPTH_AS_COLOR, DxShader, RESOURCE_BINDINGS, UNNORMALIZED_FORMATS};
 use crate::guest::{
     sm5::{self, Sm5},
@@ -56,14 +53,12 @@ impl Storage {
     }
 }
 
-/// What a shader binds, from either kind of shader record.
 struct ShaderBindings<'a> {
     resources: &'a [bindings::ResourceBinding],
     comparisons: u32,
     indexed_shapes: u32,
 }
 
-/// Where a stage's UAV IDs live in a context's state block.
 #[derive(Clone, Copy, PartialEq)]
 enum UavSet {
     Graphics,
@@ -94,7 +89,6 @@ impl State {
         self.sm5_api().device_fences()
     }
 
-    /// The SM5 objects, which an earlier `sm5_init` made.
     fn sm5_live(&mut self) -> &mut Sm5 {
         self.sm5_mut().expect("the SM5 objects exist")
     }
@@ -113,7 +107,6 @@ impl State {
             .fold(1, |mask, n| mask | n)
     }
 
-    /// Whether the backend can use the required formats in an FL11.1 context.
     pub fn dx_sm5_formats(&self) -> bool {
         if !self.sm5_api().supports_fl11() {
             return false;
@@ -183,7 +176,6 @@ impl State {
         Ok(())
     }
 
-    /// A constant buffer a stage reads as memory; returns its slot.
     fn constant_memory(
         &mut self,
         stage: &DxStage,
@@ -221,8 +213,6 @@ impl State {
         Ok(slot)
     }
 
-    /// A raw, structured or typed buffer view a stage reads or writes;
-    /// returns its slot, or `u32::MAX` for a view the declaration skips.
     fn buffer_memory(
         &mut self,
         binding: &ThufurStorageBinding,
@@ -312,7 +302,6 @@ impl State {
         }
     }
 
-    /// Whether a buffer a pixel stage reads is also an output of its draw.
     fn aliases_outputs(&mut self, cid: u32, sid: u32) -> R {
         let state = &self.dx(cid).state;
         let (targets, streams) = (state.targets, state.stream_targets);
@@ -330,7 +319,6 @@ impl State {
         Ok(())
     }
 
-    /// The buffers the traditional stages of a draw read and write.
     pub fn dx_sm5_graphics(&mut self, cid: u32, draw: &mut ThufurGeometryDraw) -> R {
         if !self.dx_exists(cid) {
             return Err(c"graphics memory context is unavailable");
@@ -416,7 +404,6 @@ impl State {
         Ok(())
     }
 
-    /// Resolves one image view a SM5 stage binds; returns its slot.
     fn sm5_image(
         &mut self,
         cid: u32,
@@ -639,7 +626,6 @@ impl State {
         Ok(images)
     }
 
-    /// Records a stage's images as used, and written ones as changed.
     fn images_used(
         &mut self,
         images: &Images,
@@ -712,8 +698,6 @@ impl State {
         Ok(())
     }
 
-    /// The memory a SM5 stage reads and writes; compute stages also bind UAVs
-    /// and counters.
     fn stage_storage(
         &mut self,
         cid: u32,
@@ -788,7 +772,6 @@ impl State {
         }
     }
 
-    /// Reads a stage's constants into floats for a SM5 binding.
     fn stage_constants(
         &mut self,
         cid: u32,

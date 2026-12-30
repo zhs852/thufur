@@ -1,6 +1,3 @@
-//! Lowering of what moves control or the stack: PUSH and POP at each width,
-//! near and far branches, the loops, software interrupts, and the system
-//! instructions of the protected modes, most as system operations.
 use crate::{
     ENTER, FAR, Gpr, INT, IRET, LMSW, LOAD_GDT, LOAD_IDT, LOAD_POINTER, LONG_MODE, Lower,
     POP_SEGMENT, POPF, PROTECTED, RETF, SEGMENT_TABLE, STACK32, STORE_GDT, STORE_IDT, State, TRAP,
@@ -13,7 +10,6 @@ use iced_x86::{Code, ConditionCode, Instruction, MemorySize, Mnemonic, OpKind, R
 use std::mem::offset_of;
 use thufur_translator::ir::{Binary, Condition, Exit, Type, Value};
 
-/// RFLAGS as PUSHF pushes it.
 extern "C" fn pushed_flags(state: *mut u8, _: u64, _: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state.
     crate::rflags(unsafe { &*state.cast::<State>() }) & !(RF | VM)
@@ -30,8 +26,7 @@ impl Lower<'_> {
         }
     }
 
-    /// Pushes `value`, storing it before the stack pointer moves, so a fault
-    /// leaves it.
+    /// Stores before moving SP so a fault leaves SP unchanged.
     pub(crate) fn push(&mut self, value: Value) {
         let bytes = u64::from(self.block.ty(value).bytes());
         let ty = self.stack_type();
@@ -44,8 +39,7 @@ impl Lower<'_> {
         self.put(Gpr::new(4, ty), top);
     }
 
-    /// PUSHA or PUSHAD: the eight registers at `ty`, the stack pointer as it
-    /// was, stored before the pointer moves, so a fault leaves it.
+    /// Stores all registers before moving SP so a fault leaves SP unchanged.
     fn push_all(&mut self, ty: Type) {
         let bytes = u64::from(ty.bytes());
         let stack = self.stack_type();
@@ -63,8 +57,7 @@ impl Lower<'_> {
         self.put(Gpr::new(4, stack), top);
     }
 
-    /// POPA or POPAD, which skips the stack pointer's slot: every load comes
-    /// before a register changes.
+    /// Loads every slot before writing any register so a fault leaves state unchanged.
     fn pop_all(&mut self, ty: Type) {
         let stack = self.stack_type();
         let mut pointer = self.get(Gpr::new(4, stack));
@@ -82,8 +75,6 @@ impl Lower<'_> {
         self.put(Gpr::new(4, stack), pointer);
     }
 
-    /// POPF where it cannot change IF or IOPL and TF is clear, as user code
-    /// runs it: one that sets TF runs as a system operation instead.
     fn pop_flags(&mut self, instruction: &Instruction, size: u64, writable: u64) {
         let ty = width(size as usize).expect("a flags width");
         let (writable, kept) = match size {
@@ -117,9 +108,6 @@ impl Lower<'_> {
         self.put(Gpr::new(4, stack), rest);
     }
 
-    /// The value of `value_ty` on top of the stack, and the stack pointer
-    /// past it and `extra` more bytes, which the caller writes once nothing
-    /// can fault.
     fn top(&mut self, value_ty: Type, pointer: Value, extra: u64) -> (Value, Value) {
         let ty = self.block.ty(pointer);
         let bytes = u64::from(value_ty.bytes());
@@ -138,7 +126,6 @@ impl Lower<'_> {
         .then(|| self.pc(instruction.near_branch_target()))
     }
 
-    /// Ends the block at the instruction offset `target` holds.
     fn computed(&mut self, target: Value) {
         let mut target = self.block.zext(Type::I64, target);
         if self.base != 0 {
@@ -150,13 +137,10 @@ impl Lower<'_> {
         self.finish(Exit::Computed(target));
     }
 
-    /// An instruction's operand width on the stack, from how far it moves
-    /// the pointer once `extra` bytes are left out, over `items`.
     fn stack_bytes(instruction: &Instruction, extra: i32, items: i32) -> u64 {
         ((instruction.stack_pointer_increment().abs() - extra) / items) as u64
     }
 
-    /// PUSH, POP, CALL, RET, LEAVE and the flags' pushes.
     pub(crate) fn stack(&mut self, instruction: &Instruction) -> Option<()> {
         let next = instruction.next_ip();
         match instruction.mnemonic() {
@@ -274,7 +258,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Raises #GP in virtual-8086 mode below IOPL 3; returns whether it did.
     fn virtual_guard(&mut self, instruction: &Instruction) -> bool {
         let guarded = self.mode & VIRTUAL != 0 && self.iopl != 3;
         if guarded {
@@ -285,8 +268,6 @@ impl Lower<'_> {
         guarded
     }
 
-    /// Raises #UD outside protected mode or in virtual-8086 mode; returns
-    /// whether it did.
     pub(crate) fn needs_protection(&mut self, instruction: &Instruction) -> bool {
         let refused = self.mode & PROTECTED == 0 || self.mode & VIRTUAL != 0;
         if refused {
@@ -300,7 +281,6 @@ impl Lower<'_> {
         self.finish(Exit::Raise(system::exception(INVALID_OPCODE), at));
     }
 
-    /// A far JMP or CALL, to an immediate or through memory.
     pub(crate) fn far(&mut self, instruction: &Instruction, call: bool) -> Option<()> {
         let operand2 = offset_of!(State, operand2) as u32;
         let (size, offset) = match instruction.op0_kind() {
@@ -326,8 +306,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The operand size of a far pointer in memory, its offset and its
-    /// selector, each as an `I64`.
     fn far_pointer(&mut self, instruction: &Instruction) -> Option<(u64, Value, Value)> {
         let (size, ty) = match instruction.memory_size() {
             MemorySize::SegPtr16 => (2, Type::I16),
@@ -345,7 +323,6 @@ impl Lower<'_> {
         Some((size, offset, selector))
     }
 
-    /// LDS, LES, LFS, LGS and LSS.
     fn load_pointer(&mut self, instruction: &Instruction, segment: usize) -> Option<()> {
         let gpr = self.register(instruction.op0_register())?;
         let (size, offset, selector) = self.far_pointer(instruction)?;
@@ -355,9 +332,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// LOOP, LOOPE, LOOPNE, JCXZ, JECXZ and JRCXZ, on CX, ECX or RCX by the
-    /// address size, which a test's mnemonic names and a loop's code ends
-    /// with.
     fn counted(&mut self, instruction: &Instruction) -> Option<()> {
         let mnemonic = instruction.mnemonic();
         let ty = match mnemonic {
@@ -402,7 +376,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// BOUND: #BR unless the index lies within the two bounds in memory.
     fn bound(&mut self, instruction: &Instruction) -> Option<()> {
         let gpr = self.register(instruction.op0_register())?;
         let index = self.get(gpr);
@@ -419,8 +392,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The instructions of this module but [`Lower::stack`]'s; `None` if
-    /// `instruction` is not one.
     pub(crate) fn flow(&mut self, instruction: &Instruction) -> Option<()> {
         let unused = None;
         let mnemonic = instruction.mnemonic();
@@ -611,8 +582,6 @@ impl Lower<'_> {
         Some(self.block.zext(Type::I64, value))
     }
 
-    /// ARPL: raises the destination selector's RPL to the source's, and ZF
-    /// tells whether it did.
     fn adjust_rpl(&mut self, instruction: &Instruction) -> Option<()> {
         let destination = self.operand(instruction, 0, Type::I16)?;
         let source = self.operand(instruction, 1, Type::I16)?;

@@ -1,5 +1,3 @@
-// FL11_1 through the real runtime: what the level adds to D3D11, each checked
-// against its own expected values on hardware and on WARP.
 struct Level111 {
     ID3D11Device1 *device;
     ID3D11DeviceContext1 *context;
@@ -40,7 +38,6 @@ static ID3D11Texture2D *level111_target(Level111 &l, DXGI_FORMAT format,
     return texture;
 }
 
-/// The first two bytes or four of a texel, by way of a staging copy.
 static UINT level111_texel(Level111 &l, ID3D11Texture2D *texture, UINT x,
                            UINT y)
 {
@@ -104,7 +101,6 @@ static void level111_logic(Level111 &l)
     target->Release();
 }
 
-/// Rasterizing at four samples into a single-sample target still blends.
 static void level111_independent(Level111 &l)
 {
     ID3D11Texture2D *target = level111_target(l, DXGI_FORMAT_R8G8B8A8_UNORM);
@@ -204,7 +200,6 @@ static void level111_coverage(Level111 &l)
     target->Release();
 }
 
-/// Sixteen samples with no target, one commit per pixel.
 static void level111_forced(Level111 &l)
 {
     D3D11_BUFFER_DESC desc = {};
@@ -261,8 +256,6 @@ static void level111_forced(Level111 &l)
     buffer->Release();
 }
 
-/// A vertex shader writes a typed and a raw view high in the 64 shared slots,
-/// and a compute shader the last slot.
 static void level111_stages(Level111 &l)
 {
     D3D11_BUFFER_DESC desc = {};
@@ -332,7 +325,6 @@ static void level111_stages(Level111 &l)
     staging->Release();
 }
 
-/// Hull, domain and geometry shaders of one draw each write their own view.
 static void level111_expansion(Level111 &l)
 {
     D3D11_BUFFER_DESC desc = {};
@@ -473,7 +465,6 @@ static void level111_formats(Level111 &l)
     pixel->Release();
 }
 
-/// Constant buffer offsets, partial updates and no-overwrite maps.
 static void level111_buffers(Level111 &l)
 {
     float values[64][4] = {};
@@ -513,7 +504,6 @@ static void level111_buffers(Level111 &l)
     level111_draw(l, output, pixel);
     level111_expect("constant-offset-second", level111_texel(l, target, 4, 4),
                     0xff008080);
-    // Part of a constant buffer, in place after a draw that used the rest.
     const float partial[4] = {.75f, 0, 0, 0};
     const D3D11_BOX box = {16 * 32, 0, 0, 16 * 33, 1, 1};
     l.context->UpdateSubresource1(fixed, 0, &box, partial, 0, 0,
@@ -521,7 +511,6 @@ static void level111_buffers(Level111 &l)
     level111_draw(l, output, pixel);
     level111_expect("constant-partial", level111_texel(l, target, 4, 4),
                     0xff0080bf);
-    // No-overwrite on a dynamic constant buffer and a buffer view.
     D3D11_MAPPED_SUBRESOURCE mapped;
     require(
         l.context->Map(dynamic, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mapped));
@@ -561,7 +550,6 @@ static void level111_clears(Level111 &l)
                     0xff00ff00);
     level111_expect("clear-view-outside", level111_texel(l, target, 5, 5),
                     0xff000000);
-    // Discards only make contents undefined, and leave the resources usable.
     l.context->DiscardView(view);
     l.context->DiscardResource(target);
     l.context->ClearRenderTargetView(view, green);
@@ -571,7 +559,6 @@ static void level111_clears(Level111 &l)
     target->Release();
 }
 
-/// Overlapping copies behave as if through a temporary.
 static void level111_overlap(Level111 &l)
 {
     UINT words[16];

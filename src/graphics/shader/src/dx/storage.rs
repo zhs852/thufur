@@ -1,4 +1,3 @@
-//! Raw and structured memory declarations and component-wise transfers.
 use super::*;
 
 #[derive(Clone, Copy, Default)]
@@ -163,7 +162,6 @@ impl Parser<'_> {
             self.at * 4,
         ))
     }
-    /// A source of one component, or one that selects one.
     pub(super) fn scalar_source(&mut self) -> Result<Operand, Error> {
         let token = *self
             .words

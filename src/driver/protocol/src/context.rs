@@ -1,4 +1,3 @@
-//! Driver-private context metadata, queried with an OS-retained context handle.
 pub const QUERY_ID: u32 = u32::from_le_bytes(*b"ThCx");
 pub const QUERY_BYTES: usize = 8;
 pub const UNASSIGNED: u32 = u32::MAX;

@@ -1,4 +1,3 @@
-//! The device a host creates, with the services it gives.
 use crate::{Config, base::*, host::HostLink};
 #[cfg(target_os = "macos")]
 use std::ffi::CString;
@@ -6,7 +5,7 @@ use std::{marker::PhantomPinned, ptr};
 use thufur_svga::transfer;
 
 impl State {
-    /// A device as `config` describes, pinned for the backend's callbacks.
+    /// Pinned in a `Box` for the backend's callbacks.
     pub fn create(config: &Config) -> Result<Box<Self>, String> {
         #[cfg(target_os = "macos")]
         let backend = CString::new(config.backend.as_os_str().as_encoded_bytes())

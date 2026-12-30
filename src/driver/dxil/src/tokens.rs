@@ -1,5 +1,3 @@
-//! SM5.1 instruction and operand tokens.
-
 /// Operand kinds, as a token's bits 12 to 19 hold them.
 pub mod kind {
     pub const TEMP: u32 = 0;
@@ -39,7 +37,6 @@ const XYZW: u32 = 0xe4;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Index {
     Immediate(u32),
-    /// An immediate plus a register's lane.
     Relative(u32, Box<Operand>),
 }
 
@@ -143,14 +140,12 @@ impl Operand {
     }
 }
 
-/// Instructions in the order they run.
 #[derive(Default)]
 pub struct Writer {
     pub words: Vec<u32>,
 }
 
 impl Writer {
-    /// An opcode with control bits, and extension words, over its operands.
     pub fn with_extensions(
         &mut self,
         opcode: u32,
@@ -177,7 +172,6 @@ impl Writer {
         self.with_extensions(opcode, control, &[], operands);
     }
 
-    /// Raw words of a declaration, after its opcode token.
     pub fn declare(&mut self, opcode: u32, control: u32, operand: Option<&Operand>, words: &[u32]) {
         let start = self.words.len();
         self.words.push(0);

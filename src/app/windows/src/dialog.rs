@@ -9,7 +9,6 @@ pub fn confirmation(operation: Option<Operation>) -> ContentDialog {
     destructive(title, text, button).is_open(operation.is_some())
 }
 
-/// Asks before an action that loses something.
 pub fn destructive(title: impl AsRef<str>, text: &str, button: &str) -> ContentDialog {
     ContentDialog::new()
         .title(title)
@@ -19,7 +18,7 @@ pub fn destructive(title: impl AsRef<str>, text: &str, button: &str) -> ContentD
         .default_button(ContentDialogButton::Close)
 }
 
-/// A dialog's text, which WinUI leaves on one line when given as a string.
+/// WinUI leaves a plain string dialog content on one line without wrapping.
 pub fn paragraph(text: &str) -> TextBlock {
     TextBlock::new()
         .text(text)

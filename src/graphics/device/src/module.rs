@@ -1,4 +1,3 @@
-//! The render backend's library, which the device owns apart from its host.
 use std::{
     ffi::{CStr, CString, c_void},
     ptr::NonNull,

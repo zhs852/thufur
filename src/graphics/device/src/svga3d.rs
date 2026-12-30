@@ -1,4 +1,3 @@
-//! SVGA3D: surfaces, their transfers and what draws do with them.
 mod access;
 mod clear;
 pub mod commands;

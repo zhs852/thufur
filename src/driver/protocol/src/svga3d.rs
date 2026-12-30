@@ -26,8 +26,6 @@
 //! CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //! SOFTWARE.
 
-/// The first SVGA3D command number and the end of the range the protocol
-/// reserves for them.
 pub const SVGA_3D_CMD_BASE: u32 = 1040;
 pub const SVGA_3D_CMD_FUTURE_MAX: u32 = 2000;
 
@@ -35,7 +33,6 @@ macro_rules! commands {
     ($($name:ident = $id:literal,)*) => {
         $(pub const $name: u32 = $id;)*
 
-        /// A command's name, as VMware's headers spell it.
         pub fn name(id: u32) -> Option<&'static str> {
             match id {
                 $($id => Some(stringify!($name)),)*

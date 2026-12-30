@@ -1,10 +1,6 @@
-//! The app's copy: a gettext catalog in `po/` for each language `LINGUAS`
-//! names, its message ids the English text, as on any GNOME project. The
-//! build embeds each as a table sorted by id, and fails on a message the
-//! sources pass to `gettext`, `gettext_f` or `pgettext` that a catalog lacks
-//! or marks fuzzy, on one no source uses, and on placeholders that differ.
-//! A message with a context has the id gettext gives it, the context and
-//! the message joined by an EOT.
+//! Embeds `po/*.po` catalogs as sorted tables and fails the build on missing,
+//! fuzzy, unused, or placeholder-mismatched messages. Context messages use
+//! gettext's `context\x04msgid` key.
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -52,7 +48,6 @@ fn main() {
     .unwrap();
 }
 
-/// The non-comment lines of `path`.
 fn lines(path: &str) -> Vec<String> {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     text.lines()
@@ -62,10 +57,8 @@ fn lines(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each message the sources translate: the app's own, and those of the
-/// desktop entry and metainfo templates that `msgfmt` fills in. Their list,
-/// `POTFILES.in`, which `xgettext` reads too, must name exactly the
-/// sources that translate one.
+/// Validates that `po/POTFILES.in` (also read by `xgettext`) matches the exact
+/// set of translating sources.
 fn used() -> BTreeSet<String> {
     let listed: BTreeSet<PathBuf> = lines("po/POTFILES.in").iter().map(PathBuf::from).collect();
     let mut sources = Vec::new();
@@ -138,9 +131,8 @@ fn walk(folder: &Path, sources: &mut Vec<PathBuf>) {
     }
 }
 
-/// Adds the string literal each call in `text` passes first, or for
-/// `pgettext` its context and message. A call with anything else first,
-/// such as `gettext`'s own use of its argument, is not a message.
+/// Ignores calls whose first argument is not a string literal (e.g. `gettext`'s
+/// own definition).
 fn literals(text: &str, used: &mut BTreeSet<String>) {
     for call in CALLS.into_iter().chain(["pgettext("]) {
         for (at, _) in text.match_indices(call) {
@@ -165,7 +157,6 @@ fn literals(text: &str, used: &mut BTreeSet<String>) {
     }
 }
 
-/// The string literal `text` starts with, and the text after it.
 fn literal(text: &str) -> Option<(String, &str)> {
     let rest = text.trim_start().strip_prefix('"')?;
     let mut message = String::new();
@@ -188,8 +179,6 @@ fn escaped(c: char) -> char {
     }
 }
 
-/// The translated messages of the catalog at `path`, by id. Its header,
-/// obsolete messages and messages left empty or fuzzy are not among them.
 fn catalog(path: &str) -> BTreeMap<String, String> {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let mut catalog = BTreeMap::new();
@@ -255,7 +244,6 @@ fn quoted(value: &str, path: &str) -> String {
     text
 }
 
-/// The `{name}` placeholders of `text`.
 fn names(text: &str) -> BTreeSet<&str> {
     let mut names = BTreeSet::new();
     let mut rest = text;

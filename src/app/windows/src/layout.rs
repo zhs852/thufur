@@ -1,9 +1,7 @@
-//! How a window and its pages are laid out.
 use crate::{i18n::tr, icons, window};
 use std::{sync::LazyLock, time::Duration};
 use windows_reactor::*;
 
-/// A title bar that shows Thufur's icon, as the WinUI Gallery's does.
 pub fn title_bar<C: Component>(context: &mut ViewContext<C>, title: String) -> TitleBar {
     context.window_title(title.clone());
     TitleBar::new()
@@ -80,7 +78,6 @@ pub fn breadcrumb<const N: usize>(
         .into()
 }
 
-/// A header with its commands at the end, or below it in a narrow window.
 pub fn command_header(narrow: bool, title: impl Into<View>, commands: StackPanel) -> View {
     let (title, commands) = (
         title.into(),
@@ -100,12 +97,10 @@ pub fn command_header(narrow: bool, title: impl Into<View>, commands: StackPanel
     .into()
 }
 
-/// The margin beside a page.
 pub fn page_side(narrow: bool) -> f64 {
     if narrow { 16.0 } else { 36.0 }
 }
 
-/// The WinUI Gallery's page layout: the header stays above what scrolls.
 pub fn page(
     narrow: bool,
     header: impl Into<View>,
@@ -121,7 +116,6 @@ pub fn page(
     frame(narrow, header, body)
 }
 
-/// A page that shows only `content`, in its middle.
 pub fn centered_page(narrow: bool, header: impl Into<View>, content: impl Into<View>) -> View {
     let side = page_side(narrow);
     let body = Border::new()
@@ -130,7 +124,6 @@ pub fn centered_page(narrow: bool, header: impl Into<View>, content: impl Into<V
     frame(narrow, header, body)
 }
 
-/// A page whose content fills it.
 pub fn filled_page(narrow: bool, header: impl Into<View>, content: impl Into<View>) -> View {
     let side = page_side(narrow);
     let body = Border::new()

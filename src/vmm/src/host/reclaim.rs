@@ -1,17 +1,12 @@
-//! Giving a running machine's memory back to the host: pages its guest has
-//! taken out of its own use, which the host then drops instead of
-//! compressing or swapping them, and takes again when the guest does.
 use crate::memory::Memory;
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
-/// The bytes the host gives back at a time, where it can.
 pub fn page() -> Option<u64> {
     os::page()
 }
 
-/// Gives the host pages behind `bytes` of guest memory at `address` back.
-/// Their contents are lost: the guest reads zeros there, or what it wrote
-/// last, until it writes again.
+/// Releases guest pages; subsequent reads return either zeros or prior
+/// contents until written.
 pub fn release(memory: &Memory, address: u64, bytes: u64) -> bool {
     // SAFETY: The range lies inside a live region of `memory`.
     host(memory, address, bytes).is_some_and(|host| unsafe { os::release(host, bytes as usize) })
@@ -24,12 +19,9 @@ pub fn retake(memory: &Memory, address: u64, bytes: u64) -> bool {
     host(memory, address, bytes).is_some_and(|host| unsafe { os::retake(host, bytes as usize) })
 }
 
-/// How short of memory the host is, where it says.
 #[derive(Clone, Copy)]
 pub struct Pressure {
-    /// The share of its memory the host could still hand out, in percent.
     pub free: u32,
-    /// Whether the host has warned its programs that memory is short.
     pub warned: bool,
 }
 
@@ -37,7 +29,6 @@ pub fn pressure() -> Option<Pressure> {
     os::pressure()
 }
 
-/// Where a whole guest range lies in the host, if one region holds it.
 fn host(memory: &Memory, address: u64, bytes: u64) -> Option<*mut u8> {
     let end = address.checked_add(bytes)?;
     let region = memory.iter().find(|region| {

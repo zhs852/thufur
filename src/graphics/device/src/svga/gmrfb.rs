@@ -1,5 +1,3 @@
-//! The GMR framebuffer: blits between guest memory and the screens, and the
-//! screen updates that read the VRAM framebuffer the same way.
 use super::gmr::FRAMEBUFFER;
 use crate::{base::*, host::Access};
 use thufur_svga::{
@@ -10,9 +8,6 @@ use thufur_svga::{
 const BLIT_BYTES: u32 = 28;
 
 impl State {
-    /// A blit between a GMR framebuffer and the screens: readback copies one
-    /// screen to guest memory, otherwise guest memory reaches every screen
-    /// the rectangle meets.
     fn gmrfb_blit(&mut self, cmd: u32, w: &[u32; 7], fb: &GmrFramebuffer) {
         if let Err(reason) = self.gmrfb_transfer(cmd, w, fb) {
             self.reject(cmd, BLIT_BYTES, reason);
@@ -146,8 +141,6 @@ impl State {
         Ok(())
     }
 
-    /// DEFINE_GMRFB, or a blit to or from the defined framebuffer, from the
-    /// FIFO.
     pub fn gmrfb_command(&mut self, cmd: u32) {
         let words = if cmd == SVGA_CMD_DEFINE_GMRFB { 4 } else { 7 };
         let mut w = [0; 7];
@@ -177,7 +170,6 @@ impl State {
         self.reject(cmd, words as u32 * 4, reason);
     }
 
-    /// UPDATE of a rectangle of the guest's framebuffer.
     pub fn screens_update(&mut self, x: u32, y: u32, width: u32, height: u32) {
         let Some(stride) = self.framebuffer_stride() else {
             return self.reject(

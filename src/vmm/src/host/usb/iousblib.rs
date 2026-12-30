@@ -1,7 +1,3 @@
-//! The configuration's interfaces through the legacy IOUSBLib
-//! (`IOUSBInterfaceInterface942`), whose calls stay inside this module:
-//! the rest of the device sees interfaces by number and endpoints by
-//! address. Only the device's run-loop thread uses them.
 use super::{
     NOT_READY, SUCCESS, UNDERRUN, failure,
     iokit::{
@@ -22,7 +18,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long a new configuration's interfaces may take to appear.
 const INTERFACES_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `kIOUSBInterfaceUserClientTypeID`.
@@ -123,7 +118,6 @@ struct InterfaceVtbl {
     clear_pipe_stall_both_ends: unsafe extern "C" fn(*mut c_void, u8) -> IOReturn,
 }
 
-/// What an IOKit status means for a call that moves no bytes.
 fn answer(status: IOReturn) -> Answer {
     match status {
         SUCCESS => Ok(Vec::new()),
@@ -133,16 +127,12 @@ fn answer(status: IOReturn) -> Answer {
 
 struct Interface {
     com: *mut *mut InterfaceVtbl,
-    /// Where its completions come, in the worker's run loop.
     source: Option<CFRetained<CFRunLoopSource>>,
     number: u8,
-    /// By endpoint address, the pipe's reference.
     pipes: Vec<(u8, u8)>,
 }
 
 impl Interface {
-    /// Opens the interface `service` for this process and has its
-    /// completions run on `run_loop`.
     fn open(service: IoObject, run_loop: &CFRunLoop) -> Result<Self, String> {
         let uuid = |bytes: [u8; 16]| {
             let [
@@ -280,7 +270,6 @@ impl Interface {
         answer(status)
     }
 
-    /// Starts a transfer on `pipe`, IN for an IN endpoint's `address`.
     fn start(&self, pipe: u8, address: u8, data: Vec<u8>, done: Done) {
         let vtable = self.vtable();
         let start = if address & IN != 0 {
@@ -302,7 +291,6 @@ impl Interface {
         }
     }
 
-    /// Starts `run` on the isochronous `pipe`, right after the runs before it.
     fn queue(&self, pipe: u8, address: u8, run: Run, done: Moved) {
         let vtable = self.vtable();
         let start = if address & IN != 0 {
@@ -343,13 +331,11 @@ impl Interface {
         }
     }
 
-    /// Clears the halt of `pipe` at both ends.
     fn clear_halt(&self, pipe: u8) -> Answer {
         // SAFETY: a call on the live interface.
         answer(unsafe { (self.vtable().clear_pipe_stall_both_ends)(self.this(), pipe) })
     }
 
-    /// Aborts the transfers on `pipe`, whose completions still run.
     fn abort(&self, pipe: u8) {
         // SAFETY: a call on the live interface.
         unsafe { (self.vtable().abort_pipe)(self.this(), pipe) };
@@ -372,7 +358,6 @@ impl Drop for Interface {
     }
 }
 
-/// A transfer IOUSBLib moves, handed back to its completion.
 struct Moving {
     data: Vec<u8>,
     done: Done,
@@ -391,7 +376,6 @@ unsafe extern "C" fn moved(refcon: *mut c_void, status: IOReturn, length: *mut c
     });
 }
 
-/// An isochronous run IOUSBLib moves, as [`Moving`].
 struct MovingRun {
     run: Run,
     frames: Vec<Frame>,
@@ -413,8 +397,8 @@ unsafe extern "C" fn run_moved(refcon: *mut c_void, _: IOReturn, _: *mut c_void)
     done(run);
 }
 
-/// The interface services of `device`'s configuration, once there are
-/// `count` of them, which appear some time after the configuration call.
+/// Polls until IOKit publishes all `count` interface services after a
+/// configuration change.
 fn interface_services(device: IoObject, count: usize) -> Result<Vec<IoObject>, String> {
     let deadline = Instant::now() + INTERFACES_TIMEOUT;
     loop {
@@ -455,8 +439,6 @@ fn interface_services(device: IoObject, count: usize) -> Result<Vec<IoObject>, S
     }
 }
 
-/// The open interfaces of the device's configuration, which only the
-/// worker's thread touches.
 #[derive(Default)]
 pub(super) struct Interfaces(Vec<Interface>);
 
@@ -465,8 +447,6 @@ pub(super) struct Interfaces(Vec<Interface>);
 unsafe impl Send for Interfaces {}
 
 impl Interfaces {
-    /// Opens the `count` interfaces of the configuration of the device
-    /// `service`, with their completions on `run_loop`.
     pub(super) fn open(
         service: IoObject,
         count: usize,
@@ -490,8 +470,6 @@ impl Interfaces {
             .find_map(|interface| Some((interface, interface.pipe(address)?)))
     }
 
-    /// Starts a transfer on the endpoint at `address`; one the
-    /// configuration lacks stalls.
     pub(super) fn transfer(&self, address: u8, data: Vec<u8>, done: Done) {
         match self.pipe(address) {
             Some((interface, pipe)) => interface.start(pipe, address, data, done),

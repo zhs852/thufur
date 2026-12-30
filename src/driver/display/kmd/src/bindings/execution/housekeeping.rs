@@ -47,8 +47,8 @@ pub(super) fn observe(s: &mut State<'_>, event: Option<Event>) {
         p.status = Status::Complete;
     }
     if matches!(event, Some(Event::Preempted { .. })) && p.status != Status::Complete {
-        // P1's record follows admitted completions and faults. Anything left
-        // was unadmitted, so replay cannot repeat a native side effect.
+        // The preemption record follows admitted completions and faults.
+        // Anything left was unadmitted, so replay cannot repeat a native side effect.
         p.serial = None;
         p.status = Status::Retry;
     }

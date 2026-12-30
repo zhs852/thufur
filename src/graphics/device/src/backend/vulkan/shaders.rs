@@ -1,7 +1,5 @@
-//! Shader slots: the tokens each holds, checked when defined, and the
-//! programs they make: a legacy one for the image kinds a draw binds to its
-//! samplers, a DX one as it is. Checking translates the whole program, so
-//! while commands decode it runs on the pipelines' threads.
+//! Shader checking translates the full program, so it runs on the pipeline
+//! build threads while commands decode.
 use super::{INVALID, Vulkan, builds::SMALL, context::Features, reads::Wakeup};
 use crate::backend::*;
 use ash::vk::ShaderStageFlags as Stages;
@@ -21,26 +19,19 @@ use thufur_shader::{
 struct Defined {
     tokens: Arc<[u8]>,
     program: Arc<Program>,
-    /// Which definition this is, for what is made from it.
     id: u64,
     /// The sampler types the program declares, two bits a sampler.
     declared: u32,
 }
 
-/// A program for one set of bound image kinds, with its packed constants.
 pub struct Compiled {
     pub id: u64,
-    /// The sampler types it was made for.
     pub types: u32,
-    /// The bytes of its tokens.
     pub bytes: usize,
     pub program: Arc<Program>,
     pub constants: Vec<spirv::Constant>,
-    /// A DX program's texture arguments and the sampler slots it samples
-    /// with.
     pub resources: Vec<dx::Resource>,
     pub samplers: u16,
-    /// The buffers a stage binds directly, in binding order.
     pub storage: Vec<StorageBinding>,
 }
 
@@ -50,14 +41,11 @@ pub struct Programs {
     last: u64,
     compiled: HashMap<(u64, u32), Rc<Compiled>>,
     checks: Arc<Mutex<Checks>>,
-    /// The definition the device waits for.
     awaited: Option<Definition>,
 }
 
-/// A stage and its tokens.
 type Definition = (u32, Arc<[u8]>);
 
-/// A program the device can run.
 #[derive(Clone)]
 pub struct Checked {
     pub program: Arc<Program>,
@@ -69,7 +57,7 @@ pub struct Checked {
 /// same ones again.
 const KEPT: usize = 8 << 20;
 
-/// What came of checking each definition; none while a thread checks it.
+/// `None` means a worker thread is currently checking that definition.
 #[derive(Default)]
 struct Checks {
     known: HashMap<Definition, Option<Result<Arc<Checked>, i32>>>,
@@ -90,7 +78,6 @@ impl Checks {
     }
 }
 
-/// What a check asks of the device.
 #[derive(Clone, Copy)]
 struct Rules {
     features: Features,
@@ -119,7 +106,6 @@ fn compiled(id: u64, types: u32, bytes: usize, program: Arc<Program>) -> Result<
     })
 }
 
-/// Two bits a sampler, of the types `legacy::sampling` takes.
 fn types(p: &Program) -> u32 {
     p.samplers.iter().fold(0, |types, &s| {
         types | u32::from(p.sampler_types[usize::from(s)] - 2) << (2 * s)
@@ -127,8 +113,6 @@ fn types(p: &Program) -> u32 {
 }
 
 impl Vulkan {
-    /// A stage's program in `slot`, its samplers typed as `bound` says
-    /// where bit `s` of `mask` is set and as declared elsewhere.
     pub(super) fn program(
         &self,
         stage: u32,
@@ -162,8 +146,6 @@ impl Vulkan {
         Ok(compiled)
     }
 
-    /// What came of checking `tokens`, checked here unless `wake` can say
-    /// when a thread has: none until then.
     pub(super) fn checked(
         &self,
         stage: u32,
@@ -198,8 +180,6 @@ impl Vulkan {
         None
     }
 
-    /// `checked` for a definition the device waits for: `checking` until a
-    /// thread is done with it.
     pub(super) fn await_checked(
         &self,
         stage: u32,
@@ -212,7 +192,6 @@ impl Vulkan {
         checked
     }
 
-    /// Whether the definition the device waits for is still being checked.
     pub(super) fn checking(&self) -> bool {
         let programs = self.programs.borrow();
         programs.awaited.as_ref().is_some_and(|definition| {
@@ -221,14 +200,12 @@ impl Vulkan {
         })
     }
 
-    /// An SM5-only stage's program, once checked.
     pub(super) fn native_program(&self, checked: &Checked, bytes: usize) -> Result<Compiled, i32> {
         let mut programs = self.programs.borrow_mut();
         programs.last += 1;
         compiled(programs.last, 0, bytes, checked.program.clone())
     }
 
-    /// Forgets a slot's definition and what was made from it.
     fn forget(&self, stage: u32, slot: u32) {
         let Some(old) = self.programs.borrow_mut().defined.remove(&(stage, slot)) else {
             return;
@@ -257,8 +234,6 @@ impl Vulkan {
         programs.defined.insert((stage, slot), defined);
     }
 
-    /// Defines a shader, pending while a thread that then calls `wake`
-    /// checks it.
     pub(super) fn define_shader(
         &self,
         slot: u32,
@@ -281,8 +256,7 @@ impl Vulkan {
 }
 
 impl Rules {
-    /// A stage's program, refused if the device lacks what it needs or the
-    /// emitter cannot translate it: neither may wait for a draw.
+    /// Rejects missing features or translation failures eagerly so draws never fail late.
     fn check(&self, stage: u32, tokens: &[u8]) -> Result<Checked, i32> {
         if stage == 2 && !self.features.geometry {
             return Err(super::unsupported("geometry shaders", INVALID));
@@ -316,7 +290,6 @@ impl Rules {
         })
     }
 
-    /// What a DX program needs that the device lacks.
     fn missing_feature(&self, program: &Program) -> Option<&'static str> {
         let bindings = program.dx.as_ref()?;
         let features = &self.features;

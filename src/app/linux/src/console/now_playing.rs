@@ -1,5 +1,3 @@
-//! The guest's player in the header bar: a button with its artwork, and the
-//! track, transport and timeline below it.
 use crate::i18n::gettext;
 use adw::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
@@ -17,9 +15,7 @@ use uuid::Uuid;
 
 const ARTWORK: i32 = 112;
 const BUTTON_ARTWORK: i32 = 22;
-/// How often an open panel moves its timeline on.
 const TICK: Duration = Duration::from_millis(250);
-/// How long the slider rests before the guest's player seeks to it.
 const SETTLE: Duration = Duration::from_millis(200);
 
 pub struct NowPlaying {
@@ -39,13 +35,9 @@ pub struct NowPlaying {
     send: Rc<dyn Fn(Request)>,
     id: Uuid,
     player: RefCell<Player>,
-    /// When the player's position was true.
     at: Cell<Instant>,
-    /// The report shown, by when it came.
     reported: Cell<Option<Instant>>,
-    /// The number of the artwork shown.
     artwork: Cell<u64>,
-    /// Where the user has the slider, in seconds, until the player seeks.
     dragged: Cell<Option<f64>>,
 }
 
@@ -259,7 +251,6 @@ impl NowPlaying {
         self.move_on();
     }
 
-    /// Moves the timeline on from the last report.
     fn move_on(&self) {
         let position = position_us(&self.player.borrow(), self.at.get().elapsed());
         let elapsed = (self.dragged.get()).or(position.map(|position| position / 1e6));
@@ -267,8 +258,6 @@ impl NowPlaying {
         self.elapsed.set_label(&time(elapsed));
     }
 
-    /// Shows `to` on the timeline, and once the slider rests seeks there and
-    /// moves on from it until the guest reports its player again.
     fn drag(self: &Rc<Self>, to: f64) {
         let to = to.clamp(0.0, self.slider.adjustment().upper());
         self.dragged.set(Some(to));
@@ -311,7 +300,6 @@ impl NowPlaying {
     }
 }
 
-/// What the play button asks of the player, and whether the player takes it.
 fn toggle(player: &Player) -> (MediaCommand, bool) {
     let can = |bit| player.commands & bit != 0;
     match player.playback {
@@ -321,8 +309,8 @@ fn toggle(player: &Player) -> (MediaCommand, bool) {
     }
 }
 
-/// The middle of `texture` as a square. A guest's artwork is often many times
-/// the size shown, which only a filter with mipmaps keeps smooth.
+/// Uses trilinear filtering because guest artwork is often much larger than the
+/// display size.
 fn square(texture: &gdk::Texture, side: i32) -> Option<gdk::Paintable> {
     let side = side as f32;
     let (width, height) = (texture.width() as f32, texture.height() as f32);

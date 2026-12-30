@@ -1,4 +1,3 @@
-//! Files dragged from this PC over the guest, which Thufur Tools take.
 use super::drag::send;
 use crate::{app::shared, screen};
 use std::cell::Cell;
@@ -25,7 +24,6 @@ use windows::{
 /// Where a point of this PC's screen is on the guest's heads.
 type Place = Box<dyn Fn(POINT) -> Option<(u32, u32, u32)>>;
 
-/// As `accept`, for a window whose lower part `screen` fills.
 pub fn accept_on_screen(id: Uuid, window: usize, screen: screen::Shared) {
     accept(id, window, move |mut point| {
         let window = HWND(window as *mut _);
@@ -43,8 +41,6 @@ pub fn accept_on_screen(id: Uuid, window: usize, screen: screen::Shared) {
     });
 }
 
-/// Takes files dropped on `window` into the guest of machine `id` while its
-/// Tools are connected.
 pub fn accept(id: Uuid, window: usize, place: impl Fn(POINT) -> Option<(u32, u32, u32)> + 'static) {
     let window = HWND(window as *mut _);
     let target: IDropTarget = Target {
@@ -65,7 +61,6 @@ pub fn accept(id: Uuid, window: usize, place: impl Fn(POINT) -> Option<(u32, u32
 struct Target {
     id: Uuid,
     place: Place,
-    /// Whether the guest was told that files entered.
     entered: Cell<bool>,
 }
 

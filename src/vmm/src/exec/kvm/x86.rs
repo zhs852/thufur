@@ -1,5 +1,5 @@
-//! Native PC execution. Only the local APICs live in KVM. The board owns
-//! the PICs and I/O APIC, including each pin's level and remote IRR.
+//! Only the local APICs live in KVM; the board owns the PICs and I/O APIC,
+//! including each pin's level and remote IRR.
 mod debug;
 mod vcpu;
 use super::{Cpus, failed, open, set_slot, track};

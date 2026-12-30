@@ -1,6 +1,3 @@
-//! The device's removal from the Mac, which IOKit tells through an interest
-//! notification on its service as soon as the service terminates, whether
-//! or not a transfer is moving.
 use super::{
     SUCCESS,
     iokit::{
@@ -15,7 +12,6 @@ use std::{ffi::c_void, sync::Mutex};
 /// `kIOMessageServiceIsTerminated`.
 const TERMINATED: u32 = 0xe000_0010;
 
-/// Whom the notification tells, once.
 type Told = Mutex<Option<Gone>>;
 
 unsafe extern "C" fn interest(refcon: *mut c_void, _: IoObject, message: u32, _: *mut c_void) {
@@ -31,8 +27,6 @@ unsafe extern "C" fn interest(refcon: *mut c_void, _: IoObject, message: u32, _:
     }
 }
 
-/// A watch on the device's service, which tells `gone` on the run loop it
-/// was started on. Started and dropped on that run loop's thread.
 pub(super) struct Removal {
     port: *mut c_void,
     notification: IoObject,

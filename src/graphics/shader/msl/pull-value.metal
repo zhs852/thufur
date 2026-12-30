@@ -11,7 +11,7 @@ struct PullLayout {
     uint count, topology, base_instance;
 };
 
-/* Up to four bytes of an element as a word; `count` is at least one. */
+/* `count` is at least one. */
 uint thufur_pull_word(device const uchar *p, uint count)
 {
     uint value = uint(p[0]);
@@ -26,8 +26,7 @@ uint thufur_pull_word(device const uchar *p, uint count)
     }
     return value;
 }
-/* `width` bits at bit `offset` of an element's words, which hold zero past
- * its bytes. */
+/* `words` holds zero past the element's bytes. */
 uint thufur_pull_bits(uint4 words, uint offset, uint width)
 {
     if (width == 0u || offset >= 128u) {
@@ -57,9 +56,8 @@ float4 thufur_pull_value(PullElement e, uint vertex_index, uint instance_index)
     uint at = e.offset +
               (e.instance != 0u ? instance_index / e.instance : vertex_index) *
                   e.stride;
-    /* The element's bytes as four words, read once and only inside it: the
-     * decoding below is per draw, so its branches cost little, where a byte
-     * loop per lane cost every vertex. */
+    /* Read once as four words; per-draw format branches are uniform across
+     * vertices. */
     uint4 words = uint4(0u);
     if (at >= e.minimum && ulong(at) + f.unit <= e.bytes) {
         device const uchar *p = e.buffer + ulong(at);
@@ -90,9 +88,8 @@ float4 thufur_pull_value(PullElement e, uint vertex_index, uint instance_index)
         }
         return (f.flags & 2u) != 0u ? value.zyxw : value;
     }
-    /* The lanes' bits, four at once for the widths formats use: the format
-     * is the same for every vertex of a draw, so these branches are cheap,
-     * where a loop over lanes repeated them for each. */
+    /* Format is uniform per draw, so width branches are cheap compared to a
+     * per-lane loop. */
     uint width = f.bits / 8u * 8u;
     uint4 bits = uint4(f.bits);
     uint4 lanes;

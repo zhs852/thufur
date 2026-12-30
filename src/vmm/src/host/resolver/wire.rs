@@ -1,6 +1,5 @@
 use super::{Record, word};
 
-/// The answer section of a response.
 pub(super) fn records(message: &[u8]) -> Option<Vec<Record>> {
     let questions = word(message, 4)?;
     let answers = word(message, 6)?;
@@ -30,8 +29,6 @@ pub(super) fn records(message: &[u8]) -> Option<Vec<Record>> {
     Some(records)
 }
 
-/// Reads the name at `at`, appending it uncompressed in wire form to `wire`,
-/// and returns where the record goes on.
 fn name(message: &[u8], mut at: usize, wire: &mut Vec<u8>) -> Option<usize> {
     let start = wire.len();
     let mut after = None;

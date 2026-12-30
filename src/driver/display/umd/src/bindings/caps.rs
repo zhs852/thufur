@@ -1,4 +1,3 @@
-//! Validated DDI pipeline levels and conservative optional capabilities.
 use super::{device, raw::*};
 use core::{mem::size_of, ptr};
 

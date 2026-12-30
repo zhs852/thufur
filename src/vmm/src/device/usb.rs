@@ -1,8 +1,3 @@
-//! USB function models shared by every host controller: a device answers
-//! control requests on its default pipe, polls of its interrupt endpoints
-//! and transfers on its bulk endpoints, and moves the packets of its
-//! isochronous ones. Controllers own addressing and the wire protocol;
-//! devices see only requests and payloads.
 pub mod carrier;
 pub mod ehci;
 pub mod hid;
@@ -13,10 +8,8 @@ pub mod xhci;
 
 use std::sync::Arc;
 
-/// A controller whose ports take a device while the machine runs.
 pub trait Ports: Send + Sync {
-    /// Plugs `device` into `port` (0-based) in place of what it held, which
-    /// the guest sees as a connect status change.
+    /// `port` is 0-based.
     fn plug(&self, port: usize, device: Option<Arc<dyn UsbDevice>>);
 }
 
@@ -66,20 +59,14 @@ impl Setup {
     }
 }
 
-/// Called when a device has an answer for a transfer it left pending.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// Bit 7 of an endpoint address, set for an IN endpoint.
 pub const IN: u8 = 0x80;
 
-/// How a device answered a transfer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reply {
-    /// The bytes moved.
     Done(usize),
-    /// The device halted the endpoint.
     Stall,
-    /// The transfer failed on the bus, as a host device's can.
     Error,
     /// Not answered yet. The device wakes the controller when it has the
     /// answer, and the controller asks again with the same transfer or
@@ -87,11 +74,8 @@ pub enum Reply {
     Pending,
 }
 
-/// The most packets of one [`Run`].
 pub const RUN: usize = 128;
 
-/// Consecutive packets of an isochronous endpoint, one for each of its
-/// service intervals.
 #[derive(Clone, Debug, Default)]
 pub struct Run {
     /// The packets' rooms one after another, whatever each moved.
@@ -101,13 +85,11 @@ pub struct Run {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Packet {
-    /// Its room in the data.
     pub length: usize,
     /// The bytes it moved, or `None` before that and for one the bus lost.
     pub moved: Option<usize>,
 }
 
-/// A request a device answers at once: the bytes moved, or `None` to stall.
 impl From<Option<usize>> for Reply {
     fn from(moved: Option<usize>) -> Self {
         moved.map_or(Self::Stall, Self::Done)
@@ -123,31 +105,19 @@ pub trait UsbDevice: Send + Sync {
         false
     }
 
-    /// Handles a control request on the default pipe. Device-to-host
-    /// requests fill `data`, which holds `setup.length` bytes, and
-    /// host-to-device requests read it.
     fn control(&self, setup: &Setup, data: &mut [u8]) -> Reply;
 
-    /// Moves a transfer on the interrupt or bulk endpoint at `address`: an
-    /// IN transfer fills `data` and an OUT transfer reads it.
     fn transfer(&self, address: u8, data: &mut [u8]) -> Reply;
 
-    /// Takes packets for the isochronous endpoint at `address`, to move after
-    /// those it still has. A device without such endpoints never answers.
     fn queue(&self, _address: u8, _run: Run) {}
 
-    /// Gives back the oldest run it took on the endpoint at `address` once it
-    /// moved, for which it wakes the controller.
     fn finished(&self, _address: u8) -> Option<Run> {
         None
     }
 
-    /// Forgets what is pending on the endpoint at `address`, 0 for the
-    /// default pipe, which the controller gave up.
+    /// `address` is 0 for the default pipe.
     fn cancel(&self, _address: u8) {}
 
-    /// Returns the device to its default state, as a bus reset does, and
-    /// forgets every pending transfer.
     fn reset(&self);
 
     fn set_wake(&self, wake: Wake);
@@ -169,7 +139,6 @@ const CONFIGURATION: u8 = 2;
 const STRING: u8 = 3;
 const BOS: u8 = 15;
 
-/// What a simple single-configuration device reports about itself.
 pub struct Descriptors {
     pub vendor: u16,
     pub product: u16,
@@ -179,7 +148,6 @@ pub struct Descriptors {
     /// nine-byte header.
     pub interfaces: Vec<u8>,
     pub interface_count: u8,
-    /// A USB 3 device on a SuperSpeed port, with a BOS descriptor.
     pub super_speed: bool,
     /// A platform capability for the BOS descriptor, which a USB 2 device
     /// then reports as USB 2.1 so that Windows asks for it.
@@ -257,14 +225,12 @@ impl Descriptors {
     }
 }
 
-/// Device state the standard requests change.
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Standard {
     pub configuration: u8,
     pub remote_wakeup: bool,
 }
 
-/// Copies `source` into `data` up to the requested length.
 pub fn reply(source: &[u8], data: &mut [u8]) -> Option<usize> {
     let len = source.len().min(data.len());
     data[..len].copy_from_slice(&source[..len]);

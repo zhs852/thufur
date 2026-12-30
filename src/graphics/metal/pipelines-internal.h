@@ -1,6 +1,4 @@
-/* Shaders, their functions, and the render and compute pipelines built
- * from them. Part of internal.h,
- * which includes it after the context. */
+/* Included by internal.h after MetalContext. */
 #ifndef THUFUR_METAL_PIPELINES_INTERNAL_H
 #define THUFUR_METAL_PIPELINES_INTERNAL_H
 

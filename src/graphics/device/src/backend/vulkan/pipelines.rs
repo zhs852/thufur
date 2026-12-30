@@ -1,14 +1,5 @@
-//! Graphics pipelines for a pair of programs, and DX geometry and
-//! tessellation stages between them, under a draw's fixed state, and the
-//! descriptor layouts
-//! they take: one shared by legacy programs, and for DX stages that one and
-//! a set of each stage's resources. Everything Vulkan 1.3 can set while
-//! recording is left dynamic.
-//!
-//! A guest's pipeline slots name the state it bound when it prepared them,
-//! and it selects one only while that state is bound again; draws here find
-//! their pipelines by the bound state, so preparing a slot starts its build
-//! and selecting one leaves nothing to do.
+//! Draws look up pipelines by bound state, so preparing a guest pipeline slot
+//! only starts its build and selecting it is a no-op.
 use super::{
     INVALID, Vulkan,
     builds::{Build, Layout, Source},
@@ -24,7 +15,6 @@ use std::{collections::HashMap, sync::Arc};
 use thufur_shader::spirv::{self, dx};
 use zerocopy::IntoBytes;
 
-/// The state a pipeline is made for.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     /// Each stage's definition and the sampler types it was made for; a DX
@@ -36,7 +26,6 @@ pub struct Key {
     pub points: u32,
     pub flat: bool,
     pub inputs: Inputs,
-    /// Each color location's attachment, if any.
     pub colors: Vec<Option<Color>>,
     pub depth: vk::Format,
     pub stencil: bool,
@@ -44,7 +33,6 @@ pub struct Key {
     pub alpha_to_coverage: bool,
     pub sample_mask: u32,
     pub depth_clamp: bool,
-    /// The vertex and pixel samplers that compare depth.
     pub compared: [u16; 2],
     /// The DX pixel shader's texture arguments whose comparisons it
     /// computes, as their views are color.
@@ -53,19 +41,14 @@ pub struct Key {
     pub polygon: vk::PolygonMode,
     /// The width of the lines drawn, as the bits of an `f32`.
     pub line_width: u32,
-    /// Lines are antialiased.
     pub smooth: bool,
-    /// Combines integer targets with what is written to them, in place of
-    /// blending.
     pub logic: Option<vk::LogicOp>,
-    /// What stream output captures.
     pub captured: Option<capture::Captured>,
     /// A forced sample count past one over color targets, whose coverage
     /// the pixel shader computes behind `dx::forced_geometry`.
     pub forced: u32,
 }
 
-/// Where a pipeline's vertex inputs come from.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Inputs {
     /// Legacy records of `stride` bytes: each input's location and its
@@ -75,13 +58,10 @@ pub enum Inputs {
         attributes: Vec<(u32, Option<u32>)>,
         stride: u32,
     },
-    /// DX elements, each in a binding of its own in this order.
     Fetched(Vec<Fetch>),
 }
 
-/// A DX vertex input: its location, format and buffer stride, and its step
-/// rate: zero per vertex, otherwise the instances that share an element,
-/// all of them at `u32::MAX`.
+/// `rate` is 0 per vertex, `u32::MAX` for divisor 0 (all instances), or the instance step rate.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fetch {
     pub location: u32,
@@ -91,13 +71,11 @@ pub struct Fetch {
     pub rate: u32,
 }
 
-/// A color attachment's format and output state.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     pub format: vk::Format,
     /// SVGA's blend state without its constant; all zero when disabled.
     pub blend: [u32; 9],
-    /// RGBA bits.
     pub write_mask: u32,
 }
 
@@ -109,10 +87,8 @@ pub const BETWEEN: [vk::ShaderStageFlags; 3] = [
     vk::ShaderStageFlags::TESSELLATION_EVALUATION,
 ];
 
-/// What a DX draw has of each stage in `BETWEEN`.
 pub type Between<T> = [Option<T>; 3];
 
-/// A DX pipeline's programs, by definition.
 type Programs = (u64, Option<u64>, Between<u64>);
 
 pub struct Pipelines {
@@ -122,8 +98,6 @@ pub struct Pipelines {
     /// one's.
     pub(super) empty: vk::DescriptorSetLayout,
     built: HashMap<Key, Arc<Build>>,
-    /// Each DX program's resource set layout, and each DX pipeline's
-    /// layout.
     stages: HashMap<u64, vk::DescriptorSetLayout>,
     layouts: HashMap<Programs, Arc<Layout>>,
 }
@@ -148,8 +122,6 @@ const DYNAMIC: [vk::DynamicState; 17] = [
     vk::DynamicState::PRIMITIVE_RESTART_ENABLE,
 ];
 
-/// Whether a pipeline rasterizes lines, of its own topology or as polygon
-/// edges.
 pub fn lined(topology: vk::PrimitiveTopology, polygon: vk::PolygonMode) -> bool {
     matches!(
         topology,
@@ -266,7 +238,6 @@ fn factor(value: u32, alpha: bool) -> vk::BlendFactor {
     }
 }
 
-/// Whether enabled blending reads a pixel shader's second color.
 pub fn dual_source(blend: &[u32; 9]) -> bool {
     let factors = if blend[5] != 0 {
         [blend[1], blend[2], blend[6], blend[7]]
@@ -310,8 +281,6 @@ fn equation(value: u32) -> vk::BlendOp {
     }
 }
 
-/// A DX stage's resource bindings: each texture argument's image or texel
-/// buffer, then each sampler slot's sampler.
 pub(super) fn stage_bindings(
     program: &Compiled,
     stage: vk::ShaderStageFlags,
@@ -373,7 +342,6 @@ pub(super) fn stage_bindings(
     bindings
 }
 
-/// The numeric types a DX pair's interface takes from its formats.
 fn interface(key: &Key) -> dx::Interface {
     let mut interface = dx::Interface::default();
     if let Inputs::Fetched(inputs) = &key.inputs {
@@ -401,14 +369,11 @@ fn interface(key: &Key) -> dx::Interface {
     interface
 }
 
-/// Whether a DX program reads its bindings through a D3D12 root block.
 pub fn rooted(program: &Compiled) -> bool {
     (program.program.dx.as_ref()).is_some_and(|bindings| bindings.root.is_some())
 }
 
 impl Vulkan {
-    /// The stages a D3D12 layout's root address range takes, which a push
-    /// of it names.
     pub(super) fn root_stages(&self) -> vk::ShaderStageFlags {
         let features = &self.context.features;
         let mut stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT;
@@ -422,7 +387,6 @@ impl Vulkan {
         stages
     }
 
-    /// A DX program's resource set layout.
     pub(super) fn stage_layout(
         &self,
         program: &Compiled,
@@ -443,8 +407,6 @@ impl Vulkan {
         Ok(layout)
     }
 
-    /// The pipeline layout of DX stages: the shared set, then each stage's
-    /// resources at `dx::SETS`.
     pub(super) fn dx_layout(
         &self,
         vertex: &Compiled,
@@ -533,8 +495,6 @@ impl Vulkan {
         Ok(layout)
     }
 
-    /// The pipeline for `key`, built from its programs once, or null while
-    /// it builds: `admit` then says how the draw goes on.
     pub(super) fn pipeline(
         &self,
         key: &Key,
@@ -586,7 +546,6 @@ impl Vulkan {
         self.builds.need(&build)
     }
 
-    /// What translates a pipeline's stages for `key`.
     fn sources(
         &self,
         key: &Key,
@@ -733,8 +692,6 @@ impl Vulkan {
         Ok(sources)
     }
 
-    /// Drops the pipelines and layouts made from a definition, once the
-    /// GPU is done.
     pub(super) fn evict_pipelines(&self, id: u64) {
         let mut pipelines = self.pipelines.borrow_mut();
         let mut commands = self.commands.borrow_mut();
@@ -762,7 +719,6 @@ impl Vulkan {
     }
 }
 
-/// Builds a pipeline; `waves` are the stages whose subgroups need a size.
 fn build(
     device: &ash::Device,
     key: &Key,
@@ -891,7 +847,6 @@ fn build(
         .map_err(|(_, failure)| failure)
 }
 
-/// The vertex bindings and attributes of a pipeline's inputs.
 fn vertex_input(
     inputs: &Inputs,
 ) -> (
@@ -949,7 +904,6 @@ fn vertex_input(
     }
 }
 
-/// The bindings that step other than once an instance, by their divisors.
 fn divisors(inputs: &Inputs) -> Vec<vk::VertexInputBindingDivisorDescriptionKHR> {
     let Inputs::Fetched(inputs) = inputs else {
         return Vec::new();
@@ -1017,8 +971,6 @@ impl Leases for Vulkan {
     }
 }
 
-/// Whether a program runs wave or quad operations, whose subgroups must
-/// have the guest driver's 32 lanes.
 pub(super) fn waves(program: &Compiled) -> bool {
     program.program.code.iter().any(|i| i.op.wave())
 }
@@ -1027,7 +979,6 @@ pub(super) fn wave_size() -> vk::PipelineShaderStageRequiredSubgroupSizeCreateIn
     vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default().required_subgroup_size(32)
 }
 
-/// A single set of images or buffers and the constants for one internal pass.
 pub(super) struct PassLayout {
     pub set: vk::DescriptorSetLayout,
     pub pipeline: vk::PipelineLayout,

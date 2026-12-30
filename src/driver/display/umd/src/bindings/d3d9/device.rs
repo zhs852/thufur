@@ -1,5 +1,3 @@
-//! A D3D9 device: its WDDM context with a traditional context beside the DX
-//! one, the shared execution, and the state draws need.
 use super::super::{
     device::{self as d3d11, Device as Legacy},
     execution::{Execution, Kernel},
@@ -8,7 +6,6 @@ use super::super::{
 use super::{Adapter, draw, present, query, resource, shader, state};
 use core::ptr;
 
-/// Bound objects and the state that the traditional commands take whole.
 #[derive(Default)]
 pub(super) struct Bound {
     pub(super) targets: [Option<*const resource::Resource>; 4],
@@ -16,7 +13,6 @@ pub(super) struct Bound {
     /// Pixel samplers 0–15, then the four vertex samplers.
     pub(super) textures: [Option<*const resource::Resource>; 20],
     pub(super) streams: [draw::Stream; 16],
-    /// Indices and their width.
     pub(super) index: Option<(draw::IndexSource, u32)>,
     pub(super) declaration: Option<*const draw::Declaration>,
     pub(super) viewport: [u32; 4],
@@ -31,7 +27,6 @@ pub(super) struct Device {
     /// The runtime passes its callback table on its stack, so the device
     /// keeps a copy; the shared execution points at it.
     pub(super) callbacks: Box<D3DDDI_DEVICECALLBACKS>,
-    /// The native context's ID, which names its traditional context.
     pub(super) context: u32,
     pub(super) bound: Bound,
     pub(super) shaders: shader::Ids,
@@ -50,8 +45,6 @@ impl Device {
         self.legacy.context()
     }
 
-    /// Runs `action` with the shared execution.
-    ///
     /// # Safety
     /// The runtime serializes this device's DDIs.
     pub(super) unsafe fn execute<T>(
@@ -62,8 +55,6 @@ impl Device {
         unsafe { d3d11::execute(self.handle(), action) }
     }
 
-    /// Queues packets that read or write `allocations`.
-    ///
     /// # Safety
     /// The runtime retains every referenced allocation through this DDI.
     pub(super) unsafe fn emit(
@@ -88,8 +79,6 @@ impl Device {
         }
     }
 
-    /// The live device a runtime handle names.
-    ///
     /// # Safety
     /// The runtime passes the handle CreateDevice returned, until DestroyDevice.
     pub(super) unsafe fn of<'a>(device: HANDLE) -> Result<&'a mut Self, HRESULT> {
@@ -100,7 +89,6 @@ impl Device {
 
 extern "system" fn no_error(_core: D3D10DDI_HRTCORELAYER, _result: HRESULT) {}
 
-/// The creation private data that asks the KMD for a traditional context.
 const TRADITIONAL: u32 = crate::protocol::context::TRADITIONAL_ID;
 
 pub(super) unsafe extern "system" fn create(

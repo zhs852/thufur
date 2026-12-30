@@ -1,5 +1,3 @@
-//! Where the guest's desktop lies on this PC's screen, and what each of its
-//! windows shows there.
 use super::Seamless;
 use crate::{
     monitor::{self, Monitor},
@@ -15,19 +13,16 @@ use windows_sys::Win32::{
     },
 };
 
-/// A head's number, origin and size.
+/// `(head_id, origin, size)`.
 type Head = (u32, [i64; 2], [i64; 2]);
 
 impl Seamless {
-    /// The guest's heads, each with the monitor it stands for.
     pub(super) fn displays(&self) -> impl Iterator<Item = (Head, Monitor)> {
         let mut heads: Vec<_> = self.screen.borrow().heads().collect();
         heads.sort_unstable();
         heads.into_iter().zip(monitor::all())
     }
 
-    /// The guest's desktop as it lies over each monitor that shows one of its
-    /// heads.
     pub(super) fn viewports(&self) -> Vec<(u32, Monitor, Viewport)> {
         let screen = self.screen.borrow();
         let Some(snapshot) = &screen.snapshot else {
@@ -48,7 +43,6 @@ impl Seamless {
             .collect()
     }
 
-    /// The guest's desktop over the monitor nearest a point of the screen.
     pub(super) fn viewport_at(&self, x: f64, y: f64) -> Option<Viewport> {
         let away = |at: f64, start: i32, length: i32| {
             let start = f64::from(start);
@@ -69,8 +63,6 @@ impl Seamless {
         self.screen.borrow().head_through(&viewport, x, y)
     }
 
-    /// The frame that shows `guest`, and the window's place in it: its own,
-    /// or else its display's.
     pub(super) fn picture(&self, guest: &Window) -> Option<(Arc<Frame>, [i64; 4])> {
         let screen = self.screen.borrow();
         let snapshot = screen.snapshot.as_ref()?;
@@ -96,7 +88,6 @@ impl Seamless {
         (!covers).then_some((frame, part))
     }
 
-    /// Where `guest` is on this PC's screen: its corner, then its size.
     pub(super) fn frame(&self, guest: &Window, viewport: &Viewport) -> [i32; 4] {
         let screen = self.screen.borrow();
         let origin = (screen.heads())

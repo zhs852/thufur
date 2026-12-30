@@ -1,6 +1,5 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Build pinned SeaBIOS and SeaVGABIOS for the x86 machines.
 set -eu
 jobs=4
 container=false
@@ -21,7 +20,6 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-# The configurations are in src/firmware/seabios.
 source_url=https://review.coreboot.org/seabios.git
 source_version=rel-1.17.0
 source_commit=b52ca86e094d19b58e2304417787e96b940e39c6
@@ -42,7 +40,6 @@ if "$container"; then
             CROSS_PREFIX=x86_64-linux-gnu- PYTHON=python3 EXTRAVERSION=-thufur all
         cp "/work/$name/${rest#*:}" "/out/${rest%%:*}"
     done
-    # The notices of the tree that was built, naming the files they describe.
     version() {
         sed -n 's/^#define BUILD_VERSION "\(.*\)"$/\1/p' "$1"
     }

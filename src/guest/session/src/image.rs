@@ -12,8 +12,6 @@ pub const ICON_SIDE: u32 = 1024;
 /// pixels square.
 pub const ARTWORK_SIDE: u32 = 8192;
 
-/// Whether `bytes` are a PNG, JPEG, WebP or BMP no wider or taller than
-/// `side`.
 pub fn fits(bytes: &[u8], side: u32) -> bool {
     let size = match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', rest @ ..] => png(rest),

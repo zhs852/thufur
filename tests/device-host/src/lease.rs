@@ -1,5 +1,3 @@
-//! Scanout leases as a display receiver would treat them: three surfaces a
-//! head, the newest published one kept until a newer one replaces it.
 use std::ffi::c_void;
 
 #[cfg(target_os = "macos")]
@@ -23,12 +21,10 @@ struct Lease {
     surface: Surface,
     width: u32,
     height: u32,
-    /// Lent, or held as shown.
     out: bool,
 }
 
 impl Lease {
-    /// A free lease of a new BGRA surface.
     fn new(width: u32, height: u32) -> Option<Self> {
         Some(Self {
             surface: Surface::new(width, height)?,
@@ -38,12 +34,10 @@ impl Lease {
         })
     }
 
-    /// The surface as the device names it.
     fn name(&self) -> Ref {
         self.surface.name()
     }
 
-    /// The pixels as tight x8r8g8b8 rows.
     fn pixels(&self) -> Vec<u32> {
         self.surface.pixels(self.width, self.height)
     }
@@ -52,7 +46,6 @@ impl Lease {
 #[derive(Default)]
 struct Head {
     leases: Vec<Lease>,
-    /// The newest published lease, while the head shows leases.
     newest: Option<Ref>,
 }
 
@@ -112,7 +105,6 @@ impl Leases {
         }
     }
 
-    /// The head goes back to the device's pixels.
     pub fn leave(&mut self, index: u32) {
         let head = self.head(index);
         if let Some(newest) = head.newest.take()
@@ -122,7 +114,6 @@ impl Leases {
         }
     }
 
-    /// The newest lease's picture as RGB rows, while the head shows leases.
     pub fn frame(&self, index: u32) -> Option<(u32, u32, Vec<u8>)> {
         let head = self.heads.get(index as usize)?;
         let newest = head.newest?;

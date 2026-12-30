@@ -1,12 +1,7 @@
-//! Errors and warnings, one archive of UTF-8 JSON Lines per run: the app's
-//! and each machine's. A record follows the OpenTelemetry log data model:
-//! `message` is Body, `timestamp` is ObservedTimestamp of the latest
-//! occurrence in Unix milliseconds (multiply by 1,000,000 for OpenTelemetry
-//! nanoseconds), `severity_text` and `severity_number` are its severity
-//! fields, `source` names the instrumentation scope, and the other fields are
-//! Attributes: `detail`, `count` and `first_timestamp`, and for a failed
-//! request its `request` and the machine's `state`. A record repeated with
-//! the same source, severity, message and request counts up in place.
+//! JSON Lines logs following the OpenTelemetry log data model (`timestamp` in
+//! Unix ms, `message` as Body, `source` as scope, remaining fields as
+//! Attributes). Repeated records with the same source, severity, message, and
+//! request increment in place.
 mod archive;
 mod redact;
 mod tail;
@@ -81,8 +76,7 @@ impl Store {
         read(&self.root, session)
     }
 
-    /// The log of archive `session` as the user shares it, redacted; the
-    /// log itself stays as it is.
+    /// Returns a redacted copy without modifying the stored log.
     pub fn export(&self, session: Uuid) -> Result<String, String> {
         let log = self.read(session)?;
         Ok(redact::redact(&log.text, redact::home().as_deref()))

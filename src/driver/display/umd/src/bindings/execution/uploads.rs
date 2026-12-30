@@ -1,6 +1,3 @@
-//! Where uploads' bytes wait for the device: a ring it reads in place, and
-//! exact-layout storage, reusable only after its DMA slot retires, for what
-//! the ring does not take.
 use super::super::raw::*;
 use super::{Execution, Kernel};
 use crate::protocol::registers::PAGE_BYTES;
@@ -16,16 +13,13 @@ const POOL_ENTRIES: usize = 32;
 pub(in crate::bindings) const STAGE_BYTES: u32 = 16 << 20;
 const STAGE_ALIGNMENT: u32 = 64;
 
-/// Bytes on their way into surfaces, in one CPU-visible buffer that stays
-/// mapped. The device reads a run where the CPU wrote it, so an upload costs
-/// a copy and its commands: no allocation, mapping or surface of its own. A
-/// run is free once the last batch that reads it retires.
+/// Persistently mapped upload ring; avoids per-upload allocations and
+/// mappings. Each run is reusable once the last batch reading it retires.
 pub(in crate::bindings) struct Stage {
     pub(in crate::bindings) allocation: u32,
     pub(in crate::bindings) id: u32,
     cpu: *mut u8,
     head: u32,
-    /// The runs it holds, oldest first, each with the batch that reads it.
     runs: VecDeque<(Range<u32>, u64)>,
 }
 
@@ -74,10 +68,6 @@ impl Execution {
         Ok(())
     }
 
-    /// Room for `bytes` in the stage: their offset there and where the CPU
-    /// writes them. The runs in the way go first, which waits for the batches
-    /// that read them. None when the stage cannot hold that much.
-    ///
     /// # Safety
     /// This execution retains its context and monitored fence.
     pub(in crate::bindings) unsafe fn reserve_stage(
@@ -112,7 +102,6 @@ impl Execution {
         Ok(Some((start, cpu)))
     }
 
-    /// The batch being built reads the run reserved last.
     pub(in crate::bindings) fn read_stage(&mut self) {
         let serial = self.next_serial();
         if let Some((_, reader)) = self.stage.as_mut().and_then(|stage| stage.runs.back_mut()) {

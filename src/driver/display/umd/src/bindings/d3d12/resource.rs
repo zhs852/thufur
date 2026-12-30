@@ -9,7 +9,6 @@ use crate::protocol::{
 };
 
 pub(super) struct Heap {
-    /// The runtime's resource, which owns the allocation in the kernel.
     pub runtime: HANDLE,
     pub allocation: D3DKMT_HANDLE,
     pub cpu: *mut u8,
@@ -21,7 +20,6 @@ pub(super) struct Heap {
 pub(super) struct Resource {
     pub va: u64,
     pub bytes: u64,
-    /// The placed surface of a texture, or `u32::MAX`.
     pub surface: u32,
     pub dxgi: DXGI_FORMAT,
     pub format: u32,
@@ -44,7 +42,6 @@ impl Resource {
         self.surface == u32::MAX
     }
 
-    /// The mip, layer and plane of a subresource.
     pub fn subresource(&self, index: u32) -> (u32, u32, u32) {
         let layers = if self.kind == 4 { 1 } else { self.depth };
         let per_plane = self.mips * layers;
@@ -62,7 +59,6 @@ fn kind_of(args: &D3D12DDIARG_CREATERESOURCE_0088) -> u32 {
     }
 }
 
-/// The full mip chain's length when a description leaves it to the driver.
 fn mip_count(args: &D3D12DDIARG_CREATERESOURCE_0088) -> u32 {
     if args.MipLevels != 0 {
         return u32::from(args.MipLevels);
@@ -105,7 +101,7 @@ fn placement(d: &Device, args: &D3D12DDIARG_CREATERESOURCE_0088) -> Result<Place
     })
 }
 
-/// DDI 0075's description as 0088's. Nothing reads the initial state.
+/// Nothing reads the initial state.
 fn widen(args: &D3D12DDIARG_CREATERESOURCE_0075) -> D3D12DDIARG_CREATERESOURCE_0088 {
     D3D12DDIARG_CREATERESOURCE_0088 {
         ReuseBufferGPUVA: args.ReuseBufferGPUVA,
@@ -304,7 +300,6 @@ unsafe fn heap_create(
     }
 }
 
-/// Defines a texture's surface at its VA for every queue.
 fn place(d: &Device, resource: &mut Resource) -> Result<(), HRESULT> {
     let mut definitions = d.definitions.lock().map_err(|_| THUFUR_FAIL)?;
     resource.surface = definitions
@@ -478,7 +473,6 @@ pub(super) unsafe extern "system" fn create(
     }
 }
 
-/// How many levels of a reserved texture share tiles, and how many tiles.
 pub(super) unsafe extern "system" fn mip_packing(
     _device: D3D12DDI_HDEVICE,
     resource: D3D12DDI_HRESOURCE,
@@ -564,7 +558,6 @@ pub(super) unsafe extern "system" fn virtual_address(
     unsafe { (*resource.pDrvPrivate.cast::<Resource>()).va }
 }
 
-/// Residency: the runtime's objects name what holds an allocation by type.
 unsafe fn allocation_of(object: &D3D12DDI_HANDLE_AND_TYPE) -> Option<D3DKMT_HANDLE> {
     // SAFETY: The runtime retains the objects it names.
     unsafe {

@@ -96,7 +96,6 @@ fn last(path: &str) -> &str {
 }
 
 impl Server {
-    /// Answers one of the device's requests.
     pub fn file(&self, request: FileRequest) -> Answer {
         match request {
             FileRequest::Stat(path) => self.stat(&path).map(FileReply::Entry),

@@ -1,4 +1,3 @@
-//! DXGI presentation and resource policy through runtime kernel callbacks.
 use super::{
     device,
     raw::*,
@@ -20,9 +19,6 @@ unsafe fn resource(handle: DXGI_DDI_HRESOURCE) -> Result<Resource, HRESULT> {
     Ok(unsafe { (*storage).snapshot() })
 }
 
-/// Runs a DXGI entry on a copy of the runtime's arguments; an error is the
-/// entry's result.
-///
 /// # Safety
 /// `args` is null or points at the arguments the runtime passed this call.
 unsafe fn entry<A: Copy>(
@@ -122,9 +118,10 @@ pub(super) unsafe extern "system" fn resolve_shared(
             if resource(args.hResource)?.mapped != 0 {
                 return Err(THUFUR_INVALIDARG);
             }
-            // U2 opens share one device-global surface, so there is no private
-            // image to merge. Submit its writes before the runtime transfers
-            // ownership; inter-device synchronization belongs to the runtime.
+            // Shared resources open one device-global surface, so there is no
+            // private image to merge. Submit its writes before the runtime
+            // transfers ownership; inter-device synchronization belongs to the
+            // runtime.
             device::execute(device, |kernel, execution| execution.flush(kernel))?;
             Ok(THUFUR_OK)
         })

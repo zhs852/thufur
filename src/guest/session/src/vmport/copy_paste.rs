@@ -6,7 +6,6 @@
 //! guest's as it loses it; the guest never offers its own.
 use thufur_vmm_protocol::Relay;
 
-/// The transport's name, which starts each RPC carrying a packet.
 pub(super) const TRANSPORT: &[u8] = b"copypaste.transport";
 
 const HEADER: usize = 56;
@@ -20,18 +19,15 @@ const REQUEST_NEXT: u32 = 3;
 const REQUEST_CLIPBOARD: u32 = 2000;
 const RECEIVE_CLIPBOARD: u32 = 2002;
 const SEND_CLIPBOARD: u32 = 2003;
-/// A packet's type and its source.
 const COPY_PASTE: u32 = 2;
 const HOST: u32 = 1;
 /// The host's capabilities: valid, copy and paste of plain text and images.
 const CAPABILITIES: u32 = 1 | 1 << 2 | 1 << 4 | 1 << 8;
 
-/// The clipboard's formats this host carries, and how many it lists.
 const TEXT: usize = 1;
 const PNG: usize = 6;
 const FORMATS: u32 = 11;
 
-/// What one side's clipboard holds of what the host carries.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Clip {
     pub text: Option<String>,
@@ -67,8 +63,6 @@ impl Clip {
         out
     }
 
-    /// The guest's serialized clipboard and whether it changed since the
-    /// guest last gave it; `None` when it is malformed.
     fn decode(mut bytes: &[u8]) -> Option<(Self, bool)> {
         let mut take = |count: usize| -> Option<&[u8]> {
             let (taken, rest) = bytes.split_at_checked(count)?;
@@ -97,8 +91,6 @@ impl Clip {
     }
 }
 
-/// One packet's header: the command, the session, the command's
-/// parameters, and the part of the message this packet carries.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Header {
     command: u32,
@@ -132,7 +124,6 @@ impl Header {
         packet
     }
 
-    /// A packet's header and payload, when the packet holds together.
     fn decode(packet: &[u8]) -> Option<(Self, &[u8])> {
         let (head, payload) = packet.split_at_checked(HEADER)?;
         let word = |index: usize| {
@@ -163,7 +154,6 @@ impl Header {
     }
 }
 
-/// A message on its way, one packet at a time.
 struct Message {
     command: u32,
     session: u32,
@@ -173,7 +163,6 @@ struct Message {
 
 #[derive(Default)]
 pub(super) struct CopyPaste {
-    /// The TCLO channel of the program, and whether it greeted the host.
     channel: Option<u16>,
     ready: bool,
     /// Whether the host asked for the guest's clipboard, which the guest
@@ -181,13 +170,11 @@ pub(super) struct CopyPaste {
     /// clipboard without the user leaving the machine.
     requested: bool,
     next_session: u32,
-    /// The host's message the guest takes, and the guest's the host takes.
     sending: Option<Message>,
     receiving: Option<Message>,
 }
 
 impl CopyPaste {
-    /// The program that speaks copy and paste polls on `channel`.
     pub fn attach(&mut self, channel: u16) {
         *self = Self {
             channel: Some(channel),
@@ -221,8 +208,6 @@ impl CopyPaste {
         self.requested = self.channel.is_some();
     }
 
-    /// Takes a packet the guest sent, answering it; the guest's clipboard,
-    /// and whether it changed, once all of it arrived.
     pub fn packet(&mut self, packet: &[u8], out: &mut Vec<Relay>) -> Option<(Clip, bool)> {
         let (header, payload) = Header::decode(packet)?;
         match header.command {
@@ -355,10 +340,6 @@ mod tests {
         header.encode(payload)
     }
 
-    /// The guest's ping is answered with the host's capabilities, a clipboard
-    /// larger than a packet goes out as the guest asks for each next part and
-    /// comes back the same, and one the guest says is unchanged says so;
-    /// the guest's clipboard crosses only when asked for.
     #[test]
     fn clipboards_cross_in_packets() {
         let mut copy_paste = CopyPaste::default();

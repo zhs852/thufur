@@ -1,5 +1,3 @@
-//! Vertex declarations, streams and draws as traditional SVGA_3D_CMD_DRAW_PRIMITIVES,
-//! with user-memory data copied through an upload ring in the segment.
 use super::super::{raw::*, resource as d3d11};
 use super::device::Device;
 use super::resource::{self, Resource};
@@ -34,7 +32,6 @@ pub(super) struct Stream {
 
 pub(super) struct Declaration(Vec<D3DDDIVERTEXELEMENT>);
 
-/// Where user-memory vertices and indices go before a draw reads them.
 pub(super) struct Ring {
     resource: Resource,
     cpu: *mut u8,
@@ -99,8 +96,6 @@ impl Ring {
     }
 }
 
-/// Copies `bytes` into the ring and returns where they are.
-///
 /// # Safety
 /// `data` holds `bytes` readable bytes; the runtime serializes the device.
 unsafe fn upload(d: &mut Device, data: *const u8, bytes: u32) -> Result<u32, HRESULT> {
@@ -161,9 +156,9 @@ fn primitive(d3d: u32) -> Option<u32> {
 /// An index array: surface, byte offset and width.
 type Indices = Option<(u32, u32, u32)>;
 
-/// One draw. `first` is the first vertex a user-memory stream holds, for
-/// `count` vertices, and `bias` the vertex index each index or sequence
-/// number is offset by.
+/// `first` is the first vertex a user-memory stream holds, for `count`
+/// vertices; `bias` is the vertex index each index or sequence number is
+/// offset by.
 struct Draw<'a> {
     primitive: u32,
     primitives: u32,
@@ -197,7 +192,6 @@ unsafe fn submit(d: &mut Device, draw: Draw) -> Result<(), HRESULT> {
         let elements = &(*declaration).0;
         let mut words = vec![d.context, elements.len() as u32, 1];
         let mut allocations: Vec<u32> = extra.to_vec();
-        // User memory streams are uploaded once per draw.
         let mut uploaded: [Option<u32>; 16] = [None; 16];
         for e in elements {
             let stream = *d
@@ -262,7 +256,6 @@ unsafe fn submit(d: &mut Device, draw: Draw) -> Result<(), HRESULT> {
     }
 }
 
-/// Whether any stream the declaration reads is in user memory.
 fn user_streams(d: &Device) -> bool {
     d.bound
         .streams
@@ -594,7 +587,6 @@ pub(super) unsafe extern "system" fn indices(
     }
 }
 
-/// Indices in user memory, which DrawIndexedPrimitive copies at the draw.
 pub(super) unsafe extern "system" fn indices_user(
     device: HANDLE,
     size: UINT,

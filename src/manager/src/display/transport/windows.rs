@@ -28,7 +28,6 @@ impl Surface {
         self.0.bytes as u64
     }
 
-    /// The memory for a GPU to read.
     pub fn memory(&self) -> &Mapping {
         &self.0
     }

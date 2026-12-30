@@ -1,6 +1,3 @@
-//! The Thufur extension: the guest driver's submission nodes, GPU contexts,
-//! address-space mappings, displays and object ownership over a shared
-//! graphics segment.
 mod cursor;
 pub mod d3d12;
 mod display;
@@ -35,8 +32,6 @@ pub const ENGINES: usize = THUFUR_ENGINE_COUNT as usize;
 const CONTEXTS: usize = ext::MAX_CONTEXTS as usize;
 const DISPLAYS: usize = ext::MAX_DISPLAYS as usize;
 
-/// A node's transport: its submission ring, fence and fault records, and
-/// the command registers the driver programs it through.
 #[derive(Clone, Copy, Default)]
 pub struct Node {
     pub result: u64,
@@ -57,7 +52,6 @@ pub struct Node {
 }
 
 impl Node {
-    /// Records queued for the driver, and the ones submissions may take.
     fn reserved(&self, queued: usize) -> u32 {
         self.record_tail.wrapping_sub(self.record_head) + queued as u32
     }
@@ -69,11 +63,9 @@ impl Node {
 
 #[derive(Clone, Copy, Default)]
 pub struct Context {
-    /// The root page table of its address space.
     pub root: u64,
     pub space: u32,
     pub node: u32,
-    /// The process that owns it.
     pub process: u32,
     pub defined: bool,
     pub stopped: bool,
@@ -100,16 +92,13 @@ pub struct Extension {
     /// What REG_PLACED_BYTES answers for. The driver asks again if a restore
     /// falls between its two accesses, and this reads as zero.
     pub placed_query: u64,
-    /// The traditional capability REG_CAPABILITY answers.
     pub capability_query: u32,
-    /// The SVGA3D format REG_FORMAT_FEATURES answers for.
     pub format_query: u32,
     pub display_loaded: bool,
     pub system_display: bool,
     pub cursor_result: u64,
     pub display_timer: Option<TimerHandle>,
     pub scanout_timer: Option<TimerHandle>,
-    /// Residency IDs of the surfaces the displays scan out.
     pub display_pins: Vec<u32>,
     pub displays: [Display; DISPLAYS],
     pub passes: [Pass; DISPLAYS],
@@ -119,7 +108,6 @@ pub struct Extension {
     /// Ranges of the segment the GPU is still writing: first byte, end and
     /// the render submission whose retirement says the bytes are there.
     pub stores: Vec<(u64, u64, u64)>,
-    /// Memory objects, then surfaces, by ID.
     pub objects: objects::Objects,
     pub objects_loaded: bool,
     pub d3d12: d3d12::D3d12,
@@ -156,15 +144,12 @@ impl Extension {
         }
     }
 
-    /// The context the descriptor names, if it runs on `node`.
     fn context_on(&self, context: u32, node: usize) -> Option<&Context> {
         self.contexts
             .get(context as usize)
             .filter(|c| c.defined && c.node as usize == node)
     }
 
-    /// Clears what the driver negotiated: the negotiation, its contexts
-    /// and mappings.
     pub fn forget(&mut self) {
         self.negotiated = false;
         self.contexts = [Context::default(); CONTEXTS];
@@ -188,20 +173,16 @@ impl State {
             .expect("the device has the extension")
     }
 
-    /// Whether the driver negotiated the extension.
     pub fn extension_enabled(&self) -> bool {
         self.extension.as_ref().is_some_and(|e| e.negotiated)
     }
 
-    /// Whether the extension drives the displays: negotiated, and not
-    /// handed to the system display.
     pub fn extension_display_enabled(&self) -> bool {
         self.extension
             .as_ref()
             .is_some_and(|e| e.negotiated && !e.system_display)
     }
 
-    /// The head the framebuffer shows on: the system display's source.
     pub fn framebuffer_head(&self) -> u32 {
         self.extension
             .as_ref()
@@ -214,7 +195,6 @@ impl State {
         self.update_irq();
     }
 
-    /// Creates the extension when the memory budget allows it.
     pub fn extension_init(&mut self) {
         let bytes = self.graphics_bytes();
         let limit = self.segments().limit();
@@ -238,7 +218,6 @@ impl State {
         self.extension_attach(bytes);
     }
 
-    /// The machine resets: the driver must negotiate again.
     pub fn extension_machine_reset(&mut self) {
         let Some(e) = self.extension.as_deref() else {
             return;
@@ -274,7 +253,6 @@ impl State {
         self.extension = None;
     }
 
-    /// Writes a record to a node's record ring and raises its interrupt.
     pub fn extension_record(&mut self, node: usize, record: Record) -> bool {
         let n = self.ext().nodes[node];
         if n.record_tail.wrapping_sub(n.record_head) >= n.record_entries {
@@ -297,8 +275,6 @@ impl State {
         true
     }
 
-    /// Completes a submission: its fence, or a fault record that stops its
-    /// context, logged with why it failed.
     pub fn extension_completion(
         &mut self,
         node: usize,
@@ -346,8 +322,6 @@ impl State {
         true
     }
 
-    /// The descriptor at a ring's head, which advances; `Err` when the ring
-    /// cannot be read.
     fn ring_take(&mut self, node: usize) -> Result<(Descriptor, u32), ()> {
         let n = self.ext().nodes[node];
         let mut wire = [0; ext::DESCRIPTOR_BYTES];
@@ -364,9 +338,8 @@ impl State {
         Ok((d, reason))
     }
 
-    /// Admits a node's ring entries. Each node reserves a fault record per
-    /// accepted packet and a control record; a preempted or credit-starved
-    /// node never stops its peer's pump.
+    /// Reserves a fault record per accepted packet plus one control record; a
+    /// preempted or credit-starved node never blocks its peer.
     fn pump_node(&mut self, node: usize) {
         if self.ext().nodes[node].preempt {
             if !self.command_admitted(node) {
@@ -429,7 +402,6 @@ impl State {
         }
     }
 
-    /// Drops a node's unadmitted ring entries.
     fn discard_ring(&mut self, node: usize) -> bool {
         while self.ext().nodes[node].ring_head != self.ext().nodes[node].ring_tail {
             if self.ring_take(node).is_err() {
@@ -439,8 +411,6 @@ impl State {
         true
     }
 
-    /// Whether the nodes' rings, records and fences are valid, disjoint
-    /// guest memory.
     pub fn extension_channels(&mut self) -> bool {
         let mut spans = Vec::with_capacity(ENGINES * 3);
         for n in self.ext().nodes {
@@ -501,7 +471,6 @@ impl State {
         }
     }
 
-    /// A command the driver writes to a node's command register.
     fn extension_command(&mut self, node: usize, op: u64) {
         self.ext_mut().nodes[node].result = ext::RESULT_INVALID;
         if let Some(result) = self.extension_operation(node, op) {
@@ -509,7 +478,6 @@ impl State {
         }
     }
 
-    /// Runs a command: its result, or `None` when it is invalid.
     fn extension_operation(&mut self, node: usize, op: u64) -> Option<u64> {
         let args = self.ext().nodes[node].args;
         let id = args[0];
@@ -651,8 +619,6 @@ impl State {
         Some(ext::RESULT_OK)
     }
 
-    /// NEGOTIATE: the driver takes the extension over from the stock
-    /// interface, the nodes' fences resuming from its baselines.
     fn negotiate(&mut self, node: usize, args: [u64; 4]) -> bool {
         let e = self.ext();
         let refused = node != RENDER
@@ -693,8 +659,6 @@ impl State {
         true
     }
 
-    /// SET_MODES: the displays in mask `args[1]` take the modes and pitches
-    /// of a table at guest address `table`.
     fn set_modes(&mut self, table: u64, args: [u64; 4]) -> Option<u64> {
         let mask = args[1];
         if table == 0
@@ -729,7 +693,6 @@ impl State {
             .then_some(ext::RESULT_OK)
     }
 
-    /// Creates, destroys or reroots a context.
     fn context_command(&mut self, node: usize, op: u64, id: usize, args: [u64; 4]) -> Option<u64> {
         let queued = self.commands_queued(node) != 0;
         let e = self.ext_mut();

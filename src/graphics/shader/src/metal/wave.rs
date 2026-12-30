@@ -1,8 +1,5 @@
-//! Wave and quad operations on Metal's 32-wide SIMD groups.
 use crate::bytecode::Opcode;
 
-/// The Metal expression of a wave operation over float4 registers whose
-/// integers are their bits.
 pub(super) fn expression(op: Opcode, a: [&str; 4]) -> Option<String> {
     over(op, a, None)
 }
@@ -20,7 +17,6 @@ fn over(op: Opcode, a: [&str; 4], part: Option<&str>) -> Option<String> {
     let i = format!("as_type<int4>({x})");
     let bits = |v: String| format!("as_type<float4>({v})");
     let truth = |v: String| bits(format!("select(uint4(0u), uint4(0xffffffffu), {v})"));
-    // Every lane of the result, one SIMD-group vote a component.
     let each = |all: bool, b: String| {
         let vote = |c: char| match (part, all) {
             (None, false) => format!("simd_any(({b}).{c})"),

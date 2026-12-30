@@ -1,8 +1,6 @@
-//! The freedesktop.org Trash: the home Trash takes what lies on its own
-//! volume, and another volume keeps a `.Trash-$uid` at its top, since a
-//! Trash never copies across volumes. Each item's `.trashinfo` is created
-//! first, exclusively, which reserves its name, and the item is renamed
-//! into `files` under that name.
+//! Implements the freedesktop.org Trash spec: uses `.Trash-$uid` at the volume
+//! root for other volumes to avoid cross-volume copies, and creates `.trashinfo`
+//! exclusively to reserve the name before renaming.
 use std::{
     fmt::Write as _,
     fs::{self, DirBuilder, OpenOptions},
@@ -62,7 +60,6 @@ pub(super) fn trash(path: &Path) -> Result<(), String> {
     unreachable!()
 }
 
-/// `$XDG_DATA_HOME/Trash`, by default under `~/.local/share`.
 fn home() -> Result<PathBuf, String> {
     let absolute = |name| {
         std::env::var_os(name)
@@ -75,7 +72,6 @@ fn home() -> Result<PathBuf, String> {
         .ok_or_else(|| "The home folder is unknown.".into())
 }
 
-/// Creates `trash` with its `files` and `info`, private to the user.
 fn create(trash: &Path) -> Result<(), String> {
     let mut builder = DirBuilder::new();
     builder.recursive(true).mode(0o700);
@@ -87,7 +83,6 @@ fn create(trash: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The topmost folder above `path` still on `device`: its volume's top.
 fn top(path: &Path, device: u64) -> PathBuf {
     let mut top = path.parent().unwrap_or(path);
     while let Some(parent) = top.parent()
@@ -98,7 +93,6 @@ fn top(path: &Path, device: u64) -> PathBuf {
     top.to_owned()
 }
 
-/// `path` percent-encoded as a URI path, as the specification asks.
 fn encoded(path: &Path) -> String {
     let mut encoded = String::new();
     for &byte in path.as_os_str().as_bytes() {
@@ -111,7 +105,6 @@ fn encoded(path: &Path) -> String {
     encoded
 }
 
-/// The local time as `YYYY-MM-DDThh:mm:ss`.
 fn now() -> Result<String, String> {
     let fields = crate::config::host::local_time().ok_or("The local time is unknown.")?;
     Ok(format!(

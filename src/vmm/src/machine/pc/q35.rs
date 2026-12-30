@@ -1,8 +1,5 @@
-//! The Q35 chipset: the memory controller hub with the PCIe configuration
-//! window, the ICH9 LPC bridge with the ACPI registers, AHCI, and USB in
-//! slot 29: UHCI for the tablet and EHCI with no device, each with its own
-//! ports, as neither hands one to the other. An xHCI in slot 4 takes the
-//! host's USB devices, which the guests Q35 serves drive in-box.
+//! Q35 chipset. UHCI and EHCI do not hand off companion ports; an xHCI takes
+//! host USB devices since Q35 guests ship an in-box driver.
 use super::{
     Attached, Storage, Usb, Wires, attach_tablet, bus,
     interrupts::{Route, lines},
@@ -34,11 +31,8 @@ pub(super) const SLOTS: Slots = Slots {
 const AHCI_FUNCTION: u8 = 2;
 const USB_SLOT: u8 = 0x1d;
 const EHCI_FUNCTION: u8 = 7;
-/// The xHCI for the host's USB devices, past the catalog's usual slots.
 const XHCI_SLOT: u8 = 4;
-/// The AHCI port of the optical drive.
 const OPTICAL_PORT: usize = 2;
-/// The SATA ports of the hard disks in order.
 const HARD_DISKS: [usize; thufur_vmm_protocol::AHCI_DISKS] = [0, 1, 3, 4, 5];
 
 pub(super) fn boot_path(device: Boot) -> Option<String> {

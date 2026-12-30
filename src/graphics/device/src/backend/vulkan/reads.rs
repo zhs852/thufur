@@ -1,27 +1,20 @@
-//! Reads the device starts and asks for later: the copies run behind the
-//! work before them, and their pixels are packed once the device finds them
-//! complete.
 use super::{INVALID, RENDERER, Vulkan, regions::Started};
 use crate::backend::*;
 use ash::vk;
 use std::ffi::c_void;
 use thufur_svga::transfer::Plan;
 
-/// A read by its planes, packed one after another, which completes with its
-/// submission.
 pub(super) struct Read {
     planes: Vec<Started>,
     pub value: u64,
 }
 
-/// The display's read, whose bytes stay lent until the next one starts.
 #[derive(Default)]
 pub struct Display {
     pub read: Option<Read>,
     pub pixels: Vec<u8>,
 }
 
-/// What a submission's completion or a finished job calls, on its thread.
 pub(super) struct Wakeup(pub Wake, pub *mut c_void);
 
 // SAFETY: The device's data takes wakes from any thread.
@@ -34,8 +27,6 @@ impl Wakeup {
 }
 
 impl Vulkan {
-    /// Calls `wake` with `data` once the GPU reaches `value`, at once if it
-    /// did.
     pub(super) fn wake_at(&self, value: u64, wake: Wake, data: *mut c_void) {
         let wakeup = Wakeup(wake, data);
         let commands = self.commands.borrow();
@@ -47,8 +38,6 @@ impl Vulkan {
         }
     }
 
-    /// Starts reading `bytes` bytes of all planes of a level. A multisample
-    /// image reads through draws of its own, before this returns.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start_read(
         &self,
@@ -99,7 +88,6 @@ impl Vulkan {
         }
     }
 
-    /// Packs a started read into `data` if it completed.
     pub(super) fn finish_read(&self, read: &mut Option<Read>, data: &mut [u8]) -> Status {
         let Some(done) = read.take() else {
             return Status::Failed(INVALID);

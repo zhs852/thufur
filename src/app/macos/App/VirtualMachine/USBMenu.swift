@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The Mac's USB devices the user gave Thufur, each checked while it is on
-/// this virtual machine. A device on another machine is left to that
-/// machine's menu.
 struct USBMenu: View {
   @ObservedObject var model: AppModel
   @ObservedObject var accessories: USBAccessories
@@ -57,8 +54,7 @@ struct USBMenu: View {
     }
   }
 
-  /// Says where the user gives Thufur a device: the menu bar's Virtual
-  /// Machine Accessories, which no app can open.
+  /// Explains how to grant USB devices via the system menu bar, which apps cannot open programmatically.
   private func explainConnecting() {
     // The menu that asked finishes closing first.
     DispatchQueue.main.async {

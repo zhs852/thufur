@@ -1,5 +1,3 @@
-//! Windows: the helper reads the app's settings beside its agent socket,
-//! and starts the app installed beside it.
 use crate::{access::Access, helper};
 use std::{
     os::windows::process::CommandExt,

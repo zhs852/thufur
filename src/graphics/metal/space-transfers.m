@@ -135,8 +135,6 @@ static int copy_buffer_now(void *opaque, void *handle, uint64_t to,
     }
 }
 
-/* The pipeline turning 16-bit texels between D3D12's B4G4R4A4 and Metal's
- * ABGR4 order. */
 static id<MTLComputePipelineState> packed_turn(MetalContext *r)
 {
     if (!r->packedTurn) {
@@ -156,8 +154,6 @@ static id<MTLComputePipelineState> packed_turn(MetalContext *r)
     return r->packedTurn;
 }
 
-/* Turns a copy's box of texels from texel `first` of `buffer` once `fence`
- * says they are there, and updates it. */
 static void turn(MetalContext *r, id<MTLCommandBuffer> command,
                  id<MTLBuffer> buffer, uint32_t first, uint32_t row,
                  uint32_t image, MTLSize size, BOOL left, id<MTLFence> fence)

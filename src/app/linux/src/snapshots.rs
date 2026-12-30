@@ -1,5 +1,3 @@
-//! A machine's snapshots, in a dialog over the library or its console: the
-//! list, a snapshot of the machine as it is, and what to do with each.
 use crate::{
     app::App,
     dialogs::{boxed_list, destructive, form},
@@ -23,17 +21,14 @@ pub struct Snapshots {
     page: adw::PreferencesPage,
     group: RefCell<adw::PreferencesGroup>,
     create: gio::SimpleAction,
-    /// What each row's menu names, with the snapshot as its target.
     restore: gio::SimpleAction,
     rename: gio::SimpleAction,
     delete: gio::SimpleAction,
     listed: RefCell<Vec<SnapshotView>>,
-    /// Whether a change was sent, after which the list is read again.
     changing: Cell<bool>,
 }
 
 impl Snapshots {
-    /// Shows machine `id`'s snapshots over `parent`.
     pub fn present(app: &Rc<App>, id: Uuid, parent: &impl IsA<gtk::Widget>) {
         let Some(view) = app.view(id) else {
             return;
@@ -125,7 +120,6 @@ impl Snapshots {
         self.dialog.connect_closed(move |_| drop(this.take()));
     }
 
-    /// Follows the machine: what it takes now.
     pub fn update(self: &Rc<Self>, app: &App) {
         let Some(view) = app.view(self.id) else {
             self.dialog.force_close();
@@ -177,7 +171,6 @@ impl Snapshots {
             .map(|view| view.snapshot.name.clone())
     }
 
-    /// Says what to do first, if the machine as it is cannot take the change.
     fn refused(&self, restoring: bool) -> bool {
         let Some(app) = self.app.upgrade() else {
             return true;
@@ -192,7 +185,6 @@ impl Snapshots {
         true
     }
 
-    /// Sends `request` once `alert` is confirmed.
     fn ask(
         self: &Rc<Self>,
         alert: adw::AlertDialog,
@@ -210,7 +202,6 @@ impl Snapshots {
         });
     }
 
-    /// Asks for the name of a new snapshot, or another one for `snapshot`.
     fn ask_name(self: &Rc<Self>, snapshot: Option<Uuid>) {
         if snapshot.is_none() && self.refused(false) {
             return;

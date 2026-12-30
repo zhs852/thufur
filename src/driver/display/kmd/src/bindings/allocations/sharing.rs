@@ -1,4 +1,3 @@
-//! OS handle lookup, per-device opens and atomic close rollback.
 use super::super::objects;
 use super::*;
 use crate::protocol::node::Node;
@@ -15,8 +14,6 @@ pub(super) struct Open {
 #[path = "permissions.rs"]
 mod permissions;
 
-/// The surface of the allocation opened on `device`, if it has one.
-///
 /// # Safety
 /// The caller holds the execution lock over `allocations`' live list.
 pub(in crate::bindings) unsafe fn device_surface(

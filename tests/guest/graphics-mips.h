@@ -1,4 +1,3 @@
-// Selected mip generation, typed conversion and update ownership through D3D11.
 static void mip_full_view(ID3D11Device *device, ID3D11DeviceContext *context)
 {
     UINT initial[21];

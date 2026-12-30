@@ -11,8 +11,7 @@ struct Pending {
     actions: VecDeque<(Action, bool)>,
     buttons: u8,
     closed: bool,
-    /// Something besides a command wants the session's loop, as an event of
-    /// the VMM's does.
+    /// Set when a non-command event (e.g. from the VMM) wakes the session loop.
     woken: bool,
 }
 
@@ -146,7 +145,6 @@ impl Commands {
             .ok_or(RecvTimeoutError::Timeout)
     }
 
-    /// Ends the loop's wait for a command, so that it looks at the VMM.
     pub(super) fn wake(&self) {
         self.pending.lock().unwrap().woken = true;
         self.ready.notify_one();

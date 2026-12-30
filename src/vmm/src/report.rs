@@ -1,12 +1,5 @@
-//! The machine's [reports](Report): what its parts report goes to the sink
-//! [`serve`](crate::control::serve) installs, which hands it to the front
-//! end, and without one to standard error. Nothing else a machine prints is
-//! a report.
-//!
-//! A report repeated with the same source, severity and message is counted
-//! and passed on again only when its count reaches a power of two, so a guest
-//! that repeats a fault cannot flood the front end; [`flush`] passes on the
-//! counts left over.
+//! Machine reports, deduplicated and throttled to power-of-two counts so a
+//! guest repeating a fault cannot flood the front end.
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, PoisonError, RwLock},
@@ -17,7 +10,6 @@ pub type Sink = Arc<dyn Fn(Report) + Send + Sync>;
 
 static SINK: RwLock<Option<Sink>> = RwLock::new(None);
 
-/// Counted reports kept at most; the one seen longest ago makes room.
 const KEPT: usize = 256;
 
 /// The most of a detail passed on, which keeps a report within a message.
@@ -39,7 +31,6 @@ struct Count {
 
 static REPEATS: LazyLock<Mutex<Repeats>> = LazyLock::new(Mutex::default);
 
-/// Sends reports to `sink`, or to standard error without one.
 pub fn set_sink(sink: Option<Sink>) {
     *SINK.write().unwrap_or_else(PoisonError::into_inner) = sink;
 }
@@ -52,8 +43,6 @@ pub fn warning(source: Source, message: impl Into<String>) {
     report(source, Severity::Warning, message, None);
 }
 
-/// Reports `message`; a message of several lines keeps its first, and the
-/// rest leads the detail.
 pub fn report(
     source: Source,
     severity: Severity,
@@ -87,7 +76,6 @@ pub fn report(
     passed.into_iter().for_each(deliver);
 }
 
-/// Passes on the repeats counted since each report was last passed on.
 pub fn flush() {
     let mut repeats = REPEATS.lock().unwrap_or_else(PoisonError::into_inner);
     let left: Vec<_> = repeats
@@ -99,7 +87,6 @@ pub fn flush() {
     left.into_iter().for_each(deliver);
 }
 
-/// Reports a panic as a VMM error before the process aborts.
 pub fn report_panics() {
     std::panic::set_hook(Box::new(|info| {
         let location = info.location().map(ToString::to_string);
@@ -123,7 +110,6 @@ pub fn report_panics() {
 }
 
 impl Repeats {
-    /// What to pass on for one more occurrence of `key`.
     fn count(&mut self, key: Key, detail: Option<String>) -> Vec<Report> {
         self.clock += 1;
         let clock = self.clock;
@@ -166,7 +152,6 @@ impl Repeats {
 }
 
 impl Count {
-    /// The occurrences not passed on yet, now passed on.
     fn take(&mut self) -> Option<u64> {
         let left = self.total - self.passed;
         self.passed = self.total;
@@ -204,7 +189,6 @@ mod tests {
             .flat_map(|_| repeats.count(key.clone(), None))
             .map(|report| report.count)
             .collect();
-        // Occurrences 1, 2 and 4 pass on; 3 rides with 4.
         assert_eq!(counts, [1, 1, 2]);
         assert_eq!(repeats.counts.get_mut(&key).unwrap().take(), Some(2));
     }

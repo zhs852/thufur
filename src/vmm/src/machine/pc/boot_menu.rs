@@ -1,6 +1,5 @@
-//! BlackBerry 10's device selection: reads the vendor loader's text prompts
-//! from the VGA and answers only the ones it recognizes, on the guest's own
-//! time, so a pause stops it. The disk is never changed.
+//! Drives BlackBerry 10's boot menu over VGA/keyboard on guest time (so
+//! pause stops it) without modifying the disk.
 use crate::{
     clock::Clock,
     control::Keys,
@@ -33,8 +32,6 @@ struct Prompts {
 }
 
 impl Prompts {
-    /// The keys that answer the screen's `text`, or the error that it offers
-    /// no `label`.
     fn answer(&mut self, text: &str, label: &str) -> Result<Vec<u8>, String> {
         // The first prompt includes the actual default partition. Enter
         // accepts it.
@@ -67,7 +64,6 @@ impl Prompts {
     }
 }
 
-/// The screen's characters as lines, anything not printable a space.
 fn lines(screen: &[u8]) -> String {
     screen
         .chunks(COLUMNS)
@@ -88,7 +84,6 @@ fn lines(screen: &[u8]) -> String {
 #[derive(Default)]
 struct State {
     prompts: Prompts,
-    /// Keys to press and release, in order.
     pending: VecDeque<(u8, bool)>,
 }
 
@@ -103,7 +98,6 @@ pub struct BootMenu {
 }
 
 impl BootMenu {
-    /// Starts watching for the menu that offers `label`.
     pub fn start(
         label: String,
         vga: Arc<Vga>,

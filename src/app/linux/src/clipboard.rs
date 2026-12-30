@@ -1,8 +1,5 @@
-//! The display's clipboard, which the sessions reach through the desktop
-//! crate: its change count and types kept as they change, its bytes read
-//! and the guest's offers put on it on the main thread, where GDK's
-//! clipboard lives. A guest's representation is fetched only when something
-//! on the host pastes it.
+//! Bridges GDK's main-thread clipboard to sessions; guest representations are
+//! fetched lazily on host paste.
 use gtk::{gdk, gio, glib, prelude::*, subclass::prelude::*};
 use std::{
     cell::{Cell, RefCell},
@@ -21,7 +18,6 @@ use thufur_manager::desktop::{self, HostClipboard};
 /// may be holding on the guest.
 const WAIT: Duration = Duration::from_secs(12);
 
-/// Lets the sessions reach the display's clipboard.
 pub fn supply() {
     let Some(display) = gdk::Display::default() else {
         return;
@@ -97,7 +93,6 @@ impl HostClipboard for Host {
     }
 }
 
-/// Runs `work` on the main thread and waits for what it sends.
 fn on_main<R: Send + 'static>(work: impl FnOnce(Box<dyn FnOnce(R)>) + Send + 'static) -> Option<R> {
     let (sender, receiver) = mpsc::sync_channel(1);
     glib::MainContext::default().invoke(move || {
@@ -131,7 +126,6 @@ async fn read(kind: &str, limit: usize) -> Option<Vec<u8>> {
 }
 
 glib::wrapper! {
-    /// A guest's offer on the clipboard, each type fetched as it is pasted.
     pub struct Offer(ObjectSubclass<imp::Offer>) @extends gdk::ContentProvider;
 }
 

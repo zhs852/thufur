@@ -1,6 +1,3 @@
-//! The device's registers through the index and value ports, MMIO and the
-//! backdoor: the mode, the capabilities, the FIFO's configuration and the
-//! interrupts.
 use crate::Scanout;
 use crate::base::*;
 use std::{ffi::c_int, sync::atomic::Ordering};
@@ -22,7 +19,6 @@ const BIOS_PORT: u64 = (SVGA_IO_MUL * SVGA_BIOS_PORT) as u64;
 const IRQ_STATUS_PORT: u64 = (SVGA_IO_MUL * SVGA_IRQSTATUS_PORT) as u64;
 
 impl State {
-    /// Drives the interrupt line from the raised, unmasked causes.
     pub fn update_irq(&mut self) {
         let svga = self.irq_status & self.irq_mask != 0;
         trace_vmware_irq_line(self.irq_status, self.irq_mask, svga);
@@ -30,7 +26,6 @@ impl State {
             .drive(svga, |raised| self.interrupt(raised));
     }
 
-    /// Raises the unmasked causes among `flags`.
     pub fn raise_irq(&mut self, flags: u32) {
         let flags = flags & self.irq_mask;
         if flags != 0 {
@@ -39,8 +34,6 @@ impl State {
         }
     }
 
-    /// The VMware backdoor call in x0 to x7, answered in place; false when
-    /// it is not one.
     pub fn backdoor_call(&mut self, r: &mut [u64; 8]) -> bool {
         if r[0] as u32 != BACKDOOR_MAGIC || r[3] & 0xffff != 0x5658 || r[7] as u32 != 0x0e {
             return false;
@@ -70,7 +63,6 @@ impl State {
         true
     }
 
-    /// The SVGA_3D capability records of the traditional interface.
     fn legacy_capabilities(&mut self) -> capabilities::Capabilities {
         // The traditional record keeps four views; DX binds the full
         // maximum.
@@ -113,7 +105,6 @@ impl State {
         if targets && mask != 0 { mask | 1 } else { 0 }
     }
 
-    /// A capability word the registers and the backdoor report.
     pub fn capability(&mut self, kind: u32) -> u32 {
         match kind {
             SVGA_BACKDOOR_CAP_DEVICE => {
@@ -165,12 +156,10 @@ impl State {
         }
     }
 
-    /// A FIFO word, which the guest may write concurrently.
     fn fifo_word(&self, index: u32) -> u32 {
         self.fifo_register(index).load(Ordering::Relaxed)
     }
 
-    /// The bytes of the programmed mode's scanout.
     fn framebuffer_size(&mut self, shown: &Scanout) -> u64 {
         let bytes = if self.new_width != 0 || self.new_height != 0 || self.pitchlock != 0 {
             self.framebuffer_stride()
@@ -196,9 +185,6 @@ impl State {
             .map_or(0, |[_, value]| *value)
     }
 
-    /// The traditional capability records: the format records hold what
-    /// the backend serves, and record 71 the sample counts every
-    /// render-target format supports.
     fn capability_table(&mut self) -> capabilities::Capabilities {
         let mut table = self.legacy_capabilities();
         let count = table.words[0];
@@ -226,8 +212,6 @@ impl State {
         table
     }
 
-    /// The operations of a format record that the backend serves images
-    /// of `format` with.
     fn served_operations(&self, format: u32, operations: u32) -> u32 {
         use crate::backend::format_support::*;
         let formats = self.formats();
@@ -274,7 +258,6 @@ impl State {
         served
     }
 
-    /// A traditional capability record's value, zero when absent.
     pub fn traditional_capability(&self, index: u32) -> u32 {
         let count = self
             .fifo_word(SVGA_FIFO_3D_CAPS)
@@ -557,7 +540,6 @@ impl State {
         }
     }
 
-    /// CONFIG_DONE: a FIFO configuration completes, or is withdrawn.
     fn configure(&mut self, done: bool) {
         // FIFO reconfiguration acknowledges a reported GPU failure.
         if self.batch_failed {
@@ -644,7 +626,6 @@ impl State {
         }
     }
 
-    /// Four- and eight-byte register reads at four-byte alignment.
     pub fn mmio_read(&mut self, address: u64, size: u32) -> u64 {
         let index = (address / 4) as u32;
         let low = u64::from(self.register_read(index));

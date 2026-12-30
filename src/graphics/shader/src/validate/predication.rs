@@ -1,4 +1,3 @@
-//! Temporary/address/depth initialization under active or complementary predicates.
 use crate::bytecode::{Instruction, Opcode, Operand};
 
 mod loops;

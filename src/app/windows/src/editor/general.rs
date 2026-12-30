@@ -1,4 +1,3 @@
-//! The general page.
 use super::{Editing, Editor, rows::Row};
 use crate::{i18n::tr, model};
 use thufur_manager::{

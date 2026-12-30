@@ -1,9 +1,3 @@
-//! PNG screenshots, which [`Request::Screenshot`](crate::Request::Screenshot)
-//! writes and front ends pass on: from a display's BGRA pixels or a head's
-//! RGB copy.
-
-/// Packed RGB from `height` rows of `width` BGRA pixels, `stride` bytes
-/// apart.
 pub fn rgb_from_bgra(pixels: &[u8], width: u32, height: u32, stride: usize) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
     for row in pixels.chunks(stride).take(height as usize) {
@@ -14,8 +8,7 @@ pub fn rgb_from_bgra(pixels: &[u8], width: u32, height: u32, stride: usize) -> V
     rgb
 }
 
-/// The packed RGB pixels and size of a PNG that [`from_rgb`] wrote; `None`
-/// for any other PNG, which this does not decode.
+/// Only decodes PNGs written by [`from_rgb`].
 pub fn to_rgb(png: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     let (width, height) = size(png)?;
     if png.get(24..29)? != [8, 2, 0, 0, 0] {
@@ -81,7 +74,6 @@ fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     png.extend_from_slice(&crc.to_be_bytes());
 }
 
-/// The CRC-32 that PNG chunks and Ethernet frames carry.
 pub fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in bytes {

@@ -1,17 +1,5 @@
-//! x87 extended-precision arithmetic, exactly rounded from the Intel
-//! manual's rules: a 64-bit significand with an explicit integer bit and a
-//! 15-bit exponent; addition, multiplication, division and square roots
-//! rounded to the precision control's 24, 53 or 64 bits under its rounding
-//! control; remainders, rounding to integers and scaling; conversions to
-//! and from binary16, binary32, binary64 and integers; and comparisons. A NaN
-//! operand propagates quietened, the larger significand's of two; an
-//! encoding the x87 does not support raises invalid. Masked exceptions
-//! give their default results; an unmasked overflow or underflow keeps the
-//! result with its exponent wrapped by 3 * 2^13, and the caller drops a
-//! result for the others.
 use std::cmp::Ordering;
 
-/// Exceptions in the status word's layout.
 pub const INVALID: u16 = 1;
 pub const DENORMAL: u16 = 1 << 1;
 pub const ZERO_DIVIDE: u16 = 1 << 2;
@@ -25,7 +13,6 @@ const WRAP: i32 = 24576;
 const INTEGER: u64 = 1 << 63;
 const QUIET: u64 = 1 << 62;
 
-/// The rounding controls.
 pub const NEAREST: u16 = 0;
 pub const DOWN: u16 = 1;
 pub const UP: u16 = 2;
@@ -34,7 +21,6 @@ pub const ZERO: u16 = 3;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct F80 {
     pub significand: u64,
-    /// The sign above the biased exponent.
     pub top: u16,
 }
 
@@ -46,12 +32,9 @@ pub enum Class {
     Infinity,
     Quiet,
     Signaling,
-    /// Unnormals, pseudo-infinities and pseudo-NaNs.
     Unsupported,
 }
 
-/// How a result rounds: the control word's rounding and precision, and
-/// its exception masks.
 #[derive(Clone, Copy, Debug)]
 pub struct Control {
     pub rounding: u16,
@@ -73,8 +56,6 @@ impl Control {
         }
     }
 
-    /// The same control at full precision, for the operations that the
-    /// precision control does not narrow.
     pub fn full(self) -> Self {
         Self {
             precision: 64,
@@ -83,8 +64,6 @@ impl Control {
     }
 }
 
-/// A result and the exceptions it raised, and whether it was rounded up in
-/// magnitude, which C1 shows.
 #[derive(Clone, Copy, Debug)]
 pub struct Outcome {
     pub value: F80,
@@ -115,7 +94,6 @@ impl Outcome {
     }
 }
 
-/// A finite nonzero value: `significand / 2^63 * 2^exponent`, normalized.
 #[derive(Clone, Copy)]
 struct Finite {
     sign: bool,
@@ -141,7 +119,6 @@ fn increments(rounding: u16, sign: bool, odd: bool, rest: u128, half: u128) -> b
 }
 
 impl F80 {
-    /// The QNaN floating-point indefinite.
     pub const INDEFINITE: Self = Self {
         significand: INTEGER | QUIET,
         top: 0xffff,
@@ -219,14 +196,12 @@ impl F80 {
         }
     }
 
-    /// A normal value, which arithmetic takes without classifying it.
     #[inline]
     fn ordinary(self) -> bool {
         self.significand & INTEGER != 0 && !matches!(self.exponent(), 0 | MAX_EXPONENT)
     }
 
-    /// A finite nonzero value's normalized form; a pseudo-denormal's
-    /// exponent is the smallest normal one's.
+    /// Normalizes a finite nonzero value; pseudo-denormals use the smallest normal exponent.
     fn finite(self) -> Finite {
         let sign = self.sign();
         if self.exponent() == 0 {
@@ -244,7 +219,6 @@ impl F80 {
         }
     }
 
-    /// An integer, exactly.
     pub fn from_int(value: i64) -> Self {
         if value == 0 {
             return Self::zero(false);
@@ -258,8 +232,6 @@ impl F80 {
     }
 }
 
-/// The result where an operand is a NaN or unsupported, and the denormal
-/// flag of the others.
 fn special(operands: &[F80]) -> Result<u16, Outcome> {
     let (mut denormal, mut signaling) = (false, false);
     let mut nans = [None; 2];
@@ -361,7 +333,6 @@ pub fn round(sign: bool, exponent: i32, significand: u128, control: Control) -> 
     }
 }
 
-/// `value` rounded to the control's precision.
 pub fn narrow(value: F80, control: Control) -> Outcome {
     match value.class() {
         Class::Normal | Class::Denormal => {
@@ -534,9 +505,6 @@ pub fn sqrt(a: F80, control: Control) -> Outcome {
     outcome.with(flags)
 }
 
-/// FPREM's or FPREM1's partial remainder of `a` by `b`, truncating the
-/// quotient or rounding it to nearest, with its low three bits, or `None`
-/// for them where the remainder is only partial.
 pub fn remainder(a: F80, b: F80, nearest: bool) -> (Outcome, Option<u64>) {
     let flags = match special(&[a, b]) {
         Ok(flags) => flags,
@@ -554,8 +522,6 @@ pub fn remainder(a: F80, b: F80, nearest: bool) -> (Outcome, Option<u64>) {
     // Intel's processors follow, so a loop's last step sees the quotient's
     // low bits.
     let reduced = 32 + difference % 32;
-    // The dividend's significand scaled to the divisor's exponent, which a
-    // partial remainder lowers by that amount.
     let (dividend, divisor, scale) = match difference {
         64.. => (
             u128::from(x.significand) << reduced,
@@ -601,7 +567,6 @@ pub fn remainder(a: F80, b: F80, nearest: bool) -> (Outcome, Option<u64>) {
     (Outcome::exact(value).with(flags), quotient)
 }
 
-/// FRNDINT under the rounding control.
 pub fn round_int(a: F80, control: Control) -> Outcome {
     let flags = match special(&[a]) {
         Ok(flags) => flags,
@@ -647,7 +612,6 @@ pub fn round_int(a: F80, control: Control) -> Outcome {
     }
 }
 
-/// FSCALE: `a` times 2 to `b` truncated.
 pub fn scale(a: F80, b: F80, control: Control) -> Outcome {
     let flags = match special(&[a, b]) {
         Ok(flags) => flags,
@@ -684,7 +648,6 @@ pub fn scale(a: F80, b: F80, control: Control) -> Outcome {
     outcome.with(flags)
 }
 
-/// FXTRACT: the true exponent and the significand with a zero exponent.
 pub fn extract(a: F80) -> (Outcome, F80) {
     let flags = match special(&[a]) {
         Ok(flags) => flags,
@@ -707,8 +670,6 @@ pub fn extract(a: F80) -> (Outcome, F80) {
     }
 }
 
-/// Compares `a` with `b`: `None` for unordered, which raises invalid for
-/// a signaling NaN, or for any NaN where `signaling`.
 pub fn compare(a: F80, b: F80, signaling: bool) -> (Option<Ordering>, u16) {
     let classes = [a.class(), b.class()];
     if classes.contains(&Class::Unsupported) {
@@ -723,8 +684,6 @@ pub fn compare(a: F80, b: F80, signaling: bool) -> (Option<Ordering>, u16) {
     } else {
         0
     };
-    // Magnitudes in order: zero, finite by exponent and significand, then
-    // infinity.
     let key = |value: F80| -> (u8, i32, u64) {
         match value.class() {
             Class::Zero => (0, 0, 0),
@@ -747,7 +706,6 @@ pub fn compare(a: F80, b: F80, signaling: bool) -> (Option<Ordering>, u16) {
     (Some(order), flags)
 }
 
-/// A binary16, binary32 or binary64 of `fraction` and `exponent` bits, exactly.
 pub fn from_ieee(bits: u64, fraction: u32, exponent: u32) -> Outcome {
     let sign = bits >> (fraction + exponent) & 1 != 0;
     let field = (bits >> fraction & ((1 << exponent) - 1)) as i32;
@@ -781,9 +739,7 @@ pub fn from_ieee(bits: u64, fraction: u32, exponent: u32) -> Outcome {
     }
 }
 
-/// `a` as a binary16, binary32 or binary64 of `fraction` and `exponent` bits
-/// under the rounding control; a denormal source raises nothing, as FST's does
-/// not.
+/// A denormal source raises no exception, matching x87 FST.
 pub fn to_ieee(a: F80, fraction: u32, exponent: u32, control: Control) -> (u64, u16, bool) {
     let max = (1u64 << exponent) - 1;
     let sign = u64::from(a.sign()) << (fraction + exponent);
@@ -865,8 +821,6 @@ pub fn to_ieee(a: F80, fraction: u32, exponent: u32, control: Control) -> (u64, 
     (bits, flags, up)
 }
 
-/// `a` as a signed integer of `bits` rounded under the control, or toward
-/// zero where `truncate`; the integer indefinite and invalid out of range.
 pub fn to_int(a: F80, bits: u32, control: Control, truncate: bool) -> (u64, u16, bool) {
     let indefinite = 1u64 << (bits - 1);
     if special(&[a]).is_err() {
@@ -909,7 +863,6 @@ pub fn to_int(a: F80, bits: u32, control: Control, truncate: bool) -> (u64, u16,
     (value & mask, outcome.flags & PRECISION, outcome.up)
 }
 
-/// `a` as the nearest binary64, for the operations computed in it.
 pub fn to_f64(a: F80) -> f64 {
     let control = Control {
         rounding: NEAREST,

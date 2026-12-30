@@ -50,8 +50,6 @@ void chain_end(MetalContext *r)
     }
 }
 
-/* Encodes the waiting clears, except those `pass` takes as the load actions
- * of its own attachments. */
 void clears_settle(MetalContext *r, MTLRenderPassDescriptor *pass)
 {
     chain_end(r);
@@ -194,8 +192,6 @@ void end_render(MetalContext *r)
                 [compute endEncoding];
             }
         }
-        /* The pass's new pipelines have been compiling since each was
-         * recorded. */
         BOOL built = YES;
         NSMutableIndexSet *left = nil;
         for (NSUInteger i = 0; i < pending.draws.count; i++) {
@@ -285,8 +281,8 @@ void release_later(MetalContext *r, id object)
     }
 }
 
-/* Hands what is held to the release thread; `wait` returns once it is freed,
- * for a caller about to count what remains. */
+/* `wait` drains pending releases for callers about to account remaining bytes.
+ */
 static void release_flush(MetalContext *r, BOOL wait)
 {
     if (r->garbage.count) {
@@ -469,7 +465,6 @@ id<MTLBuffer> staging_buffer(MetalContext *r, size_t bytes)
      * indices asks for a buffer, so retire only when the pool has no fit or
      * the bound is reached: what retires refills the pool for later draws. */
     for (BOOL retired = NO;; retired = YES) {
-        /* Pooled lengths are whole pages, as the buffers made here are. */
         size_t rounded = (bytes + 4095) & ~(size_t)4095;
         NSNumber *fit = staging_fit(r, rounded);
         id<MTLBuffer> best = nil;
@@ -567,7 +562,6 @@ int reserve_image(MetalContext *r, uint32_t sid, uint64_t oldBytes,
     return status;
 }
 
-/* Whether `last` is still ahead and now holds the bytes. */
 BOOL retire_resource(MetalContext *r, uint64_t bytes, MetalPending *last)
 {
     if (last && (last == r->encoding || [r->pending containsObject:last])) {

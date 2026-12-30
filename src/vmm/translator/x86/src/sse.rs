@@ -1,12 +1,3 @@
-//! The SSE and SSE2 instructions on XMM registers, which the state holds:
-//! moves through 64-bit halves, and lane operations, shuffles and
-//! conversions as the IR's vector operations on the registers in place;
-//! [`sse4`](crate::sse4) has the later extensions and PEXTRW and PINSRW. A
-//! memory operand loads into the scratch register first, a 16-byte one
-//! raising #GP unless it is aligned or an unaligned move's. COMISS and
-//! UCOMISS set ZF, PF and CF as raw flags. The VEX forms lower here too, by
-//! the mnemonic of the legacy one: a first source of their own, and the
-//! upper halves of 256-bit operands as the same operation once more.
 use crate::{
     Lower,
     fpu::{SCRATCH, scratch, upper, xmm_offset},
@@ -22,8 +13,6 @@ use thufur_translator::ir::{
 
 use Precision::{Double, Single};
 
-/// The instructions that combine each lane of the destination with the
-/// source's, or convert the source's into it.
 pub(crate) const LANES: &[(Mnemonic, Vector)] = &[
     (Mnemonic::Andps, Vector::And),
     (Mnemonic::Andpd, Vector::And),
@@ -104,8 +93,6 @@ pub(crate) const LANES: &[(Mnemonic, Vector)] = &[
     ),
 ];
 
-/// The floating-point lane operations, in the packed single, packed
-/// double, scalar single and scalar double forms.
 const FLOATS: &[([Mnemonic; 4], Float)] = &[
     (
         [
@@ -199,7 +186,6 @@ const FLOATS: &[([Mnemonic; 4], Float)] = &[
     ),
 ];
 
-/// CMPPS's predicates in their immediate's order.
 const RELATIONS: [Relation; 8] = [
     Relation::Equal,
     Relation::Less,
@@ -211,7 +197,6 @@ const RELATIONS: [Relation; 8] = [
     Relation::Ordered,
 ];
 
-/// The forms' precision and whether they are scalar.
 const FORMS: [(Precision, bool); 4] = [
     (Single, false),
     (Double, false),
@@ -232,14 +217,12 @@ pub(crate) fn is_vex(instruction: &Instruction) -> bool {
     instruction.encoding() == EncodingKind::VEX
 }
 
-/// How many operands come before the immediate.
 fn operands(instruction: &Instruction) -> u32 {
     (0..instruction.op_count())
         .take_while(|&operand| instruction.op_kind(operand) != OpKind::Immediate8)
         .count() as u32
 }
 
-/// The bytes of source that half of a 256-bit widening operation takes.
 fn widened(op: Vector) -> Option<usize> {
     match op {
         Vector::Extend(from, to, _) => Some(16 >> (to as u8 - from as u8)),
@@ -248,7 +231,6 @@ fn widened(op: Vector) -> Option<usize> {
     }
 }
 
-/// A 256-bit operation's immediate for its upper half.
 fn upper_immediate(mnemonic: Mnemonic, imm: u8) -> u8 {
     match mnemonic {
         Mnemonic::Blendps => imm >> 4,
@@ -274,7 +256,6 @@ fn float_operation(mnemonic: Mnemonic) -> Option<(Float, Precision, bool)> {
     })
 }
 
-/// Whether the operation writes only the low lane of its destination.
 fn is_scalar(mnemonic: Mnemonic) -> bool {
     matches!(
         mnemonic,
@@ -282,7 +263,6 @@ fn is_scalar(mnemonic: Mnemonic) -> bool {
     ) || float_operation(mnemonic).is_some_and(|(.., scalar)| scalar)
 }
 
-/// A shift's lanes, whether it goes right and whether it is signed.
 fn shift_lanes(mnemonic: Mnemonic) -> Option<(Lanes, bool, bool)> {
     Some(match mnemonic {
         Mnemonic::Psllw => (Lanes::H, false, false),
@@ -301,8 +281,6 @@ fn is_shift(mnemonic: Mnemonic) -> bool {
     shift_lanes(mnemonic).is_some() || matches!(mnemonic, Mnemonic::Pslldq | Mnemonic::Psrldq)
 }
 
-/// A PUNPCK's or UNPCK's indices: the low or high elements of `bytes` of
-/// the first operand and the second in turn.
 fn interleave(bytes: usize, high: bool) -> [u8; 16] {
     let start = if high { 8 } else { 0 };
     std::array::from_fn(|i| {
@@ -311,8 +289,6 @@ fn interleave(bytes: usize, high: bool) -> [u8; 16] {
     })
 }
 
-/// The indices of four-byte (or `size`-byte) elements chosen from the
-/// sources each element names.
 fn elements(size: usize, chosen: [usize; 4]) -> [u8; 16] {
     std::array::from_fn(|i| (chosen[i / size.max(4)] * size + i % size) as u8)
 }
@@ -327,7 +303,6 @@ impl Lower<'_> {
         Some(xmm_offset(vector_index(register)?))
     }
 
-    /// Raises #GP(0) unless `address` is aligned to `bytes`.
     pub(crate) fn aligned(&mut self, address: Value, bytes: usize) {
         self.block
             .aligned(address, bytes as u8, system::fault(GENERAL_PROTECTION, 0));
@@ -341,8 +316,7 @@ impl Lower<'_> {
         self.block.binary(Binary::Add, address, bytes)
     }
 
-    /// Loads `bytes` at `address` into the register at `offset`, all of them
-    /// before any store.
+    /// Loads all words before writing any to the register so a fault leaves it unchanged.
     pub(crate) fn load_into(&mut self, address: Value, offset: u32, bytes: usize) -> Option<()> {
         let ty = width(bytes.min(8))?;
         let words: Vec<Value> = (0..bytes as u32)
@@ -358,15 +332,11 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The field of 64-bit word `word` of the register at `offset`.
     fn word(offset: u32, word: usize) -> u32 {
         let half = if word < 2 { offset } else { upper(offset) };
         half + 8 * (word as u32 % 2)
     }
 
-    /// The field of XMM operand `operand`, or the scratch register holding
-    /// the memory operand, which a legacy instruction needs aligned unless
-    /// `unaligned`.
     pub(crate) fn source(
         &mut self,
         instruction: &Instruction,
@@ -391,7 +361,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Copies a result's low lane where it is `scalar`, else all of it.
     pub(crate) fn copy_result(&mut self, dst: u32, src: u32, precision: Precision, scalar: bool) {
         if !scalar {
             return self.copy(dst, src);
@@ -404,8 +373,6 @@ impl Lower<'_> {
         self.block.set(dst, low);
     }
 
-    /// The operand a result's other lanes come from: the destination, or a
-    /// VEX form's first source.
     pub(crate) fn first(&self, instruction: &Instruction) -> Option<u32> {
         self.xmm(instruction, u32::from(operands(instruction) > 2))
     }
@@ -414,7 +381,6 @@ impl Lower<'_> {
         operands(instruction) - 1
     }
 
-    /// A legacy mnemonic's lane operation, on 128 or 256 bits.
     pub(crate) fn lanes(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         let dst = self.xmm(instruction, 0)?;
         let last = Self::last(instruction);
@@ -471,7 +437,6 @@ impl Lower<'_> {
         self.packed(mnemonic, imm, dst, a, b)
     }
 
-    /// A legacy mnemonic's 128-bit operation; `dst` may be `a` or `b`.
     pub(crate) fn packed(
         &mut self,
         mnemonic: Mnemonic,
@@ -536,7 +501,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// CMPPS and its kin, with AVX's 32 predicates.
     fn compare(&mut self, imm: u8, precision: Precision, scalar: bool, [dst, a, b]: [u32; 3]) {
         use Relation::{
             Equal, Less, LessEqual, NotEqual, NotLess, NotLessEqual, Ordered, Unordered,
@@ -625,7 +589,6 @@ impl Lower<'_> {
         self.block.vector(op, dst, src, src);
     }
 
-    /// Copies a whole register to or from memory, or another's.
     pub(crate) fn move_whole(&mut self, instruction: &Instruction, unaligned: bool) -> Option<()> {
         let bytes = match instruction.op0_kind() {
             OpKind::Register => instruction.op0_register().size(),
@@ -657,8 +620,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Writes `value`, zero-extended, to an XMM register's low 64 bits and
-    /// clears the rest.
     pub(crate) fn zero_extended(&mut self, dst: u32, value: Value) {
         let value = self.block.zext(Type::I64, value);
         let zero = self.block.constant(Type::I64, 0);
@@ -666,8 +627,6 @@ impl Lower<'_> {
         self.block.set(dst + 8, zero);
     }
 
-    /// MOVSS and MOVSD with XMM operands, MOVD and MOVQ: the low `ty` of
-    /// the source.
     fn move_low(&mut self, instruction: &Instruction, ty: Type, merge: bool) -> Option<()> {
         if let Some(dst) = self.xmm(instruction, 0) {
             let value = match instruction.op1_kind() {
@@ -703,7 +662,6 @@ impl Lower<'_> {
         self.set_operand(instruction, value)
     }
 
-    /// A 64-bit half of an XMM register to or from memory, or another's.
     fn move_half(&mut self, instruction: &Instruction, to: u32, from: u32) -> Option<()> {
         if instruction.op0_kind() == OpKind::Memory {
             let src = self.xmm(instruction, 1)?;
@@ -728,7 +686,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// MOVMSKPS, MOVMSKPD and PMOVMSKB: the sign bits of the lanes.
     fn mask(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         let gpr = self.register(instruction.op0_register())?;
         let src = self.xmm(instruction, 1)?;
@@ -797,8 +754,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// A legacy instruction, or a VEX one as its legacy `mnemonic`; `None` if
-    /// the frontend lacks it.
     pub(crate) fn simd(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         self.sse(instruction, mnemonic)
             .or_else(|| self.sse4(instruction, mnemonic))

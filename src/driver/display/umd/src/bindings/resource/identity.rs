@@ -1,4 +1,3 @@
-//! DXGI rotates runtime allocation associations alongside driver identities.
 use super::super::raw::*;
 use super::{Resource, Storage, allocation, device, metadata};
 

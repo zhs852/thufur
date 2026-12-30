@@ -1,4 +1,3 @@
-//! Tessellation declarations and hull phase boundaries share the DX program.
 use super::tessellation_indexing::IndexRange;
 use super::*;
 

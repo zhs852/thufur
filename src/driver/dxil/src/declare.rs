@@ -1,4 +1,3 @@
-//! A program's declarations, and its functions put together.
 use crate::container;
 use crate::entry::{Class, Element, Entry, Resource};
 use crate::lower::{Lower, Shared};
@@ -22,7 +21,6 @@ struct Body {
     uses: Uses,
 }
 
-/// System values a function reads, each of which needs declaring.
 #[derive(Default)]
 struct Uses {
     thread_id: bool,
@@ -37,11 +35,9 @@ struct Uses {
     control_point_id: bool,
     inputs: bool,
     output_control_points: bool,
-    /// Elements whose rows a value indexes, which take an index range.
     indexed: Vec<(Signature, u32)>,
 }
 
-/// Which signature, and as what, an element is indexed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Signature {
     Inputs,
@@ -104,7 +100,6 @@ impl Uses {
     }
 }
 
-/// Lowers DXIL, from its program header, to SM5.1 tokens.
 pub fn lower(part: &[u8]) -> Result<Vec<u32>> {
     let program = container::program(part)?;
     let module = Module::parse(program.bitcode)?;
@@ -206,7 +201,6 @@ pub(crate) fn view_buffer(entry: &Entry) -> u32 {
     (0..).find(|&id| !taken(id)).unwrap_or(0)
 }
 
-/// Shader flag `UseNativeLowPrecision`.
 const NATIVE_LOW_PRECISION: u64 = 1 << 23;
 
 fn function_index(module: &Module, value: u32) -> Result<usize> {
@@ -336,7 +330,6 @@ fn declare_resource(r: &Resource, out: &mut Writer) {
     }
 }
 
-/// DXIL's resource shape as a declaration's dimension.
 pub(crate) fn dimension(shape: u32) -> u32 {
     match shape {
         1..=9 => shape + 1,
@@ -475,7 +468,6 @@ fn declare_interface(
     declare_ranges(entry, stage, patch_function, uses, out);
 }
 
-/// An index range over each element whose rows a value indexes.
 fn declare_ranges(entry: &Entry, stage: u32, patch_function: bool, uses: &Uses, out: &mut Writer) {
     let t = &entry.tessellation;
     for &(signature, id) in &uses.indexed {
@@ -573,8 +565,7 @@ fn declare_input(entry: &Entry, element: &Element, stage: u32, out: &mut Writer)
     }
 }
 
-/// How a pixel input interpolates; one left undefined, as the runtime's
-/// conversion of DXBC leaves it, takes what DXC would give it.
+/// Undefined interpolation (from runtime DXBC conversion) defaults to DXC's choice.
 fn interpolation(element: &Element) -> u32 {
     match (element.interpolation, element.semantic, element.float) {
         (0, 3, _) => 4,
@@ -608,7 +599,6 @@ fn declare_control_points(element: &Element, file: u32, count: u32, out: &mut Wr
     }
 }
 
-/// A tessellation factor's name, from its row and the domain.
 fn factor_name(semantic: u32, row: u32, domain: u32) -> u32 {
     match (semantic, domain) {
         (25, 1) => 21 + row,
@@ -619,7 +609,6 @@ fn factor_name(semantic: u32, row: u32, domain: u32) -> u32 {
     }
 }
 
-/// A patch constant, which `opcode` declares as an input or an output.
 fn declare_patch(element: &Element, domain: u32, opcode: u32, file: u32, out: &mut Writer) {
     for (row, register) in rows(element).enumerate() {
         let operand = Operand::register(file, register, lanes(element));
@@ -659,7 +648,6 @@ fn declare_output(element: &Element, stage: u32, control: u32, out: &mut Writer)
     }
 }
 
-/// DXIL's semantic kind as a declaration's system value name.
 fn system_name(semantic: u32) -> u32 {
     match semantic {
         1 => 6,

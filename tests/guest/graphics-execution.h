@@ -1,4 +1,3 @@
-// Runtime queries, GPU predication and geometry stream output.
 static void execution_data(ID3D11DeviceContext *context,
                            ID3D11Asynchronous *query, void *data, UINT bytes)
 {

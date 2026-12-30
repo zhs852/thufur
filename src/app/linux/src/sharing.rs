@@ -1,12 +1,9 @@
-//! A shared item's row and the choosers of folders and files, which the
-//! editor and a running machine's File Sharing dialog both use.
 use crate::i18n::gettext;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::path::PathBuf;
 use thufur_manager::config::sharing::Entry;
 
-/// A shared item with its access and a button that stops sharing it.
 pub fn entry_row(
     entry: &Entry,
     writable: impl Fn(bool) + 'static,
@@ -48,7 +45,6 @@ impl Kind {
     pub const ALL: [Self; 2] = [Self::Folders, Self::Files];
 }
 
-/// The row that adds items of `kind`.
 pub fn add_row(kind: Kind, add: impl Fn() + 'static) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(match kind {
@@ -62,7 +58,6 @@ pub fn add_row(kind: Kind, add: impl Fn() + 'static) -> adw::ActionRow {
     row
 }
 
-/// Asks for items of `kind` to share and hands them to `chosen`.
 pub fn choose(
     kind: Kind,
     parent: Option<gtk::Window>,
@@ -91,7 +86,6 @@ pub fn choose(
     });
 }
 
-/// Shares `items` read only, beside those shared already.
 pub fn add(entries: &mut Vec<Entry>, items: Vec<PathBuf>) {
     for path in items {
         if !entries.iter().any(|entry| entry.path == path) {

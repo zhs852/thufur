@@ -1,4 +1,3 @@
-//! Discard is a lifetime hint: retaining storage avoids a forced GPU flush.
 use super::super::{raw::*, resource::Storage};
 use super::{View, device};
 

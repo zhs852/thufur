@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// How to create a virtual machine: Quick Setup from an installation image, which the open panel
-/// asks for on this sheet, or Custom Setup in the editor. Each opens on this sheet, which shows
-/// again once it is cancelled, as the open panel's Cancel leaves it.
 struct CreationChooser: View {
   @ObservedObject var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -69,9 +66,6 @@ struct CreationChooser: View {
     .buttonStyle(.plain)
   }
 
-  /// Asks for the image on this sheet, with the Windows 11 for Arm link beside the panel's
-  /// buttons, then inspects it and moves on to its settings; cancelling leaves the choice as it
-  /// was.
   private func chooseImage() {
     guard let sheet = window.window, inspecting == nil else { return }
     let panel = NSOpenPanel()

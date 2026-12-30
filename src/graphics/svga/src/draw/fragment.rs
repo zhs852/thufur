@@ -1,4 +1,3 @@
-//! The parameters a draw's fragment program reads, packed from its state.
 use super::{PIXEL_SAMPLERS, Sampler};
 use crate::{
     fog, format, pixels,
@@ -13,7 +12,6 @@ const BLEND_COLOR: usize = 4;
 const BLEND_SEPARATE: usize = 5;
 const BLEND_SRC_ALPHA: usize = 6;
 const BLEND_LOGIC: usize = 10;
-/// The green scale R5G6B5 dithers by.
 const GREEN6: f32 = 63.;
 
 /// The shader library's `MetalFragmentParams`.
@@ -51,7 +49,6 @@ pub struct Params {
     pub logic: [u32; COLOR_TARGETS],
 }
 
-/// What a draw samples through a pixel sampler.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub struct Image {
@@ -66,7 +63,6 @@ impl Image {
     }
 }
 
-/// A draw's state as its fragment parameters take it; see `draw.h`.
 #[repr(C)]
 pub(crate) struct Input {
     pub samplers: *const [Sampler; PIXEL_SAMPLERS],
@@ -119,7 +115,6 @@ pub(crate) struct Fragment<'a> {
     pub colors: Option<&'a [ColorTarget; COLOR_TARGETS]>,
 }
 
-/// The RGB and alpha source, destination and equation of a blend state.
 fn factors(blend: &[u32; BLEND_STATES]) -> ([u32; 3], [u32; 3]) {
     let alpha = if blend[BLEND_SEPARATE] != 0 {
         BLEND_SRC_ALPHA
@@ -132,7 +127,6 @@ fn factors(blend: &[u32; BLEND_STATES]) -> ([u32; 3], [u32; 3]) {
     )
 }
 
-/// Whether a target of `format` holds normalized color the shader scales.
 fn scaled(format: u32) -> u32 {
     if pixels::render_scale(format) != 0 {
         2

@@ -1,15 +1,3 @@
-//! The general-purpose integer instructions at 8, 16, 32 and 64 bits:
-//! moves and extensions, arithmetic and logic with their lazy flags, shifts
-//! and rotates, multiplication and division, bit tests and scans,
-//! exchanges with CMPXCHG8B and CMPXCHG16B, CMOVcc and SETcc, POPCNT,
-//! CRC32, MOVBE, BMI1 and BMI2, and the instructions that set single flags.
-//! An instruction that changes only some flags reads the others through a
-//! helper and stores all of them. LOCK-prefixed arithmetic, logic, XADD,
-//! bit changes and XCHG with memory are one atomic access that yields the
-//! old value; the other locked forms load the old value and
-//! compare-and-swap the new one, and run again if another vCPU changed it
-//! in between. BSF and BSR leave a zero source's destination, and TZCNT and
-//! LZCNT run as them on a CPU without BMI1 and LZCNT.
 use crate::{
     CF, DIVIDE_ERROR, EXCHANGE16, Gpr, Kind, Lower, OF, SF, State, V3, ZF,
     system::{self, DF},
@@ -27,8 +15,6 @@ fn mask(ty: Type) -> u64 {
     u64::MAX >> (64 - bits(ty))
 }
 
-/// RDX:RAX divided by `divisor`, signed where `signed` is nonzero, into RAX
-/// and RDX; the quotient fits.
 extern "C" fn divide(state: *mut u8, divisor: u64, signed: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state.
     let state = unsafe { &mut *state.cast::<State>() };
@@ -50,7 +36,6 @@ extern "C" fn divide(state: *mut u8, divisor: u64, signed: u64) -> u64 {
     0
 }
 
-/// Whether IDIV of RDX:RAX by `divisor` raises #DE.
 extern "C" fn overflows(state: *mut u8, divisor: u64, _: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state.
     let state = unsafe { &*state.cast::<State>() };
@@ -61,7 +46,6 @@ extern "C" fn overflows(state: *mut u8, divisor: u64, _: u64) -> u64 {
         .into()
 }
 
-/// PDEP.
 extern "C" fn deposit(_: *mut u8, value: u64, mut mask: u64) -> u64 {
     let (mut value, mut result) = (value, 0);
     while mask != 0 {
@@ -75,7 +59,6 @@ extern "C" fn deposit(_: *mut u8, value: u64, mut mask: u64) -> u64 {
     result
 }
 
-/// PEXT.
 extern "C" fn extract(_: *mut u8, value: u64, mut mask: u64) -> u64 {
     let (mut result, mut to) = (0, 0);
     while mask != 0 {
@@ -88,9 +71,6 @@ extern "C" fn extract(_: *mut u8, value: u64, mut mask: u64) -> u64 {
 }
 
 impl Lower<'_> {
-    /// `op` of a locked instruction's memory destination with `b` in one
-    /// atomic access, which yields the destination's value before; returns
-    /// that and the result.
     fn locked(
         &mut self,
         instruction: &Instruction,
@@ -320,7 +300,6 @@ impl Lower<'_> {
                 };
                 self.set_operand(instruction, value)?;
             }
-            // With memory, which the encoding names first.
             Mnemonic::Xchg if self.atomic => {
                 let gpr = self.register(instruction.op1_register())?;
                 let value = self.get(gpr);
@@ -389,7 +368,6 @@ impl Lower<'_> {
                 let crc = self.block.crc32c(crc, data);
                 self.put(gpr, crc);
             }
-            // CMOVcc and SETcc: the conditions besides branches'.
             _ if Self::conditional(instruction) && instruction.op_count() == 2 => {
                 let ty = self.width_of(instruction, 0)?;
                 let gpr = self.register(instruction.op0_register())?;
@@ -499,7 +477,6 @@ impl Lower<'_> {
             && matches!(instruction.op0_kind(), OpKind::Register | OpKind::Memory)
     }
 
-    /// Sets or clears a bit of RFLAGS outside the arithmetic flags.
     pub(crate) fn rflags_bit(&mut self, bit: u64, set: bool) {
         let field = offset_of!(State, rflags) as u32;
         let rflags = self.block.get(Type::I64, field);
@@ -516,7 +493,6 @@ impl Lower<'_> {
         self.block.set(field, rflags);
     }
 
-    /// The CPU-state fields of the stored flags: kind, operands and result.
     fn flag_fields(&self) -> [u32; 4] {
         [
             offset_of!(State, flags.kind) as u32,
@@ -526,8 +502,6 @@ impl Lower<'_> {
         ]
     }
 
-    /// The count of a shift or rotate: its immediate, or CL, masked to the
-    /// operand's limit, at `ty`.
     fn count(&mut self, instruction: &Instruction, ty: Type) -> Option<Count> {
         let limit = if ty == Type::I64 { 63 } else { 31 };
         match instruction.op1_kind() {
@@ -542,8 +516,6 @@ impl Lower<'_> {
         }
     }
 
-    /// SHL, SHR and SAR by an immediate, 1 or CL. A count of zero changes
-    /// neither the operand's flags nor, for CL, the stored ones.
     fn shift(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let (op, kind) = match instruction.mnemonic() {
@@ -591,8 +563,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// ROL and ROR, which set CF and OF only; 8- and 16-bit operands by an
-    /// immediate or 1 only.
     fn rotate(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let width = bits(ty);
@@ -681,7 +651,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// MUL and one-operand IMUL into AX, DX:AX, EDX:EAX or RDX:RAX.
     fn multiply(&mut self, instruction: &Instruction) -> Option<()> {
         let signed = instruction.mnemonic() == Mnemonic::Imul;
         let ty = self.width_of(instruction, 0)?;
@@ -724,8 +693,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// DIV and IDIV of AX, DX:AX, EDX:EAX or RDX:RAX, raising #DE for a zero
-    /// divisor or a quotient that does not fit, before anything changes.
     fn divide(&mut self, instruction: &Instruction) -> Option<()> {
         let signed = instruction.mnemonic() == Mnemonic::Idiv;
         let ty = self.width_of(instruction, 0)?;
@@ -821,8 +788,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// BT, BTS, BTR and BTC, which set CF to the bit; a register's bit
-    /// offset reaches beyond a memory operand.
     fn bit_test(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let width = bits(ty);
@@ -892,7 +857,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// `value` with the `selected` bits set, cleared or flipped.
     fn changed(&mut self, change: Atomic, value: Value, selected: Value) -> Value {
         match change {
             Atomic::Clear => {
@@ -904,8 +868,6 @@ impl Lower<'_> {
         }
     }
 
-    /// BSF and BSR, setting ZF for a zero source; a 16-bit source scans
-    /// within 32 bits.
     fn bit_scan(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let gpr = self.register(instruction.op0_register())?;
@@ -930,7 +892,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// TZCNT and LZCNT.
     fn count_zeros(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let source = self.operand(instruction, 1, ty)?;
@@ -964,7 +925,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Sets each flag whose `I8` condition holds and clears the others.
     fn set_bits(&mut self, flags: &[(u64, Value)]) {
         let mut raw = self.constant(Type::I64, 0);
         for &(flag, holds) in flags {
@@ -976,7 +936,6 @@ impl Lower<'_> {
         self.set_raw(raw);
     }
 
-    /// BMI1 and BMI2 but TZCNT.
     pub(crate) fn bit_manipulation(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let width = u64::from(bits(ty));
@@ -1096,7 +1055,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The byte at bit `at`, an `I32`.
     fn byte(&mut self, value: Value, at: u64) -> Value {
         let value = self.block.trunc(Type::I32, value);
         let at = self.constant(Type::I32, at);
@@ -1105,7 +1063,6 @@ impl Lower<'_> {
         self.binary(Binary::And, value, byte)
     }
 
-    /// `count` modulo the width of `ty`, at that type.
     fn shift_count(&mut self, ty: Type, count: Value) -> Value {
         let count = match self.block.ty(count) {
             from if from == ty => count,
@@ -1116,7 +1073,6 @@ impl Lower<'_> {
         self.binary(Binary::And, count, within)
     }
 
-    /// The low `count` bits set, an `I32` that may pass the width.
     fn low_bits(&mut self, ty: Type, count: Value) -> Value {
         let (one, ones) = (self.constant(ty, 1), self.constant(ty, mask(ty)));
         let amount = self.shift_count(ty, count);
@@ -1134,9 +1090,6 @@ impl Lower<'_> {
         self.set_bits(&[(CF, carry), (ZF, empty), (SF, negative)]);
     }
 
-    /// CMPXCHG: the destination becomes the source where it equals the
-    /// accumulator, else the accumulator takes it; a memory destination is
-    /// written either way.
     fn compare_exchange(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let destination = self.operand(instruction, 0, ty)?;
@@ -1177,10 +1130,6 @@ impl Lower<'_> {
 }
 
 impl Lower<'_> {
-    /// CMPXCHG8B: EDX:EAX against the memory operand, which takes ECX:EBX
-    /// where they match and otherwise loads into the first pair; the memory
-    /// is written either way, and ZF tells which. CMPXCHG16B, the same at
-    /// twice the size on a 16-byte aligned operand, is a system operation.
     fn compare_exchange_double(&mut self, instruction: &Instruction) -> Option<()> {
         let address = self.address(instruction)?;
         if instruction.mnemonic() == Mnemonic::Cmpxchg16b {
@@ -1233,10 +1182,6 @@ impl Lower<'_> {
     }
 }
 
-/// The result, or where `flags`, the arithmetic flags of RCL, RCR, ROL, ROR,
-/// SHLD or SHRD; `packed` holds the operation, the width in bytes, the
-/// count and, for the flags, 1 above it, and the state's operand holds the
-/// bits a double shift brings in.
 extern "C" fn bits_of(state: *mut u8, value: u64, packed: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state.
     let state = unsafe { &*state.cast::<State>() };
@@ -1353,9 +1298,6 @@ const SHLD: u64 = 4;
 const SHRD: u64 = 5;
 
 impl Lower<'_> {
-    /// RCL, RCR, SHLD, SHRD and 8- and 16-bit ROL and ROR by CL, through a
-    /// helper that gives the result, then, after a store that may fault,
-    /// the flags.
     fn bit_shift(&mut self, instruction: &Instruction) -> Option<()> {
         let ty = self.width_of(instruction, 0)?;
         let operation = match instruction.mnemonic() {
@@ -1399,9 +1341,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The carry an INC or DEC keeps: as a value where the flags before it
-    /// give one, else as bits of the stored kind that name where it is,
-    /// after the operation that set it moved to the state's kept flags.
     fn kept_carry(&mut self) -> (Option<Value>, Option<Value>) {
         if let Some(flags) = self.flags {
             match flags.kind {

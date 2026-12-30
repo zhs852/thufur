@@ -1,11 +1,8 @@
-//! Typed rejection entries keep incomplete rendering paths explicit.
 use super::{
     caps, compute, device, draw, dxgi, execution, format, hazard, query, raw::*, resource, sampler,
     shader, stage, state, stream, vertex, view,
 };
 
-// Each instantiation is checked against its SDK function-pointer type. These
-// entries report an error without reading arguments or modifying outputs.
 macro_rules! reject {
     ($name:ident $(, $arg:ident)*) => {
         unsafe extern "system" fn $name<$($arg,)*>(device: D3D10DDI_HDEVICE, $(_: $arg,)*) {

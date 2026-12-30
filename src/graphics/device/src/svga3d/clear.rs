@@ -1,13 +1,9 @@
-//! Traditional clears: color, depth and stencil rectangles, through the
-//! backend's attachment clears.
 use crate::base::*;
 use thufur_svga::state::clear;
 
-/// Output gamma that marks sRGB output.
 const SRGB_GAMMA: u32 = 0x400c_cccd;
 
 impl State {
-    /// Runs a traditional clear on a context's attachments.
     pub fn clear_execute(&mut self, c: &Context, w: &[u32]) -> R {
         let (colors, primary) = self.color_views(c)?;
         let mrt = c.color_targets.iter().any(|&target| target != 0);

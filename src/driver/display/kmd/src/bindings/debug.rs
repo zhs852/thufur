@@ -36,8 +36,6 @@ struct Snapshot {
 }
 
 fn report(reason: u32, node: Node, snapshot: Option<Snapshot>) -> [u8; REPORT_BYTES] {
-    // Words: magic/version/bytes/reason, flags/phase/pending/fault reason,
-    // retired/epoch/fault serial (u64), fault OS ID/context/offset, node.
     let mut words = [0u32; REPORT_BYTES / 4];
     words[..4].copy_from_slice(&[MAGIC, VERSION, REPORT_BYTES as u32, reason]);
     words[17] = node.ordinal();

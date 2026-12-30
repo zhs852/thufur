@@ -1,6 +1,3 @@
-//! How the PC boards' interrupts travel: the ISA requests, held by their
-//! sources, to the PICs and the I/O APIC; a PCI function's pin to the
-//! chipset's router; and message-signaled interrupts to the local APICs.
 use crate::{
     Result,
     device::system::{ioapic::Ioapic, pic::Pic},
@@ -12,15 +9,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// The sources of an ISA request: the ISA bus's own, PCI's and the SCI.
 const ISA_SOURCE: u32 = 0;
 const SCI_SOURCE: u32 = 2;
 const SCI_IRQ: u8 = 9;
-/// FERR#'s request.
 const FERR_IRQ: u8 = 13;
 
-/// The requests of the ISA bus, which reach the PICs and the I/O APIC, each
-/// held by its sources.
 pub(super) struct Irqs {
     pic: Arc<Pic>,
     ioapic: Arc<Ioapic>,
@@ -50,7 +43,6 @@ impl Irqs {
         self.pic.set(irq, level);
     }
 
-    /// FERR#, which the processor raises and port 0xf0 clears.
     pub(super) fn ferr(&self, level: bool) {
         self.set(FERR_IRQ, ISA_SOURCE, level);
     }
@@ -64,12 +56,11 @@ impl Irqs {
     }
 }
 
-/// An ISA request as a device's line.
 struct IsaLine {
     irqs: Arc<Irqs>,
     irq: u8,
     source: u32,
-    /// A switch that keeps the line low, for the HPET's legacy mode.
+    /// Keeps the line low when set (used by HPET legacy mode).
     gate: Option<Arc<AtomicBool>>,
 }
 
@@ -103,21 +94,17 @@ pub(super) fn isa(irqs: &Arc<Irqs>, irq: u8) -> Box<dyn Line> {
     IsaLine::boxed(irqs, irq, ISA_SOURCE, None)
 }
 
-/// An ISA request that `gate` keeps low while it is set.
 pub(super) fn gated(irqs: &Arc<Irqs>, irq: u8, gate: &Arc<AtomicBool>) -> Box<dyn Line> {
     IsaLine::boxed(irqs, irq, ISA_SOURCE, Some(gate))
 }
 
-/// The SCI, which shares its request with ISA devices.
 pub(super) fn sci(irqs: &Arc<Irqs>) -> Box<dyn Line> {
     IsaLine::boxed(irqs, SCI_IRQ, SCI_SOURCE, None)
 }
 
-/// How a function's interrupt reaches the chipset's router, which exists
-/// only once attached.
+/// Deferred chipset interrupt router, populated once the chipset attaches.
 pub(super) type Route = Box<dyn Fn(u8, u8, u32) -> Box<dyn Line> + Send + Sync>;
 
-/// The lines of the functions on a bus, through `route`.
 pub(super) fn lines(
     route: &Arc<OnceLock<Route>>,
 ) -> impl Fn(u8, u8) -> Result<Box<dyn Line>> + use<> {
@@ -136,7 +123,6 @@ pub(super) fn lines(
     }
 }
 
-/// A function's interrupt line, routed once the chipset's router exists.
 struct LateLine {
     route: Arc<OnceLock<Route>>,
     slot: u8,
@@ -156,9 +142,6 @@ impl Line for LateLine {
     }
 }
 
-/// Message-signaled interrupts: a write to the local APICs' window names
-/// the destination in the address and the vector and delivery mode in the
-/// data, as the I/O APIC's redirection entries do.
 pub(super) struct Messages<V>(pub(super) Weak<V>);
 
 impl<V: Interrupts> Msi for Messages<V> {

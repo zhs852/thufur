@@ -1,12 +1,7 @@
-//! A bundle's snapshots: each keeps its disks as qcow2 internal snapshots
-//! named by its identity, and in `Snapshots/ID` the configuration, the UEFI
-//! variables and the TPM state of the same moment. Neither the guest's memory
-//! nor its removable media are part of one.
-//!
-//! A folder keeps a leading dot until its snapshot is complete, and again
-//! from when it is deleted, so what a crash leaves is told apart. While a
-//! machine returns to a snapshot, [`RESTORING`] names it, and every step can
-//! run again until that file goes.
+//! Crash-recovery invariants: snapshot folders carry a leading dot until
+//! committed (and again during deletion) so interrupted operations are
+//! identifiable; [`RESTORING`] marks an in-progress restore whose steps are
+//! idempotent until the marker is removed.
 use crate::{
     Config,
     bundle::{self, FIRMWARE, SNAPSHOTS},
@@ -23,7 +18,6 @@ const RESTORING: &str = "restoring";
 const INFO: &str = "snapshot.toml";
 const CONFIG: &str = "config.toml";
 const TPM: &str = "permall";
-/// The machine's screen at the snapshot, which one of a stopped machine lacks.
 const PREVIEW: &str = "preview.png";
 const NAME_LIMIT: usize = 128;
 
@@ -33,11 +27,9 @@ pub struct Snapshot {
     pub name: String,
     /// Milliseconds since the Unix epoch.
     pub created: u64,
-    /// The disks it covers, as the storage list named them.
     pub disks: Vec<String>,
 }
 
-/// A snapshot being taken: its folder is ready, its disks are not.
 pub struct Staged {
     pub snapshot: Snapshot,
     folder: PathBuf,
@@ -67,7 +59,6 @@ fn checked_name(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-/// The bundle's snapshots, the newest first.
 pub fn list(package: &Path) -> Result<Vec<Snapshot>, String> {
     let mut snapshots = Vec::new();
     for entry in entries(package)? {
@@ -93,7 +84,6 @@ fn entries(package: &Path) -> Result<Vec<String>, String> {
         .map_err(text)
 }
 
-/// The snapshot a user names by its ID or name.
 pub fn find(package: &Path, text: &str) -> Result<Option<Uuid>, String> {
     let mut named = (list(package)?.into_iter())
         .filter(|taken| taken.name == text || taken.id.to_string() == text)
@@ -146,10 +136,8 @@ pub fn check_stopped(package: &Path) -> Result<(), String> {
     }
 }
 
-/// Starts a snapshot of the machine as it is now. The caller holds the
-/// bundle's lock, copies [`Staged::copies`], takes the disks' snapshot named
-/// by its identity and [commits](Staged::commit) it, or leaves it to
-/// recovery.
+/// Caller must hold the bundle's lock, copy [`Staged::copies`], snapshot the
+/// disks by ID, and call [`Staged::commit`].
 pub fn begin(package: &Path, name: &str) -> Result<Staged, String> {
     let name = checked_name(name)?;
     let config = bundle::read_config(package)?;
@@ -184,8 +172,6 @@ pub fn begin(package: &Path, name: &str) -> Result<Staged, String> {
     })
 }
 
-/// The files beside the disks that a machine with `config` writes, each with
-/// its name in a snapshot.
 fn firmware(package: &Path, config: &Config) -> Result<Vec<(PathBuf, &'static str)>, String> {
     let mut files = Vec::new();
     if config.boot.uefi() {
@@ -209,7 +195,6 @@ impl Staged {
         Ok(())
     }
 
-    /// Where a picture of the screen goes before the commit.
     pub fn preview(&self) -> PathBuf {
         self.folder.join(PREVIEW)
     }
@@ -231,7 +216,6 @@ pub fn retire(package: &Path, id: Uuid) -> Result<(), String> {
     bundle::rename(&folder(package, id), &hidden(package, id)).map_err(text)
 }
 
-/// The snapshots that were not completed, or whose deletion was not.
 pub fn leftover(package: &Path) -> Result<Vec<Uuid>, String> {
     let entries = entries(package)?;
     Ok(entries
@@ -245,8 +229,6 @@ pub fn forget(package: &Path, id: Uuid) -> Result<(), String> {
     fs::remove_dir_all(hidden(package, id)).map_err(text)
 }
 
-/// Whether a crash left a snapshot partway, or a machine between two states,
-/// which must not start.
 pub fn pending(package: &Path) -> Result<bool, String> {
     Ok(restoring(package)?.is_some() || !leftover(package)?.is_empty())
 }
@@ -261,9 +243,6 @@ pub fn restoring(package: &Path) -> Result<Option<Uuid>, String> {
     }
 }
 
-/// The machine's configuration once it returned to the snapshot `id`: its
-/// name, storage list, shared items and Thufur Tools settings stay as they
-/// are now.
 fn restored(package: &Path, id: Uuid) -> Result<Config, String> {
     let kept = bundle::read_config(&folder(package, id))?;
     let now = bundle::read_config(package)?;
@@ -279,9 +258,8 @@ fn restored(package: &Path, id: Uuid) -> Result<Config, String> {
     Ok(config)
 }
 
-/// Marks the machine as returning to the snapshot `id`, once nothing is
-/// known to be in the way. The caller holds the bundle's lock, returns the
-/// disks and then [finishes](finish_restore).
+/// Caller must hold the bundle's lock, apply the disk snapshots, and call
+/// [`finish_restore`].
 pub fn begin_restore(package: &Path, id: Uuid) -> Result<(), String> {
     let snapshot = read(package, id)?;
     let config = restored(package, id)?;
@@ -296,8 +274,6 @@ pub fn begin_restore(package: &Path, id: Uuid) -> Result<(), String> {
     thufur_platform::replace_file(&marker, id.to_string().as_bytes()).map_err(text)
 }
 
-/// Returns everything but the disks to the snapshot `id` and ends the
-/// restore.
 pub fn finish_restore(package: &Path, id: Uuid) -> Result<(), String> {
     let config = restored(package, id)?;
     bundle::folder(package, FIRMWARE)?;

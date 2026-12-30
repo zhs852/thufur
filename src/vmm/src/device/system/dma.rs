@@ -1,9 +1,3 @@
-//! The PC's two 8237 DMA controllers and their page registers: the first,
-//! at ports 0x00 to 0x0f, moves bytes on channels 0 to 3; the second, at
-//! 0xc0 to 0xdf on even ports, moves words on channels 5 to 7, its channel 4
-//! cascading the first. An ISA device moves its data through a channel with
-//! [`Dma::transfer`], and the controller asks it to again with
-//! [`Requester::service`] when the guest unmasks its channel.
 use crate::{
     bus::Device,
     device::{Platform, reply},
@@ -14,20 +8,17 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, Weak};
 
-/// The first controller's ports.
 pub const FIRST: u64 = 0x00;
 pub const FIRST_SIZE: u64 = 0x10;
-/// The second controller's, each register on an even port.
+/// Second 8237 controller; registers sit on even ports only.
 pub const SECOND: u64 = 0xc0;
 pub const SECOND_SIZE: u64 = 0x20;
-/// The page registers, with the spare bytes among them.
 pub const PAGES: u64 = 0x80;
 pub const PAGES_SIZE: u64 = 0x10;
 /// Each channel's page register in the page block, channel 4's refreshing
 /// nothing.
 const PAGE_OF: [usize; 8] = [7, 3, 1, 2, 0xf, 0xb, 9, 0xa];
 
-/// Bits of the mode register.
 const MODE_TYPE: u8 = 0x0c;
 const MODE_TO_MEMORY: u8 = 0x04;
 const MODE_FROM_MEMORY: u8 = 0x08;
@@ -36,15 +27,11 @@ const MODE_DECREMENT: u8 = 0x20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
-    /// From the device into memory, as a disk read.
     ToMemory,
-    /// From memory to the device, as a disk write.
     FromMemory,
 }
 
-/// A device that waits for its channel.
 pub trait Requester: Send + Sync {
-    /// The channel became ready: the device may try its transfer again.
     fn service(&self);
 }
 
@@ -60,13 +47,9 @@ struct Channel {
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct State {
     channels: [Channel; 8],
-    /// The page block, channel pages and spare bytes alike.
     pages: [u8; 16],
-    /// One bit per channel: masked.
     mask: u8,
-    /// One bit per channel: its count ran out since the status was read.
     terminal: u8,
-    /// One bit per channel: the guest requested it in software.
     request: u8,
     /// Each controller's byte flip-flop, set for the high byte.
     high: [bool; 2],
@@ -80,7 +63,6 @@ pub struct Dma {
 }
 
 impl Dma {
-    /// The controllers, all channels masked, over guest memory `ram`.
     pub fn new(ram: Memory) -> Arc<Self> {
         Arc::new(Self {
             ram,
@@ -92,15 +74,10 @@ impl Dma {
         })
     }
 
-    /// Lets `device` know when the guest makes `channel` ready.
     pub fn attach(&self, channel: usize, device: Weak<dyn Requester>) {
         self.requesters.lock().unwrap()[channel] = Some(device);
     }
 
-    /// Moves up to `data.len()` bytes between `data` and memory on
-    /// `channel`, the way its mode says, returning how many moved and
-    /// whether the count ran out. A masked channel, or one whose mode moves
-    /// the other way, moves nothing. A word channel moves whole words.
     pub fn transfer(&self, channel: usize, direction: Direction, data: &mut [u8]) -> (usize, bool) {
         let mut state = self.state.lock().unwrap();
         let mode = state.channels[channel].mode;
@@ -157,8 +134,7 @@ impl Dma {
         (moved, terminal)
     }
 
-    /// Calls the devices of channels that `unmasked` made ready, with no
-    /// lock held, since each transfers at once.
+    /// Must be called with no lock held: requesters call back into `transfer`.
     fn serve(&self, unmasked: u8) {
         let devices: Vec<_> = {
             let requesters = self.requesters.lock().unwrap();
@@ -172,8 +148,6 @@ impl Dma {
         }
     }
 
-    /// A write to register `register` of `controller`, returning the
-    /// channels it unmasked.
     fn write_register(state: &mut State, controller: usize, register: u64, value: u8) -> u8 {
         let first = controller * 4;
         let before = state.mask;
@@ -254,7 +228,6 @@ impl Dma {
     }
 }
 
-/// One controller's ports: the first's bytes, or the second's even ports.
 pub struct Controller(pub Arc<Dma>, pub usize);
 
 impl crate::bus::Device for Controller {
@@ -284,8 +257,7 @@ impl crate::bus::Device for Controller {
     }
 }
 
-/// The page registers and the spare bytes between them, port 0x80 among
-/// them, which guests write as a delay or a progress code.
+/// Page registers and spare ports (including port 0x80, used by guests for POST codes/delays).
 pub struct Pages(pub Arc<Dma>);
 
 impl crate::bus::Device for Pages {

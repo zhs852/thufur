@@ -268,7 +268,7 @@ pub(super) unsafe extern "C" fn build(
                 _DXGK_BUILDPAGINGBUFFER_OPERATION_DXGK_OPERATION_MAP_APERTURE_SEGMENT
                 | _DXGK_BUILDPAGINGBUFFER_OPERATION_DXGK_OPERATION_UNMAP_APERTURE_SEGMENT => {
                     // The handle is null for DMA and paging buffers, and a
-                    // system allocation otherwise (A2).
+                    // system allocation otherwise.
                     let handle = if args.Operation
                         == _DXGK_BUILDPAGINGBUFFER_OPERATION_DXGK_OPERATION_MAP_APERTURE_SEGMENT
                     {

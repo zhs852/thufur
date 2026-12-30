@@ -1,4 +1,3 @@
-//! The Vulkan backend of Linux and Windows hosts.
 use super::*;
 use crate::report::{self, Severity};
 use ash::vk;
@@ -51,7 +50,6 @@ use commands::{Commands, Staging};
 use context::Context;
 use images::Image;
 
-/// Invalid input, as the backend interfaces number their errors.
 const INVALID: i32 = -1;
 const BUDGET: i32 = -2;
 const ALLOCATION: i32 = -3;
@@ -60,7 +58,6 @@ const RENDERER: i32 = -4;
 pub struct Vulkan {
     commands: RefCell<Commands>,
     images: RefCell<HashMap<u32, Image>>,
-    /// The bytes the guest's images may take.
     budget: u64,
     allocated: Cell<u64>,
     /// A GPU failure, latched until recovery.
@@ -99,8 +96,6 @@ unsafe impl Send for Vulkan {}
 impl Backend for Vulkan {}
 
 impl Vulkan {
-    /// A backend for `graphics_bytes` of guest graphics memory, refusing a
-    /// host without a Vulkan 1.3 device that renders.
     pub fn open(graphics_bytes: u64, _images: u32) -> Result<Self, String> {
         let context = Context::new()?;
         let failed = |error: vk::Result| format!("Cannot prepare Vulkan drawing: {error}");
@@ -161,8 +156,6 @@ impl Vulkan {
         &self.context.device
     }
 
-    /// Submits what was recorded, without waiting for it; false if the GPU
-    /// failed.
     fn submit(&self) -> bool {
         let mut commands = self.commands.borrow_mut();
         let value = commands.recorded();
@@ -191,15 +184,12 @@ impl Vulkan {
         self.captures.borrow_mut().seal(value);
     }
 
-    /// Takes the queries' results up to `reached`.
     fn collect(&self, reached: u64, ran: bool) {
         let device = self.device();
         self.queries.borrow_mut().collect(device, reached, ran);
         self.captures.borrow_mut().collect(device, reached, ran);
     }
 
-    /// Takes the results of what the GPU finished and frees what that used;
-    /// false if the GPU failed.
     fn reclaim(&self) -> bool {
         let reached = self.commands.borrow().reached(self.device());
         let reached = reached.map_err(|error| self.fail(error)).ok();
@@ -209,7 +199,6 @@ impl Vulkan {
         !self.failed.get()
     }
 
-    /// Waits until the GPU reaches `value`; false if it failed.
     fn wait(&self, value: u64) -> bool {
         let waited = self.commands.borrow().wait(self.device(), value);
         if let Err(error) = waited {
@@ -218,8 +207,6 @@ impl Vulkan {
         self.reclaim()
     }
 
-    /// Whether submitted work ran up to `value`: zero, one while it runs, or
-    /// the backend's error if it never will.
     fn progress(&self, value: u64) -> i32 {
         self.reclaim();
         let commands = self.commands.borrow();
@@ -232,7 +219,6 @@ impl Vulkan {
         }
     }
 
-    /// Latches a GPU failure until recovery.
     fn fail(&self, error: vk::Result) {
         if !self.failed.replace(true) {
             report::backend(
@@ -242,15 +228,13 @@ impl Vulkan {
         }
     }
 
-    /// Runs what was recorded and waits for it; false if the GPU failed.
     fn flush(&self) -> bool {
         let submitted = self.submit();
         let last = self.commands.borrow().submitted();
         self.wait(last) && submitted
     }
 
-    /// Makes room for one draw's queries. A draw calls it before anything
-    /// that its commands use, since it may submit.
+    /// Call before retiring or staging a draw's resources, since this may submit.
     fn reserve_queries(&self) {
         let room = || self.queries.borrow().room() && self.captures.borrow().room();
         while !room() {
@@ -263,7 +247,6 @@ impl Vulkan {
         }
     }
 
-    /// Retires what the device released since the last call.
     fn retire_released(&self) {
         let released: Vec<_> = self.released.borrow_mut().drain(..).collect();
         for retired in released {
@@ -274,14 +257,11 @@ impl Vulkan {
         }
     }
 
-    /// Records commands that run after all before them.
     fn record(&self, commands: impl FnOnce(&ash::Device, vk::CommandBuffer)) {
         let mut recorder = self.commands.borrow_mut();
         commands(self.device(), recorder.record(self.device()));
     }
 
-    /// Records a draw into a rendering of `shared`, which it may share with
-    /// the draws before it.
     fn render(
         &self,
         shared: commands::Shared,
@@ -297,8 +277,6 @@ impl Vulkan {
         Staging::new(&self.context, bytes).ok()
     }
 
-    /// Replaces a slot's image with `image`, freeing the old one once the
-    /// GPU is done with it.
     fn store(&self, slot: u32, image: Image) {
         self.allocated.set(self.allocated.get() + image.bytes);
         if let Some(old) = self.images.borrow_mut().insert(slot, image) {
@@ -349,7 +327,6 @@ impl Drop for Vulkan {
     }
 }
 
-/// The failure of a call this backend does not implement, reported once.
 fn unsupported<T>(call: &'static str, failure: T) -> T {
     static REPORTED: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
     if REPORTED.lock().unwrap().insert(call) {
@@ -361,7 +338,6 @@ fn unsupported<T>(call: &'static str, failure: T) -> T {
     failure
 }
 
-/// An interface's error for a failed Vulkan call.
 fn error(result: vk::Result) -> i32 {
     match result {
         vk::Result::ERROR_OUT_OF_HOST_MEMORY | vk::Result::ERROR_OUT_OF_DEVICE_MEMORY => ALLOCATION,

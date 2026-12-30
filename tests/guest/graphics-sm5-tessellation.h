@@ -1,4 +1,3 @@
-// SM5 tessellation.
 static void sm5_tessellation(ID3D11Device *device, ID3D11DeviceContext *context,
                              bool warp, bool indirect = false)
 {

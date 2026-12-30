@@ -1,5 +1,3 @@
-//! What the agent sends: its Hello, control messages, stream opens and the
-//! folder requests and fetches it serves through them.
 use super::{Agent, Fault, HOST, Session, send};
 use crate::{Desktop, Drag, image};
 use std::io::{Cursor, Read};

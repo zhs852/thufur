@@ -1,6 +1,3 @@
-//! Blits between surfaces: a resolve, a copy where nothing converts or
-//! stretches, and otherwise a drawn copy that samples only inside the source
-//! rectangle; and mip chains made by halving each level into the next.
 use super::pipelines::{PassLayout, module};
 use super::{INVALID, RENDERER, Vulkan, error, formats, images::Image, images::Shape, unsupported};
 use crate::backend::*;
@@ -9,7 +6,6 @@ use std::{collections::HashMap, ops::Range};
 use thufur_shader::spirv;
 use thufur_svga::{draw::TextureView, guest::device_storage_format, mips::TextureKind, pixels};
 
-/// The drawn copy's layouts, shaders and a pipeline per target format.
 pub struct Blitter {
     layout: PassLayout,
     modules: [vk::ShaderModule; 2],
@@ -73,7 +69,6 @@ impl Blitter {
     }
 }
 
-/// Both drawn copies and sample transfers cover the viewport with one triangle.
 pub(super) fn fullscreen(
     device: &ash::Device,
     layout: vk::PipelineLayout,
@@ -147,7 +142,6 @@ pub(super) fn fullscreen(
         .map_err(|(_, failure)| failure)
 }
 
-/// Whether a rectangle lies inside a level and covers something.
 fn inside(rect: &ThufurBlitRect, extent: vk::Extent3D) -> bool {
     rect.width != 0
         && rect.height != 0
@@ -155,8 +149,6 @@ fn inside(rect: &ThufurBlitRect, extent: vk::Extent3D) -> bool {
         && u64::from(rect.y) + u64::from(rect.height) <= u64::from(extent.height)
 }
 
-/// One face's or slice's level of an image, as copies name it, with its
-/// slice of a volume as the depth offset.
 fn subresource(image: &Image, face: u32, level: u32) -> Option<(vk::ImageSubresourceLayers, i32)> {
     if image.kind == TextureKind::Volume {
         let depth = image.level_extent(level).depth;
@@ -330,8 +322,6 @@ impl Vulkan {
         drawn
     }
 
-    /// Draws `rect` of a level of `input` into the blit's target rectangle,
-    /// reading and writing them in the `viewed` formats.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_blit(
         &self,
@@ -483,7 +473,6 @@ impl Vulkan {
         Ok(())
     }
 
-    /// Makes each level of a slot's color chain from the one before it.
     pub(super) fn generate_mips(&self, slot: u32, filter: u32) -> i32 {
         let images = self.images.borrow();
         let Some(image) = images.get(&slot) else {
@@ -506,9 +495,7 @@ impl Vulkan {
         0
     }
 
-    /// D3D's GenerateMips: each level of the view after its first, made
-    /// from the one before it in the view's format, so that an sRGB view
-    /// filters linear values.
+    /// Generates mips in the view's format so sRGB views filter linear values, matching D3D's GenerateMips.
     pub(super) fn generate_view_mips(&self, slot: u32, format: u32, range: TextureView) -> bool {
         let images = self.images.borrow();
         let Some(image) = images.get(&slot) else {
@@ -622,8 +609,6 @@ impl Vulkan {
         true
     }
 
-    /// Blits each of `levels` of `layers` from the level before it, in the
-    /// image's own format; false if the format cannot.
     fn halve(
         &self,
         image: &Image,

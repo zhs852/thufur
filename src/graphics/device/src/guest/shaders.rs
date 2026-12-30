@@ -1,4 +1,3 @@
-//! Global shaders of traditional contexts and their object table.
 use super::wire::{ShaderEntry, Wire};
 use crate::base::*;
 
@@ -30,8 +29,7 @@ impl State {
         Ok(())
     }
 
-    /// The slot, plus one, of a global shader for a stage of context `cid`
-    /// to bind, compiled from its memory object when needed; zero for none.
+    /// Returns `slot + 1`, or `0` for none.
     pub fn gb_shader_slot_for(&mut self, cid: u32, stage: u32, id: u32) -> R<u16> {
         if id == u32::MAX {
             return Ok(0);

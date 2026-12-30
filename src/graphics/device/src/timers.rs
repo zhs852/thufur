@@ -1,5 +1,3 @@
-//! The device's timers, which every host runs the same way on its device
-//! thread, and what wakes that thread.
 use crate::{
     base,
     svga::watch::{Look, Watch},
@@ -11,7 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The device's timers and notification, served on its host's device thread.
 pub struct Timers {
     epoch: Instant,
     state: Mutex<TimerState>,
@@ -24,7 +21,6 @@ struct TimerState {
     deadlines: HashMap<usize, i64>,
     woken: bool,
     stopping: bool,
-    /// What the thread looks at between its turns.
     watch: Option<Arc<Watch>>,
 }
 
@@ -39,7 +35,6 @@ impl Default for Timers {
 }
 
 impl Timers {
-    /// Host time in nanoseconds since the timers started.
     pub fn now(&self) -> i64 {
         self.epoch.elapsed().as_nanos() as i64
     }
@@ -57,26 +52,21 @@ impl Timers {
         self.changed.notify_all();
     }
 
-    /// Runs the device thread's next turn now.
     pub fn wake(&self) {
         self.state.lock().unwrap().woken = true;
         self.changed.notify_all();
     }
 
-    /// Ends the device thread's waits.
     pub fn stop(&self) {
         self.state.lock().unwrap().stopping = true;
         self.changed.notify_all();
     }
 
-    /// Has the device thread look at `watch` between its turns, or at nothing.
     pub(crate) fn set_watch(&self, watch: Option<Arc<Watch>>) {
         self.state.lock().unwrap().watch = watch;
         self.changed.notify_all();
     }
 
-    /// Waits for the device thread's next turn, due by `until` if given: the
-    /// time it began, or nothing once stopped.
     pub fn wait(&self, until: Option<Instant>) -> Option<i64> {
         let until = until.map_or(i64::MAX, |until| self.at(until));
         let mut state = self.state.lock().unwrap();
@@ -145,14 +135,12 @@ impl Timers {
     }
 }
 
-/// A device timer, run on the host's device thread once due.
 struct Timer {
     timers: Arc<Timers>,
     callback: fn(&mut base::State),
     device: *mut base::State,
 }
 
-/// A device timer the device owns; dropping it cancels it.
 pub(crate) struct TimerHandle(Box<Timer>);
 
 impl TimerHandle {
@@ -172,7 +160,6 @@ impl TimerHandle {
         ptr::from_ref(&*self.0) as usize
     }
 
-    /// Arms the timer for `deadline`, only moving it earlier when `earlier`.
     pub fn arm(&self, deadline: i64, earlier: bool) {
         self.0.timers.arm(self.key(), deadline, earlier);
     }
@@ -187,7 +174,6 @@ impl TimerHandle {
             .remove(&self.key());
     }
 
-    /// What runs the timer from any thread.
     pub fn waker(&self) -> Waker {
         Waker {
             timers: Arc::clone(&self.0.timers),
@@ -202,7 +188,6 @@ impl Drop for TimerHandle {
     }
 }
 
-/// Runs a timer as soon as the device thread can, from any thread.
 #[derive(Clone)]
 pub(crate) struct Waker {
     timers: Arc<Timers>,

@@ -1,4 +1,3 @@
-//! Phase-scoped tessellation register ranges and paired control-point indices.
 use super::tessellation::{PhaseKind, Tessellation};
 use super::*;
 

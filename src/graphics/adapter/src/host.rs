@@ -26,12 +26,10 @@ use thufur_vmm::{
 };
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
-/// How often the display is refreshed while no host display gives its rate.
 const REFRESH: Duration = Duration::from_millis(16);
 /// Guest memory visits one transfer may take.
 const WORK: u32 = 1 << 20;
 
-/// The segment pages written in a range, from the page holding its start.
 struct Dirty {
     first: u64,
     page: u64,
@@ -42,7 +40,6 @@ struct Dirty {
 #[repr(C)]
 pub(crate) struct Host {
     pub(crate) timers: Arc<Timers>,
-    /// SVGA II's VGA core, and the frame it shows with the next it draws.
     pub(crate) vga: Option<Arc<Vga>>,
     pub(crate) frames: Mutex<(VgaFrame, VgaFrame)>,
     pub(crate) ram: Memory,
@@ -53,7 +50,6 @@ pub(crate) struct Host {
     pub(crate) native: Option<Native>,
     pub(crate) vram: Arc<Vram>,
     pub(crate) segment: Arc<Pages>,
-    /// The extension's register handlers and segment size while attached.
     pub(crate) extension: Mutex<Option<(Mmio, u64)>>,
     /// Each shown head's nominal refresh in millihertz.
     pub(crate) rates: Mutex<BTreeMap<u32, u32>>,
@@ -63,9 +59,8 @@ pub(crate) struct Host {
 }
 
 impl Host {
-    /// How often the display is refreshed: as often as the fastest host
-    /// display shows a frame, so that a guest drawing through the
-    /// framebuffer or a FIFO it does not ring keeps a 120 Hz display's pace.
+    /// Matches the fastest host display so guests drawing via framebuffer or
+    /// un-rung FIFO keep pace with high-refresh (e.g. 120 Hz) displays.
     pub(crate) fn refresh_period(&self) -> Duration {
         let fastest = self.rates.lock().unwrap().values().copied().max();
         fastest.map_or(REFRESH, |mhz| {
@@ -77,8 +72,6 @@ impl Host {
 #[derive(Default)]
 pub(crate) struct Display {
     pub(crate) heads: Vec<Head>,
-    /// Whether the host shows its own pointer, so that no head shows the
-    /// guest's.
     pub(crate) host_pointer: bool,
 }
 
@@ -96,14 +89,12 @@ pub(crate) struct Cursor {
     pixels: Vec<u32>,
     position: (i32, i32),
     visible: bool,
-    /// The host shows its own pointer instead.
     pub(crate) hidden: bool,
     /// Changes with each image the guest defines.
     shape: u64,
 }
 
 impl Cursor {
-    /// The image at its top-left corner while it is shown.
     fn shown(&self) -> Option<display::Cursor<'_>> {
         (self.visible && !self.hidden && !self.pixels.is_empty()).then(|| display::Cursor {
             pixels: &self.pixels,
@@ -115,7 +106,6 @@ impl Cursor {
         })
     }
 
-    /// The pointer for a host that shows the guest's as its own.
     fn pointer(&self) -> display::Pointer<'_> {
         display::Pointer {
             pixels: &self.pixels,
@@ -133,9 +123,8 @@ impl Cursor {
 // which keeps them valid.
 unsafe impl Send for Display {}
 
-/// The host bytes behind `bytes` at guest address `address`, if one
-/// region of `ram` holds them: regions that touch in guest addresses need
-/// not touch in the host's.
+/// Returns host pointer only if one RAM region covers the range; adjacent
+/// guest regions need not be contiguous on the host.
 pub(crate) fn ram_host(ram: &Memory, address: u64, bytes: u64) -> Option<*mut u8> {
     let (region, offset) = ram.to_region_addr(GuestAddress(address))?;
     let end = offset.0.checked_add(bytes)?;
@@ -144,8 +133,6 @@ pub(crate) fn ram_host(ram: &Memory, address: u64, bytes: u64) -> Option<*mut u8
         .flatten()
 }
 
-/// The host bytes behind `bytes` at guest address `address`, which lie
-/// wholly in RAM or in the placed segment.
 fn resolve(host: &Host, address: u64, bytes: u64) -> Option<*mut u8> {
     if let Some(at) = ram_host(&host.ram, address, bytes) {
         return Some(at);
@@ -160,8 +147,7 @@ fn in_ram(host: &Host, address: u64, bytes: u64) -> bool {
     ram_host(&host.ram, address, bytes).is_some()
 }
 
-/// Marks part of `head`'s picture changed, all of it for a zero size, for
-/// the device thread to send.
+/// Zero size marks the whole head damaged.
 pub(crate) fn damage(host: &Host, head: u32, x: i64, y: i64, width: u32, height: u32) {
     host.leases.damage(head, x, y, width, height);
     host.timers.wake();
@@ -174,7 +160,6 @@ fn damage_cursor(host: &Host, head: u32, cursor: &Cursor) {
     }
 }
 
-/// The head `head`, created on first use.
 fn head(display: &mut Display, head: u32) -> &mut Head {
     while display.heads.len() <= head as usize {
         let mut new = Head::default();
@@ -184,9 +169,8 @@ fn head(display: &mut Display, head: u32) -> &mut Head {
     &mut display.heads[head as usize]
 }
 
-/// Whether head `index` leaves the guest's cursor out: a window head always,
-/// since the cursor belongs to the displays, and every head while the host
-/// shows its own pointer.
+/// Window heads always hide the cursor (it belongs to displays), as do all
+/// heads when the host draws its own pointer.
 pub(crate) fn hides_cursor(host_pointer: bool, index: u32) -> bool {
     host_pointer || index >= thufur_svga_device::FIRST_WINDOW_HEAD
 }
@@ -274,7 +258,6 @@ impl Services for Host {
         true
     }
 
-    /// Replaces the GART's pages, or clears them with none.
     fn aperture_map(&self, pages: &[u64]) -> std::result::Result<(), &'static CStr> {
         let mut gart = Vec::new();
         for &page in pages {
@@ -412,7 +395,6 @@ impl Services for Host {
     /// The next frame is drawn whole, which comparing frames takes care of.
     fn vga_active(&self, _: bool, _: bool) {}
 
-    /// Draws the VGA core's frame on the first head, if it changed.
     fn vga_update(&self) {
         let host = self;
         let Some(vga) = &host.vga else { return };
@@ -544,8 +526,7 @@ impl Services for Host {
     }
 }
 
-/// Sends each head whose picture changed, under the device lock that keeps
-/// the pixels valid, and removes heads that went off.
+/// Caller must hold the device lock so scanout pixels stay valid.
 pub(crate) fn publish(host: &Host, leases: &Sender) {
     let display = host.display.lock().unwrap();
     for (index, head) in (0..display::HEADS).zip(&display.heads) {
@@ -560,7 +541,6 @@ pub(crate) fn publish(host: &Host, leases: &Sender) {
     }
 }
 
-/// What `head` shows, placed as the library last placed it.
 fn picture(head: &Head) -> Picture<'_> {
     let scanout = &head.scanout;
     Picture {

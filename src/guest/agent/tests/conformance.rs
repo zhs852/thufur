@@ -63,14 +63,11 @@ enum Event {
     Killed(u32),
 }
 
-/// One side's desktop: what it was told, and the content it offers.
 #[derive(Default)]
 struct Recorder {
     events: Vec<Event>,
     content: Vec<Vec<u8>>,
-    /// The files of the side's tree offer, by place.
     files: Vec<Vec<u8>>,
-    /// A file the host wrote, as it is written and once whole.
     writing: Option<(String, Bytes)>,
     written: Option<(String, Vec<u8>)>,
 }
@@ -246,7 +243,6 @@ impl Pair {
         pair
     }
 
-    /// Moves bytes both ways until neither side has more to say.
     fn carry(&mut self) -> Result<(), String> {
         loop {
             let to_agent = self.host.take_output();
@@ -294,7 +290,6 @@ fn offers_cross_each_way_beyond_the_initial_credit() {
     let mut pair = Pair::clipboard(BOTH);
     let large = content(700 * 1024);
 
-    // Host to guest: the agent learns of the offer and fetches it.
     pair.host.desktop_mut().content = vec![large.clone()];
     let offer = pair.host.announce(text(large.len())).unwrap().unwrap();
     pair.carry().unwrap();
@@ -311,7 +306,6 @@ fn offers_cross_each_way_beyond_the_initial_credit() {
         Some(&Event::Fetched(stream, Outcome::Complete))
     );
 
-    // Guest to host.
     pair.agent.desktop_mut().content = vec![large.clone()];
     let offer = pair.agent.announce(text(large.len())).unwrap().unwrap();
     pair.carry().unwrap();
@@ -348,14 +342,12 @@ fn a_disallowed_clipboard_crosses_nowhere() {
 #[test]
 fn hostile_input_ends_the_epoch_with_a_report() {
     let mut pair = Pair::clipboard(BOTH);
-    // Data on a stream the agent never opened.
     let mut bytes = Vec::new();
     frame::encode(StreamId(5), b"stray", &mut bytes).unwrap();
     assert!(matches!(
         pair.agent.receive(&bytes),
         Err(Fault::Violation(_))
     ));
-    // The report reaches the host, which faults and has the carrier replugged.
     let report = pair.agent.take_output();
     assert!(matches!(
         pair.host.receive(&report),
@@ -363,8 +355,6 @@ fn hostile_input_ends_the_epoch_with_a_report() {
     ));
     assert!(pair.agent.take_output().is_empty());
 
-    // Mutated control frames never panic the agent, and each fault leaves a
-    // report alone in its output.
     let mut random = XorShift(0x2545_f491_4f6c_dd1d);
     for _ in 0..2000 {
         let mut agent = Agent::new(Recorder::default(), "Windows", "11", vec![CLIPBOARD]);
@@ -407,8 +397,6 @@ fn hostile_input_ends_the_epoch_with_a_report() {
     }
 }
 
-/// A folder of two files, one beyond the initial credit, and a file beside
-/// it, with the files' bytes by place in the listing.
 fn folder() -> (Vec<Entry>, Vec<Vec<u8>>) {
     let entry = |path: &str, kind, size| Entry {
         path: path.into(),
@@ -441,7 +429,6 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
     );
     let (entries, files) = folder();
 
-    // Host to guest: a drop, then the listing and each file, unfocused.
     pair.host.desktop_mut().files = files.clone();
     let offer = pair
         .host
@@ -486,7 +473,6 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
         }
     }
 
-    // Guest to host, after the host's pointer leaves with a button held.
     pair.host.drag_query(at(640));
     pair.carry().unwrap();
     assert!(matches!(
@@ -520,7 +506,6 @@ fn a_dragged_tree_crosses_each_way_with_its_files() {
         .count();
     assert_eq!(dragged, 2);
 
-    // A tree that leaves its root is refused before it is sent.
     let mut escaping = entries.clone();
     escaping[3].path = "../small.txt".into();
     assert!(
@@ -570,7 +555,6 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
         });
     assert_eq!(shared.unwrap().len(), 2);
 
-    // Listings and a range past the initial credit.
     let (listing, sink_box) = sink();
     pair.agent.folder_read("Work/docs", None, sink_box).unwrap();
     pair.carry().unwrap();
@@ -584,7 +568,6 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
     pair.carry().unwrap();
     assert_eq!(bytes.take(), big[100..100 + 500 * 1024]);
 
-    // A write over the version the guest saw, and one into a read-only item.
     let answer = |pair: &Pair| match pair.agent.desktop().events.last() {
         Some(Event::Answer(_, answer)) => answer.clone(),
         other => panic!("{other:?}"),
@@ -610,7 +593,6 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
     assert_eq!(answer(&pair), FolderAnswer::ReadOnly);
     assert!(!root.join("Reference/x.bin").exists());
 
-    // Changes, the host's notice, and a path that leaves the folder.
     let change = FolderChange::MakeDirectory("Work/new".into());
     pair.agent.folder_change(change).unwrap();
     pair.carry().unwrap();
@@ -625,7 +607,6 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
     assert_eq!(pair.agent.folder_change(escape), None);
     pair.carry().unwrap();
 
-    // Sharing turned off shares nothing, at once and on the next connection.
     let off = Policy {
         folders: false,
         ..policy
@@ -655,7 +636,6 @@ fn the_guest_player_and_its_artwork_cross_and_commands_return() {
     };
     let mut pair = Pair::new(policy, &[Feature::MEDIA]);
 
-    // The artwork is an offer of its own, which the host fetches.
     pair.agent.desktop_mut().content = vec![content(90 * 1024)];
     let png = Representation {
         media_type: "image/png".into(),
@@ -683,7 +663,6 @@ fn the_guest_player_and_its_artwork_cross_and_commands_return() {
     pair.carry().unwrap();
     assert_eq!(bytes.take().len(), 90 * 1024);
 
-    // The host's controls reach the player, and its end reaches the host.
     pair.host.media_command(MediaCommand::Seek(30_000_000));
     pair.carry().unwrap();
     assert_eq!(
@@ -736,7 +715,6 @@ fn seamless_mode_lists_windows_only_while_on_and_controls_return() {
             .collect()
     };
 
-    // A list before the host asks for one stays on the guest.
     pair.agent.windows(Some(vec![window.clone()]));
     pair.carry().unwrap();
     assert!(windows(&pair).is_empty());
@@ -766,7 +744,6 @@ fn seamless_mode_lists_windows_only_while_on_and_controls_return() {
         Some(&Event::Windows("Text".into()))
     );
 
-    // A new epoch asks again, and leaving seamless mode stops the lists.
     pair.agent.restart();
     pair.host.restart();
     pair.carry().unwrap();
@@ -802,7 +779,6 @@ fn a_held_pointer_reaches_the_host_whatever_its_settings() {
             .filter(|event| matches!(event, Event::Windows(e) if e.starts_with("held")))
             .count()
     };
-    // Once per change, and again for a host that connects while it lasts.
     assert_eq!(held(&pair), 1);
     pair.agent.restart();
     pair.host.restart();
@@ -829,11 +805,9 @@ fn a_query_is_answered_once_without_seamless_mode() {
         Some(&Event::Query(1, Query::Windows))
     );
     pair.agent.answer(1, Answer::Windows(Some(Vec::new())));
-    // An answer nobody waits for is dropped.
     pair.agent.answer(9, Answer::Captured(None));
     pair.carry().unwrap();
     assert_eq!(answer.try_recv(), Ok(Answer::Windows(Some(Vec::new()))));
-    // The list stays out of the desktop, whose windows follow seamless mode.
     assert!(
         !pair
             .host
@@ -843,10 +817,8 @@ fn a_query_is_answered_once_without_seamless_mode() {
             .any(|event| matches!(event, Event::Windows(_)))
     );
 
-    // An agent that does not announce a feature is not asked for it.
     assert!(pair.host.query(Query::Capture(7)).is_err());
 
-    // A reset ends the wait.
     let answer = pair.host.query(Query::Applications).unwrap();
     pair.host.restart();
     assert!(answer.recv().is_err());
@@ -856,7 +828,6 @@ fn a_query_is_answered_once_without_seamless_mode() {
 fn a_program_runs_where_allowed_and_its_output_returns() {
     use thufur_guest::{Ran, protocol::message::Exit};
     let mut pair = Pair::commands(Policy::default(), Recorder::default());
-    // A machine that does not allow commands asks for none.
     assert!(pair.host.run("true", &[], None).is_err());
 
     let policy = Policy {
@@ -885,7 +856,6 @@ fn a_program_runs_where_allowed_and_its_output_returns() {
         (program.as_str(), arguments.as_slice()),
         ("uname", &["-a".to_string()][..])
     );
-    // Output beyond the first credit still arrives whole, before the exit.
     let output = content(300_000);
     pair.agent.ran(old, Exit::Code(1), Vec::new(), Vec::new());
     pair.agent
@@ -901,7 +871,6 @@ fn a_program_runs_where_allowed_and_its_output_returns() {
         })
     );
 
-    // A kill reaches the agent while the program runs.
     let (id, _ran) = pair.host.run("sleep", &["9".into()], None).unwrap();
     pair.host.kill(id);
     pair.carry().unwrap();
@@ -910,7 +879,6 @@ fn a_program_runs_where_allowed_and_its_output_returns() {
         [.., Event::Run(local, ..), Event::Killed(killed)] if local == killed
     ));
 
-    // A reset ends the wait.
     let (_, ran) = pair.host.run("sleep", &["9".into()], None).unwrap();
     pair.host.restart();
     assert!(ran.recv().is_err());
@@ -928,7 +896,6 @@ fn files_cross_each_way_where_allowed() {
     };
     let mut pair = Pair::commands(policy, guest);
 
-    // A write beyond the first credit lands whole, then is answered.
     let bytes = content(300_000);
     let size = bytes.len() as u64;
     let put = pair
@@ -942,14 +909,12 @@ fn files_cross_each_way_where_allowed() {
         Some(("notes/a.bin".into(), bytes))
     );
 
-    // A read brings the guest's file whole.
     let (sink, sunk) = sink();
     let get = pair.host.get_file("/etc/a.bin", sunk).unwrap();
     pair.carry().unwrap();
     assert_eq!(get.try_recv(), Ok(Ok(400_000)));
     assert_eq!(sink.take(), content(400_000));
 
-    // A file the guest refuses is answered with why, both ways.
     let get = pair.host.get_file("missing", Box::new(io::sink())).unwrap();
     let put = pair
         .host
@@ -959,7 +924,6 @@ fn files_cross_each_way_where_allowed() {
     assert_eq!(get.try_recv(), Ok(Err("no such file".into())));
     assert_eq!(put.try_recv(), Ok(Err("refused".into())));
 
-    // A machine that does not allow commands moves no files.
     pair.host.set_policy(Policy::default());
     pair.carry().unwrap();
     assert!(

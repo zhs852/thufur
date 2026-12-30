@@ -74,7 +74,6 @@ impl Preset {
         }
     }
 
-    /// Keeps `hardware` within what the guest takes and this host has.
     pub fn fit(&self, hardware: &mut HardwareConfig) {
         hardware.cpus = hardware.cpus.clamp(1, self.cpu_max);
         hardware.memory = hardware.memory.clamp(self.memory_min, self.memory_max);

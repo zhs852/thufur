@@ -1,7 +1,3 @@
-//! GPU scanout passes: a display's primary surface copied into a host
-//! lease on the GPU, published once the pass completes. Window heads, which
-//! the guest does not see as displays, show one guest window's surface the
-//! same way, so the host can show the window without the rest of the screen.
 use super::DISPLAYS;
 use crate::{
     Scanout,
@@ -13,7 +9,6 @@ use thufur_driver_protocol::registers as ext;
 
 pub enum Start {
     Started,
-    /// A pass is in flight or no lease is free; the display stays dirty.
     Wait,
     Rejected,
 }
@@ -25,8 +20,6 @@ pub struct Pass {
     discard: bool,
     superseded: bool,
     dropped: bool,
-    /// A window head's newest surface, by its guest ID, for when no pass is
-    /// in flight.
     window: Option<u32>,
 }
 
@@ -56,8 +49,7 @@ impl State {
         }
     }
 
-    /// A pass no longer reads its surface. A reset may have cleared the
-    /// surfaces before it discards the pass.
+    /// A reset may have already cleared the surfaces before discarding the pass.
     fn reader_done(&mut self, head: usize) {
         let slot = std::mem::replace(&mut self.ext_mut().passes[head].slot, u32::MAX);
         if slot < self.surface_capacity() && self.surface(slot).scanout_readers != 0 {
@@ -89,8 +81,6 @@ impl State {
         }
     }
 
-    /// Presents a display's primary again at its next frame, unless a pass
-    /// in flight shows it anyway.
     pub(crate) fn extension_redisplay(&mut self, head: usize) {
         let e = self.ext_mut();
         if head < e.displays.len() && e.passes[head].lease.is_none() {
@@ -99,7 +89,6 @@ impl State {
         }
     }
 
-    /// Finishes the passes the GPU completed.
     fn scanout_poll(&mut self) {
         for head in self.scanout_heads() {
             let pass = &self.ext().passes[head];
@@ -111,15 +100,11 @@ impl State {
         }
     }
 
-    /// The heads that can have passes: the displays and the window heads.
     fn scanout_heads(&self) -> impl Iterator<Item = usize> + use<> {
         let first = ext::FIRST_WINDOW_HEAD as usize;
         (0..self.display_count as usize).chain(first..DISPLAYS)
     }
 
-    /// Shows a surface as window head `head`, or none with
-    /// [`ext::NO_WINDOW_SURFACE`]. A guest shows each new picture, so only
-    /// the newest waits for the pass in flight.
     pub(super) fn window_surface(&mut self, head: u32, sid: u32) {
         let at = head as usize;
         if !(ext::FIRST_WINDOW_HEAD as usize..DISPLAYS).contains(&at) {
@@ -136,7 +121,6 @@ impl State {
         self.window_next(at);
     }
 
-    /// Stops every window head, as the driver that showed them goes away.
     pub(super) fn window_surfaces_clear(&mut self) {
         for head in ext::FIRST_WINDOW_HEAD..ext::MAX_DISPLAYS {
             if self.ext().displays[head as usize].mode != 0 {
@@ -145,7 +129,6 @@ impl State {
         }
     }
 
-    /// Starts a window head's waiting picture, unless a pass is in flight.
     fn window_next(&mut self, head: usize) {
         let pass = &self.ext().passes[head];
         let (Some(sid), None) = (pass.window, pass.lease) else {
@@ -182,7 +165,6 @@ impl State {
         }
     }
 
-    /// Starts copying a surface to a head's next lease.
     pub(super) fn scanout_start(&mut self, head: usize, slot: u32) -> Start {
         let pass = &mut self.ext_mut().passes[head];
         if pass.lease.is_some() {
@@ -218,7 +200,6 @@ impl State {
         Start::Started
     }
 
-    /// Discards the frames of the heads in `mask` still in flight.
     pub fn scanout_discard(&mut self, mask: u32) {
         for head in self.scanout_heads() {
             if mask & (1 << head) != 0 && self.ext().passes[head].lease.is_some() {
@@ -228,7 +209,6 @@ impl State {
         }
     }
 
-    /// Waits for every scanout pass and publishes what completed.
     pub fn scanout_drain(&mut self) {
         if self.extension.is_some() {
             self.residency().scanout_wait();
@@ -237,14 +217,12 @@ impl State {
         self.targets_drain();
     }
 
-    /// Orders the caller after any pass reading the surface in `slot`.
     pub fn scanout_order(&mut self, slot: u32) {
         if self.surface(slot).scanout_readers != 0 {
             self.scanout_drain();
         }
     }
 
-    /// Copies what a head's lease shows back into its pixels.
     pub(super) fn scanout_sync(&mut self, head: usize) -> bool {
         let d = &mut self.ext_mut().displays[head];
         let Some(shown) = d.shown else {

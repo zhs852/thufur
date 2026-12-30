@@ -1,11 +1,6 @@
-//! Name queries the guest sends to the network's name server or broadcasts
-//! as LLMNR and NetBIOS, answered through the host's resolver.
 use super::*;
 
 impl Stack {
-    /// Starts resolving a guest's name query through the host's resolver,
-    /// unless it repeats one under way or the network holds too many
-    /// entries.
     pub(super) fn resolve(&mut self, guest: SocketAddr, server: SocketAddr, message: &[u8]) {
         let id = message
             .get(..2)
@@ -38,8 +33,6 @@ impl Stack {
         self.entries.insert(token, Entry::Name(name));
     }
 
-    /// The LLMNR or NetBIOS name lookup a datagram to `destination` makes,
-    /// and the address its answer comes from.
     pub(super) fn broadcast_lookup(
         &self,
         destination: SocketAddr,
@@ -69,8 +62,6 @@ impl Stack {
         }
     }
 
-    /// Asks the host's resolver for each name of `request`, unless the guest
-    /// repeats a lookup under way or too many wait.
     pub(super) fn look_up(&mut self, guest: SocketAddr, server: SocketAddr, request: Request) {
         let mut waiting = 0;
         for entry in self.entries.values() {
@@ -117,7 +108,6 @@ impl Stack {
         }
     }
 
-    /// Answers or ends the search behind `token` as its outcome says.
     pub(super) fn conclude(&mut self, token: Token, outcome: Outcome) {
         match outcome {
             Outcome::Answer(answer) => {
@@ -132,7 +122,6 @@ impl Stack {
         }
     }
 
-    /// Sends the answer to the query behind `token`, which ends it.
     pub(super) fn answer_name(&mut self, token: Token, answer: Vec<u8>) {
         if let Some(Entry::Name(name)) = self.entries.get(&token) {
             let datagram = packet::udp(name.server, name.guest, &answer);

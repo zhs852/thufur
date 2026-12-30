@@ -1,4 +1,3 @@
-//! Selected-image stretch planning, color filtering and raw point transfers.
 use super::{BYTE_BUDGET, Layout, Plan, copy_plan, video};
 use crate::pixels;
 use std::{ffi::CStr, mem::MaybeUninit};

@@ -1,5 +1,4 @@
-//! Atomic accesses and the local exclusive monitor. Only the
-//! doubleword pair needs the dispatcher's 16-byte compare-and-exchange.
+//! Only the doubleword pair needs the dispatcher's 16-byte compare-and-exchange.
 use super::*;
 use thufur_translator::ir::{Atomic, Condition};
 

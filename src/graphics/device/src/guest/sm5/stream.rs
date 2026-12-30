@@ -1,22 +1,16 @@
-//! Stream-output objects whose declarations live in a memory object: the
-//! context keeps a checked copy of them for as long as the object stands.
 use super::Sm5;
 use crate::base::*;
 use std::collections::BTreeMap;
 use thufur_svga::stream::{Declaration, Layout, layout_entries};
 
-/// The bytes the declarations of all contexts may hold.
 const LIMIT: usize = 64 * 1024 * 1024;
 const ENTRY: usize = 2048;
-/// Stream-output objects a context may define.
 const OBJECTS: usize = thufur_driver_protocol::svga::OTABLE_MAX_BYTES / ENTRY;
-/// The bytes of declarations one object may name.
 const DECLARATIONS: u32 = 8192;
 /// The words of an entry that describe its declarations: their count, the
 /// four strides, the rasterized stream, the stride count, and the memory
 /// object and offset they live at.
 const FIELDS: [usize; 9] = [0, 1028, 1032, 1036, 1040, 1044, 1048, 1052, 1056];
-/// The entry's byte that marks it defined.
 const DEFINED: usize = 1060;
 
 type Signature = [u32; 9];
@@ -40,8 +34,6 @@ impl Object {
     }
 }
 
-/// Where a stream-output object takes its declarations from, and the
-/// table entry that records it.
 pub struct Binding {
     pub mob: u32,
     pub offset: u32,
@@ -50,8 +42,6 @@ pub struct Binding {
     pub entry: [u8; ENTRY],
 }
 
-/// An object being defined, or with `None` undefined, for a context to
-/// take once its table entry commits.
 pub struct Declarations {
     cid: u32,
     id: u32,
@@ -124,8 +114,6 @@ impl Sm5 {
         objects.map(Object::bytes).sum()
     }
 
-    /// Reads an object's declarations from `data`, checked against its
-    /// table entry and the budget.
     pub fn read_declarations(
         &self,
         cid: u32,
@@ -187,7 +175,6 @@ impl Sm5 {
         }
     }
 
-    /// The layout of an object whose entry still matches its declarations.
     pub fn stream_layout(&self, cid: u32, id: u32, entry: &[u8]) -> R<Layout> {
         let object = self.contexts.get(&cid).and_then(|c| c.streams.get(&id));
         match (signature(entry), object) {
@@ -210,8 +197,6 @@ pub fn save(f: &mut Stream, objects: Option<&BTreeMap<u32, Object>>) {
     }
 }
 
-/// Loads a context's objects, which with `other_bytes` of other contexts'
-/// stay within the budget.
 pub fn load(f: &mut Stream, other_bytes: usize) -> Io<BTreeMap<u32, Object>> {
     let count = f.get32() as usize;
     if count > OBJECTS {

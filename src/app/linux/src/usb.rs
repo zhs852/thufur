@@ -1,6 +1,3 @@
-//! The host's USB devices a machine can take: every device but hubs, read
-//! from sysfs again whenever a usbfs node comes or goes, and shared with
-//! the manager for its agents. A device's handle is its usbfs node's path.
 use crate::{app::App, i18n::gettext_f};
 use gtk::{gio, glib, prelude::*};
 use std::{
@@ -24,7 +21,6 @@ pub struct Devices {
 }
 
 impl Devices {
-    /// Reads the devices and watches for more.
     pub fn start(&self, app: &Rc<App>) {
         self.watch(&Rc::downgrade(app));
         self.update(app);
@@ -83,7 +79,6 @@ impl Devices {
     }
 }
 
-/// The host's USB devices but hubs, in bus order.
 pub fn scan() -> Vec<UsbAccessory> {
     let Ok(entries) = fs::read_dir("/sys/bus/usb/devices") else {
         return Vec::new();

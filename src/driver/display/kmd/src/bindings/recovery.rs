@@ -1,4 +1,3 @@
-//! WDDM recovery for independent nodes and the physical adapter.
 use super::{execution, raw::*};
 #[cfg(feature = "diagnostics")]
 use crate::diagnostics::{Event as TraceEvent, record as trace};

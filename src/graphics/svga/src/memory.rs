@@ -133,7 +133,6 @@ pub fn mob(
                     }
                     leaf = entry(&data[..stride as usize]);
                 }
-                // Read only the used entries of this leaf, at most one page.
                 let bytes = (pages - index).min(entries) * stride;
                 let address = leaf.checked_mul(PAGE)?;
                 address.checked_add(bytes)?;

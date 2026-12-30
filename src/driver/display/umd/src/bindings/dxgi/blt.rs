@@ -1,4 +1,3 @@
-//! Single-packet presentation copies through the existing transfer path.
 use super::{device, entry, resource};
 use crate::bindings::{
     raw::*,

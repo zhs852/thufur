@@ -1,5 +1,3 @@
-//! Traditional vertices expanded on the CPU: a draw's declarations and
-//! ranges read from their buffers into the attribute vectors it submits.
 use crate::base::*;
 use thufur_svga::lighting;
 use thufur_svga::{
@@ -7,7 +5,6 @@ use thufur_svga::{
     vertex::{self, Batch, Coordinates, Report},
 };
 
-/// A draw's CPU vertex expansion: what it reads and where it writes.
 pub struct Expansion<'a> {
     pub decls: usize,
     pub ranges: usize,
@@ -22,14 +19,11 @@ pub struct Expansion<'a> {
     pub divisors: bool,
     pub generated_normal: bool,
     pub sampled_mask: u32,
-    /// `count` vertices of `inputs` attribute vectors each.
     pub attributes: &'a mut [[f32; 4]],
-    /// One coordinate per point, or none.
     pub points: &'a mut [[f32; 4]],
 }
 
 impl State {
-    /// The vertex flags a draw's expansion follows.
     fn vertex_flags(&self, c: &Context, w: &[u32], e: &Expansion) -> u32 {
         let flag = |set: bool, flag: u32| if set { flag } else { 0 };
         let legacy_fog = c.bound[1] != 0
@@ -70,7 +64,6 @@ impl State {
         self.surfaces.get(slot as usize)?.buffer_bytes()
     }
 
-    /// Expands a draw's vertices, unless a DrawAuto has the GPU fetch them.
     pub fn draw_vertices(
         &mut self,
         c: &Context,

@@ -47,13 +47,11 @@ const TRIES: u32 = 20;
 /// Windows refuses a new mode while the sign-in or lock screen holds the
 /// display; the agent asks again this often until it is taken.
 const REFUSED: Duration = Duration::from_secs(1);
-/// How often a full-screen program is asked whether it still holds the display.
 const HELD: Duration = Duration::from_secs(2);
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 static WAKE: OnceLock<Sender<()>> = OnceLock::new();
 
-/// Follows the host's window from now on, at once, or stops following.
 pub(crate) fn allow(on: bool) {
     ALLOWED.store(on, Ordering::SeqCst);
     if on {
@@ -71,7 +69,6 @@ fn wake() {
     let _ = wake.send(());
 }
 
-/// Wakes the follower whenever a monitor connects.
 fn watch() {
     unsafe extern "system" fn arrived(
         _: HCMNOTIFICATION,
@@ -138,8 +135,6 @@ fn follow(wakes: &Receiver<()>) {
                     }
                 }
             };
-            // A newer wake asks for its mode at once, as a timeout asks
-            // again later.
             match wakes.recv_timeout(pause) {
                 Ok(()) => (tries, refused) = (0, false),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -149,8 +144,6 @@ fn follow(wakes: &Receiver<()>) {
     }
 }
 
-/// Whether a program holds the display in exclusive full screen, as a game
-/// may.
 pub(super) fn full_screen() -> bool {
     // SAFETY: Takes nothing and writes only its result.
     unsafe { SHQueryUserNotificationState() }
@@ -159,14 +152,10 @@ pub(super) fn full_screen() -> bool {
 
 enum Applied {
     Done,
-    /// Windows does not list a preferred mode yet.
     NotListed,
-    /// Windows does not take a mode now, saying why.
     Refused(String),
 }
 
-/// A head of Thufur's display driver: its desktop's GDI name, its size and
-/// the size its monitor prefers.
 struct Target {
     head: u32,
     device: [u16; 32],
@@ -174,8 +163,6 @@ struct Target {
     preferred: (u32, u32),
 }
 
-/// Sets every head of Thufur's display driver to its preferred mode, side by
-/// side from head 0 when there are several.
 fn apply() -> Applied {
     let Some((paths, modes)) = heads::active() else {
         return Applied::Refused("cannot read the display paths".into());
@@ -243,8 +230,6 @@ fn apply() -> Applied {
     }
 }
 
-/// Asks Windows about a path's source or target, filling `info`, whose
-/// header comes first.
 fn ask<T>(kind: DISPLAYCONFIG_DEVICE_INFO_TYPE, adapter: LUID, id: u32, info: &mut T) -> bool {
     let header = info as *mut T as *mut DISPLAYCONFIG_DEVICE_INFO_HEADER;
     // SAFETY: Every device-info structure starts with its header, which is

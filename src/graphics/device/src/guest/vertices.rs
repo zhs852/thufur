@@ -1,8 +1,6 @@
-//! Guest-backed vertex state and its draws.
 use crate::base::*;
 use thufur_svga::vertex::{GuestState, guest_draw, guest_state};
 
-/// One of a context's vertex arrays, by the order of their commands.
 #[derive(Clone, Copy)]
 pub enum VertexArray {
     Streams,
@@ -13,7 +11,6 @@ pub enum VertexArray {
 impl VertexArray {
     const ALL: [Self; 3] = [Self::Streams, Self::Declarations, Self::Divisors];
 
-    /// Words of each element.
     pub fn unit(self) -> usize {
         match self {
             Self::Streams => 3,
@@ -30,7 +27,6 @@ impl VertexArray {
         }
     }
 
-    /// Replaces a context's array with `w`, a validated command's words.
     pub fn store(self, c: &mut Context, w: &[u32]) {
         let count = w[1] as usize * self.unit();
         let storage = self.storage(c);
@@ -39,7 +35,6 @@ impl VertexArray {
         c.vertex_counts[self as usize] = w[1];
     }
 
-    /// The array as a snapshot holds it, in command form for `cid`.
     pub fn words(self, cid: u32, plan: &GuestState) -> Vec<u32> {
         let source = match self {
             Self::Streams => plan.streams.as_flattened(),

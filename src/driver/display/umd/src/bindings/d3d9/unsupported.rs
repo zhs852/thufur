@@ -1,11 +1,8 @@
-//! The D3D9 DDIs the device does not offer: each fails, never null, and the
-//! few that carry nothing the device uses succeed; CheckCounterInfo reports no
-//! counters. LockAsync, UnlockAsync and Rename stay null, which has the runtime
-//! lock synchronously; Lock renames on discard.
+//! Unsupported D3D9 DDIs must fail rather than be left null. LockAsync,
+//! UnlockAsync and Rename stay null so the runtime locks synchronously while
+//! Lock renames on discard.
 use super::super::raw::*;
 
-// Each entry takes its SDK function-pointer type from the table and reads
-// no argument.
 extern "system" fn accept0(_: HANDLE) -> HRESULT {
     THUFUR_OK
 }
@@ -45,7 +42,6 @@ extern "system" fn fail9<A, B, C, D, E, F, G, H, I>(
     THUFUR_NOTIMPL
 }
 
-/// No device-dependent counters, which zeroes report.
 unsafe extern "system" fn counter_info(_: HANDLE, output: *mut D3DDDIARG_COUNTER_INFO) {
     if !output.is_null() {
         // SAFETY: The runtime passes one writable counter-info structure.
@@ -53,7 +49,6 @@ unsafe extern "system" fn counter_info(_: HANDLE, output: *mut D3DDDIARG_COUNTER
     }
 }
 
-/// Fills every entry the device left empty.
 pub(super) fn fill(f: &mut D3DDDI_DEVICEFUNCS) {
     f.pfnUpdateWInfo.get_or_insert(accept1);
     f.pfnDrawRectPatch.get_or_insert(fail3);

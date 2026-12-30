@@ -1,4 +1,3 @@
-//! The color views a draw or clear binds together.
 use crate::{format, state::BLEND_STATES};
 use std::{ffi::c_void, ops::Range};
 use zerocopy::FromZeros;
@@ -36,9 +35,6 @@ impl ColorTarget {
     }
 }
 
-/// Whether the views can bind together: each write mask names RGBA
-/// channels, an absent view sets nothing else, and no two views share a
-/// layer of a mip.
 pub fn valid(colors: &[ColorTarget; COLOR_TARGETS]) -> bool {
     colors.iter().enumerate().all(|(i, color)| {
         color.write_mask <= 0b1111
@@ -50,8 +46,6 @@ pub fn valid(colors: &[ColorTarget; COLOR_TARGETS]) -> bool {
     })
 }
 
-/// The channels of RGBA `mask` a view of `format` writes: alpha alone for
-/// A8, and no alpha where the format leaves it unused.
 pub fn write_mask(format: u32, mask: u32) -> u32 {
     mask & match format {
         format::ALPHA8 => 0b1000,

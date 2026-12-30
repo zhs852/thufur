@@ -1,4 +1,3 @@
-//! Derived segment overlap index, independent of host mapping and node addresses.
 use std::{cmp::Ordering, collections::BTreeSet};
 
 type Link = Option<Box<Node>>;

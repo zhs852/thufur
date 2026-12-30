@@ -1,5 +1,3 @@
-//! Operand tokens: register files, index chains, modifiers and the
-//! constant buffers they read, decoded into the IR's operands.
 use super::*;
 
 impl Parser<'_> {
@@ -673,8 +671,6 @@ impl Parser<'_> {
         self.normalized_label(kind, index)
     }
 
-    /// The register an instruction writes: a masked, unmodified operand of a
-    /// kind that takes writes, the depth and coverage outputs only as declared.
     pub(super) fn destination(&mut self) -> Result<Operand, Error> {
         let encoded = *self
             .words

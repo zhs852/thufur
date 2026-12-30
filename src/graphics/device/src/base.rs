@@ -1,5 +1,3 @@
-//! What the device's Rust modules share: the device and its parts, reasons
-//! commands fail with, guest words and the state stream.
 pub use crate::{
     abi::*,
     backend::{Queue, Status},
@@ -11,7 +9,6 @@ pub use crate::{
 use std::ffi::CStr;
 use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes};
 
-/// Why a guest command failed.
 pub type R<T = ()> = Result<T, &'static CStr>;
 
 /// Hashes the IDs that name the device's objects. Every command looks several
@@ -38,17 +35,13 @@ impl std::hash::Hasher for IdHasher {
 
 pub type IdMap<V> = std::collections::HashMap<u32, V, std::hash::BuildHasherDefault<IdHasher>>;
 
-/// A stream result: `Err` holds the negative error.
 pub type Io<T = ()> = Result<T, i32>;
 
-/// Records whose all-zero bytes are a valid, empty value, which their
-/// `FromZeros` derive proves.
 pub trait Zeroed: FromZeros + Sized {
     fn zeroed() -> Self {
         Self::new_zeroed()
     }
 
-    /// A zero value made on the heap, for records too large for a stack.
     fn boxed() -> Box<Self> {
         Self::new_box_zeroed().expect("memory for a zeroed record")
     }
@@ -99,7 +92,6 @@ impl State {
         &mut self.surfaces[slot as usize].surface
     }
 
-    /// The surface in `slot`, defined or not, if the device has the slot.
     pub fn surface_at(&self, slot: u32) -> Option<&Surface> {
         self.surfaces.get(slot as usize).map(|slot| &slot.surface)
     }
@@ -108,7 +100,6 @@ impl State {
         self.surface_at(slot).filter(|surface| surface.defined)
     }
 
-    /// What a slot holds beside its surface.
     pub fn storage(&self, slot: u32) -> &Storage {
         &self.surfaces[slot as usize].storage
     }
@@ -121,7 +112,6 @@ impl State {
         &self.storage(slot).buffer
     }
 
-    /// The bytes of a buffer the CPU can read: its `width` of them.
     pub fn buffer_bytes(&self, slot: u32) -> Option<&[u8]> {
         self.surfaces[slot as usize].buffer_bytes()
     }
@@ -130,7 +120,6 @@ impl State {
         self.surfaces[slot as usize].buffer_bytes_mut()
     }
 
-    /// The CPU copy of an image's mips.
     pub fn mips(&self, slot: u32) -> Option<&[u8]> {
         self.storage(slot).mips.as_deref()
     }
@@ -161,7 +150,6 @@ impl State {
     }
 }
 
-/// CRC-32C of diagnostics and traces, continuing `crc`.
 pub fn crc32c(crc: u32, data: &[u8]) -> u32 {
     !data.iter().fold(crc, |crc, &byte| {
         (0..8).fold(crc ^ u32::from(byte), |crc, _| {
@@ -182,7 +170,6 @@ pub fn trace_clock() -> i64 {
     clock_ns(clock)
 }
 
-/// The thread's CPU time in nanoseconds.
 #[cfg(unix)]
 pub fn thread_cpu_ns() -> i64 {
     clock_ns(libc::CLOCK_THREAD_CPUTIME_ID)

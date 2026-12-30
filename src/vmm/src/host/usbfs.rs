@@ -1,11 +1,3 @@
-//! A host's USB device given to a machine through Linux's usbfs: the app
-//! names the device's node, `/dev/bus/usb/BBB/DDD`, which this process
-//! opens, through `thufur-helper` where the user may not. The device leaves
-//! the host's drivers while the machine has it: its interfaces are claimed
-//! from them at the open and after each configuration, and given back at
-//! the close. Transfers are usbfs URBs; one thread starts them and runs the
-//! calls that wait, and another reaps their completions, so the guest waits
-//! on neither.
 use crate::device::usb::{
     Packet, RUN, Run, Setup, Speed,
     passthrough::{Answer, Done, Failure, Gone, Host, Moved},
@@ -84,18 +76,14 @@ const CLEAR_HALT: libc::c_ulong = 0x8004_5515;
 const CONNECT: i32 = 0x5517;
 const DISCONNECT_CLAIM: libc::c_ulong = 0x8108_551b;
 const GET_SPEED: libc::c_ulong = 0x0000_551f;
-/// An isochronous URB right after the endpoint's last.
 const ISO_ASAP: u32 = 2;
 const ISOCHRONOUS: u8 = 0;
 const CONTROL: u8 = 2;
 const BULK: u8 = 3;
-/// How often the reaping thread looks for its stop.
 const STOP_POLL: Duration = Duration::from_millis(200);
 
-/// Takes a URB back with the bytes its transfer moved.
 type Finished = Box<dyn FnOnce(&Urb, Answer) + Send>;
 
-/// A URB the kernel has, with its buffer and whom to tell.
 struct Moving {
     urb: Urb,
     buffer: Vec<u8>,
@@ -109,10 +97,8 @@ type Job = Box<dyn FnOnce(&Shared) + Send>;
 
 struct Shared {
     file: OwnedFd,
-    /// The URBs the kernel has, by the number in their context.
     moving: Mutex<HashMap<u64, Box<Moving>>>,
     next: AtomicU64,
-    /// The interfaces claimed from the host's drivers.
     claimed: Mutex<Vec<u8>>,
     leaving: Mutex<Leaving>,
     stop: AtomicBool,
@@ -150,7 +136,6 @@ fn failure(error: &io::Error) -> Failure {
 }
 
 impl Accessory {
-    /// Opens the device whose usbfs node `representation` names.
     pub fn open(representation: &[u8]) -> Result<Arc<Self>, String> {
         let path = std::str::from_utf8(representation).map_err(|e| e.to_string())?;
         let shared = Arc::new(Shared {
@@ -203,8 +188,6 @@ impl Accessory {
 }
 
 impl Shared {
-    /// The device's descriptors as usbfs gives them: the device's, then each
-    /// configuration's whole set.
     fn descriptors(&self) -> Vec<u8> {
         let mut bytes = vec![0; 64 * 1024];
         // SAFETY: the buffer is live and its length is passed.
@@ -220,7 +203,6 @@ impl Shared {
         bytes
     }
 
-    /// The numbers of configuration `value`'s interfaces.
     fn interfaces(&self, value: u8) -> Vec<u8> {
         let bytes = self.descriptors();
         let mut at = 18;
@@ -246,7 +228,6 @@ impl Shared {
         Vec::new()
     }
 
-    /// The configuration the device has now, from sysfs.
     fn configuration(&self) -> Option<u8> {
         let device = fs::metadata(format!("/proc/self/fd/{}", self.file.as_raw_fd())).ok()?;
         let (major, minor) = (libc::major(device.rdev()), libc::minor(device.rdev()));
@@ -255,7 +236,6 @@ impl Shared {
         value.ok()?.trim().parse().ok()
     }
 
-    /// Takes configuration `value`'s interfaces from the host's drivers.
     fn claim(&self, value: u8) {
         let mut claimed = self.claimed.lock().unwrap();
         for interface in self.interfaces(value) {
@@ -274,8 +254,6 @@ impl Shared {
         }
     }
 
-    /// Gives the claimed interfaces up; with `connect`, back to the host's
-    /// drivers.
     fn release(&self, connect: bool) {
         for interface in mem::take(&mut *self.claimed.lock().unwrap()) {
             let mut number = u32::from(interface);
@@ -305,8 +283,6 @@ impl Shared {
         Ok(Vec::new())
     }
 
-    /// Gives the kernel a transfer of `buffer` on `endpoint`, in `packets` if
-    /// it is isochronous, telling `done` from the reaping thread.
     fn submit(&self, kind: u8, endpoint: u8, buffer: Vec<u8>, packets: &[Packet], done: Finished) {
         let mut frames = [Frame::default(); RUN];
         for (frame, packet) in frames.iter_mut().zip(packets) {
@@ -350,8 +326,6 @@ impl Shared {
         }
     }
 
-    /// Takes completed URBs and tells their owners, until the device stops
-    /// or leaves; a departure fails what the kernel still had.
     fn reap(&self) {
         while !self.stop.load(Ordering::Relaxed) {
             let mut ready = libc::pollfd {
@@ -404,7 +378,6 @@ impl Shared {
         done(&urb, answer);
     }
 
-    /// Tells the watcher the device left and fails the transfers left.
     fn left(&self) {
         let gone = {
             let mut leaving = self.leaving.lock().unwrap();
@@ -512,8 +485,6 @@ impl Host for Accessory {
     }
 }
 
-/// Stops both threads, then gives the interfaces back to the host's drivers;
-/// closing the node ends the transfers the kernel still has.
 impl Drop for Accessory {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);

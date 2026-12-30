@@ -1,4 +1,3 @@
-// Typed color storage, rendering and sampling through the D3D11 runtime.
 #include "graphics-color-formats.h"
 
 static void color_format_bytes(ID3D11DeviceContext *context,

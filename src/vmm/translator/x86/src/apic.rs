@@ -1,18 +1,3 @@
-//! The local APIC in xAPIC mode, at the page IA32_APIC_BASE names while it
-//! enables it: the task and processor priorities, the request and service
-//! registers with EOI, the spurious vector's software enable, the logical
-//! destination, the error status, IPIs through the ICR, the LVT and its
-//! timer, one-shot or periodic, counting a 1 GHz bus clock through its
-//! divider. Other vCPUs and the machine's interrupt controllers reach it
-//! through its [`Inbox`], whose contents its own vCPU takes in before its
-//! next block, as it does INIT and the startup IPI that a vCPU waits for.
-//! Generated code's accesses reach it; those of system
-//! operations reach the machine's devices. CR8 reads and writes the task
-//! priority's class. LINT0 passes the machine's INTR in ExtINT mode, as
-//! the boot processor's starts, or always while IA32_APIC_BASE disables
-//! the APIC; then the APIC's own requests come first, by priority. The
-//! timer raises [`TIMER`] through the vCPU's alarm, and a request held in
-//! the IRR keeps [`LOCAL`] raised.
 use crate::{
     INTR, RUNNING, State, WAITING,
     control::{CR0_CD, CR0_ET, CR0_NW},
@@ -25,13 +10,10 @@ use std::sync::{
 };
 use thufur_translator::Signals;
 
-/// The vCPU's lines of a request in the IRR, of the timer's alarm and of
-/// something in its inbox.
 pub const LOCAL: u64 = 1 << 1;
 pub const TIMER: u64 = 1 << 2;
 pub const MESSAGE: u64 = 1 << 3;
 
-/// The delivery modes a message may name.
 pub const FIXED: u32 = 0;
 pub const LOWEST: u32 = 1;
 pub const NMI: u32 = 4;
@@ -39,21 +21,17 @@ pub const INIT: u32 = 5;
 pub const STARTUP: u32 = 6;
 
 pub const APIC_BASE: u64 = 0x1b;
-/// IA32_APIC_BASE's boot-processor flag, global enable and base address.
 const BOOT: u64 = 1 << 8;
 pub(crate) const ENABLE: u64 = 1 << 11;
 const ADDRESS: u64 = 0xff_ffff_f000;
 const DEFAULT_BASE: u64 = 0xfee0_0000;
 
-/// Version 0x14 with six LVT entries.
 const VERSION: u32 = 0x0005_0014;
 const SOFTWARE_ENABLE: u32 = 1 << 8;
 const MASKED: u32 = 1 << 16;
 const PERIODIC: u32 = 1 << 17;
 const DEADLINE: u32 = 1 << 18;
 const EXTINT: u32 = 7 << 8;
-/// The LVT's entries: the timer, thermal sensor, performance counters,
-/// LINT0, LINT1 and error, and the bits each keeps.
 const LVT_TIMER: usize = 0;
 const LVT_LINT0: usize = 3;
 const LVT_BITS: [u32; 6] = [0x7_00ff, 0x1_07ff, 0x1_07ff, 0x1_a7ff, 0x1_a7ff, 0x1_00ff];
@@ -63,7 +41,6 @@ const LVT_BITS: [u32; 6] = [0x7_00ff, 0x1_07ff, 0x1_07ff, 0x1_a7ff, 0x1_a7ff, 0x
 pub struct Apic {
     pub base: u64,
     pub id: u32,
-    /// The task priority, which CR8 reads and writes by its class.
     pub tpr: u64,
     pub ldr: u32,
     pub dfr: u32,
@@ -71,25 +48,19 @@ pub struct Apic {
     pub esr: u32,
     pub isr: [u32; 8],
     pub irr: [u32; 8],
-    /// The level-triggered requests, whose EOI reaches the I/O APIC.
     pub tmr: [u32; 8],
-    /// The ICR, its destination in the high half.
     pub icr: u64,
     pub lvt: [u32; 6],
     pub initial: u32,
     pub divide: u32,
-    /// The host's counter when the timer's count was loaded, and when it
-    /// next reaches zero, if it will.
     pub start: u64,
     pub expires: Option<u64>,
-    /// IA32_TSC_DEADLINE, and whether an NMI waits to enter.
     pub deadline: u64,
     pub nmi: bool,
 }
 
 impl Default for Apic {
-    /// The boot processor's APIC at reset, its LINT0 in ExtINT mode as a
-    /// firmware's virtual wire sets it.
+    /// Virtual-wire reset state: LINT0 starts in ExtINT mode for the BSP.
     fn default() -> Self {
         let mut lvt = [MASKED; 6];
         lvt[LVT_LINT0] = EXTINT;
@@ -116,33 +87,26 @@ impl Default for Apic {
     }
 }
 
-/// A message to local APICs, from another APIC's ICR or the machine's
-/// interrupt controllers.
 #[derive(Clone, Copy, Debug)]
 pub struct Message {
-    /// The destination, logical where `logical`, as the ICR's high byte.
     pub destination: u32,
     pub logical: bool,
-    /// [`FIXED`], [`LOWEST`], [`NMI`], [`INIT`] or [`STARTUP`].
     pub mode: u32,
     pub vector: u8,
-    /// Whether the source waits for the EOI.
     pub level: bool,
 }
 
 #[derive(Default)]
 pub struct Inbox {
-    /// Requests for the IRR, 32 vectors a word, with which of them are
-    /// level-triggered in its upper half: one word, for a request taken
-    /// without its level would never tell the source its EOI.
+    /// IRR bits (low 32) and level-triggered bits (high 32) packed into one
+    /// atomic so a request cannot be taken without its level bit.
     vectors: [AtomicU64; 8],
-    /// The A20 gate's new state, plus one.
+    /// Stored as `state + 1` so 0 means unchanged.
     a20: AtomicU32,
     nmi: AtomicBool,
     init: AtomicBool,
-    /// A startup IPI's vector plus one.
+    /// Stored as `vector + 1` so 0 means none pending.
     startup: AtomicU32,
-    /// The logical destination registers, as other APICs compare them.
     ldr: AtomicU32,
     dfr: AtomicU32,
     signals: OnceLock<Arc<Signals>>,
@@ -196,8 +160,6 @@ impl Inbox {
         self.notify();
     }
 
-    /// Takes what arrived into `state`. INIT leaves it waiting for a startup
-    /// IPI, which starts it at the vector's page.
     pub(crate) fn receive(&self, state: &mut State, signals: &Signals, model: crate::cpuid::Model) {
         for (index, word) in self.vectors.iter().enumerate() {
             let taken = word.swap(0, SeqCst);
@@ -236,8 +198,6 @@ impl Inbox {
     }
 }
 
-/// Delivers `message` to the APICs of `cpus`, the first that answers to a
-/// lowest-priority one.
 pub fn deliver(cpus: &[Inbox], message: Message) {
     for (id, cpu) in cpus.iter().enumerate() {
         if cpu.addressed(id as u32, message.destination, message.logical) {
@@ -289,7 +249,6 @@ impl Apic {
         if tpr & 0xf0 >= isr { tpr } else { isr }
     }
 
-    /// The highest request the priority lets in, if the APIC is enabled.
     fn deliverable(&self) -> Option<u32> {
         let enabled = self.base & ENABLE != 0 && self.svr & SOFTWARE_ENABLE != 0;
         highest(&self.irr).filter(|&vector| enabled && vector & 0xf0 > self.ppr() & 0xf0)
@@ -300,8 +259,6 @@ impl Apic {
         1 << ((code + 1) & 7)
     }
 
-    /// When the timer next reaches zero after `now`, counting from its
-    /// load: a periodic count's next period, a one-shot count's only end.
     fn next(&self, now: u64) -> Option<u64> {
         let period = u64::from(self.initial) * self.divisor();
         if period == 0 || self.lvt[LVT_TIMER] & DEADLINE != 0 {
@@ -328,7 +285,6 @@ impl Apic {
         }
     }
 
-    /// Holds `vector` in the IRR; a vector below 16 is illegal and dropped.
     fn request(&mut self, vector: u32) {
         if vector >= 16 {
             set(&mut self.irr, vector, true);
@@ -336,8 +292,6 @@ impl Apic {
         }
     }
 
-    /// Sets the ID of the vCPU the APIC belongs to, the first being the
-    /// boot processor.
     pub(crate) fn identify(&mut self, id: u32) {
         self.id = id;
         if id != 0 {
@@ -351,14 +305,12 @@ impl Apic {
 /// rather than measuring it as operating systems do.
 pub const BUS_HZ: u64 = 1_000_000_000;
 
-/// The bus clocks in `ticks` of the host's counter.
 fn bus(ticks: u64) -> u64 {
     let frequency = thufur_translator::codegen::counter_frequency();
     (u128::from(ticks) * u128::from(BUS_HZ) / u128::from(frequency)).min(u64::MAX.into()) as u64
 }
 
-/// The host's counter ticks that `clocks` of the bus take, rounded up so
-/// that the timer never ends early.
+/// Rounded up so the timer never fires early.
 fn counter(clocks: u64) -> u64 {
     let frequency = thufur_translator::codegen::counter_frequency();
     (u128::from(clocks) * u128::from(frequency))
@@ -366,8 +318,6 @@ fn counter(clocks: u64) -> u64 {
         .min(u64::MAX.into()) as u64
 }
 
-/// Raises [`LOCAL`] while the IRR holds a request, sends the vCPU to the
-/// dispatcher if one is deliverable, and sets the alarm for the timer.
 pub(crate) fn update(state: &State, signals: &Signals) {
     let apic = &state.apic;
     signals.set(LOCAL, highest(&apic.irr).is_some());
@@ -378,8 +328,6 @@ pub(crate) fn update(state: &State, signals: &Signals) {
     signals.alarm(at, TIMER);
 }
 
-/// Requests the timer's interrupt if its count has reached zero, as the
-/// alarm on [`TIMER`] tells, and finds its next end.
 pub(crate) fn expire(state: &mut State, signals: &Signals) {
     let now = now(state);
     let apic = &mut state.apic;
@@ -403,16 +351,11 @@ pub(crate) fn expire(state: &mut State, signals: &Signals) {
     update(state, signals);
 }
 
-/// An interrupt to take where RFLAGS.IF allows one.
 pub(crate) enum Interrupt {
-    /// The APIC's highest deliverable request, now in service.
     Local(u8),
-    /// INTR's, which LINT0 or a disabled APIC passes, for the machine's
-    /// controller to name.
     External,
 }
 
-/// Whether an interrupt would be taken with the raised lines `pending`.
 pub(crate) fn ready(state: &State, pending: u64) -> bool {
     let apic = &state.apic;
     apic.deliverable().is_some() || (pending & INTR != 0 && passes(apic))
@@ -465,9 +408,6 @@ pub(crate) fn read(state: &State, address: u64, data: &mut [u8]) {
     }
 }
 
-/// Writes the register at guest physical `address` in the APIC's page,
-/// with a 32-bit access at its start; others are dropped. Returns the
-/// vector of a level-triggered interrupt an EOI ended.
 pub(crate) fn write(
     state: &mut State,
     signals: &Signals,
@@ -542,9 +482,6 @@ pub(crate) fn write(
     ended
 }
 
-/// Sends the IPI the ICR's low half `low` names: to this APIC directly, and
-/// to the others through their inboxes. An INIT that only deasserts the line
-/// reaches nothing, and other delivery modes are dropped.
 fn ipi(apic: &mut Apic, cpus: &[Inbox], low: u32) {
     let (mode, vector, id) = (low >> 8 & 7, low as u8, apic.id);
     let deassert = mode == INIT && low & 1 << 14 == 0;
@@ -580,8 +517,6 @@ fn ipi(apic: &mut Apic, cpus: &[Inbox], low: u32) {
     }
 }
 
-/// WRMSR to IA32_TSC_DEADLINE: the timer in TSC-deadline mode fires once
-/// the TSC reaches `value`, and zero disarms it.
 pub(crate) fn set_deadline(state: &mut State, signals: &Signals, value: u64) {
     let (now, tsc) = (now(state), crate::tsc(state));
     let scale = state.tsc_scale.max(1);
@@ -595,8 +530,6 @@ pub(crate) fn set_deadline(state: &mut State, signals: &Signals, value: u64) {
     update(state, signals);
 }
 
-/// WRMSR to IA32_APIC_BASE: its global enable and base, below the 40
-/// physical address bits; x2APIC mode and reserved bits raise #GP.
 pub(crate) fn set_base(state: &mut State, value: u64) -> bool {
     if value & !(ADDRESS | ENABLE | BOOT) != 0 {
         return false;

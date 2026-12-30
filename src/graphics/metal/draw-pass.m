@@ -299,7 +299,6 @@ int draw_begin_pass(MetalDraw *s, MetalDrawPass *pass)
                 s->r->renderTables[1] = s->dxTables[1];
             }
         } else if (pass->render) {
-            /* A draw joining the open pass adds what its tables use. */
             for (unsigned stage = 0; stage < 2; stage++) {
                 if (s->dxTables[stage] &&
                     s->r->renderTables[stage] != s->dxTables[stage]) {

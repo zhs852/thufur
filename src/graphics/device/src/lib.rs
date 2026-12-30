@@ -1,5 +1,3 @@
-//! The SVGA device for Rust hosts: the device, the [`Host`] services a host
-//! gives it, and the [`Timers`] every host runs the same way.
 #[cfg(target_os = "macos")]
 use std::path::Path;
 use std::{ffi::c_int, ptr, sync::Arc};
@@ -35,7 +33,6 @@ mod trace {
     include!(concat!(env!("OUT_DIR"), "/trace.rs"));
 }
 
-/// What a head shows, as the library describes it.
 #[repr(C)]
 #[derive(Clone, Copy, FromZeros)]
 pub struct Scanout {
@@ -78,7 +75,6 @@ pub struct CursorImage {
 }
 
 impl CursorImage {
-    /// An image of `width * height` zeroed pixels.
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             width,
@@ -98,13 +94,11 @@ impl CursorImage {
         &mut self.pixels
     }
 
-    /// The pixels' bytes, as guest memory holds them.
     pub fn bytes_mut(&mut self) -> &mut [u8] {
         self.pixels.as_mut_bytes()
     }
 }
 
-/// The extension's registers, which a host attaches to their BAR.
 #[derive(Clone, Copy)]
 pub struct Mmio {
     device: *mut base::State,
@@ -118,8 +112,6 @@ impl Mmio {
         Self { device }
     }
 
-    /// Reads a register.
-    ///
     /// # Safety
     /// The extension is attached and its device lock is held.
     pub unsafe fn get(&self, offset: u64, _size: u32) -> Option<u64> {
@@ -127,8 +119,6 @@ impl Mmio {
         Some(unsafe { &mut *self.device }.extension_read(offset))
     }
 
-    /// Writes a register.
-    ///
     /// # Safety
     /// The extension is attached and its device lock is held.
     pub unsafe fn set(&self, offset: u64, value: u64, _size: u32) {
@@ -156,10 +146,8 @@ pub struct Config<'a> {
     pub vram: *mut u8,
     pub vram_bytes: u64,
     pub ram_bytes: u64,
-    /// The render backend's library; other hosts build Vulkan in.
     #[cfg(target_os = "macos")]
     pub backend: &'a Path,
-    /// Graphics memory in MiB.
     pub memory_mb: u32,
     pub display_count: u32,
     pub image_capacity: u32,
@@ -168,28 +156,21 @@ pub struct Config<'a> {
     /// Whether SVGA II offers guest-backed objects, command buffers and DX,
     /// which SVGA3 always does.
     pub objects: bool,
-    /// Whether the guest follows the host's size, which a head then takes
-    /// first after its driver starts.
     pub auto_resize: bool,
 }
 
-/// Switches the device library's trace points that a comma-separated list
-/// names; a trailing `*` matches a prefix. Each prints to standard error.
+/// Comma-separated trace event names; a trailing `*` matches a prefix.
 pub fn trace(patterns: &str, enable: bool) -> Result<(), String> {
     trace::set(patterns, enable);
     Ok(())
 }
 
-/// The SVGA device. Every method needs `&mut self` or runs under the lock
-/// its host keeps it in.
 pub struct Device(Box<base::State>);
 
 // SAFETY: The device is only entered under the lock that holds it.
 unsafe impl Send for Device {}
 
 impl Device {
-    /// Creates a device; the reason on failure.
-    ///
     /// # Safety
     /// `config.host` and `config.vram` outlive the device.
     pub unsafe fn new(config: &Config) -> Result<Self, String> {
@@ -204,7 +185,6 @@ impl Device {
         self.0.mmio_write(address, value, size);
     }
 
-    /// Reads SVGA II's I/O port at `address` within its BAR.
     pub fn port_read(&mut self, address: u32) -> u64 {
         self.0.port_read(address.into())
     }
@@ -213,12 +193,10 @@ impl Device {
         self.0.port_write(address.into(), value.into());
     }
 
-    /// What answers SVGA II's ports without the device lock.
     pub fn watch(&self) -> Arc<Watch> {
         Arc::clone(self.0.watch())
     }
 
-    /// What answers the extension's interrupt path without the device lock.
     pub fn interrupts(&self) -> Arc<Interrupts> {
         Arc::clone(self.0.interrupts())
     }
@@ -237,15 +215,12 @@ impl Device {
         self.0.display_redisplay(head);
     }
 
-    /// Reports a host display's viewport for `head`: its size and nominal
-    /// refresh in millihertz. A zero size disconnects the head.
+    /// A zero size disconnects the head.
     pub fn display_info(&mut self, head: u32, width: u32, height: u32, refresh_mhz: u32) {
         self.0
             .extension_display_info(head, width, height, refresh_mhz);
     }
 
-    /// Whether the host shows no display's picture, so the displays publish
-    /// at a slow pace.
     pub fn desktop_paced(&mut self, paced: bool) {
         self.0.extension_desktop_paced(paced);
     }
@@ -257,7 +232,6 @@ impl Device {
         Ok(output)
     }
 
-    /// Reads the graphics budget before allocating the device.
     pub fn saved_memory(input: &[u8]) -> Option<u32> {
         base::State::saved_memory(&mut stream::Stream::load(input))
     }
@@ -271,7 +245,6 @@ impl Device {
         }
     }
 
-    /// Loads a saved stream, the whole of `input`.
     pub fn load(&mut self, input: &[u8]) -> Result<(), String> {
         let mut stream = stream::Stream::load(input);
         self.0.load(&mut stream)?;
@@ -282,29 +255,24 @@ impl Device {
         }
     }
 
-    /// The FIFO's memory, which saved state carries beside the stream.
     pub fn fifo(&mut self) -> &mut [u8] {
         // SAFETY: The FIFO lives as long as the device, which the borrow
         // holds.
         unsafe { std::slice::from_raw_parts_mut(self.0.fifo_ptr, self.0.fifo_size as usize) }
     }
 
-    /// Creates the extension's segment ahead of a load that has one.
     pub fn segment_create(&mut self) -> bool {
         self.0.extension.is_some() && self.0.extension_segment().is_ok()
     }
 
-    /// Answers a VMware backdoor call in x0–x7; false when they hold none.
     pub fn backdoor(&mut self, registers: &mut [u64; 8]) -> bool {
         self.0.backdoor_call(registers)
     }
 
-    /// Whether the native driver's display is on.
     pub fn native_display(&mut self) -> bool {
         self.0.extension_display_enabled()
     }
 
-    /// Waits for scanout passes, so that their pictures are shown.
     pub fn scanout_drain(&mut self) {
         self.0.scanout_drain();
     }

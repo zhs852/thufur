@@ -1,4 +1,3 @@
-//! SM5 pull-model interpolation reuses the raster stage's interpolants.
 use super::*;
 
 pub(super) fn instruction(op: Opcode) -> bool {

@@ -64,7 +64,6 @@ pub(super) fn positions(samples: u32) -> Option<&'static [(i64, i64)]> {
     })
 }
 
-/// The coverage variable the pixel shader's coverage input reads.
 pub(super) fn declare(e: &mut Emitter) {
     let zero = e.uint(0);
     e.dx.forced = Some(e.private(e.t.uint, zero));
@@ -84,7 +83,6 @@ fn clip_location(b: &mut Builder, variable: Word, location: u32, plane: u32) {
     );
 }
 
-/// Computes coverage at the forced sample positions and discards empty pixels.
 pub(super) fn coverage(e: &mut Emitter, linkage: &Linkage, samples: u32) -> Result<(), Error> {
     let location = linkage.varyings.len() as u32;
     let positions = positions(samples).ok_or_else(failure)?;
@@ -246,10 +244,6 @@ pub(super) fn coverage(e: &mut Emitter, linkage: &Linkage, samples: u32) -> Resu
     e.kill_when(uncovered)
 }
 
-/// The geometry shader between a vertex shader linked for `pixel` and the
-/// pixel shader: each triangle, clipped to positive W, enlarged by half a
-/// pixel with its attributes extrapolated, and its vertices in fixed point
-/// at the two locations past the varyings.
 pub fn forced_geometry(linkage: &Linkage, pixel: &Program) -> Result<Vec<u32>, Error> {
     let modes = linkage
         .varyings
@@ -358,7 +352,6 @@ impl Geometry {
             .unwrap()
     }
 
-    /// `Σ weights[i] * values[i]` of three vectors.
     fn combine(&mut self, ty: Word, weights: Word, values: [Word; 3]) -> Word {
         let mut sum = None;
         for (i, value) in values.into_iter().enumerate() {
@@ -372,7 +365,6 @@ impl Geometry {
         sum.unwrap()
     }
 
-    /// The 2D cross product of `to - from` and `at - from`.
     fn cross(&mut self, from: Word, to: Word, at: Word) -> Word {
         let d = self.sub(self.vec2, to, from);
         let p = self.sub(self.vec2, at, from);
@@ -632,8 +624,6 @@ impl Geometry {
         self.b.module().assemble()
     }
 
-    /// Emits the triangle of three polygon vertices, enlarged, unless it
-    /// has no area.
     fn triangle(&mut self, c: &Context, weights: [Weights; 3]) {
         let clip: [Word; 3] = weights.map(|w| self.combine(self.vec4, w, c.vertices));
         let origin = self

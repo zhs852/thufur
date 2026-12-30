@@ -1,7 +1,5 @@
-//! The subset of Hypervisor.framework the ARM64 backend uses, from the macOS
-//! SDK headers. Functions up to macOS 14 are linked; newer ones are looked up
-//! at run time, so the VMM loads on every supported macOS and reports what the
-//! host provides.
+//! Functions up to macOS 14 are linked; newer ones are looked up at run time
+//! so the VMM loads on older macOS releases.
 #![allow(non_camel_case_types)]
 use std::{
     ffi::{CStr, c_char, c_void},

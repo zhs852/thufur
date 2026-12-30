@@ -1,7 +1,3 @@
-//! PRESENT_BLT: kernel copies between segment allocations and system pages,
-//! scaled or not: on the GPU where a surface holds the source, and otherwise
-//! a slice of rows at a time, through scratch when source and destination
-//! overlap.
 use crate::{base::*, guest::residency::Cohere};
 use std::slice;
 use thufur_driver_protocol::{
@@ -13,12 +9,8 @@ use thufur_svga::{
     transfer::{self, Layout},
 };
 
-/// Bytes a blit moves before it checks its deadline.
 const SLICE: usize = 65536;
 
-/// A blit's progress across slices: rectangle, row and column, and its
-/// phase: the source coherent, then the destination, the source's pixels
-/// into scratch when the two overlap, and the destination's rows.
 #[derive(Default)]
 pub struct Blit {
     rectangle: u32,
@@ -28,7 +20,6 @@ pub struct Blit {
     surface: u32,
     image: u64,
     scratch: Vec<u8>,
-    /// Scratch holds the rectangle's source rows, read from its realization.
     staged: bool,
 }
 
@@ -76,7 +67,6 @@ impl State {
         })
     }
 
-    /// Advances a blit: a fault, zero once done, or `u32::MAX` to continue.
     pub fn extension_blt(&mut self, data: &[u8], blit: &mut Blit) -> u32 {
         let p = match Blt::decode(data, self.ext().bytes) {
             Ok(p) => p,
@@ -134,10 +124,7 @@ impl State {
         }
         let deadline = self.now() + 1_000_000;
         let mut chunk = vec![0; SLICE];
-        // The two source rows a scaled destination row blends.
         let mut blended = [Vec::new(), Vec::new()];
-        // A rectangle's source box and overlap, worked out once per rectangle
-        // rather than per row; the clock is read every few rows.
         let mut current: Option<(u32, Rect, Rect, bool)> = None;
         let mut steps = 0u32;
         while blit.rectangle < p.rectangles {
@@ -150,13 +137,11 @@ impl State {
                     (r, read, overlap)
                 }
             };
-            // Each image's bytes from its first; the segment's from its own.
             let source = u64::from(read.y) * source_pitch + u64::from(read.x) * 4;
             let destination = u64::from(r.y) * pitch + u64::from(r.x) * 4;
             let packed = u64::from(read.width) * 4;
             let row = u64::from(blit.row);
             let column = u64::from(blit.column);
-            // The source's rows in two phases, the destination's in the others.
             let (rows, row_bytes) = if blit.phase & 1 == 0 {
                 (read.height, packed)
             } else {
@@ -234,7 +219,6 @@ impl State {
                     }
                     blit.column += count as u32;
                 }
-                // Staged rows go from scratch straight into the pages.
                 _ if blit.staged
                     && p.operation == BltOperation::Copy
                     && let Some(pages) = destination_pages =>
@@ -248,8 +232,6 @@ impl State {
                 }
                 _ => {
                     let chunk = &mut chunk[..count];
-                    // A source row's pixels from `read.x`, through scratch
-                    // when the destination lies in the source.
                     let source_row = |state: &mut Self, y: u32, output: &mut Vec<u8>| -> bool {
                         let at = u64::from(y - read.y);
                         output.resize(packed as usize, 0);
@@ -344,7 +326,6 @@ impl State {
                 (blit.row, blit.column) = (blit.row + 1, 0);
                 if blit.row == rows {
                     blit.row = 0;
-                    // Only an overlapping rectangle goes through scratch.
                     blit.phase += if blit.phase == 1 && !overlap { 2 } else { 1 };
                     if blit.phase == 4 {
                         let next = blit.rectangle + 1;
@@ -362,10 +343,6 @@ impl State {
         0
     }
 
-    /// Copies on the GPU when one realized 32-bit surface backs each side and
-    /// they differ: the source is not written back, and the destination keeps
-    /// its realization, which is written back like any other the GPU
-    /// changed. Whether the blit was done.
     fn blt_native(&mut self, p: &Blt, rects: &[Rect], source: u64, destination: u64) -> bool {
         let Some((from, source)) = self.blt_side(p.source, source, p.source_pitch) else {
             return false;
@@ -433,12 +410,9 @@ impl State {
         true
     }
 
-    /// Copies on the GPU from a realized surface into an allocation that no
-    /// surface backs, such as the redirection bitmap a compositor reads on
-    /// the CPU: the source is not read back and no row is copied here. The
-    /// guest maps the allocation only once the submission has retired, which
-    /// follows the copy, and the device settles the copy before it reads or
-    /// writes those bytes itself. Whether the blit was done.
+    /// Copies directly into an unbacked segment allocation (e.g. a compositor
+    /// redirection bitmap) without CPU readback; the guest only maps it after
+    /// retirement, and the device settles the copy before touching those bytes.
     fn blt_store(&mut self, p: &Blt, rects: &[Rect], from: u32, bytes: u64) -> bool {
         let Some(serial) = self.decoding_serial() else {
             return false;
@@ -471,8 +445,6 @@ impl State {
         })
     }
 
-    /// Waits for the GPU copies still writing a range of the segment, before
-    /// the device reads or writes it.
     pub fn segment_settle(&mut self, offset: u64, bytes: u64) {
         if self
             .extension
@@ -491,15 +463,12 @@ impl State {
             .iter()
             .any(|&(first, last, _)| first < end && offset < last)
         {
-            // Everything encoded so far completes, these copies included.
             self.batch().finish();
             return;
         }
         self.ext_mut().stores = pending;
     }
 
-    /// The one surface an allocation backs and its first image, when the GPU
-    /// can copy to or from it as rows of `pitch` bytes.
     fn blt_side(&mut self, offset: u64, bytes: u64, pitch: u32) -> Option<(u32, Layout)> {
         let &[slot] = &self.segment_surfaces(offset, bytes)[..] else {
             return None;
@@ -521,9 +490,6 @@ impl State {
             .then_some((slot, layout))
     }
 
-    /// A source rectangle's rows, packed, read from the realization of the
-    /// one surface the source names, when that is newer than its segment
-    /// bytes; `None` leaves the rows to the segment.
     fn blt_read(&mut self, p: &Blt, read: Rect, bytes: u64) -> Option<Vec<u8>> {
         let (slot, layout) = self.blt_side(p.source, bytes, p.source_pitch)?;
         let inside = read.inside(Rect {
@@ -566,7 +532,6 @@ impl State {
         None
     }
 
-    /// Scratch for an overlapping rectangle, charged to the CPU budget.
     fn blit_scratch(&mut self, bytes: u64) -> Option<Vec<u8>> {
         let held = self.cpu_reserve(0, bytes)?;
         let scratch = super::super::svga3d::transfers::zeroed_bytes(bytes);

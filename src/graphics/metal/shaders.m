@@ -47,7 +47,6 @@ static MTLCompileOptions *shader_compile_options(MetalShader *shader)
     return options;
 }
 
-/* An entry point's source past which its library is optimized for size. */
 enum { SIZE_OPTIMIZED_BYTES = 300000 };
 
 static NSString *entry_key(NSString *entry, unsigned variant,
@@ -560,10 +559,6 @@ int shader_define(void *opaque, uint32_t slot, uint32_t stage,
     }
 }
 
-/* Translates a definition a packet will bind, beside others, before the
- * packet starts: 0 once the definitions hold it or its translation failed
- * (binding reports that), 1 while it translates. notify wakes the caller when
- * a translation ends. */
 int shader_prefetch(void *opaque, uint32_t stage, const unsigned char *tokens,
                     size_t bytes, void (*notify)(void *), void *user)
 {

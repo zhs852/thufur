@@ -1,5 +1,3 @@
-//! Uploads: rows staged in the execution's ring where the device reads them,
-//! or copied into staging storage of their own when the ring cannot take them.
 use super::super::execution::{Owned, STAGE_BYTES};
 use super::super::raw::*;
 use super::{Resource, allocate, allocation, device, metadata, release};
@@ -10,16 +8,14 @@ use crate::protocol::svga3d::{
 };
 use core::ptr;
 
-/// One image of an upload: the box of a subresource it fills and its rows.
 pub(super) struct Image<'a> {
     pub subresource: u32,
     pub box_: [u32; 6],
     pub data: &'a D3D10_DDIARG_SUBRESOURCE_UP,
 }
 
-/// Whether the device stores a surface's rows as the guest writes them, so a
-/// transfer from a buffer fills it. Depth and video formats are rewritten or
-/// planar, and take the staging surface of their own format.
+/// Depth and video formats are rewritten or planar on the host, so they cannot
+/// be filled by a buffer transfer.
 fn staged(surface: metadata::Surface) -> bool {
     surface.samples == 1
         && surface.flags & (1 << 25) == 0
@@ -73,10 +69,6 @@ unsafe fn ensure_stage(device: D3D10DDI_HDEVICE) -> Result<bool, HRESULT> {
     }
 }
 
-/// Copies images' rows into the stage and queues their transfers into
-/// `destination`, which obey predication when `predicated`. False when the
-/// stage does not take them, and nothing was queued.
-///
 /// # Safety
 /// The runtime retains every image's rows until this returns.
 pub(super) unsafe fn stage(
@@ -90,8 +82,6 @@ pub(super) unsafe fn stage(
     if !staged(surface) {
         return Ok(false);
     }
-    // Each image's rows in the stage: where they start, their pitch, how
-    // many bytes of each row are data, and how many rows a slice has.
     let mut rows = Vec::new();
     rows.try_reserve_exact(images.len())
         .map_err(|_| THUFUR_OUTOFMEMORY)?;
@@ -304,8 +294,6 @@ pub(super) unsafe fn initialize(
     }
 }
 
-/// The copy packet takes ownership of the staging allocation only on admission.
-///
 /// # Safety
 /// The runtime retains the device, the destination and all source rows.
 pub(super) unsafe fn staged_copy<const N: usize>(

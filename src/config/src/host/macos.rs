@@ -1,5 +1,3 @@
-//! The host's facts on macOS: sysctl, the I/O Registry, Metal and the
-//! power sources.
 mod battery;
 
 pub use battery::read as battery;
@@ -32,8 +30,6 @@ fn read_sysctl<const N: usize>(name: &CStr) -> Result<[u8; N], String> {
     Ok(value)
 }
 
-/// Raises this process's open-file limit to the most the system gives one
-/// process, for the host sockets and files a machine holds.
 pub fn prepare_file_limits() -> Result<(), String> {
     use rustix::process::{Resource, getrlimit, setrlimit};
     let mut limit = getrlimit(Resource::Nofile);
@@ -132,8 +128,6 @@ unsafe extern "C" {
     fn MTLCreateSystemDefaultDevice() -> *mut AnyObject;
 }
 
-/// The processor's brand string as sysctl gives it, if it fits CPUID's 47
-/// characters.
 pub fn brand() -> Option<String> {
     // CPUID's 47 characters and their terminator: a longer brand fails to read.
     let mut name = [0; 48];

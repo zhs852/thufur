@@ -1,4 +1,3 @@
-//! Pixel kernels operate on borrowed slices, including uninitialized staging.
 #![forbid(unsafe_code)]
 use std::mem::MaybeUninit;
 pub mod clear;

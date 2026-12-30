@@ -1,6 +1,5 @@
-//! The packages the library could not read, watched so that one the user
-//! fixes outside the app loads again: a change of its files, or its move or
-//! deletion, reloads it.
+//! Watches unreadable packages so external fixes, moves, or deletions trigger
+//! a reload.
 use crate::app::App;
 use gtk::{gio, glib, prelude::*};
 use std::{
@@ -30,7 +29,6 @@ impl Packages {
         }
     }
 
-    /// Watches `paths` alone, those that still exist.
     pub fn watch(&self, paths: impl IntoIterator<Item = PathBuf>) {
         let paths: Vec<PathBuf> = paths.into_iter().filter(|path| path.exists()).collect();
         let mut watched = self.watched.borrow_mut();

@@ -1,20 +1,15 @@
-//! The copy engine: copies and fills within the segment, and readbacks of
-//! the surfaces it pages out, recorded on the render queue in the order the
-//! device submits them.
 use super::{INVALID, RENDERER, Vulkan, submission::Node};
 use crate::backend::*;
 use ash::vk;
 use std::ptr::NonNull;
 use thufur_svga::transfer;
 
-/// The copy engine's node behind a handle `Completion::node` made.
 fn copy_node<'a>(node: Handle) -> Option<&'a mut Node> {
     // SAFETY: The device passes a node it holds and uses no other reference
     // to it during the call.
     unsafe { node.cast::<Node>().as_mut() }.filter(|node| node.engine == THUFUR_COPY_ENGINE)
 }
 
-/// Whether `bytes` from `offset` are whole words inside `size` bytes.
 fn words(offset: u64, bytes: u64, size: u64) -> bool {
     bytes != 0
         && (offset | bytes).is_multiple_of(4)
@@ -95,8 +90,6 @@ impl Copies for Vulkan {
         pixels(&mut copy_node(completion)?.pixels, bytes)
     }
 
-    /// Reads after the work recorded before, which includes the source's
-    /// copy, into the staging that `read_buffer` lent.
     fn read_begin(
         &self,
         completion: Handle,

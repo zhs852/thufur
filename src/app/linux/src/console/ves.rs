@@ -1,6 +1,3 @@
-//! The console's Simulate submenu for a BlackBerry 10 machine: the device's
-//! keys and its sensors, reached through the vendor simulator's controller
-//! as the macOS console's buttons and Sensors popover reach them.
 use super::sensors::Sensors;
 use crate::{app::App, i18n::gettext};
 use gtk::{gio, glib, prelude::*};
@@ -19,10 +16,7 @@ const CONTROLLER: u16 = 11811;
 const VOLUME: [Button; 3] = [Button::VolumeDown, Button::PlayPause, Button::VolumeUp];
 
 pub struct Ves {
-    /// A section of the console's menu, empty unless the controller is
-    /// reachable.
     pub menu: gio::Menu,
-    /// The `ves` actions its items name.
     pub group: gio::SimpleActionGroup,
     sensors: Rc<Sensors>,
 }

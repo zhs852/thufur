@@ -1,4 +1,3 @@
-//! WDDM handles own typed nonpaged objects; IDs and reference checks stay safe.
 use super::{AdapterContext, adapter::command_status, allocate, execution, free, raw::*};
 #[cfg(feature = "diagnostics")]
 use crate::diagnostics::{Event as TraceEvent, record as trace};
@@ -111,7 +110,6 @@ pub(super) unsafe fn allocation_references(
 
 /// # Safety
 /// handle is a live process handle supplied by Dxgkrnl for this adapter.
-/// The VA space of a device's process.
 pub(super) unsafe fn device_space(adapter: HANDLE, device: HANDLE) -> Result<u32, NTSTATUS> {
     // SAFETY: The device has already passed the adapter/handle check.
     unsafe { process_id(adapter, (*device.cast::<Device>()).process.cast()) }
@@ -221,7 +219,6 @@ pub(super) unsafe extern "C" fn create_device(
             Ok(d) => d,
             Err(e) => return e,
         };
-        // Allocate before publishing; restore the logical reference on failure.
         let p = ExAllocatePool2(
             THUFUR_NONPAGED,
             core::mem::size_of::<Device>() as u64,

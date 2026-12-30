@@ -1,5 +1,3 @@
-//! The extension's displays: modes, flips of primary surfaces on a vsync
-//! timeline, scanout of the segment's primaries and their visibility.
 use super::{DISPLAYS, ENGINES, RENDER, scanout::Start};
 use crate::Scanout;
 use crate::{
@@ -17,8 +15,6 @@ const OFFSET: u64 = !0xffff;
 /// the host then needs a display's size and an occasional picture, as for a
 /// preview, and each picture is a copy of the whole display.
 const PACED: i64 = 250_000_000;
-/// How long a guest that follows the host may take to set a new preferred
-/// mode before it is offered once more.
 const RESIZE_RETRY: i64 = 5_000_000_000;
 
 #[derive(Default)]
@@ -26,7 +22,6 @@ pub struct Display {
     pub preferred: u64,
     pub mode: u64,
     pub pitch: u64,
-    /// The flip waiting for the next vsync, and the one shown.
     pub pending: u64,
     pub effective: u64,
     pub epoch: i64,
@@ -40,12 +35,8 @@ pub struct Display {
     /// The newest published lease, which `pixels` trails until it is
     /// synchronized.
     pub shown: Option<NonNull<c_void>>,
-    /// The head has shown this display.
     pub bound: bool,
-    /// When the display last started publishing a picture.
     pub published: i64,
-    /// When a changed preferred mode the guest has not taken is offered
-    /// again; zero when none waits.
     pub retry: i64,
 }
 
@@ -71,28 +62,22 @@ impl Display {
         size(self.mode).1
     }
 
-    /// The bytes its pixels and black frame hold.
     fn held(&self) -> u64 {
         mode_bytes(self.mode) * (1 + u64::from(self.blanked))
     }
 
-    /// Bytes a primary scans out at its pitch.
     fn primary_bytes(&self) -> u64 {
         self.pitch * u64::from(self.height())
     }
 }
 
-/// How a flip or refresh presented a primary.
 #[derive(PartialEq, Eq)]
 enum Present {
     Invalid,
     Unchanged,
     Changed,
-    /// The source is still being written.
     Busy,
-    /// A GPU pass will publish the frame.
     Started,
-    /// The GPU cannot take the frame yet, which stays dirty.
     Deferred,
 }
 
@@ -106,9 +91,6 @@ impl State {
         })
     }
 
-    /// The surface a display can scan out directly at a segment offset: a
-    /// resident 2D image of the display's size with 8-bit BGRA or RGBA texels,
-    /// linear in its memory object.
     fn primary_surface(&mut self, head: usize, offset: u64) -> Option<u32> {
         let d = &self.ext().displays[head];
         let (mode, pitch, width, height) = (d.mode, d.pitch, d.width(), d.height());
@@ -144,7 +126,6 @@ impl State {
             })
     }
 
-    /// Whether a display shows a surface or is about to.
     pub fn display_scans(&mut self, slot: u32) -> bool {
         (0..self.display_count as usize).any(|head| {
             let d = &self.ext().displays[head];
@@ -156,8 +137,6 @@ impl State {
         })
     }
 
-    /// Whether a display shows a primary in a range of the segment, or is
-    /// about to.
     pub fn display_shows(&self, offset: u64, bytes: u64) -> bool {
         self.ext().displays[..self.display_count as usize]
             .iter()
@@ -169,9 +148,8 @@ impl State {
             })
     }
 
-    /// Pins the surfaces the displays flip to or show, before unpinning the
-    /// ones they left: retained primaries never become eviction candidates
-    /// between flips.
+    /// Pin new primaries before unpinning old ones so retained primaries never
+    /// become eviction candidates between flips.
     pub fn display_pins(&mut self) {
         let enabled = self.extension_display_enabled();
         if self.extension.is_none() || !enabled && self.ext().display_pins.is_empty() {
@@ -215,7 +193,6 @@ impl State {
         let count = self.display_count as usize;
         let mut raised = false;
         for d in &mut self.ext_mut().displays[..count] {
-            // A display without a mode yet is still starting.
             if d.retry == 0 || now < d.retry || d.mode == 0 {
                 continue;
             }
@@ -232,21 +209,14 @@ impl State {
         }
     }
 
-    /// Whether a display waits to publish: while the host shows no display's
-    /// picture, a display publishes at most every `PACED`, and a flip in
-    /// between is taken at once and shown later, as the newest.
     fn display_paced(&self, head: usize) -> bool {
         self.desktop_paced && self.now() - self.ext().displays[head].published < PACED
     }
 
-    /// The host shows a display's picture from now on, or none; a display
-    /// waiting for its pace publishes at its next frame once it shows again.
     pub fn extension_desktop_paced(&mut self, paced: bool) {
         self.desktop_paced = paced;
     }
 
-    /// Presents a primary at a segment offset: a GPU pass for a resident
-    /// surface, or a copy of the segment's bytes.
     fn present_primary(&mut self, head: usize, offset: u64) -> Present {
         let slot = self.primary_surface(head, offset);
         let d = &self.ext().displays[head];
@@ -304,7 +274,6 @@ impl State {
             },
             None => self.ext().displays[head].pitch,
         };
-        // The head goes back to these pixels from whatever a lease showed.
         self.scanout_discard(1 << head);
         let row_bytes = width as usize * 4;
         let segment = self.segment_bytes().as_ptr();
@@ -342,7 +311,6 @@ impl State {
         }
     }
 
-    /// Shows every bound display with a mode, side by side from the first.
     fn display_layout(&mut self) {
         let (mut x, mut primary) = (0, true);
         for head in 0..self.display_count as usize {
@@ -383,9 +351,8 @@ impl State {
         self.cursor_restore();
     }
 
-    /// Marks the displays whose primaries the guest wrote. Snapshotting
-    /// clears whole dirty-log words, so sources sharing words merge, while
-    /// unrelated allocations between primaries stay apart.
+    /// Snapshotting clears whole dirty-log words, so sources sharing words
+    /// merge while unrelated allocations stay separate.
     fn display_dirty(&mut self) {
         let segment = self.ext().bytes;
         let mut ranges = Vec::with_capacity(DISPLAYS * 2);
@@ -437,8 +404,6 @@ impl State {
         }
     }
 
-    /// A vsync tick: flips pending primaries, refreshes dirty ones and
-    /// raises vsync interrupts, then arms the next tick.
     fn display_tick(&mut self) {
         if !self.extension_display_enabled() {
             return;
@@ -469,7 +434,6 @@ impl State {
         }
     }
 
-    /// The frames up to `frames` of a display passed.
     fn display_frame(&mut self, head: usize, frames: u64) {
         let segment = self.ext().bytes;
         let d = &mut self.ext_mut().displays[head];
@@ -541,13 +505,10 @@ impl State {
         self.scanout_init();
     }
 
-    /// Whether the displays in `mask` exist and the extension drives them.
     fn displays_valid(&self, mask: u32) -> bool {
         self.extension_display_enabled() && mask != 0 && mask >> self.display_count == 0
     }
 
-    /// Whether `bytes` more display pixels fit the graphics budget after
-    /// `old` of them go.
     fn display_budget(&self, old: u64, bytes: u64) -> bool {
         let budget = self.graphics_bytes();
         let others = self.extension_display_bytes() - old;
@@ -555,8 +516,8 @@ impl State {
             && thufur_svga::resource_fits(budget - others, self.resource_bytes, 0, bytes)
     }
 
-    /// Programs the modes of the displays in `mask`. Validation, the CPU
-    /// reservation and every allocation precede publication.
+    /// Validation, CPU reservation, and all allocations precede publication so
+    /// failure leaves existing displays intact.
     pub(super) fn apply_modes(
         &mut self,
         mask: u32,
@@ -687,7 +648,6 @@ impl State {
         result.is_ok()
     }
 
-    /// The driver negotiated, or a restore completed: the displays resume.
     pub fn extension_display_start(&mut self) {
         self.segment_log(true);
         let e = self.ext_mut();
@@ -708,7 +668,6 @@ impl State {
         self.display_tick();
     }
 
-    /// An adapter reset: the displays freeze on what they show.
     pub(super) fn extension_display_reset(&mut self) {
         // The backend reset dropped the CPU accounting with its graphics
         // state; the display frames still hold the same storage.
@@ -730,8 +689,6 @@ impl State {
         self.display_pins();
     }
 
-    /// Releases the displays' frames and stops their timer. Release, device
-    /// reset and machine reset can all clear the same displays.
     pub fn extension_display_clear(&mut self) {
         if let Some(timer) = &self.ext().display_timer {
             timer.cancel();
@@ -832,7 +789,6 @@ impl State {
         }
     }
 
-    /// A flip the driver queues for the next vsync.
     pub(super) fn display_write(&mut self, address: u64, value: u64) {
         let id = ((address - ext::REG_DISPLAY_BASE) / ext::DISPLAY_STRIDE) as usize;
         let register = (address - ext::REG_DISPLAY_BASE) % ext::DISPLAY_STRIDE;
@@ -845,8 +801,6 @@ impl State {
         }
     }
 
-    /// The host's viewport of a head: its size and refresh, which the
-    /// driver reads as the preferred mode.
     pub fn extension_display_info(&mut self, head: u32, width: u32, height: u32, refresh: u32) {
         if self.extension.is_none() || head >= self.display_count {
             return;

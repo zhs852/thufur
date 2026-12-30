@@ -1,7 +1,3 @@
-//! Devices the machines share, grouped by role, with the PCI and USB buses
-//! they attach to. Each serves its registers through the bus
-//! [`Device`](crate::bus::Device) trait and keeps its saved state in a serde
-//! structure apart from its runtime handles.
 pub mod display;
 #[forbid(unsafe_code)]
 pub mod network;
@@ -29,14 +25,11 @@ use crate::{
 use std::sync::Arc;
 use thufur_vmm_protocol::DETENT;
 
-/// A device on a system bus, at the base its board gives it: its register
-/// windows at offsets from that base, its section in the machine tree at
-/// `/NAME@base`, and its description, where the base is all it needs.
+/// System-bus device placed at a board-chosen base; saved under `/NAME@base`.
 pub trait Platform: Send + Sync + 'static {
     const NAME: &'static str;
 
-    /// Its register windows: the offset from the base, the size and what
-    /// serves it.
+    /// `(offset_from_base, size, device)` register windows.
     fn windows(self: &Arc<Self>) -> Vec<(u64, u64, Arc<dyn Device>)>;
 
     fn section(self: &Arc<Self>) -> Arc<dyn Section>;
@@ -46,8 +39,6 @@ pub trait Platform: Send + Sync + 'static {
     }
 }
 
-/// A device the machine's pacing thread moves along in time while the vCPUs
-/// run, such as a sound card's DMA.
 pub trait Paced: Send + Sync {
     /// Moves the device to the current time; false when nothing runs, so the
     /// thread may sleep until [`Paced::wake`] wakes it.
@@ -59,8 +50,6 @@ pub trait Paced: Send + Sync {
     }
 }
 
-/// Wakes the thread that moves a device along in time, which sleeps while
-/// the device has nothing running, when the guest starts something.
 #[derive(Default)]
 pub struct Wake(std::sync::Mutex<Option<std::thread::Thread>>);
 
@@ -76,25 +65,21 @@ impl Wake {
     }
 }
 
-/// The little-endian value of a register write of at most eight bytes.
 pub fn value(data: &[u8]) -> u64 {
     let mut bytes = [0; 8];
     bytes[..data.len()].copy_from_slice(data);
     u64::from_le_bytes(bytes)
 }
 
-/// Answers a register read of at most eight bytes with `value`.
 pub fn reply(data: &mut [u8], value: u64) {
     let len = data.len();
     data.copy_from_slice(&value.to_le_bytes()[..len]);
 }
 
-/// Adds a wheel's turns up to whole detents.
 #[derive(Clone, Copy, Default)]
 struct Detents(i16);
 
 impl Detents {
-    /// The detents complete with `turn`, in parts of a [`DETENT`].
     fn add(&mut self, turn: i16) -> i16 {
         let sum = i32::from(self.0) + i32::from(turn);
         let detent = i32::from(DETENT);
@@ -103,9 +88,6 @@ impl Detents {
     }
 }
 
-/// Splits an access of `len` bytes at `offset` into the registers it
-/// touches, `layout` giving the register holding a byte and its size: each
-/// register, the access's bits within it and where those start in the data.
 fn split(
     offset: u64,
     len: usize,
@@ -123,8 +105,6 @@ fn split(
     }
 }
 
-/// Answers a read of `data.len()` bytes at `offset` from the registers it
-/// touches, `read` giving each whole register.
 fn read_split(
     offset: u64,
     data: &mut [u8],
@@ -138,8 +118,6 @@ fn read_split(
     reply(data, result);
 }
 
-/// Writes `data` at `offset` to the registers it touches, `write` taking
-/// each register, the written bits in their place and their mask.
 fn write_split(
     offset: u64,
     data: &[u8],
@@ -156,8 +134,6 @@ fn write_split(
     });
 }
 
-/// The PrimeCell peripheral and cell identification registers at
-/// 0xfe0–0xffc, or `None` outside them.
 fn primecell_id(offset: u64, peripheral: [u8; 4]) -> Option<u64> {
     const CELL: [u8; 4] = [0x0d, 0xf0, 0x05, 0xb1];
     match offset {
@@ -167,8 +143,6 @@ fn primecell_id(offset: u64, peripheral: [u8; 4]) -> Option<u64> {
     }
 }
 
-/// A PrimeCell's device-tree node at `base`, with the clocks it names, all
-/// the board's one clock, and its interrupt specifier if it has one.
 fn primecell_node(
     fdt: &mut vm_fdt::FdtWriter,
     (name, compatible): (&str, &str),

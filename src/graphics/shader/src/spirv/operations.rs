@@ -1,6 +1,3 @@
-//! The body of a routine: each instruction's sources, read before any
-//! write, then its operation, with the legacy arithmetic the Metal emitter
-//! keeps (helpers.metal).
 use super::{Emitter, failure, flow::Frame};
 use crate::bytecode::{Error, Instruction, Opcode, Stage};
 use rspirv::dr::Operand;
@@ -8,7 +5,6 @@ use rspirv::spirv::{FunctionControl, GlslStd450Op as GLOp, ImageOperands, Word};
 use std::collections::BTreeMap;
 
 impl Emitter<'_> {
-    /// A D3D comparison: 1 >, 2 ==, 3 >=, 4 <, 5 !=, 6 <=.
     pub(super) fn compare(
         &mut self,
         ty: Word,
@@ -95,7 +91,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// Source `k` of an instruction, as its operation reads it.
     fn read(&mut self, i: &Instruction, k: usize) -> Result<Word, Error> {
         let mut a = i.operands[k];
         // A packed half's sign is its bit 15, not the register's bit 31.
@@ -237,7 +232,6 @@ impl Emitter<'_> {
         self.lane(self.t.float, value, 0)
     }
 
-    /// `value` where the scalar `condition` holds, else `other`.
     fn choose(&mut self, condition: Word, value: Word, other: Word) -> Result<Word, Error> {
         self.select(self.t.float, condition, value, other)
     }
@@ -255,7 +249,6 @@ impl Emitter<'_> {
         self.b.dot(self.t.float, None, a, b).map_err(|_| failure())
     }
 
-    /// 0 or 1 in each lane, as `ones` say.
     fn step(&mut self, ones: Word) -> Result<Word, Error> {
         let (zero, one) = (self.vec4([0.; 4]), self.vec4([1.; 4]));
         self.select(self.t.vec4, ones, one, zero)
@@ -403,7 +396,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// `thufur_lit`.
     fn lit(&mut self, value: Word) -> Result<Word, Error> {
         let float = self.t.float;
         let x = self.x(value)?;
@@ -432,8 +424,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// TEXLD, TEXLDP and TEXLDB, TEXLDL and TEXLDD through the unit's
-    /// sampler, which carries its filtering, addressing and bias.
     fn sample(&mut self, i: &Instruction, sources: &[Option<Word>; 5]) -> Result<Word, Error> {
         let a = i.operands;
         let unit = u8::try_from(a[2].index()).map_err(|_| failure())?;

@@ -1,5 +1,3 @@
-//! What the device and its render backend report for the machine's log: to
-//! the reporter its host sets, or to standard error without one.
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::OnceLock;
@@ -20,7 +18,6 @@ pub enum Severity {
 pub struct Report {
     pub origin: Origin,
     pub severity: Severity,
-    /// One line that says what happened.
     pub message: String,
     pub detail: Option<String>,
 }
@@ -29,8 +26,7 @@ pub type Reporter = fn(Report);
 
 static REPORTER: OnceLock<Reporter> = OnceLock::new();
 
-/// Sends what the device and its backend report to `reporter`; the first
-/// reporter set stays.
+/// The first reporter set stays.
 pub fn set_reporter(reporter: Reporter) {
     let _ = REPORTER.set(reporter);
 }
@@ -68,7 +64,6 @@ fn send(report: Report) {
     }
 }
 
-/// What a linked backend reports.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn backend(severity: Severity, message: impl Into<String>) {
     send(Report {

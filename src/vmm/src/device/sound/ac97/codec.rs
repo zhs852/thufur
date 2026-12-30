@@ -1,7 +1,3 @@
-//! The AC'97 stereo codec both AC'97 links carry: its mixer registers, with
-//! a fixed vendor ID. The PCM output reaches the host, and the record path
-//! the host's microphone where the controller has one; variable rates are
-//! offered where the controller's DMA follows the codec's rate.
 use crate::host::audio;
 use serde::{Deserialize, Serialize};
 
@@ -14,11 +10,9 @@ const EXTENDED_ID: usize = 0x28;
 const EXTENDED_CONTROL: usize = 0x2a;
 const FRONT_RATE: usize = 0x2c;
 const ADC_RATE: usize = 0x32;
-/// Variable-rate audio in the extended registers.
 const VRA: u16 = 1 << 0;
 /// DAC, ADC and mixer power-down requests.
 const POWERED_DOWN: u16 = 0x2e00;
-/// The ADC's power-down request.
 const ADC_DOWN: u16 = 0x0100;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -106,7 +100,6 @@ impl Codec {
         self.read(FRONT_RATE).into()
     }
 
-    /// The left and right gain of the PCM output through the master volume.
     pub fn gain(&self) -> [f32; 2] {
         if self.read(POWER) & POWERED_DOWN != 0 {
             return [0.0; 2];
@@ -118,7 +111,6 @@ impl Codec {
         self.read(ADC_RATE).into()
     }
 
-    /// The left and right gain of the record path.
     pub fn record_gain(&self) -> [f32; 2] {
         if self.read(POWER) & ADC_DOWN != 0 {
             return [0.0; 2];

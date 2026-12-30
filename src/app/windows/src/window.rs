@@ -1,4 +1,3 @@
-//! The app's windows, as WinUI leaves them out.
 use crate::{
     pointer::{self, Motion},
     shell::wide,
@@ -45,13 +44,11 @@ pub fn activate(window: usize) {
     }
 }
 
-/// The display scale a window is at.
 pub fn scale(window: usize) -> f64 {
     // SAFETY: This only asks about the window.
     f64::from(unsafe { GetDpiForWindow(window as *mut c_void) }) / 96.0
 }
 
-/// Whether the user has Windows animate what it shows.
 pub fn animates() -> bool {
     let mut animates = 1;
     // SAFETY: Windows writes the one integer.
@@ -107,10 +104,8 @@ pub enum Event {
     Close,
     /// Windows ends the session, which it does once the handler returns.
     EndSession,
-    /// The window became active, or no longer is.
     Active(bool),
     Mouse(Motion),
-    /// What `call_back` asked for.
     CallBack,
 }
 

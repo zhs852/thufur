@@ -1,4 +1,3 @@
-//! Existing SVGA registers and housekeeping, independent of the extension.
 use crate::svga3d::*;
 
 pub const ID_3: u32 = 0x9000_0003;

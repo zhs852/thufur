@@ -1,9 +1,3 @@
-//! The minimal x86 board: guest RAM, a flat image loaded
-//! at [`LOAD`] and three ports, for the frontend's system regressions and
-//! for trying code on it. The boot vCPU starts in real mode at the image's
-//! first byte and the others wait for a startup IPI. A byte written to [`CONSOLE`] reaches
-//! the board's log, a write to [`POWER`] powers off, and a byte written to
-//! [`DOORBELL`] interrupts the boot vCPU with that vector.
 use super::runtime::{Control, Disks, Parts, Runtime};
 use crate::{
     Error, Result,
@@ -30,14 +24,12 @@ pub const LOAD: u64 = 0x8000;
 pub const CONSOLE: u64 = 0xe9;
 pub const DOORBELL: u64 = 0xea;
 pub const POWER: u64 = 0xf4;
-/// The TSC's frequency.
 const HZ: u64 = 1_000_000_000;
 
 pub struct Config {
     pub cpus: u32,
     pub memory: u64,
     pub image: PathBuf,
-    /// Where the console's bytes go.
     pub log: Box<dyn Write + Send>,
     /// Where a debugger connects, as `tcp:ADDRESS` or `unix:PATH`; the boot
     /// vCPU then waits for it.
@@ -58,7 +50,6 @@ impl Device for Console {
     }
 }
 
-/// The ports that reach the VM itself.
 struct Ports {
     vm: Arc<X86Backend>,
     stop: bool,
@@ -78,7 +69,6 @@ impl Device for Ports {
     }
 }
 
-/// Interrupts the boot vCPU with `vector`.
 fn interrupt(vm: &X86Backend, vector: u8) {
     vm.message(Message {
         destination: 0,
@@ -159,7 +149,6 @@ impl Machine {
         self.runtime.ram()
     }
 
-    /// Interrupts the boot vCPU with `vector`, as the [`DOORBELL`] does.
     pub fn interrupt(&self, vector: u8) {
         interrupt(self.runtime.vm(), vector);
     }

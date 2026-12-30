@@ -1,5 +1,3 @@
-//! Stream output: the targets DX contexts bind, the cursors the backend keeps
-//! and the buffers GPU work uses.
 use crate::guest::wire::*;
 use crate::{backend::Handle, base::*};
 use std::ptr;
@@ -10,7 +8,6 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 const SO_BINDABLE: u32 = 1 << 26;
 const TARGETS: usize = 4;
 
-/// The cursor state the context's reserved tail keeps.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 struct Cursor {
@@ -87,7 +84,6 @@ impl State {
             || self.stream_read_sync()
     }
 
-    /// A context's cursor, made when it first needs one.
     pub fn dx_stream_cursor(&mut self, cid: u32) -> R<Handle> {
         let stream = self.dx(cid).stream;
         if !stream.is_null() {
@@ -141,7 +137,6 @@ impl State {
         Ok(())
     }
 
-    /// Starts a context's cursor at the targets' positions.
     pub fn dx_stream_cursor_bind(
         &mut self,
         cid: u32,

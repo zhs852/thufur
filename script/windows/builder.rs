@@ -1,6 +1,5 @@
-//! Generates EWDK bindings and cross-links the Windows drivers inside the
-//! builder image, which compiles this file with `rustc` alone: it runs before
-//! any Cargo workspace exists for the Windows targets.
+//! Compiled directly with `rustc` inside the builder image because it runs
+//! before any Windows Cargo workspace exists.
 use std::{
     env, fs,
     io::Write,
@@ -9,29 +8,23 @@ use std::{
     process::{Command, Stdio},
 };
 
-// The agent's resource writer, which gives the drivers' images their
-// version information too.
 #[allow(dead_code)]
 #[path = "../../src/guest/agent/resource.rs"]
 mod resource;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
-/// The guest programs each ARM64 package carries.
 const PROBES: [&str; 3] = ["sharing-workload", "residency-workload", "desktop-workload"];
 const SDK_INCLUDES: [&str; 5] = ["msvc", "km", "um", "shared", "ucrt"];
-/// A real-guest API program, which links more than the probes do.
 struct Workload {
     name: &'static str,
     /// What it imports, by DLL, each function with the bytes of its
     /// arguments on x86. Import libraries are made here, since the SDK
     /// layout carries none of these.
     imports: &'static [(&'static str, &'static [(&'static str, u32)])],
-    /// Without the C runtime the program enters at `mainCRTStartup`.
     runtime: bool,
 }
 
-/// The D3D9 to D3D11 program, for every architecture a guest runs.
 const GRAPHICS: Workload = Workload {
     name: "graphics-workload",
     imports: &[
@@ -47,8 +40,6 @@ const GRAPHICS: Workload = Workload {
     runtime: false,
 };
 
-/// The D3D12 program compares the adapter with WARP and exercises OpenGL
-/// through the Compatibility Pack.
 const D3D12: Workload = Workload {
     name: "d3d12-workload",
     imports: &[
@@ -74,12 +65,10 @@ const ALLOW_TYPES: &str = "(THUFUR_.*|D3D12DDI.*|KSPIN_LOCK|KTIMER|KDPC|KEVENT|K
 const ALLOW_FUNCTIONS: &str = "(DxgkInitialize|ZwCreateKey|ZwSetValueKey|ZwFlushKey|ZwClose|ExAllocatePool2|ExFreePoolWithTag|KeBugCheckEx|KeAcquireSpinLockRaiseToDpc|KeReleaseSpinLock|KeTryToAcquireSpinLockAtDpcLevel|KeReleaseSpinLockFromDpcLevel|KeInitializeDpc|KeInsertQueueDpc|KeInitializeTimerEx|KeSetTimerEx|KeCancelTimer|KeFlushQueuedDpcs|KeInitializeEvent|KeSetEvent|KeClearEvent|KeInitializeMutex|KeReleaseMutex|KeWaitForSingleObject|KeQueryPerformanceCounter|MmAllocateContiguousMemorySpecifyCache|MmFreeContiguousMemory|MmGetPhysicalAddress|MmCopyMemory|MmAddPhysicalMemory|MmRemovePhysicalMemory|PsCreateSystemThread|ObReferenceObjectByHandle|ObfDereferenceObject|ZwQuerySystemInformation)";
 const ALLOW_VARS: &str = "(THUFUR_.*|DXGK_.*_UNKNOWN|DXGKDDI_INTERFACE_VERSION_WDDM2_0|OBJ_KERNEL_HANDLE|REG_DWORD|KEY_SET_VALUE|REG_OPTION_NON_VOLATILE|PsThreadType)";
 const OPAQUE_TYPES: &str = "(_DEVICE_OBJECT|_DRIVER_OBJECT|D3D10.*DEVICEFUNCS|D3D11DDI_DEVICEFUNCS|D3D11_1DDI_VIDEODEVICEFUNCS|D3DWDDM.*DEVICEFUNCS)";
-/// The network miniport's NDIS surface.
 const NET_TYPES: &str = "(THUFUR_.*|NDIS_MINIPORT_DRIVER_CHARACTERISTICS|NDIS_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES|NDIS_MINIPORT_ADAPTER_GENERAL_ATTRIBUTES|NDIS_MINIPORT_ADAPTER_OFFLOAD_ATTRIBUTES|NDIS_MINIPORT_ADAPTER_ATTRIBUTES|NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS|NDIS_MINIPORT_INIT_PARAMETERS|NDIS_MINIPORT_PAUSE_PARAMETERS|NDIS_MINIPORT_RESTART_PARAMETERS|NDIS_SG_DMA_DESCRIPTION|NDIS_OFFLOAD|NDIS_STATISTICS_INFO|NDIS_INTERRUPT_MODERATION_PARAMETERS|NDIS_OID_REQUEST|NDIS_STATUS_INDICATION|NDIS_LINK_STATE|NDIS_HALT_ACTION|NDIS_SHUTDOWN_ACTION|NET_DEVICE_PNP_EVENT|NET_BUFFER_LIST_POOL_PARAMETERS|NET_BUFFER_LIST|NET_BUFFER|MDL|CM_PARTIAL_RESOURCE_LIST|UNICODE_STRING|KSPIN_LOCK|IO_ERROR_LOG_PACKET)";
 const NET_FUNCTIONS: &str = "(NdisMRegisterMiniportDriver|NdisMDeregisterMiniportDriver|NdisMSetMiniportAttributes|NdisMMapIoSpace|NdisMUnmapIoSpace|NdisMRegisterScatterGatherDma|NdisMDeregisterScatterGatherDma|NdisMAllocateSharedMemory|NdisMFreeSharedMemory|NdisMRegisterInterruptEx|NdisMDeregisterInterruptEx|NdisMSendNetBufferListsComplete|NdisMPauseComplete|NdisMIndicateReceiveNetBufferLists|NdisMIndicateStatusEx|NdisAllocateNetBufferListPool|NdisFreeNetBufferListPool|NdisAllocateNetBufferAndNetBufferList|NdisFreeNetBufferList|NdisAllocateMdl|NdisFreeMdl|NdisGetDataBuffer|NdisMSleep|NdisWriteErrorLogEntry|IoAllocateErrorLogEntry|IoWriteErrorLogEntry|ExAllocatePool2|ExFreePoolWithTag|KeBugCheckEx|KeAcquireSpinLockRaiseToDpc|KeReleaseSpinLock)";
 const NET_VARS: &str = "(THUFUR_.*|OID_GEN_.*|OID_802_3_.*|OID_TCP_OFFLOAD_.*|OID_OFFLOAD_ENCAPSULATION|NDIS_PACKET_TYPE_.*|NDIS_MAC_OPTION_.*|NDIS_STATISTICS_FLAGS_VALID_.*|NDIS_RECEIVE_FLAGS_.*|NDIS_SEND_FLAGS_.*|NDIS_SEND_COMPLETE_FLAGS_.*|NDIS_OBJECT_TYPE_.*|NDIS_MINIPORT_ATTRIBUTES_.*|NDIS_ENCAPSULATION_IEEE_802_3|NDIS_OFFLOAD_SUPPORTED|NDIS_OFFLOAD_NOT_SUPPORTED|NDIS_TCP_LARGE_SEND_OFFLOAD_V2_TYPE|NDIS_SG_DMA_64_BIT_ADDRESS|NDIS_LINK_SPEED_UNKNOWN|IF_TYPE_ETHERNET_CSMACD)";
 
-/// A driver whose bindings come from its own `wrapper.h`.
 struct Binding {
     kind: &'static str,
     directory: &'static str,
@@ -94,26 +83,20 @@ const BINDINGS: [Binding; 3] = [
     Binding { kind: "net", directory: "src/driver/network", types: NET_TYPES, functions: NET_FUNCTIONS, vars: NET_VARS },
 ];
 const CATALOGS: [&str; 2] = ["thufur.cat", "thufur-x64.cat"];
-/// The package's signed images.
 const IMAGES: [&str; 6] = [
     "thufur-kmd.sys", "thufur-net.sys", "thufur-umd.dll", "thufur-umd32.dll",
     "thufur-kmd-x64.sys", "thufur-umd-x64.dll",
 ];
-/// The Thufur Tools agent's builds: the image's folder, the target and the
-/// SDK's libraries for its CRT and imports. The x86 agent is also the
-/// image's Setup.
 const AGENTS: [(&str, &str, &str); 3] = [
     ("arm64", "aarch64-pc-windows-msvc", "lib"),
     ("x64", "x86_64-pc-windows-msvc", "lib/x64"),
     ("x86", "i686-pc-windows-msvc", "lib/x86"),
 ];
 
-/// What a run names: the sources, the SDK, the output and the common flags.
 struct Build {
     source: PathBuf,
     sdk: PathBuf,
     out: PathBuf,
-    /// The signing key and certificate, kept outside every build.
     signing: PathBuf,
     cargo_env: Vec<(String, String)>,
 }
@@ -130,7 +113,6 @@ fn run(program: &str, args: &[String]) -> Result {
     run_with(program, args, &[], Stdio::inherit()).map(drop)
 }
 
-/// Runs `program` with `env`, sending its standard output to `stdout`.
 fn run_with(
     program: &str,
     args: &[String],
@@ -165,13 +147,9 @@ fn write_changed(path: &Path, content: &[u8]) -> Result {
     fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The version information of the image `file` from the INF in
-/// `src/driver/FOLDER`: its `DriverVer`'s version and its Disk and Provider
-/// strings, written beside the build as `FILE.res`.
 fn driver_resources(source: &Path, out: &Path, inf: &str, kind: resource::Kind, file: &str) -> Result<PathBuf> {
     let path = source.join("src/driver").join(inf);
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // A key's value in the text that follows `section`.
     let value = |section: &str, key: &str| {
         text.split_once(section)
             .map_or("", |(_, rest)| rest)
@@ -202,9 +180,7 @@ fn copy_changed(from: &Path, to: &Path) -> Result {
     write_changed(to, &bytes)
 }
 
-/// Mirrors `from` into `to`, copying only changed files and removing what
-/// `from` no longer holds, so that a deleted source never builds again;
-/// `keep` names what other copies put in `to`.
+/// Removes files absent from `from` (except `keep`) so deleted sources never build again.
 fn copy_tree(from: &Path, to: &Path, keep: &[&str]) -> Result {
     fs::create_dir_all(to).map_err(|e| e.to_string())?;
     let mut names = Vec::new();
@@ -236,7 +212,6 @@ fn json(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// `path` as a VFS overlay directory named `name`.
 fn overlay(path: &Path, name: &str) -> Result<String> {
     let mut contents = Vec::new();
     for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
@@ -319,9 +294,8 @@ fn bindings(source: &Path, out: &Path, clang: &[String], binding: &Binding) -> R
     write_changed(&out.join(format!("{kind}.rs")), text.as_bytes())
 }
 
-/// The guest workspace: the drivers and the Thufur Tools agent with the
-/// root's package fields, lints and profiles, so the Linux build does not
-/// need the app's dependencies.
+/// Builds a standalone guest workspace manifest so the Linux container does not
+/// need the host app's dependencies.
 fn workspace_manifest(root: &str) -> String {
     let mut manifest = String::from(
         "[workspace]\nmembers=[\"protocol\",\"dxil\",\"display/kmd\",\"display/umd\",\"network\",\"guest/protocol\",\"guest/session\",\"guest/agent\"]\nresolver=\"3\"\n",
@@ -384,7 +358,6 @@ impl Build {
         self.cargo(env, &build)
     }
 
-    /// Lints and builds the agent for each architecture into `agent/`.
     fn agents(&self, check_only: bool) -> Result {
         for (folder, target, libraries) in AGENTS {
             let libraries = self.sdk.join(libraries);
@@ -416,7 +389,6 @@ impl Build {
         Ok(())
     }
 
-    /// Compiles a guest program and starts its link command.
     fn compile_guest(
         &self,
         source: &str,
@@ -448,8 +420,6 @@ impl Build {
         ])
     }
 
-    /// Compiles and links `workload` for `machine` into `name` in the
-    /// package, against import libraries made for what it names.
     fn workload(
         &self,
         workload: &Workload,
@@ -503,7 +473,6 @@ impl Build {
         run("lld-link", &link)
     }
 
-    /// Compiles and links guest program `probe` into `name` in the package.
     fn probe(
         &self,
         probe: &str,
@@ -517,7 +486,6 @@ impl Build {
         run("lld-link", &link)
     }
 
-    /// The ARM64X and WoW64 UMDs from the same sources and SDK contracts.
     fn umds(&self, clang: &[String], diagnostics: bool, check_only: bool) -> Result {
         let sdk = &self.sdk;
         let [umd, umd32, umd64] = ["thufur-umd.dll", "thufur-umd32.dll", "thufur-umd-x64.dll"]
@@ -642,9 +610,6 @@ impl Build {
         Ok(())
     }
 
-    /// Signs the package's images and the agents with a development
-    /// certificate, created on first use, and puts the certificate in the
-    /// package.
     fn sign(&self) -> Result {
         let package = self.out.join("package");
         let (key, cert) = certificate(&self.signing)?;
@@ -661,12 +626,10 @@ impl Build {
         Self::sign_files(&key, &cert, images.chain(self.agent_paths()))
     }
 
-    /// The agents' paths in the output.
     fn agent_paths(&self) -> [PathBuf; 3] {
         AGENTS.map(|(folder, ..)| self.out.join("agent").join(folder).join("thufur-agent.exe"))
     }
 
-    /// Signs each of `paths` in place with Thufur's key.
     fn sign_files(key: &Path, cert: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Result {
         for path in paths {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -691,8 +654,6 @@ impl Build {
         Ok(())
     }
 
-    /// Records the digests of the protocol and the package, and the images'
-    /// headers.
     fn report(&self) -> Result {
         let package = self.out.join("package");
         let digest = |path: &Path| -> Result<String> {
@@ -736,9 +697,8 @@ impl Build {
     }
 }
 
-/// Thufur's signing key and certificate in `signing`, created there on first
-/// use: the same for every checkout and build, and valid for a century, since
-/// the signatures carry no timestamp and PnP rejects an expired signer.
+/// Valid for a century because the signatures carry no timestamp and PnP
+/// rejects an expired signer.
 fn certificate(signing: &Path) -> Result<(PathBuf, PathBuf)> {
     let (key, cert) = (signing.join("thufur.key"), signing.join("thufur.pem"));
     if !key.exists() || !cert.exists() {
@@ -797,8 +757,6 @@ fn main() -> Result {
     }
     let source = PathBuf::from("/source");
     let project = out.join("project");
-    // The guest and VMM crates, the agent's icon and the manifests join the
-    // driver sources.
     copy_tree(
         &source.join("src/driver"),
         &project,
@@ -827,8 +785,6 @@ fn main() -> Result {
         signing,
         cargo_env,
     };
-    // The agents alone, signed, for a tools image whose drivers and their
-    // catalog stay as they are.
     if agents_only {
         build.agents(check_only)?;
         if check_only {
@@ -861,8 +817,6 @@ fn main() -> Result {
     for name in CATALOGS {
         let _ = fs::remove_file(package.join(name));
     }
-    // The display driver's INF and catalog script, the network driver's INF,
-    // and the SDK's tools.
     for (from, to, inf_only) in [
         (build.source.join("src/driver/display"), package.clone(), false),
         (build.source.join("src/driver/network"), package.clone(), true),

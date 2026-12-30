@@ -1,5 +1,3 @@
-//! The local machine's certificate stores, which trust a test-signed
-//! image's certificate and forget it again by thumbprint.
 use super::super::system::{check, wide};
 use std::{
     io::Read,
@@ -18,8 +16,6 @@ use windows_sys::Win32::Security::Cryptography::{
 /// install them without asking.
 const STORES: [&str; 2] = ["Root", "TrustedPublisher"];
 
-/// Trusts the certificate at `path` in each of [`STORES`], returning its
-/// thumbprint.
 pub(super) fn trust(path: &Path) -> Result<String, String> {
     let mut der = Vec::new();
     std::fs::File::open(path)
@@ -32,7 +28,6 @@ pub(super) fn trust(path: &Path) -> Result<String, String> {
     Ok(thumbprint)
 }
 
-/// Removes the certificate of `thumbprint` from each of [`STORES`].
 pub(super) fn distrust(thumbprint: &str) -> Result<(), String> {
     for name in STORES {
         Store::open(name)?.remove(thumbprint);
@@ -40,7 +35,6 @@ pub(super) fn distrust(thumbprint: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// One of the local machine's certificate stores, closed when dropped.
 struct Store(HCERTSTORE);
 
 impl Store {
@@ -62,7 +56,6 @@ impl Store {
         }
     }
 
-    /// Adds the DER certificate `der`, returning its thumbprint.
     fn add(&self, der: &[u8]) -> Result<String, String> {
         let mut context: *mut CERT_CONTEXT = null_mut();
         // SAFETY: An open store and a buffer of the length given; the
@@ -95,7 +88,6 @@ impl Store {
         Ok(hash.iter().map(|byte| format!("{byte:02X}")).collect())
     }
 
-    /// Removes every certificate whose SHA-1 thumbprint is `thumbprint`.
     fn remove(&self, thumbprint: &str) {
         let Some(mut hash) = (0..thumbprint.len())
             .step_by(2)

@@ -1,9 +1,7 @@
-//! Event queries on the context's fence; no other kind is reported.
 use super::super::raw::*;
 use super::device::Device;
 
 const EVENT: u32 = 8;
-/// D3DDDI_ISSUEQUERYFLAGS: the query's end.
 const END: u32 = 2;
 
 struct Query {

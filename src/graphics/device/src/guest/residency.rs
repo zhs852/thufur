@@ -1,17 +1,13 @@
-//! What keeps surfaces resident, and writes them back to guest memory.
 use super::wire::SurfaceEntry;
 use crate::base::*;
 
 const FAULT: u32 = THUFUR_EXT_FAULT_MEMORY;
-/// A bounded pass ran out of time and resumes from its cursor.
 const YIELD: u32 = u32::MAX;
 const EVICT_FAILED: i32 = -4;
 
-/// How one bounded pass writes surfaces back.
 pub struct Cohere {
     pub offset: u64,
     pub bytes: u64,
-    /// Release each surface's realization once it is written back.
     pub invalidate: bool,
     /// The range's bytes are about to be replaced, so a memory object wholly
     /// inside it needs no writeback.
@@ -82,7 +78,6 @@ impl State {
         true
     }
 
-    /// Frees what the backend's cache `id` holds, on the backend's request.
     pub fn cache_evict(&mut self, id: u32) -> i32 {
         if id >= VMSVGA3D_SURFACE_SLOTS && id & 1 << 31 == 0 {
             return if self.dx_sample_view_evict(id) {
@@ -111,7 +106,6 @@ impl State {
         }
     }
 
-    /// Releases the realizations of the surfaces bound to a memory object.
     pub fn gb_mob_invalidate(&mut self, id: u32) -> bool {
         let segment = self.mob_segment(id, 0, 0);
         self.mob_surfaces(id).into_iter().all(|slot| {

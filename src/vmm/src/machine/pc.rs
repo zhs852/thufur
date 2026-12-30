@@ -1,10 +1,3 @@
-//! The PC boards: the PC's memory map, with the firmware at the top of the
-//! address space and its alias below 1 MiB behind the PAM registers; the
-//! PICs, the I/O APIC, the PIT, the RTC, the HPET and the keyboard
-//! controller; the chipset, [`i440fx`] or [`q35`], with the disk and
-//! optical drive; the floppy drive with the DMA controllers, on a machine
-//! that has one; and the catalog's optional PCI devices. The display's VGA
-//! core takes the legacy window and ports.
 mod acpi;
 mod boot_menu;
 mod firmware;
@@ -82,14 +75,12 @@ use std::{
 };
 use thufur_vmm_protocol::{Kernel, X86Cpu};
 
-/// The VGA BIOS, beside the BIOS.
 pub const VGA_BIOS: &str = "vgabios-x86.bin";
 
 /// Where RAM stops below 4 GiB at most, for the PCI window above it.
 const LOW_MEMORY: u64 = 0xe000_0000;
 const HIGH_MEMORY: u64 = 1 << 32;
 const ONE_MIB: u64 = 1 << 20;
-/// Conventional memory, up to the VGA window.
 const CONVENTIONAL: u64 = 0xa_0000;
 
 const PCI_PATH: &str = "/pci@cf8";
@@ -104,9 +95,7 @@ pub(super) fn storage_and_display(chipset: thufur_vmm_protocol::Chipset) -> (Str
         function_path(PCI_PATH, slots.display, 0),
     )
 }
-/// The TPM's window, where the firmware and guests look for it.
 pub(super) const TPM: u64 = 0xfed4_0000;
-/// The battery's ports.
 const BATTERY: u16 = 0xb00;
 
 pub struct Config {
@@ -114,47 +103,30 @@ pub struct Config {
     pub model: Model,
     pub cpus: u32,
     pub memory: u64,
-    /// The firmware image, which ends at the top of the address space: a
-    /// BIOS, or OVMF's code with its `variables` below it.
     pub firmware: PathBuf,
     pub variables: Option<PathBuf>,
-    /// Whether OVMF enrolls its keys in a variable store that has none.
     pub secure_boot: bool,
-    /// The hard disks' images, qcow2 or raw, in order on the chipset's
-    /// controller.
     pub disks: Vec<PathBuf>,
-    /// A removable disk, placed after the hard disks, with its image or
-    /// empty.
     pub removable: Option<Option<PathBuf>>,
-    /// The optical image, whose drive always exists.
     pub optical: Option<PathBuf>,
-    /// The floppy drive, which the BIOS alone boots from.
     pub floppy: Option<thufur_vmm_protocol::Floppy>,
     pub boot: Vec<super::Boot>,
     /// Seconds east of UTC that the guest's real-time clock keeps.
     pub zone: i64,
     pub processor: Processor,
-    /// The catalog's devices, one of them the display.
     pub devices: Vec<Pci>,
     pub tpm: Option<PathBuf>,
     pub battery: Option<battery::Status>,
     /// The guest is BlackBerry 10, which keeps its time by PIT ticks rather
     /// than the RTC's.
     pub blackberry: bool,
-    /// VMware's backdoor port beyond the display's own calls.
     pub vmport: Option<thufur_vmm_protocol::Vmport>,
-    /// The entry of BlackBerry 10's boot menu to choose.
     pub boot_device: Option<String>,
-    /// What tells the user the boot menu needs them.
     pub notice: Notice,
     pub gdb: Option<String>,
     pub log: Box<dyn Write + Send>,
-    /// The host's side of the first serial port, on a machine that has one.
     pub serial: Option<Arc<Port>>,
-    /// A kernel OVMF starts in place of the boot devices.
     pub kernel: Option<Kernel>,
-    /// The session the Thufur Tools carrier connects to, on the USB 2
-    /// controller's first port.
     pub tools: Option<PathBuf>,
 }
 
@@ -164,8 +136,6 @@ pub enum Chipset {
     Q35,
 }
 
-/// A floppy controller's OpenFirmware path under the ISA bridge at `slot`,
-/// as SeaBIOS looks for it.
 fn floppy_path(slot: u8) -> String {
     format!("/pci@i0cf8/isa@{slot:x}/fdc@{:04x}/floppy@0", fdc::BASE)
 }
@@ -184,16 +154,10 @@ struct Wires<'a, V: X86Vm> {
     tablet: &'a Arc<Tablet>,
 }
 
-/// The chipset's USB controllers.
 struct Usb {
-    /// The USB 2 controller's slot and function.
     ehci: (u8, u8),
-    /// The USB 1 controller, whose first port holds the tablet, and another
-    /// for the host's devices on a chipset without an xHCI.
     uhci: Arc<Uhci>,
     second_uhci: Option<Arc<Uhci>>,
-    /// The slot of the xHCI that takes the host's USB devices, on a chipset
-    /// whose guests have its driver.
     xhci: Option<u8>,
 }
 
@@ -202,13 +166,10 @@ struct Attached<'a> {
     power: Arc<Power>,
     storage: Storage,
     usb: Usb,
-    /// The host bridge that opens the PCIe configuration window.
     mch: Option<Arc<Mch>>,
-    /// Where the catalog's devices go first.
     slots: Slots,
 }
 
-/// A bus over `parts` whose DMA writes reach the VM.
 fn bus<'a, V: X86Vm>(
     parts: &Wires<'_, V>,
     intx: impl Fn(u8, u8) -> Result<Box<dyn Line>> + 'a,
@@ -242,8 +203,6 @@ fn power(parts: &Wires<'_, impl X86Vm>) -> Arc<Power> {
     })
 }
 
-/// Puts the tablet on `function` of `slot`, a UHCI controller, whose other
-/// port is free.
 fn attach_tablet(
     pci: &mut PciBus<'_>,
     tree: &mut Tree,
@@ -264,13 +223,11 @@ fn attach_tablet(
     Ok(uhci)
 }
 
-/// What the board wires into its vCPUs. The interrupt controllers come
-/// once the VM exists, as the PICs drive its INTR, and before any vCPU runs.
+/// Interrupt controllers are filled after VM creation (PIC drives VM INTR)
+/// and before vCPUs run.
 struct Wiring {
     controllers: OnceLock<Controllers>,
     vmport: Option<Arc<Vmport>>,
-    /// The display adapter, whose driver's calls also come through the
-    /// backdoor.
     adapter: OnceLock<Weak<dyn Adapter>>,
 }
 
@@ -281,7 +238,6 @@ struct Controllers {
 }
 
 impl Controllers {
-    /// The PICs on `vm`'s INTR and the I/O APIC sending it messages.
     fn new(vm: &Arc<impl X86Vm>, blackberry: bool) -> Self {
         let pic = Pic::new(vm.intr(), blackberry);
         let ioapic = {
@@ -342,8 +298,6 @@ impl x86::Board for Wiring {
     }
 }
 
-/// The VM of `config`'s processors, wired to the board, with its interrupt
-/// controllers.
 fn processors<V: X86Vm>(config: &Config, clock: &Arc<Clock>) -> Result<(Arc<V>, Arc<Wiring>)> {
     let hz = match config.processor.mhz {
         0 => 1_000_000_000,
@@ -372,8 +326,6 @@ fn processors<V: X86Vm>(config: &Config, clock: &Arc<Clock>) -> Result<(Arc<V>, 
     Ok((vm, wiring))
 }
 
-/// RAM: `low` below 4 GiB, mapped around the legacy window, and `high`
-/// above it.
 fn ram(vm: &impl X86Vm, low: u64, high: u64) -> Result<Memory> {
     let ranges: Vec<(u64, usize)> = [(0, low), (HIGH_MEMORY, high)]
         .into_iter()
@@ -389,9 +341,6 @@ fn ram(vm: &impl X86Vm, low: u64, high: u64) -> Result<Memory> {
     Ok(ram)
 }
 
-/// The chips beside the chipset: the PICs, the I/O APIC, the PIT with the
-/// system control port, the RTC, the HPET, the keyboard controller with the
-/// A20 gates, and the coprocessor's error port.
 fn chips(
     parts: &Wires<'_, impl X86Vm>,
     tree: &mut Tree,
@@ -443,8 +392,6 @@ fn chips(
     Ok(keyboard)
 }
 
-/// Floppy drive A: with the DMA controllers, on a machine whose storage
-/// lists floppy images.
 fn floppy(
     parts: &Wires<'_, impl X86Vm>,
     tree: &mut Tree,
@@ -467,11 +414,6 @@ fn floppy(
     Ok(Some(fdc))
 }
 
-/// The chipset's USB 2 controller, which holds the Thufur Tools carrier at
-/// `tools` while it is connected, and the ports the host's USB devices take:
-/// an xHCI's every port, or else the USB 2 controller's past the carrier's
-/// at high speed and the USB 1 controllers' past the tablet's at full and
-/// low speed.
 fn usb(
     pci: &mut PciBus<'_>,
     tree: &mut Tree,
@@ -513,7 +455,6 @@ fn usb(
     Ok((Arc::new(hub), tools))
 }
 
-/// COM1, connected to the host's side of the port.
 fn serial(parts: &Wires<'_, impl X86Vm>, tree: &mut Tree, port: &Arc<Port>) -> Result<()> {
     let uart = Arc::new(Uart::new(isa(parts.irqs, uart::COM1_IRQ), port.writer()));
     port.attach(Arc::downgrade(&uart) as _);
@@ -522,7 +463,6 @@ fn serial(parts: &Wires<'_, impl X86Vm>, tree: &mut Tree, port: &Arc<Port>) -> R
     Ok(())
 }
 
-/// The display's VGA core in the legacy window and at the legacy ports.
 fn vga(parts: &Wires<'_, impl X86Vm>, core: &Arc<Vga>) -> Result<()> {
     let ports = Arc::new(vga::Ports(Arc::clone(core)));
     parts.pio.insert(vga::PORTS, vga::PORTS_SIZE, ports)?;
@@ -534,8 +474,6 @@ fn vga(parts: &Wires<'_, impl X86Vm>, core: &Arc<Vga>) -> Result<()> {
     parts.mmio.insert(vga::WINDOW, vga::WINDOW_SIZE, window)
 }
 
-/// The firmware's files: the ACPI tables over the devices `tree` describes,
-/// SMBIOS, the memory map and the boot order.
 fn files(
     config: &Config,
     (low, high): (u64, u64),
@@ -601,7 +539,7 @@ pub struct Pc<V: X86Vm> {
     boot_menu: Option<Arc<BootMenu>>,
     /// The queue stops with the machine.
     _timers: Arc<Queue>,
-    /// The PCIe configuration window, which the host bridge opens.
+    /// Held alive for the host bridge's PCIe configuration window.
     _ecam: Option<Arc<Ecam>>,
     _tools: Option<carrier::Running>,
     usb: Arc<Hub>,

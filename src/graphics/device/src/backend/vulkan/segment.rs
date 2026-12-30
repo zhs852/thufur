@@ -1,8 +1,3 @@
-//! The shared graphics segment: host memory the guest maps through the
-//! extension's BAR and the GPU uses in place, imported whole, or memory
-//! the device allocates and maps where D3D12 windows need it. Placed
-//! buffers are buffers over its pages; stores and loads copy between it and
-//! images on the GPU, in order with the work recorded around them.
 use super::{
     INVALID, Vulkan,
     commands::Staging,
@@ -23,11 +18,8 @@ const PAGE: u64 = 65536;
 const ON_CPU: i32 = 1;
 
 pub(super) struct Segment {
-    /// The memory and its type.
     pub(super) memory: (vk::DeviceMemory, u32),
-    /// A buffer over all of it, for stores.
     pub(super) whole: Staging,
-    /// The host allocation it owns, if any.
     layout: Option<Layout>,
 }
 
@@ -64,13 +56,11 @@ impl Segment {
 }
 
 impl Vulkan {
-    /// A segment's memory and its type.
     pub(super) fn segment_memory(&self, segment: Handle) -> Option<(vk::DeviceMemory, u32)> {
         let segments = self.segments.borrow();
         Some(segments.held.get(&(segment as usize))?.memory)
     }
 
-    /// The handle type objects bound to segment memory declare.
     pub(super) fn segment_handles(&self) -> Option<vk::ExternalMemoryHandleTypeFlags> {
         (!self.maps_segments()).then_some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT)
     }
@@ -79,8 +69,6 @@ impl Vulkan {
         self.segments.borrow().mapped || self.context.host_memory.is_none()
     }
 
-    /// `bytes` of new memory the host and the GPU see coherently, page
-    /// aligned, as segments take it.
     pub(super) fn segment(&self, bytes: u64) -> Option<Segment> {
         if self.maps_segments() {
             self.allocate(bytes)
@@ -89,7 +77,6 @@ impl Vulkan {
         }
     }
 
-    /// Device memory the host maps, cached as the guest's mapping is.
     fn allocate(&self, bytes: u64) -> Option<Segment> {
         if bytes == 0 || !bytes.is_multiple_of(PAGE) || bytes > self.context.shared_limit {
             return None;
@@ -141,8 +128,6 @@ impl Vulkan {
         })
     }
 
-    /// Imports `bytes` of new host memory, page aligned, into memory the
-    /// host and the GPU see coherently.
     fn import(&self, bytes: u64) -> Option<Segment> {
         let host = self.context.host_memory.as_ref()?;
         let alignment = host.alignment.max(PAGE);
@@ -237,7 +222,6 @@ impl Vulkan {
 }
 
 impl Vulkan {
-    /// A segment's buffer over all of it, and its bytes.
     pub(super) fn segment_buffer(&self, segment: Handle) -> Option<(vk::Buffer, u64)> {
         let segments = self.segments.borrow();
         let segment = segments.held.get(&(segment as usize))?;

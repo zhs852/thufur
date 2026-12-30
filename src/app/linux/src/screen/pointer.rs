@@ -1,5 +1,3 @@
-//! The guest's pointer as the desktop's own, each of its pixels as large as
-//! the picture's.
 use crate::symbol::symbol;
 use gtk::{gdk, glib, graphene, gsk, prelude::*};
 use std::{
@@ -70,8 +68,6 @@ unsafe extern "C" fn drop_image(data: *mut c_void) {
     drop(unsafe { Box::from_raw(data.cast::<Image>()) });
 }
 
-/// The cursor that shows `pointer` over `screen` with `scale` points to a
-/// pixel.
 pub fn cursor(screen: &super::Screen, pointer: &Arc<Pointer>, scale: f64) -> gdk::Cursor {
     static FROM_CALLBACK: LazyLock<Option<FromCallback>> = LazyLock::new(|| {
         // SAFETY: The type is the function's in gdkcursor.h.

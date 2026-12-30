@@ -1,32 +1,20 @@
-//! Automatic setup: the answer file a new Windows machine gives Windows
-//! Setup, which creates a local account and leaves out the network and
-//! Microsoft account pages, so a guest without a network driver finishes
-//! setup. Setup finds it at the root of removable media and caches it; at the
-//! first sign-in the guest ejects the medium, which tells the manager to
-//! delete it, since it holds the password, and to put the Thufur Tools image
-//! in the optical drive, whose installer the same sign-in then starts.
+//! Windows Setup reads `Autounattend.xml` from removable media and caches it.
+//! At first sign-in the guest ejects the medium so the manager deletes the
+//! password-bearing image and inserts the Thufur Tools disc.
 use crate::config::{Architecture, Config, Guest};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-/// The answer medium's storage entry.
 pub const ENTRY: &str = "Removable/Setup.img";
-/// The volume label of the answer medium, which the first sign-in ejects.
 pub const LABEL: &str = "THUFUR";
-/// The name Setup looks for at the root of removable media.
 const ANSWER: &str = "Autounattend.xml";
-/// The Thufur Tools image's volume label, as `script/build-tools-image`
-/// names it.
+/// Must match the volume label in `script/build-tools-image`.
 const TOOLS_LABEL: &str = "Thufur Tools";
-/// How long the first sign-in waits for the Thufur Tools image.
 const TOOLS_WAIT_SECONDS: u32 = 30;
 
 /// The longest password Windows takes for a local account.
 pub const PASSWORD_LIMIT: usize = 127;
 
-/// Whether Windows takes `name` for a new local account: 1–20 characters,
-/// not only dots and spaces, none Windows forbids, and not a built-in
-/// account's.
 pub fn valid_account(name: &str) -> bool {
     (1..=20).contains(&name.chars().count())
         && !name.chars().all(|c| c == '.' || c == ' ')
@@ -56,7 +44,6 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// Accepts a Windows machine and an account Windows can create.
     pub fn validate(&self, config: &Config) -> Result<(), String> {
         if config.guest.kind != Guest::Windows {
             return Err("Automatic setup is for Windows.".into());
@@ -70,8 +57,6 @@ impl Setup {
         Ok(())
     }
 
-    /// The answer file for a machine of `architecture`, whose first
-    /// sign-in starts the Thufur Tools installer when `tools`.
     pub fn answer(&self, architecture: Architecture, tools: bool) -> String {
         let architecture = match architecture {
             Architecture::Aarch64 => "arm64",
@@ -167,8 +152,6 @@ fn escape(text: &str) -> String {
     escaped
 }
 
-/// Writes the answer medium for `setup` on a machine of `architecture` to
-/// `path`, starting the Thufur Tools installer when `tools`.
 pub fn write(
     setup: &Setup,
     architecture: Architecture,
@@ -180,14 +163,10 @@ pub fn write(
 }
 
 const SECTOR: usize = 512;
-/// The image: an MBR and one FAT12 partition of one-sector clusters
-/// filling the rest of 1 MiB.
 const SECTORS: usize = 2048;
 const FAT_SECTORS: usize = 6;
 const ROOT_ENTRIES: usize = 16;
 
-/// A disk image whose one FAT12 volume, labelled [`LABEL`], holds `data` as
-/// the file `name`, under a long name with its 8.3 alias.
 fn fat(name: &str, data: &[u8]) -> Vec<u8> {
     let mut image = vec![0u8; SECTORS * SECTOR];
     let sectors = SECTORS - 1;
@@ -269,8 +248,6 @@ fn label() -> [u8; 11] {
     label
 }
 
-/// The long-name entries for `name`, last part first, each carrying the
-/// checksum of its 8.3 alias `short`.
 fn long_name(name: &str, short: &[u8; 11]) -> Vec<[u8; 32]> {
     let checksum = short
         .iter()
@@ -304,9 +281,6 @@ fn long_name(name: &str, short: &[u8; 11]) -> Vec<[u8; 32]> {
 mod tests {
     use super::*;
 
-    /// The first sign-in ejects the answer medium first and then, on a
-    /// machine with Thufur Tools, starts the installer from the image the
-    /// build labels so; without, it only ejects.
     #[test]
     fn first_sign_in_starts_tools_after_the_eject() {
         let setup = Setup {

@@ -1,10 +1,8 @@
 import AppKit
 
-/// What seamless mode follows of a guest's desktop, which changes as often as
-/// its windows move and so arrives apart from the machine's state.
+/// Sent separately from machine state because guest window moves update frequently.
 struct GuestDesktop: Decodable, Equatable, Sendable {
-  /// The guest's windows while seamless mode is on, front-most first, or
-  /// none while the guest cannot list them.
+  /// Front-most first, or `nil` while the guest cannot list windows.
   var windows: [GuestWindow]?
   var pointer: GuestPointer
   /// Where the guest's pointer is while a program holds it, and where it
@@ -37,7 +35,6 @@ struct GuestWindow: Decodable, Equatable, Sendable {
   var maximized: Bool
   var minimized: Bool
   var resizable: Bool
-  /// Whether it stays in front of every window that does not.
   var topmost: Bool
   var focused: Bool
   /// The head that shows only this window: its window head if the guest
@@ -45,7 +42,6 @@ struct GuestWindow: Decodable, Equatable, Sendable {
   var surface: UInt32?
 }
 
-/// A place on a guest head, in its pixels.
 struct GuestPosition: Decodable, Equatable, Sendable {
   var head: UInt32
   var x: Int
@@ -120,8 +116,7 @@ struct GuestTrayIcon: Decodable, Identifiable, Sendable {
   var image: GuestIcon?
 }
 
-/// An icon the guest sent, as an image that decodes once however often it
-/// shows.
+/// Decodes the guest icon once instead of on every render.
 struct GuestIcon: Decodable, @unchecked Sendable {
   let image: NSImage
 

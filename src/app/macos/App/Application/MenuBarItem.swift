@@ -22,9 +22,6 @@ extension UserDefaults {
   }
 }
 
-/// The app's item in the menu bar. With one machine in seamless mode a click
-/// opens that guest's launcher; every other click opens the menu of running
-/// machines.
 @MainActor
 final class MenuBarItem: NSObject {
   private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -91,8 +88,6 @@ final class MenuBarItem: NSObject {
     return menu
   }
 
-  /// Adds the running machines under their heading, each with what can be done
-  /// with it; here and in the Dock's menu.
   func addMachines(to menu: NSMenu) {
     guard let model, !model.closing else { return }
     let machines = model.libraryItems.compactMap(\.machine).filter(\.state.status.active)
@@ -136,7 +131,6 @@ final class MenuBarItem: NSObject {
     NSApp.activate(ignoringOtherApps: true)
   }
 
-  /// The app icon's dome as a template: its two parts in two strengths.
   private static let icon: NSImage = {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
       // The icon's artwork spans 184...840 by 250...813 of 1024.

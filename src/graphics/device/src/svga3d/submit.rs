@@ -1,15 +1,10 @@
-//! Submitting a traditional or DX draw: the backend's draw record, completed
-//! from the context's state, and the entry that draws it.
 use crate::{
     base::*,
     guest::{dx::DxDrawState, wire::VertexBuffer},
 };
 use std::ptr;
 
-/// What a draw submits beside its context and command words.
 pub struct Submission<'a> {
-    /// The record with the draw's own part filled: its target, programs,
-    /// vertices and raster state. The context's bound state completes it.
     pub draw: ThufurDraw,
     pub fixed: bool,
     pub textures: u32,
@@ -18,7 +13,6 @@ pub struct Submission<'a> {
 }
 
 impl Context {
-    /// The slot a draw's depth or stencil attachment names, bound or not.
     pub fn attachment_slot(&self, depth: bool, stencil: bool) -> u32 {
         if depth {
             self.depth_target.wrapping_sub(1)
@@ -31,8 +25,7 @@ impl Context {
 }
 
 impl State {
-    /// Submits a draw to the backend: what the backend made of it, or `None`
-    /// to run its command again.
+    /// Returns `None` if the command must be re-run after async work.
     pub fn draw_submit(
         &mut self,
         c: &mut Context,
@@ -96,10 +89,7 @@ impl State {
         {
             return Err(c"D24S8 draw attachments missing or distinct");
         }
-        // Every unit takes its own sampler. Unit zero's addressing and
-        // magnification fall back to D3D's defaults where unset, and the
-        // fixed pipeline's texture wrapping turns the first two units'
-        // addressing to wrap on the axes it names.
+        // Unit 0 falls back to D3D's defaults when unset.
         draw.samplers = std::array::from_fn(|unit| c.sampler(unit as u32));
         let or = |value: u32, default: u32| if value == 0 { default } else { value };
         let unit = &mut draw.samplers[0];
@@ -161,8 +151,6 @@ impl State {
         Ok(Some(status))
     }
 
-    /// Submits a draw with geometry the GPU produces or fetches, as
-    /// `draw_submit` does.
     fn geometry_submit(
         &mut self,
         c: &Context,

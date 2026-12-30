@@ -1,4 +1,3 @@
-//! Display modes and a fractional, monotonic VSync clock.
 use crate::registers::PAGE_BYTES;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,7 +15,6 @@ impl SourceMode {
     }
 }
 
-/// The widest and tallest mode a source commits.
 pub const MAX_MODE_SIDE: u32 = 8192;
 
 const MILLIHZ_NS: u128 = 1_000_000_000_000;
@@ -90,7 +88,6 @@ impl Mode {
 
 /// The name Windows shows for each output; EDID names hold 13 characters.
 pub const MONITOR_NAME: &str = "Thufur";
-/// The EDID's PnP manufacturer ID and product code.
 const MANUFACTURER: [u8; 3] = *b"THF";
 const PRODUCT: u16 = 1;
 /// The model year, as years after 1990.
@@ -99,8 +96,7 @@ const YEAR: u8 = 36;
 const SRGB: [u8; 10] = [0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54];
 pub const EDID_BYTES: usize = 128;
 
-/// An output's EDID: who the monitor is, not what it shows. The driver's
-/// mode lists follow the host viewport, so the block names no timings.
+/// Omits timings because the driver's mode lists follow the host viewport.
 pub fn edid(output: u32) -> [u8; EDID_BYTES] {
     let mut edid = [0; EDID_BYTES];
     edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
@@ -114,7 +110,6 @@ pub fn edid(output: u32) -> [u8; EDID_BYTES] {
     (edid[20], edid[23], edid[24]) = (0xa5, 120, 0x04);
     edid[25..35].copy_from_slice(&SRGB);
     edid[38..54].fill(1);
-    // A product name, then empty descriptors.
     let (descriptors, _) = edid[54..126].as_chunks_mut::<18>();
     let (name, empty) = descriptors.split_first_mut().unwrap();
     name[3] = 0xfc;

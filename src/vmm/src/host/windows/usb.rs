@@ -68,7 +68,6 @@ struct Device {
     configuration: u8,
     speed: Speed,
     pending: Vec<Transfer>,
-    /// By isochronous endpoint address.
     streams: BTreeMap<u8, Stream>,
     gone: Option<Gone>,
 }
@@ -76,7 +75,6 @@ struct Device {
 struct Interface {
     usb: WINUSB_INTERFACE_HANDLE,
     number: u8,
-    /// Those of the current alternate setting.
     endpoints: Vec<WINUSB_PIPE_INFORMATION_EX>,
 }
 
@@ -104,7 +102,6 @@ impl Operation {
         Ok(Self { event, io })
     }
 
-    /// Returns the bytes moved, after the end if `wait`.
     fn result(&self, usb: WINUSB_INTERFACE_HANDLE, wait: bool) -> io::Result<usize> {
         let mut moved = 0;
         // SAFETY: The interface and the operation are live.
@@ -127,22 +124,17 @@ struct Stream {
     moving: VecDeque<Batch>,
 }
 
-/// Runs that move together.
 struct Batch {
     usb: WINUSB_INTERFACE_HANDLE,
     input: bool,
     runs: Vec<(Run, Moved)>,
-    /// Room for the most each packet may move.
     buffer: Vec<u8>,
     registration: *mut core::ffi::c_void,
-    /// What each packet of an input moved.
     packets: Vec<USBD_ISO_PACKET_DESCRIPTOR>,
-    /// Each with the packets it moves. Empty output needs none.
     operations: Vec<(Operation, Range<usize>)>,
 }
 
 impl Batch {
-    /// Starts moving `runs`, right after what still moves if `follows`.
     fn start(
         usb: WINUSB_INTERFACE_HANDLE,
         pipe: &WINUSB_PIPE_INFORMATION_EX,
@@ -244,12 +236,10 @@ impl Batch {
         Ok(())
     }
 
-    /// The operation that ends last, since a stream's end in order.
     fn last(&self) -> Option<&Operation> {
         self.operations.last().map(|(operation, _)| operation)
     }
 
-    /// Gives the runs back with what their packets moved.
     fn finish(mut self) {
         let mut moved = vec![None; self.packets.len()];
         for (operation, packets) in mem::take(&mut self.operations) {
@@ -382,7 +372,6 @@ fn failure(error: io::Error) -> Failure {
     }
 }
 
-/// Counts one configuration in the device descriptor that `done` takes.
 fn single(done: Done) -> Done {
     Box::new(move |answer| {
         done(answer.map(|mut descriptor| {
@@ -441,8 +430,6 @@ impl Interface {
 }
 
 impl Accessory {
-    /// Opens the device `representation` names: a WinUSB interface by its
-    /// path, or any device by its instance ID, which WinUSB then takes over.
     pub fn open(representation: &[u8]) -> Result<Arc<Self>, String> {
         let text = std::str::from_utf8(representation).map_err(|e| e.to_string())?;
         let (loan, path) = if text.starts_with(r"USB\") {
@@ -662,7 +649,6 @@ impl Device {
         }
     }
 
-    /// The interface with the endpoint at `address`.
     fn owner(&self, address: u8) -> Option<WINUSB_INTERFACE_HANDLE> {
         self.pipe(address).map(|(usb, _)| usb)
     }
@@ -718,8 +704,6 @@ impl Device {
         }
     }
 
-    /// Ends the streams of the matching endpoints, which take no more before
-    /// their interface's setting is selected again.
     fn stop(&mut self, matching: impl Fn(u8) -> bool) {
         for (address, stream) in self.streams.extract_if(.., |&address, _| matching(address)) {
             if let Some(batch) = stream.moving.front() {

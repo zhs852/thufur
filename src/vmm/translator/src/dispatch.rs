@@ -1,5 +1,3 @@
-//! The dispatcher: runs a vCPU's blocks, acting between them on its signals
-//! and on what a block stopped for.
 use crate::{
     Devices, EXIT_BREAK, EXIT_REQUESTED, Error, Frontend, NO_DEVICES, SPLIT, Translator, Vcpu,
     WRITTEN,
@@ -25,9 +23,6 @@ pub(crate) fn remapped<F: Frontend>(vcpu: &mut Vcpu<F::State>) {
 }
 
 impl<F: Frontend> Translator<F> {
-    /// Runs `vcpu` with the machine's `devices` until a block stops it,
-    /// returning the stop's reason, or [`EXIT_REQUESTED`] once a stop is
-    /// requested.
     pub fn run(&self, vcpu: &mut Vcpu<F::State>, devices: &mut dyn Devices) -> Result<u64, Error> {
         // SAFETY: Only this run reaches the devices, through the pointer,
         // which it resets before the borrow ends.
@@ -54,15 +49,12 @@ impl<F: Frontend> Translator<F> {
         }
     }
 
-    /// Gives the vCPU the current memory map, dropping its TLB entries.
     fn adopt_map(&self, vcpu: &mut Vcpu<F::State>) {
         vcpu.map = Arc::clone(&self.map.lock().unwrap());
         vcpu.head.map = Arc::as_ptr(&vcpu.map);
         vcpu.flush();
     }
 
-    /// Acts on what the vCPU's signals ask of it before its next block;
-    /// returns whether it should look again.
     fn attend(&self, vcpu: &mut Vcpu<F::State>) -> bool {
         let exit = vcpu.signals.exit.load(SeqCst);
         if exit & HOLD != 0 && !vcpu.head.alone {

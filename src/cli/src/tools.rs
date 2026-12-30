@@ -1,6 +1,3 @@
-//! `thufur run`'s Thufur Tools session: the carrier connects to its socket,
-//! the monitor sees the agent arrive and leave and what the guest offers, and
-//! reads and writes the guest's clipboard, as an outside client does.
 use serde_json::json;
 use std::{
     io::Read,
@@ -20,19 +17,15 @@ use thufur_guest::{
     },
 };
 
-/// How long a read of the guest's clipboard waits for the agent.
 const READ: Duration = Duration::from_secs(10);
 /// How long a query waits for the agent, which takes longer than a capture's
 /// first frame may.
 const QUERY: Duration = Duration::from_secs(8);
 
-/// Where the session's events go: the monitor's output, or nowhere.
 pub type Report = Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 
-/// What the monitor asks of this run's session.
 pub trait Session: Send + Sync {
     fn agent(&self) -> Option<Agent>;
-    /// The guest's names on its network, as its agent last reported them.
     fn network(&self) -> Option<thufur_guest::protocol::message::Network> {
         None
     }
@@ -40,28 +33,16 @@ pub trait Session: Send + Sync {
     fn read_clipboard(&self) -> Result<Clipboard, String>;
     fn query(&self, query: Query) -> Result<Answer, String>;
     fn window_control(&self, window: u64, control: WindowControl);
-    /// Treats the machine as focused or not, as a click into or away from
-    /// its window does.
     fn focus(&self, focused: bool);
-    /// Has the agent list and capture its windows, or stop.
     fn seamless(&self, on: bool);
     fn launch(&self, id: u32);
-    /// Clicks a listed notification-area icon, opening what it opens at `at`.
     fn tray_click(&self, id: u32, click: TrayClick, at: Position);
-    /// Closes the menu the last secondary click on an icon opened.
     fn tray_dismiss(&self);
     fn serve_vmport(&self, socket: &Path) -> Result<(), String>;
     fn serve_files(&self, socket: &Path) -> Result<(), String>;
-    /// Has the guest's tools shut it down or restart it: Thufur Tools, else
-    /// VMware Tools; false when neither listens.
     fn guest_power(&self, restart: bool) -> bool;
-    /// What VMware Tools in the guest says of itself and its guest.
     fn guest_tools(&self) -> GuestTools;
-    /// Has VMware Tools set the guest's displays to `heads`; false when
-    /// none serves resolutions.
     fn guest_topology(&self, heads: &[(u32, u32)]) -> bool;
-    /// Runs a program in the guest as its signed-in user, ending it after
-    /// `limit`.
     fn run(
         &self,
         program: &str,
@@ -69,18 +50,14 @@ pub trait Session: Send + Sync {
         directory: Option<&str>,
         limit: Duration,
     ) -> Result<thufur_guest::Ran, String>;
-    /// Writes a file in the guest as its signed-in user.
     fn put_file(&self, path: &str, source: Box<dyn Read + Send>, size: u64) -> Result<u64, String>;
     fn get_file(&self, path: &str, sink: thufur_guest::Sink) -> Result<u64, String>;
     fn media(&self, command: thufur_guest::protocol::message::MediaCommand);
-    /// The firmware setting the guest asked to restart with, which the run
-    /// applies once the guest has shut down.
     fn firmware_restart(&self) -> Option<FirmwareSetting> {
         None
     }
 }
 
-/// How long a file may take to cross.
 const FILE: Duration = Duration::from_secs(600);
 
 impl Session for thufur_desktop::Tools {
@@ -281,15 +258,12 @@ impl Desktop for Monitored {
     fn fetched(&mut self, _stream: StreamId, _outcome: Outcome) {}
 }
 
-/// The session a headless run serves.
 #[derive(Clone)]
 pub struct Tools {
     channel: Channel<Monitored>,
 }
 
 impl Tools {
-    /// Serves a session for the monitor at a socket of its own, which the
-    /// machine's carrier connects to, returning it and the socket's path.
     pub fn start(report: Report, policy: Policy) -> Result<(Self, PathBuf), String> {
         let path = socket("tools")?;
         let channel = Channel::listen(
@@ -307,8 +281,8 @@ impl Tools {
         Ok((Self { channel }, path))
     }
 
-    /// Shares `items` as the guest's shared folder; with no window to
-    /// watch them, the guest hears of the host's changes only as it lists.
+    /// Shares `items` without a host file watcher; the guest sees host changes
+    /// only on re-listing.
     pub fn share(&self, items: Vec<thufur_guest::folders::Item>) {
         let server = (!items.is_empty()).then(|| thufur_guest::folders::Server::new(items));
         self.channel.with(|session| session.share(server));
@@ -427,8 +401,6 @@ pub fn vmware_tools(tools: &GuestTools) -> serde_json::Value {
     })
 }
 
-/// Serves a session on the host's pasteboard for the window, reporting to
-/// the monitor, returning it and the socket's path.
 pub fn pasteboard(
     report: Report,
     policy: Policy,
@@ -473,7 +445,6 @@ pub fn pasteboard(
     Ok((Arc::new(tools), path))
 }
 
-/// The line a guest connection's fault leaves in the run's output.
 fn closed(fault: &Fault) -> String {
     format!("Thufur Tools closed a guest connection: {fault}.")
 }

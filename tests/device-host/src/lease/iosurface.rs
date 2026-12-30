@@ -1,4 +1,3 @@
-//! IOSurface scanout surfaces, as the macOS display receiver lends them.
 use super::Ref;
 use objc2_core_foundation::{CFMutableDictionary, CFNumber, CFRetained, CFString};
 use objc2_io_surface::{

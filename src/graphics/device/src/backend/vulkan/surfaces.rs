@@ -1,4 +1,3 @@
-//! Surface images: their definitions and whole-level transfers.
 use super::{
     BUDGET, INVALID, Vulkan, error, formats,
     images::{Image, Shape, level_bytes},
@@ -9,7 +8,6 @@ use ash::vk;
 use thufur_svga::{guest::device_storage_format, mips::TextureKind};
 
 impl Vulkan {
-    /// Makes a slot's image of `shape`, replacing what it held.
     pub(super) fn realize(&self, slot: u32, mut shape: Shape) -> i32 {
         if shape.format == vk::Format::UNDEFINED
             || shape.extent.width == 0
@@ -72,13 +70,10 @@ impl Vulkan {
         0
     }
 
-    /// Frees an image that never held anything of the guest's.
     fn release_unused(&self, image: Image) {
         self.commands.borrow_mut().retire(image);
     }
 
-    /// The copy of a face's or layer's level of a slot's image, with the
-    /// bytes it takes packed.
     pub(super) fn level_copy(
         &self,
         slot: u32,
@@ -89,7 +84,6 @@ impl Vulkan {
         Copies::level(self.images.borrow().get(&slot)?, face, level, words)
     }
 
-    /// Writes a whole level of a face from packed rows.
     fn write_level(&self, slot: u32, face: u32, level: u32, data: &[u8]) -> i32 {
         let Some(copy) = self.level_copy(slot, face, level, false) else {
             return INVALID;
@@ -97,7 +91,6 @@ impl Vulkan {
         copy.write(self, data)
     }
 
-    /// Reads a whole level of a face as packed rows, after the work before.
     pub(super) fn read_level(&self, slot: u32, face: u32, level: u32, data: &mut [u8]) -> i32 {
         let Some(copy) = self.level_copy(slot, face, level, false) else {
             return INVALID;
@@ -117,8 +110,6 @@ impl Formats for Vulkan {
         self.realize(slot, Shape::flat(format, native, aspect, width, height))
     }
 
-    /// What images of the format's storage take, and what views of it do:
-    /// a view has the storage's format, sRGB if asked.
     fn support(&self, format: u32, srgb: bool) -> u32 {
         use format_support::*;
         // The device expands luminance and packed RGB before upload.
@@ -205,8 +196,7 @@ impl Vulkan {
         .optimal_tiling_features
     }
 
-    /// Whether volume images of `format`, which has `features`, can be made
-    /// for the uses `Image::new` gives them.
+    /// Matches the usage flags `Image::new` requests for 3D images.
     fn volumes(&self, format: vk::Format, features: vk::FormatFeatureFlags) -> bool {
         let mut usage = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
         if features.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE) {
@@ -281,8 +271,7 @@ impl MipStorage for Vulkan {
         )
     }
 
-    /// Copies the encoded pixel over each rectangle, or the whole level if
-    /// none, so that every format clears to exactly its bits.
+    /// Uses a staging copy rather than a clear command so every format gets exact bits.
     fn clear(
         &self,
         slot: u32,
@@ -450,8 +439,6 @@ impl Renderer for Vulkan {
 }
 
 impl Vulkan {
-    /// A surface's state: a color surface's levels, or a depth surface's
-    /// words.
     fn surface_state(&self, slot: u32, level: u32, data: &mut [u8], writing: bool) -> i32 {
         let images = self.images.borrow();
         let Some(image) = images.get(&slot) else {

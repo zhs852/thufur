@@ -1,8 +1,3 @@
-// Shader model 6: DXIL compiled in the guest, waves, 64-bit atomics, heap
-// indexing and view instancing.
-/// Shader model 6.6's sampling in compute: a 16x16 texture of five levels,
-/// sampled four texels a thread apart, takes level 2, and a sample reads the
-/// zeros it was created with.
 static void compute_sampling()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,
@@ -70,11 +65,6 @@ void main(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
                 16);
 }
 
-/// Shader model 6.6's 64-bit atomics on typed resources, an R32G32 texture
-/// and buffer bound through a descriptor table, and on groupshared memory.
-/// Every thread of a group adds to the same words, whose low words carry, and
-/// marks the original it saw in a groupshared mask, which ends full when the
-/// originals all differ; atomics that change nothing read the results back.
 static void typed_atomics()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS9 options = {};
@@ -186,10 +176,6 @@ void main(uint index : SV_GroupIndex) {
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 64);
 }
 
-/// Shader model 6.6's dynamic resources: every kind of view, and samplers,
-/// read through the heaps by an index the shader computes from a root
-/// constant. Each thread sets a bit for each check it passes, after the UAV
-/// stores of all four threads.
 static void heap_indexing()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
@@ -275,7 +261,6 @@ void main(uint index : SV_GroupIndex) {
     ID3D12Resource *out = buffer(D3D12_HEAP_TYPE_DEFAULT, 4096,
                                  D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                  D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    // Views from the third descriptor on, which the root constant names.
     ID3D12DescriptorHeap *heap =
         descriptor_heap({D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 12,
                          D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE});
@@ -344,9 +329,6 @@ void main(uint index : SV_GroupIndex) {
     read_buffer("sm66-heap", out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 4);
 }
 
-/// Shader model 6's 64-bit integers and wave operations, which need DXIL.
-/// The 64-bit words are the values themselves; the wave checks give the same
-/// bits at any wave size, each lane setting one for each check it passes.
 static void shader_model_6()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS1 options = {};
@@ -358,10 +340,6 @@ static void shader_model_6()
                                   sizeof(options4)));
     if (options4.Native16BitShaderOpsSupported &&
         model >= D3D_SHADER_MODEL_6_2) {
-        // Native 16-bit values from a constant buffer row of halves and of
-        // shorts: f16 rounding, overflow to infinity and denormals, i16
-        // wraparound and signed shifts, bit casts, and 16-bit stores of
-        // neighbouring threads into shared words, read back by others.
         const UINT halves[2] = {0x40003c00, 0x0003fff0};
         sixteen = true;
         dispatch_words("native16", R"(
@@ -484,8 +462,6 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (model < D3D_SHADER_MODEL_6_5) {
         return;
     }
-    // Shader model 6.4's packed dot products, 6.5's partitioned wave
-    // operations and 6.2's 64-bit buffer access.
     dispatch_words("sm65", R"(
 RWByteAddressBuffer words : register(u0);
 cbuffer C : register(b0) { uint2 key; };
@@ -542,9 +518,6 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (model < D3D_SHADER_MODEL_6_6) {
         return;
     }
-    // Shader model 6.6: 64-bit atomics on a root UAV, whose originals must
-    // all differ; float compare-exchange; derivatives and quads of 2x2
-    // threads in compute; helper lanes; and packing bytes.
     dispatch_words("sm66", R"(
 RWByteAddressBuffer words : register(u0);
 cbuffer C : register(b0) { uint2 key; };
@@ -590,17 +563,12 @@ void main(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
     heap_indexing();
 }
 
-/// Resources placed in heaps, one copied through a bundle's commands.
-/// A pipeline subobject, aligned as a stream lays them out.
 template <D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, typename Value>
 struct alignas(void *) Subobject {
     D3D12_PIPELINE_STATE_SUBOBJECT_TYPE type = Type;
     Value value;
 };
 
-/// Two views into the two layers of an array target: view 1's vertices
-/// leave the left side and the color says which view drew it, with the mask
-/// selecting both. Shader model 6.1 reads SV_ViewID.
 static void view_instancing()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS3 options = {};

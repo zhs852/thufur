@@ -1,24 +1,19 @@
-//! Screenshots as tools send them: fitted for a vision model, or a region
-//! of the last one closer up.
 use crate::base64;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
-/// A picture of the guest in packed RGB.
+/// Packed RGB pixels.
 pub struct Picture {
     pub rgb: Vec<u8>,
     pub width: u32,
     pub height: u32,
 }
 
-/// The longest side and the most pixels a picture is sent with. Claude's
-/// vision scales a larger image down to fit them, and a model that sees an
-/// image smaller than it was sent gives positions in pixels other than the
-/// ones the tools take.
+/// Vision models scale larger images down, which would shift reported click
+/// coordinates.
 const SIDE: f64 = 1568.0;
 const PIXELS: f64 = 1_150_000.0;
 
-/// The size a `width` × `height` picture is sent at.
 fn fit(width: u32, height: u32) -> (u32, u32) {
     let (w, h) = (f64::from(width), f64::from(height));
     let scale = (SIDE / w.max(h)).min((PIXELS / (w * h)).sqrt()).min(1.0);
@@ -26,8 +21,6 @@ fn fit(width: u32, height: u32) -> (u32, u32) {
     (side(w), side(h))
 }
 
-/// The `source` rectangle of `picture`, its left, top, width and height, as
-/// `size` pixels, each the mean of the ones it covers.
 pub(crate) fn resample(
     picture: &Picture,
     source: (u32, u32, u32, u32),
@@ -62,8 +55,6 @@ pub(crate) fn resample(
     rgb
 }
 
-/// The `source` rectangle of `picture` as a PNG of `size`, and a line that
-/// gives that size and then `note`.
 fn sent(
     picture: &Picture,
     source: (u32, u32, u32, u32),
@@ -83,10 +74,8 @@ fn sent(
     ]
 }
 
-/// `screenshot`'s answer from a picture of the display: all of it fitted
-/// for a vision model, or with the argument `region` a part of `frame`, the
-/// last screenshot's size, closer up. Returns the size positions are given
-/// in from then on, which a region leaves as `frame`.
+/// Returns the MCP response and the coordinate-space size for subsequent
+/// pointer calls (unchanged by `region`).
 pub fn screenshot(
     picture: &Picture,
     arguments: &Value,
@@ -146,7 +135,6 @@ pub fn screenshot(
     Ok((sent(picture, source, fit(source.2, source.3), &note), frame))
 }
 
-/// A guest window's picture, fitted like a screenshot.
 pub fn window_picture(picture: &Picture) -> Vec<Value> {
     let whole = (0, 0, picture.width, picture.height);
     let note = " of the window; click, drag and scroll still take the last screenshot's pixels";

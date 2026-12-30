@@ -1,13 +1,6 @@
-//! A guest's adapter on one of the Mac's networks, as its own device. vmnet
-//! opens a bridge for a process with Apple's networking entitlement, which
-//! only the app carries, or for root, which the command line may be run
-//! as; the bridge relays each Ethernet frame as a datagram to the VMM's
-//! socket. vmnet refuses a guest's own address to a client with that
-//! entitlement, so it assigns the adapter's: the machine's ID keeps that
-//! address across starts, from the app or the command line alike. Without a
-//! chosen interface the bridge follows the Mac's network services, as when a
-//! cable is pulled and Wi-Fi takes over, and the guest sees its own cable
-//! come out and go back in.
+//! vmnet bridging requires Apple's networking entitlement (app) or root (CLI).
+//! With the entitlement, vmnet refuses a guest-chosen MAC and assigns one keyed
+//! by the machine's UUID, keeping it stable across starts.
 use super::Bridged;
 use block2::{Block, RcBlock};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
@@ -35,15 +28,11 @@ const BRIDGED_MODE: u64 = 1002;
 const PACKETS_AVAILABLE: u32 = 1;
 /// Room for a burst of frames from the guest.
 const RECEIVE_BUFFER: usize = 2 * 1024 * 1024;
-/// The largest datagram to send, above any frame vmnet delivers.
 const SEND_BUFFER: usize = 64 * 1024;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often the relay's thread looks for its stop: nothing can wake it, since
-/// `shutdown` does not end a datagram `recv` here and the session may have
-/// removed the socket's directory.
+/// `shutdown` does not wake a datagram `recv`, and the socket directory may
+/// already be gone.
 const STOP_POLL: Duration = Duration::from_millis(200);
-/// What System Configuration keeps of the Mac's network services: their
-/// order, each one's settings and interface, and each interface's link.
 const ORDER: &str = "Setup:/Network/Global/IPv4";
 const SERVICES: [&str; 3] = [
     "Setup:/Network/Service/[^/]+",
@@ -60,7 +49,6 @@ struct Vector {
     length: usize,
 }
 
-/// vmnet's description of one packet.
 #[repr(C)]
 struct Packet {
     size: usize,
@@ -112,7 +100,6 @@ unsafe extern "C" {
     fn dispatch_release(object: Object);
 }
 
-/// The names of the interfaces the Mac can bridge a guest to.
 pub fn interfaces() -> Vec<String> {
     // SAFETY: the list is released once its strings, which it owns, are copied.
     unsafe {
@@ -130,16 +117,12 @@ pub fn interfaces() -> Vec<String> {
     }
 }
 
-/// One of the Mac's network services: the interface it runs on, and whether
-/// that has a link.
 #[derive(Debug)]
 struct Service {
     device: String,
     active: bool,
 }
 
-/// The Mac's enabled network services in its order; a VPN's runs on no
-/// interface of its own.
 fn services() -> Vec<Service> {
     let keys = CFArray::from_retained_objects(&[CFString::from_static_str(ORDER)]);
     let patterns = CFArray::from_retained_objects(&SERVICES.map(CFString::from_static_str));
@@ -192,8 +175,6 @@ fn dictionary(value: CFRetained<CFType>) -> Option<CFRetained<CFDictionary<CFStr
     Some(unsafe { value.cast_unchecked::<CFString, CFType>() }.into())
 }
 
-/// The interface an automatic bridge goes to: the first service's in the
-/// Mac's order whose interface has a link and takes a bridge.
 fn choose(services: &[Service], offered: &[String]) -> Option<String> {
     services
         .iter()
@@ -201,12 +182,10 @@ fn choose(services: &[Service], offered: &[String]) -> Option<String> {
         .map(|service| service.device.clone())
 }
 
-/// The interface an automatic bridge starts on.
 pub fn automatic() -> Option<String> {
     choose(&services(), &interfaces())
 }
 
-/// A `aa:bb:cc:dd:ee:ff` address.
 fn parse_mac(text: &str) -> Option<[u8; 6]> {
     let mut mac = [0; 6];
     let mut parts = text.split(':');
@@ -216,15 +195,11 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
     parts.next().is_none().then_some(mac)
 }
 
-/// What vmnet reports of a started interface.
 struct Parameters {
-    /// The largest packet it takes.
     packet_size: usize,
-    /// The address the guest's adapter must use.
     mac: Option<[u8; 6]>,
 }
 
-/// A started vmnet interface and the serial queue its events run on.
 struct Interface {
     handle: Object,
     queue: Object,
@@ -311,8 +286,6 @@ impl Interface {
         Self::packet(vmnet_write, self.handle, frame);
     }
 
-    /// Reads or writes one packet of `frame` through `call`; its size after,
-    /// if vmnet moved it.
     fn packet(
         call: unsafe extern "C" fn(Object, *mut Packet, *mut c_int) -> u32,
         handle: Object,
@@ -358,8 +331,6 @@ impl Drop for Interface {
     }
 }
 
-/// One of the Mac's interfaces carrying the bridge's frames; vmnet's go to
-/// the VMM from its callback.
 struct Link {
     name: String,
     interface: Interface,
@@ -367,8 +338,6 @@ struct Link {
 }
 
 impl Link {
-    /// Starts the machine `id` on `name`, sending what arrives through
-    /// `socket` to the VMM's `peer`.
     fn open(name: &str, id: &Uuid, socket: &UnixDatagram, peer: &Path) -> Result<Self, String> {
         let (interface, mac, packet_size) = Interface::start(name, id)?;
         let sender = socket.try_clone().map_err(|e| e.to_string())?;
@@ -403,9 +372,6 @@ impl Link {
     }
 }
 
-/// What a bridge's frames go through: its link, which an automatic bridge
-/// moves as the Mac's network services change, telling the guest's adapter
-/// that its cable came out and went back in.
 struct Relay {
     state: Mutex<RelayState>,
     /// Keeps one move at a time, since vmnet starts one interface for a
@@ -414,25 +380,20 @@ struct Relay {
     id: Uuid,
     socket: UnixDatagram,
     peer: PathBuf,
-    /// The address the guest's adapter took at the start.
     mac: [u8; 6],
     report: Mutex<Option<Report>>,
 }
 
-/// Told whether the guest's cable is in, as the link comes and goes.
 type Report = Box<dyn Fn(bool) + Send>;
 
 struct RelayState {
     link: Option<Link>,
-    /// When the guest's cable last came out.
     unplugged: Option<Instant>,
     /// The bridge stopped; a move under way ends its link at once.
     ended: bool,
 }
 
 impl Relay {
-    /// Sends a frame from the VMM out through the link; without one, as
-    /// while it moves, the frame is lost as on a wire.
     fn send(&self, frame: &mut [u8]) {
         if let Some(link) = &self.state.lock().unwrap().link {
             link.interface.write(frame);
@@ -445,8 +406,6 @@ impl Relay {
         }
     }
 
-    /// Moves the link to the interface the Mac's services now give, or
-    /// takes it away while there is none.
     fn follow(&self) {
         let _moving = self.moving.lock().unwrap();
         let target = automatic();
@@ -498,7 +457,6 @@ impl Relay {
         self.report(true);
     }
 
-    /// Ends the link; nothing starts another after.
     fn end(&self) {
         let link = {
             let mut state = self.state.lock().unwrap();
@@ -541,8 +499,6 @@ unsafe extern "C" {
     ) -> Option<NonNull<CFDictionary<CFString, CFType>>>;
 }
 
-/// System Configuration's notice of a change to the Mac's network services;
-/// it holds the relay it moves.
 struct Watch {
     store: CFRetained<CFType>,
     queue: Object,
@@ -627,8 +583,6 @@ pub struct Bridge {
 }
 
 impl Bridged for Bridge {
-    /// Bridges to the first interface in the Mac's service order with a
-    /// link without an `interface`.
     fn start(
         interface: Option<&str>,
         id: &Uuid,

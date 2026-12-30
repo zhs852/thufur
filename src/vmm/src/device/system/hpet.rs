@@ -1,7 +1,3 @@
-//! The High Precision Event Timer: a 100 MHz main counter on the virtual
-//! clock and three comparators, each routed to an I/O APIC pin or, in legacy
-//! replacement mode, the first two to IRQ 0 and 8 in place of the PIT and
-//! the RTC.
 use crate::{
     Result,
     bus::Device,
@@ -17,7 +13,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const BASE: u64 = 0xfed0_0000;
 pub const SIZE: u64 = 0x400;
 const TIMERS: usize = 3;
-/// Ten nanoseconds a tick, in femtoseconds in the capabilities.
 const TICK: u64 = 10;
 const PERIOD_FS: u64 = TICK * 1_000_000;
 /// 64-bit counter, legacy routing, Intel's vendor ID, revision 1.
@@ -36,17 +31,13 @@ const NARROW: u64 = 1 << 8;
 const ROUTE_SHIFT: u32 = 9;
 const ROUTE_MASK: u64 = 0x1f << ROUTE_SHIFT;
 const WRITABLE: u64 = LEVEL | INTERRUPT | PERIODIC | SET_VALUE | NARROW | ROUTE_MASK;
-/// The shortest wait between a periodic comparator's interrupts, 100 µs in
-/// ticks: guests tick at 2 kHz at most. A shorter period's interrupts
-/// coalesce, as the counter still tells the guest how much time passed;
-/// else a period of one tick would keep the timer thread busy.
+/// Minimum periodic interval (100 µs in ticks) so sub-100 µs periods coalesce
+/// instead of saturating the timer thread.
 const MIN_PERIOD: u64 = 10_000;
 /// The pins each comparator may route to: those PCI and ISA leave free.
 const ROUTES: u64 = 0x00f0_0000;
 
-/// Drives an I/O APIC pin, or IRQ 0 and 8 by their pins in legacy mode.
 pub type Pin = Box<dyn Fn(u8, bool) + Send + Sync>;
-/// Tells the board legacy mode took over the PIT and the RTC.
 pub type Legacy = Box<dyn Fn(bool) + Send + Sync>;
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
@@ -116,7 +107,6 @@ impl Hpet {
         self.timers.get()?.get(index)
     }
 
-    /// The pin comparator `index` drives now.
     fn route(state: &State, index: usize) -> u8 {
         match (state.config & LEGACY != 0, index) {
             (true, 0) => 2,
@@ -280,7 +270,6 @@ impl Device for Hpet {
         let mask = (u64::MAX >> (64 - 8 * data.len())) << shift;
         let old = self.read_register(&state, base);
         let merged = old & !mask | value(data) << shift & mask;
-        // A narrow write to the comparator's low half replaces it alone.
         self.write_register(&mut state, base, merged);
     }
 }
@@ -347,7 +336,6 @@ mod tests {
         pulses.recv_timeout(wait).unwrap();
         pulses.recv_timeout(wait).unwrap();
 
-        // A period of zero fires once even with the clock standing still.
         write(0x100, INTERRUPT | PERIODIC | SET_VALUE);
         write(0x108, 0);
         pulses.recv_timeout(wait).unwrap();

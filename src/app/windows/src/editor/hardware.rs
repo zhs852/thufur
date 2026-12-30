@@ -1,11 +1,9 @@
-//! The hardware page.
 use super::{Editing, Editor, rows::Row};
 use crate::{i18n::tr, model};
 use thufur_manager::config::{Architecture, Config, Firmware, graphics};
 use windows_reactor::*;
 
 impl Editor {
-    /// The processor count and memory rows, within the preset's limits.
     pub(super) fn processors(&self, editing: &Editing, context: &ViewContext<Self>) -> [Row; 2] {
         let hardware = &editing.draft.config.hardware;
         let preset = editing.presets.get(editing.draft.config.guest.kind);

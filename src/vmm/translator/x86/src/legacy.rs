@@ -1,5 +1,3 @@
-//! Instructions rare enough to run as system operations: ENTER and the
-//! decimal adjustments.
 use crate::{
     AF, CF, DIVIDE_ERROR, OF, PF, SF, State, ZF, arithmetic,
     segment::{SS, Stack, linear, long},
@@ -18,8 +16,6 @@ fn register(state: &State, index: usize, size: u64) -> u64 {
     state.regs[index] & (u64::MAX >> (64 - 8 * size))
 }
 
-/// Writes the low `size` bytes of a register: a 32-bit write clears the
-/// upper half.
 pub(crate) fn set_register(state: &mut State, index: usize, value: u64, size: u64) {
     state.regs[index] = match size {
         8 => value,
@@ -31,8 +27,6 @@ pub(crate) fn set_register(state: &mut State, index: usize, value: u64, size: u6
     };
 }
 
-/// ENTER: a frame of `bytes` at nesting `level`, copying the outer frame
-/// pointers.
 pub(crate) fn enter(
     state: &mut State,
     memory: &Memory,
@@ -69,7 +63,6 @@ pub(crate) fn enter(
     Ok(())
 }
 
-/// AAA, AAS, DAA, DAS, AAM or AAD on AL and AH, with base `base`.
 pub(crate) fn decimal(state: &mut State, operation: u64, base: u64) -> Raise<()> {
     let flags = arithmetic(state);
     let (mut al, mut ah) = (state.regs[0] & 0xff, state.regs[0] >> 8 & 0xff);
@@ -139,7 +132,6 @@ pub(crate) fn decimal(state: &mut State, operation: u64, base: u64) -> Raise<()>
     Ok(())
 }
 
-/// SF, ZF and PF of an 8-bit result.
 fn result_flags(value: u64) -> u64 {
     let mut flags = 0;
     if value & 0x80 != 0 {

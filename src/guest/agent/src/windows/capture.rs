@@ -1,9 +1,3 @@
-//! Window capture: a thread copies the frames of each window it is given, for
-//! seamless mode or a single look, from Windows.Graphics.Capture into a shared
-//! texture on the guest's GPU, and has the display driver show that texture as
-//! a window head, so the host shows the window apart from what covers it. No
-//! pixels leave the GPU, and it holds no device while it captures nothing. A
-//! window this cannot capture stays a crop of its head.
 use super::seamless::{Target, visible_frame};
 use std::{
     collections::HashMap,
@@ -66,14 +60,9 @@ const REQUEST: u32 = u32::from_le_bytes(*b"ThWn");
 /// How many milliseconds frames' copies may take before their heads show them anyway.
 const COPY_WAIT: u32 = 50;
 
-/// How long after a window's capture first fails it is tried again, twice as
-/// long each time after, and how often.
 const RETRY: Duration = Duration::from_millis(500);
 const RETRIES: u32 = 4;
 
-/// What the capture thread published last, which the list reads each time it
-/// is made: the window heads' owners, and the windows Windows will not
-/// capture while they are wanted.
 struct Published {
     shown: Option<HashMap<u64, u32>>,
     refused: Vec<u64>,
@@ -83,7 +72,6 @@ static PUBLISHED: Mutex<Published> = Mutex::new(Published {
     shown: None,
     refused: Vec::new(),
 });
-/// Notified as the capture thread publishes.
 static PUBLISHING: Condvar = Condvar::new();
 
 fn published() -> MutexGuard<'static, Published> {
@@ -98,9 +86,8 @@ impl Published {
 static WAKE: OnceLock<Mutex<mpsc::Sender<Wake>>> = OnceLock::new();
 
 enum Wake {
-    /// The windows to capture from now on, front-most first.
+    /// Front-most first.
     Targets(Vec<Target>),
-    /// A window has a new frame.
     Frame,
 }
 
@@ -112,8 +99,6 @@ pub(crate) fn refused(id: u64) -> bool {
     published().refused.contains(&id)
 }
 
-/// Waits up to `limit` for window `id` to show on a head, which it never does
-/// once refused.
 pub(crate) fn shown(id: u64, limit: Duration) -> Option<u32> {
     let waiting = |p: &mut Published| p.head(id).is_none() && !p.refused.contains(&id);
     let (published, _) = PUBLISHING
@@ -122,7 +107,6 @@ pub(crate) fn shown(id: u64, limit: Duration) -> Option<u32> {
     published.head(id)
 }
 
-/// Waits up to `limit` until no window shows on a head.
 pub(crate) fn released(limit: Duration) {
     let showing = |p: &mut Published| p.shown.as_ref().is_some_and(|shown| !shown.is_empty());
     let _ = PUBLISHING.wait_timeout_while(published(), limit, showing);
@@ -132,7 +116,6 @@ pub(crate) fn supported() -> bool {
     GraphicsCaptureSession::IsSupported().unwrap_or(false)
 }
 
-/// Captures these windows from now on, and no others.
 pub(crate) fn want(targets: Vec<Target>) {
     if let Some(wake) = WAKE.get() {
         let wake = wake.lock().unwrap_or_else(|p| p.into_inner());
@@ -140,7 +123,6 @@ pub(crate) fn want(targets: Vec<Target>) {
     }
 }
 
-/// Starts the capture thread, if this Windows can capture windows.
 pub(crate) fn start() {
     if !supported() {
         return;
@@ -152,11 +134,9 @@ pub(crate) fn start() {
         .spawn(move || run(&wakes, &sender));
 }
 
-/// A window whose capture failed, and has not shown a frame since.
 #[derive(Default)]
 struct Refusal {
     failures: u32,
-    /// When to try again, unless it failed too often.
     retry: Option<Instant>,
 }
 
@@ -195,7 +175,6 @@ fn run(wakes: &mpsc::Receiver<Wake>, sender: &mpsc::Sender<Wake>) {
                 changed = true;
             }
         }
-        // Once the device is lost, every window starts over on a new one.
         if gpu.as_ref().is_some_and(Gpu::lost) {
             captures.clear();
             refused.clear();
@@ -289,14 +268,12 @@ fn run(wakes: &mpsc::Receiver<Wake>, sender: &mpsc::Sender<Wake>) {
     }
 }
 
-/// The GPU the windows' frames are copied on.
 struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext3,
     winrt: IDirect3DDevice,
     interop: IGraphicsCaptureItemInterop,
     luid: LUID,
-    /// Set once the commands [`Gpu::finish`] waits for have run.
     done: OwnedHandle,
 }
 
@@ -338,14 +315,11 @@ impl Gpu {
         })
     }
 
-    /// Whether Windows took the device away, which it never gives back.
     fn lost(&self) -> bool {
         // SAFETY: A query on a live device.
         unsafe { self.device.GetDeviceRemovedReason() }.is_err()
     }
 
-    /// Waits until the commands so far have run, so a head shows what they
-    /// wrote.
     fn finish(&self) {
         let done = HANDLE(self.done.as_raw_handle());
         // SAFETY: An event that outlives the calls, on this thread's context.
@@ -394,7 +368,6 @@ impl Head {
         }
     }
 
-    /// Opens the texture a shared handle names on this head's device.
     fn open(&self, shared: HANDLE) -> Result<()> {
         let mut info = D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE {
             hDevice: self.device,
@@ -476,8 +449,6 @@ fn dirty(frame: &Direct3D11CaptureFrame) -> bool {
         .is_none_or(|count| count != 0)
 }
 
-/// A window's whole rectangle, with the invisible borders a sizable one has,
-/// and its visible frame.
 fn frames(window: HWND) -> Option<(RECT, RECT)> {
     let mut outer = RECT::default();
     // SAFETY: The window's rectangle into a RECT.
@@ -485,7 +456,6 @@ fn frames(window: HWND) -> Option<(RECT, RECT)> {
     Some((outer, visible_frame(window)?))
 }
 
-/// The invisible borders at a window's left and top.
 fn borders(window: HWND) -> Option<(i32, i32)> {
     let (outer, visible) = frames(window)?;
     Some((visible.left - outer.left, visible.top - outer.top))
@@ -513,12 +483,10 @@ fn shown_part(window: HWND, content: SizeInt32) -> RECT {
     }
 }
 
-/// The frames Windows captures of a window.
 struct Stream {
     _item: GraphicsCaptureItem,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
-    /// The frames' size, for which the pool was made.
     size: SizeInt32,
     /// The window's borders as this began. Windows places the window in every
     /// frame by them, so it shifts once they change, as maximizing does.
@@ -575,18 +543,14 @@ impl Drop for Stream {
 }
 
 struct Capture {
-    /// Whether the window's content had joined it when this began.
     hosted: bool,
     window: HWND,
     wake: mpsc::Sender<Wake>,
     stream: Stream,
     head: Head,
-    /// The texture a head shows, the size it was made for.
     texture: Option<ID3D11Texture2D>,
     shown: SizeInt32,
-    /// Whether the newest copy filled the texture.
     whole: bool,
-    /// A copied frame waits for its copy to run.
     pending: bool,
     showing: bool,
 }
@@ -608,7 +572,6 @@ impl Capture {
         })
     }
 
-    /// A shared texture of `size` on a new kernel device for this head.
     fn texture(&mut self, gpu: &Gpu, size: SizeInt32) -> Result<()> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: size.Width as u32,
@@ -652,8 +615,6 @@ impl Capture {
         Ok(())
     }
 
-    /// Copies the window's newest frame, if it has one, to its texture, and
-    /// says whether it did.
     fn copy(&mut self, gpu: &Gpu) -> Result<bool> {
         // Windows sends every window a frame whenever anything on the
         // desktop changes; only one with a change of its own is copied where

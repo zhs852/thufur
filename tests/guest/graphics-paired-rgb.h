@@ -1,4 +1,3 @@
-// Paired RGB mip storage, transfers and independent green components.
 static void paired_rgb_bytes(ID3D11DeviceContext *context,
                              ID3D11Texture2D *image, ID3D11Texture2D *staging,
                              const BYTE expected[3][4][16])

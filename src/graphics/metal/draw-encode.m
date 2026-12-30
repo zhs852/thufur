@@ -509,7 +509,6 @@ static int defer_contents(MetalDraw *s, MetalDrawPass *pass)
     return 0;
 }
 
-/* Every pipeline a draw may encode with. */
 static unsigned draw_programs(const MetalDraw *s,
                               MetalPipeline *__unsafe_unretained out[12])
 {
@@ -534,7 +533,6 @@ static unsigned draw_programs(const MetalDraw *s,
     return count;
 }
 
-/* Whether every pipeline a draw may encode with is built, once they are. */
 static BOOL programs_built(const MetalDraw *s)
 {
     MetalPipeline *__unsafe_unretained programs[12];
@@ -547,7 +545,6 @@ static BOOL programs_built(const MetalDraw *s)
     return YES;
 }
 
-/* Whether every pipeline a draw may encode with has finished building. */
 static BOOL programs_ready(const MetalDraw *s)
 {
     MetalPipeline *__unsafe_unretained programs[12];

@@ -1,6 +1,3 @@
-//! Other hosts: a winit window, which copies the shown lease's picture into
-//! a softbuffer surface, fitted and centered with black bars, and shows the
-//! guest's pointer as a cursor of the host's.
 use super::{Frames, Input};
 use softbuffer::{Context, Surface};
 use std::{
@@ -79,8 +76,6 @@ pub(super) fn redraw(frames: Arc<Frames>) {
     send(Message::Show(frames));
 }
 
-/// Shows the guest's pointer as the host's over the picture, or none while
-/// the guest hides it, from any thread.
 pub fn pointer(image: Option<&PointerImage>) {
     let pointer = image.and_then(|image| {
         Some(GuestPointer {
@@ -106,7 +101,6 @@ pub fn refresh() -> u32 {
     60_000
 }
 
-/// Ends [`run`] from any thread.
 pub fn stop() {
     send(Message::Stop);
 }
@@ -123,13 +117,11 @@ struct App {
     shown: Option<Shown>,
     error: Option<String>,
     picture: Option<Picture>,
-    /// The pointer's last position over the picture.
     at: (u16, u16),
     buttons: u8,
 }
 
 impl App {
-    /// Where the picture lies in the window: its origin and size.
     fn fitted(image: &Picture, window: PhysicalSize<u32>) -> Option<(u32, u32, u32, u32)> {
         if image.width == 0 || image.height == 0 || window.width == 0 || window.height == 0 {
             return None;
@@ -190,8 +182,6 @@ impl App {
         let _ = buffer.present();
     }
 
-    /// Sends the pointer's position in 0...32767 on each axis, top-left
-    /// first.
     fn moved(&mut self, x: f64, y: f64) {
         let (Some(shown), Some(image)) = (&self.shown, &self.picture) else {
             return;
@@ -312,7 +302,6 @@ impl ApplicationHandler<Message> for App {
     }
 }
 
-/// The USB HID keyboard usage of a physical key.
 fn usage(code: KeyCode) -> Option<u8> {
     use KeyCode::*;
     Some(match code {

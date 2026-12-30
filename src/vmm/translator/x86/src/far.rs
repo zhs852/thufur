@@ -1,6 +1,3 @@
-//! Far transfers: JMP, CALL and RET between code segments, through call
-//! gates with the stack switch and parameters of an inner level, and to
-//! tasks, in real, virtual-8086, protected and long mode.
 use crate::{
     State,
     msr::{EFER_LMA, canonical},
@@ -17,8 +14,6 @@ const TASK_GATE: u64 = 5;
 const CALL_GATE16: u64 = 4;
 const CALL_GATE: u64 = 0xc;
 
-/// Pushes a far CALL's return address, CS and then the offset of linear
-/// `next`, on the current stack.
 fn push_return(state: &mut State, memory: &Memory, next: u64, size: u64) -> Raise<()> {
     let return_ip = offset_of(state, next);
     let mut stack = Stack::current(state);
@@ -28,9 +23,6 @@ fn push_return(state: &mut State, memory: &Memory, next: u64, size: u64) -> Rais
     Ok(())
 }
 
-/// A far JMP or, where `call`, a CALL to `selector`:`offset` with `size`-byte
-/// operands, returning to linear `next`; returns whether a task switch
-/// changed address translation.
 pub(crate) fn transfer(
     state: &mut State,
     memory: &Memory,
@@ -103,7 +95,6 @@ pub(crate) fn transfer(
     }
 }
 
-/// Whether `offset` lies in code segment `target`.
 fn reachable(state: &State, target: &Segment, offset: u64) -> Raise<()> {
     let wide = state.efer & EFER_LMA != 0 && target.is(LONG);
     let inside = if wide {
@@ -114,7 +105,6 @@ fn reachable(state: &State, target: &Segment, offset: u64) -> Raise<()> {
     inside.then_some(()).ok_or_else(|| general(0))
 }
 
-/// Enters the code segment of the call gate at `at`.
 fn gate(
     state: &mut State,
     memory: &Memory,
@@ -198,7 +188,6 @@ fn gate(
     Ok(())
 }
 
-/// A far RET of `size`-byte items that drops `extra` bytes of parameters.
 pub(crate) fn far_return(state: &mut State, memory: &Memory, size: u64, extra: u64) -> Raise<()> {
     let mut stack = Stack::current(state);
     let ip = stack.pop(state, memory, size)?;

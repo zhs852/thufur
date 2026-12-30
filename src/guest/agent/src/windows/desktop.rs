@@ -1,6 +1,3 @@
-//! The guest desktop on Windows as the agent sees it: the state the
-//! clipboard's window and the drags' window share with the agent, and the
-//! fetches they wait on, through the runtime's waits.
 use super::{
     Shared, applications, clipboard::Format, drag, media, ole, resolution, seamless, sync, tray,
 };
@@ -21,11 +18,8 @@ use thufur_guest_protocol::{
     transfer::Sink,
 };
 
-/// The agent and its desktop, for the windows' procedures.
 pub(crate) static AGENT: OnceLock<(Arc<Shared>, Guest)> = OnceLock::new();
 
-/// What the drags' window has to do: start a drag of the host's files,
-/// find whether the guest is dragging, or forget both as the channel ends.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum DragEvent {
     Enter(message::Drag),
@@ -35,25 +29,19 @@ pub(crate) enum DragEvent {
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// The clipboard's window, the guest's clipboard formats by index, the
-    /// host's offer and the formats rendered from it.
     pub clipboard_window: usize,
     pub guest: Vec<Format>,
     pub host: Option<Offer>,
     pub rendering: Vec<(u32, Format, u16)>,
     pub clipboard: bool,
-    /// The drags' window and what it has yet to handle, the host's drag
-    /// offer and the guest's with the files behind it.
     pub drag_window: usize,
     pub drag_events: VecDeque<DragEvent>,
     pub drag: bool,
     pub host_drag: Option<u32>,
     pub guest_drag: Option<(u32, Arc<Listing>)>,
-    /// The guest player's artwork offer and its bytes.
     pub artwork: Option<(u32, Vec<u8>)>,
 }
 
-/// The guest desktop for the agent; clones share one state.
 #[derive(Clone, Default)]
 pub struct Guest(Arc<(Mutex<State>, Waits)>);
 
@@ -65,8 +53,6 @@ impl Guest {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Fetches `item` of the host's offer `offer` into `sink` and waits for
-    /// its outcome, asking `go_on` between waits.
     pub(crate) fn fetch(
         &self,
         shared: &Shared,
@@ -78,8 +64,6 @@ impl Guest {
         self.0.1.fetch(shared, offer, item, sink, go_on)
     }
 
-    /// Opens a stream with `start` and waits for its outcome, asking
-    /// `go_on` between waits.
     pub(crate) fn wait(
         &self,
         shared: &Shared,
@@ -89,7 +73,6 @@ impl Guest {
         self.0.1.wait(shared, start, go_on)
     }
 
-    /// Starts fetching `item` into `pipe`, which learns the outcome.
     pub(crate) fn fetch_into_pipe(
         &self,
         shared: &Shared,
@@ -100,7 +83,6 @@ impl Guest {
         self.0.1.fetch_into_pipe(shared, offer, item, pipe)
     }
 
-    /// Opens a stream with `start` whose bytes go to `pipe`.
     pub(crate) fn pipe(
         &self,
         shared: &Shared,

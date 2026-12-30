@@ -1,10 +1,6 @@
 #!/bin/sh
-# Package the Linux app for this machine's architecture as an RPM and a
-# Debian package in OUT, by default .build/packages: script/install-linux
-# installs under /usr in a staging tree, which rpmbuild and dpkg-deb wrap.
-# The binaries need the build system's glibc or a later one, so a release is
-# packaged from macOS, which builds in a container of the oldest distribution
-# the packages support, for arm64 or, with LINUX_ARCH=amd64, x86-64.
+# Binaries require the build host's glibc or newer, so releases are packaged
+# from macOS in a container of the oldest supported distribution.
 set -eu
 out=${OUT:-.build/packages}
 if [ "$(uname -s)" = Darwin ]; then

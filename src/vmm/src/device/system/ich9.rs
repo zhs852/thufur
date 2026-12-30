@@ -1,7 +1,5 @@
-//! The Q35 chipset's PCI functions: the memory controller hub with its PAM
-//! registers and the PCIe configuration window, and the ICH9 LPC bridge with
-//! the eight PIRQ lines and the ACPI registers. Their identities stay
-//! fixed, so guests find the devices they installed on.
+//! Q35 MCH and ICH9 LPC PCI identities stay fixed so guests find the devices
+//! they installed on.
 use super::{
     piix::{Irq, Pirqs, Shadow, Space, apply_pam},
     power::{self, Gpe, Power, Registers},
@@ -22,7 +20,6 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 const SUBSYSTEM_VENDOR: u16 = 0x1af4;
 const SUBSYSTEM: u16 = 0x1100;
 
-/// Where SeaBIOS and OVMF open the configuration window, and its size.
 pub const ECAM_BIOS: u64 = 0xb000_0000;
 pub const ECAM_OVMF: u64 = 0xe000_0000;
 pub const ECAM_SIZE: u64 = 0x1000_0000;
@@ -46,12 +43,10 @@ pub struct Mch {
 }
 
 impl Mch {
-    /// Hands over the configuration window, once the bus is populated.
     pub fn connect(&self, ecam: &Arc<Ecam>) {
         let _ = self.ecam.set(Arc::downgrade(ecam));
     }
 
-    /// Moves the configuration window to where PCIEXBAR places it.
     fn decode(&self, space: &Space) {
         let low = space.dword(PCIEXBAR);
         let base = u64::from(space.dword(PCIEXBAR + 4)) << 32 | u64::from(low & 0xf000_0000);
@@ -126,13 +121,11 @@ impl Snapshot for Mch {
     }
 }
 
-/// The ACPI registers' base address, and the bit that decodes them.
 const PMBASE: u16 = 0x40;
 const ACPI_CNTL: u16 = 0x44;
 const ACPI_EN: u8 = 1 << 7;
 const PM_SIZE: u64 = 0x80;
-/// Within them: the general-purpose events, status then enable, and the SMI
-/// enables, which show firmware that its SMM setup is done.
+/// `SMI_EN` reads `SMI_APMC` so firmware sees its SMM setup as done.
 const GPE: u64 = 0x20;
 pub const GPE_SIZE: u64 = 0x10;
 const SMI_EN: u64 = 0x30;
@@ -141,7 +134,6 @@ const SMI_APMC: u64 = 1 << 5;
 /// PIRQA to PIRQD, then PIRQE to PIRQH.
 const PIRQ: [u16; LINES] = [0x60, 0x61, 0x62, 0x63, 0x68, 0x69, 0x6a, 0x6b];
 pub const LINES: usize = 8;
-/// The I/O APIC pin of PIRQA, which the others follow.
 pub const FIRST_PIN: usize = 16;
 
 /// The PIRQ line a function's pin reaches, which the DSDT repeats.
@@ -153,7 +145,6 @@ pub struct LpcOptions {
     pub power: Arc<Power>,
     pub pio: Arc<Bus>,
     pub irq: Irq,
-    /// Drives an I/O APIC pin.
     pub pin: Arc<dyn Fn(usize, bool) + Send + Sync>,
 }
 
@@ -165,7 +156,6 @@ pub struct Lpc {
     pin: Arc<dyn Fn(usize, bool) + Send + Sync>,
 }
 
-/// The ACPI registers as the LPC bridge lays them out.
 struct Ports {
     registers: Registers,
     gpe: Gpe,
@@ -191,7 +181,6 @@ impl Device for Ports {
 }
 
 impl Lpc {
-    /// Drives each line's I/O APIC pin and the ISA requests they route to.
     fn update(&self, routes: &mut Pirqs<LINES>) {
         for (line, held) in routes.held().into_iter().enumerate() {
             (self.pin)(FIRST_PIN + line, held);
@@ -199,7 +188,6 @@ impl Lpc {
         routes.update(&self.irq);
     }
 
-    /// The line of a function, as its slot and pin route it.
     pub fn line(self: &Arc<Self>, slot: u8, pin: u8, source: u32) -> Box<dyn Line> {
         Box::new(PirqLine {
             lpc: Arc::downgrade(self),
@@ -208,7 +196,6 @@ impl Lpc {
         })
     }
 
-    /// Moves the ACPI registers to where configuration space places them.
     fn decode(&self, space: &Space) {
         let base = u64::from(space.dword(PMBASE) & 0xff80);
         let wanted = (space.byte(ACPI_CNTL) & ACPI_EN != 0 && base != 0).then_some(base);

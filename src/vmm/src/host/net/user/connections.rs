@@ -1,8 +1,5 @@
-//! TCP: guest connections out through host connections, and host clients
-//! of forwarded ports in to the guest.
 use super::*;
 
-/// Each direction of a TCP connection.
 const BUFFER: usize = 64 * 1024;
 
 impl Stack {
@@ -94,7 +91,6 @@ impl Stack {
         );
     }
 
-    /// Connects host clients of a forwarded TCP port to the guest.
     pub(super) fn accept(&mut self, listener: Token) {
         loop {
             let Some(Entry::TcpListener(socket, guest_port)) = self.entries.get(&listener) else {
@@ -146,10 +142,7 @@ impl Stack {
     }
 }
 
-/// Moves data both ways between a connection's smoltcp socket and its host
-/// stream, as far as buffers allow, and passes on each side's end.
 pub(super) fn relay(flow: &mut Flow, socket: &mut tcp::Socket) {
-    // Guest to host.
     loop {
         if flow.outgoing.is_empty() {
             if !socket.can_recv() {
@@ -181,7 +174,6 @@ pub(super) fn relay(flow: &mut Flow, socket: &mut tcp::Socket) {
         let _ = flow.stream.shutdown(Shutdown::Write);
         flow.shut = true;
     }
-    // Host to guest.
     let mut buffer = [0u8; 16 * 1024];
     while flow.readable && socket.may_send() {
         let space = socket.send_capacity() - socket.send_queue();

@@ -1,8 +1,3 @@
-//! What every backend runs the agent with: the agent behind a lock and the
-//! condition its writer waits on, an epoch for each arrival of the carrier,
-//! the waits of fetches and of the host's answers, the pipes that hand a
-//! stream's bytes to a reader as they arrive, and the programs the host
-//! asks to run and the files it writes and reads.
 use crate::{Agent, Desktop};
 use std::{
     collections::{HashMap, VecDeque},
@@ -17,17 +12,13 @@ use thufur_guest_protocol::{
     transfer::Sink,
 };
 
-/// The byte stream to the host: a read that fails, or a closed carrier,
-/// ends the epoch.
 pub trait Carrier: Send + Sync + 'static {
     fn read(&self, buffer: &mut [u8]) -> io::Result<usize>;
     fn write(&self, bytes: &[u8]) -> io::Result<()>;
-    /// Ends the epoch, waking the writer.
     fn close(&self);
     fn closed(&self) -> bool;
 }
 
-/// The agent and the condition its writer waits on.
 pub struct Shared<D> {
     agent: Mutex<Agent<D>>,
     changed: Condvar,
@@ -41,7 +32,6 @@ impl<D: Desktop + Send + 'static> Shared<D> {
         })
     }
 
-    /// Runs `work` on the agent, then wakes the writer for what it produced.
     pub fn with<R>(&self, work: impl FnOnce(&mut Agent<D>) -> R) -> R {
         let result = work(&mut self.lock());
         self.changed.notify_all();
@@ -54,7 +44,6 @@ impl<D: Desktop + Send + 'static> Shared<D> {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Speaks with the host until the carrier leaves.
     pub fn epoch(self: &Arc<Self>, carrier: Arc<impl Carrier>) {
         self.with(|agent| agent.restart());
         let writer = {
@@ -78,8 +67,6 @@ impl<D: Desktop + Send + 'static> Shared<D> {
         let _ = writer.join();
     }
 
-    /// Sends what the agent produces until the carrier fails. Everything
-    /// that adds output goes through [`Self::with`], which wakes it.
     fn write(&self, carrier: &impl Carrier) {
         loop {
             let output = {
@@ -105,11 +92,8 @@ impl<D: Desktop + Send + 'static> Shared<D> {
     }
 }
 
-/// How long its output may still arrive once it ended.
 const RUN_LINGER: Duration = Duration::from_millis(200);
 
-/// Runs the program the host asked for by `id` as this process's user,
-/// with no input, and reports its output and how it ended.
 pub fn run<D: Desktop + Send + 'static>(shared: Arc<Shared<D>>, id: u32, run: Run) {
     let spawned = thread::Builder::new().name("run".into()).spawn(move || {
         let (exit, output, errors) = execute(id, &run);
@@ -118,12 +102,9 @@ pub fn run<D: Desktop + Send + 'static>(shared: Arc<Shared<D>>, id: u32, run: Ru
     drop(spawned);
 }
 
-/// Runs a program and gives how it ended and its output. Each stream keeps
-/// its first [`MAX_OUTPUT`] bytes and the rest is read and dropped, so the
-/// program never blocks on a full pipe. The run ends when the program does:
-/// what it started, as `cmd /c start` or a shell's `&` do, may hold its
-/// output open for as long as it runs, so the output is what arrived by
-/// [`RUN_LINGER`] after the end.
+/// Drains pipes past [`MAX_OUTPUT`] so the child never blocks on a full pipe,
+/// and caps post-exit draining to [`RUN_LINGER`] so detached grandchildren
+/// holding stdio open do not hang the run.
 fn execute(id: u32, run: &Run) -> (Exit, Vec<u8>, Vec<u8>) {
     use std::process::{Command, Stdio};
     {
@@ -139,7 +120,6 @@ fn execute(id: u32, run: &Run) -> (Exit, Vec<u8>, Vec<u8>) {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // A console program opens no window of its own.
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
@@ -172,9 +152,7 @@ fn execute(id: u32, run: &Run) -> (Exit, Vec<u8>, Vec<u8>) {
 type Running = Mutex<Vec<(u32, Arc<Stopper>)>>;
 static RUNNING: Running = Mutex::new(Vec::new());
 
-/// What ends a running program and waits for its end without its `Child`,
-/// which its run's thread holds: its process group on Linux, a handle of its
-/// own on Windows.
+/// Separate handle/PID so `kill` and `ended` work without holding `Child`.
 #[cfg(target_os = "linux")]
 struct Stopper(rustix::process::Pid);
 #[cfg(windows)]
@@ -219,7 +197,6 @@ impl Stopper {
     #[cfg(not(any(target_os = "linux", windows)))]
     fn ended(&self) {}
 
-    /// Ends the program, with what it started where the system groups them.
     #[cfg(target_os = "linux")]
     fn stop(&self) {
         use rustix::process::{Signal, kill_process, kill_process_group};
@@ -243,8 +220,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Ends the program the host asked for by `id`, with what it started where
-/// the system groups them.
 pub fn kill(id: u32) {
     let running = lock(&RUNNING);
     if let Some((_, stopper)) = running.iter().find(|(running, _)| *running == id) {
@@ -252,9 +227,6 @@ pub fn kill(id: u32) {
     }
 }
 
-/// The files the host writes and reads, as this process's user: a relative
-/// path is in the user's home, and a written file waits beside its target
-/// under a hidden name until it is whole.
 pub mod files {
     use super::home;
     use std::{
@@ -272,7 +244,6 @@ pub mod files {
         }
     }
 
-    /// The hidden name a file takes until it is whole.
     fn partial(target: &Path) -> Result<PathBuf, String> {
         let name = target
             .file_name()
@@ -317,14 +288,10 @@ pub mod files {
     }
 }
 
-/// The user's home, where a program runs unless told otherwise.
 fn home() -> Option<String> {
     std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok()
 }
 
-/// A pipe's first [`MAX_OUTPUT`] bytes, read to its end on a thread of its
-/// own, which outlives the run while a program the run started holds the
-/// pipe open.
 struct Drained {
     kept: Arc<Mutex<Vec<u8>>>,
     /// Disconnects when the reader ends.
@@ -353,7 +320,6 @@ impl Drained {
         Self { kept, ended }
     }
 
-    /// What arrived, once the pipe ended or by `deadline`.
     fn take(self, deadline: Instant) -> Vec<u8> {
         let _ = self
             .ended
@@ -378,22 +344,15 @@ fn ended(status: io::Result<std::process::ExitStatus>) -> Exit {
     }
 }
 
-/// How often a waiting fetch asks whether to go on.
 const WAIT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Waiting {
-    /// Outcomes of fetches until their waiters take them, and the pipes of
-    /// fetches a reader drains as they arrive.
     fetches: HashMap<StreamId, Outcome>,
     pipes: HashMap<StreamId, Arc<Pipe>>,
-    /// The host's answers to writes and changes of the shared folder,
-    /// until their waiters take them.
     answers: HashMap<u32, FolderAnswer>,
 }
 
-/// The fetches and requests a backend's threads wait on, which the
-/// desktop's [`Desktop::fetched`] and [`Desktop::folder_answer`] settle.
 #[derive(Default)]
 pub struct Waits {
     state: Mutex<Waiting>,
@@ -407,9 +366,6 @@ impl Waits {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Fetches `item` of the host's offer `offer` into `sink` and waits for
-    /// its outcome, asking `go_on` between waits; one it gives up is
-    /// cancelled and has none, and so does one that cannot start.
     pub fn fetch<D: Desktop + Send + 'static>(
         &self,
         shared: &Shared<D>,
@@ -421,9 +377,6 @@ impl Waits {
         self.wait(shared, |agent| agent.fetch(offer, item, sink), go_on)
     }
 
-    /// Opens a stream with `start` and waits for its outcome, asking
-    /// `go_on` between waits; one it gives up is cancelled and has none,
-    /// and so does one that cannot start.
     pub fn wait<D: Desktop + Send + 'static>(
         &self,
         shared: &Shared<D>,
@@ -454,7 +407,6 @@ impl Waits {
         outcome
     }
 
-    /// Starts fetching `item` into `pipe`, which learns the outcome.
     pub fn fetch_into_pipe<D: Desktop + Send + 'static>(
         &self,
         shared: &Shared<D>,
@@ -466,8 +418,6 @@ impl Waits {
         self.pipe(shared, |agent| agent.fetch(offer, item, sink), pipe)
     }
 
-    /// Opens a stream with `start` whose bytes go to `pipe`, which learns
-    /// the outcome.
     pub fn pipe<D: Desktop + Send + 'static>(
         &self,
         shared: &Shared<D>,
@@ -502,33 +452,25 @@ impl Waits {
         }
     }
 
-    /// The host answered request `id`; for [`Desktop::folder_answer`].
     pub fn answered(&self, id: u32, answer: FolderAnswer) {
         self.lock().answers.insert(id, answer);
         self.changed.notify_all();
     }
 
-    /// A fetch ended; for [`Desktop::fetched`].
     pub fn fetched(&self, stream: StreamId, outcome: Outcome) {
         let mut state = self.lock();
         match state.pipes.remove(&stream) {
             Some(pipe) => pipe.finish(outcome),
-            // Every other fetch's waiter takes its outcome out.
             None => drop(state.fetches.insert(stream, outcome)),
         }
         self.changed.notify_all();
     }
 }
 
-/// Bytes a stream buffers ahead of its reader before the host waits.
 const AHEAD: usize = 8 << 20;
-/// How long a reader waits for bytes before the transfer counts as stalled.
 const STALL: Duration = Duration::from_secs(60);
-/// How often a waiting reader or writer looks again.
 const TICK: Duration = Duration::from_millis(100);
 
-/// One file's bytes between the carrier, which writes them as they arrive,
-/// and a reader in the guest, such as a drop target or a file being read.
 #[derive(Default)]
 pub struct Pipe {
     state: Mutex<PipeState>,
@@ -561,8 +503,6 @@ impl Pipe {
         self.changed.notify_all();
     }
 
-    /// Fills `buffer` unless the file ends first, returning how much it
-    /// read; fails when the transfer failed or stalled.
     pub fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
         let mut read = 0;
         let mut waited = Instant::now();
@@ -597,8 +537,6 @@ impl Pipe {
     }
 }
 
-/// The carrier's side of a pipe: it waits while the reader is far behind,
-/// and fails once the reader went away, which cancels the fetch.
 pub struct PipeWriter(pub Arc<Pipe>);
 
 impl Write for PipeWriter {

@@ -1,9 +1,3 @@
-//! The Ensoniq AudioPCI ES1371 that BlackBerry 10 drives: two DAC channels
-//! read looped sample buffers from guest memory, their rates come from the
-//! sample-rate converter's RAM and their volume from an AC'97 codec on the
-//! link. Registers are dwords in an I/O BAR, with frame registers paged in by
-//! the memory page register. The ADC has no host input and records nothing;
-//! the UART and joystick are absent.
 use crate::device::{
     pci::{self, Bar, Context, Dma, Identity, Link, PciDevice},
     reply,
@@ -31,23 +25,18 @@ const SAMPLE_RATE: u64 = 0x10;
 const CODEC: u64 = 0x14;
 const LEGACY: u64 = 0x18;
 const SERIAL: u64 = 0x20;
-/// Sample counts for DAC1, DAC2 and the ADC, a dword each.
 const COUNTS: u64 = 0x24;
 /// Frame address and size registers, by memory page and offset.
 const FRAMES: [u64; 3] = [0xc30, 0xc38, 0xd30];
 
 const INTERRUPT: u32 = 1 << 31;
-/// Status bits by channel.
 const STATUS_BITS: [u32; 3] = [1 << 2, 1 << 1, 1 << 0];
-/// Control enables by channel.
 const ENABLES: [u32; 3] = [1 << 6, 1 << 5, 1 << 4];
 const SRC_WRITE: u32 = 1 << 24;
 const SRC_DISABLE: u32 = 1 << 22;
 const CODEC_READ: u32 = 1 << 23;
 const CODEC_READY: u32 = 1 << 31;
 
-/// The serial control fields of channel `channel`: format, interrupt enable,
-/// pause and stop mode.
 fn format_bits(sctl: u32, channel: usize) -> u32 {
     sctl >> (2 * channel) & 3
 }
@@ -73,7 +62,6 @@ struct Channel {
     frames: u32,
     /// Bytes already taken from the current dword.
     leftover: u32,
-    /// Stopped after its count ran out in stop mode.
     halted: bool,
 }
 
@@ -117,8 +105,6 @@ impl State {
         };
     }
 
-    /// The channel's rate from the sample-rate converter, if it is one the
-    /// converter produces.
     fn rate(&self, channel: usize) -> Option<u32> {
         let base = 0x70 + 4 * channel;
         let frequency = u64::from(self.src_ram[base + 1] & 0xfc00) << 5
@@ -261,12 +247,10 @@ impl Es1371 {
         })
     }
 
-    /// The rings DAC1 and DAC2 play into, for the host output to mix.
     pub fn outputs(&self) -> [Arc<Ring>; 2] {
         self.rings.clone()
     }
 
-    /// Plays what each DAC owes by the current time.
     pub fn advance(&self) {
         let now = self.clock.nanoseconds();
         let mut inner = self.inner.lock().unwrap();
@@ -297,8 +281,6 @@ impl Es1371 {
         self.link.interrupt(level);
     }
 
-    /// Moves `bytes` of DAC `channel`'s looped buffer to its voice, counting
-    /// down its sample count.
     fn play(&self, saved: &mut State, index: usize, voice: &mut Voice, mut bytes: usize) {
         let frame = voice.format().frame_bytes();
         let mut buffer = [0u8; 4096];
@@ -366,7 +348,6 @@ impl PciDevice for Es1371 {
         vendor: 0x1274,
         device: 0x1371,
         revision: 0x09,
-        // Multimedia audio.
         class: 0x04_01_00,
         subsystem_vendor: 0x4942,
         subsystem: 0x4c4c,

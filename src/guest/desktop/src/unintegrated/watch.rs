@@ -1,6 +1,3 @@
-//! Changes under the shared items, through inotify, which watches one
-//! directory at a time: each report names the directories whose entries
-//! changed, which the shared folder's guest then lists again.
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll},
     fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags},
@@ -76,7 +73,6 @@ struct Folders {
 }
 
 impl Folders {
-    /// Waits for a change, for `limit` at most; `None` to stop.
     fn wait(&self, limit: Option<Duration>) -> Option<bool> {
         let limit = limit.and_then(|limit| Timespec::try_from(limit).ok());
         let mut ready = [self.stop.as_fd(), self.inotify.as_fd()]
@@ -88,8 +84,6 @@ impl Folders {
         (ready[0].revents().is_empty()).then(|| !ready[1].revents().is_empty())
     }
 
-    /// Watches `folders` and, where asked, what is under them; `watched`
-    /// hears of each.
     fn add(&mut self, folders: Vec<(PathBuf, bool)>, mut watched: impl FnMut(&PathBuf)) {
         let mut folders = VecDeque::from(folders);
         while let Some((path, deep)) = folders.pop_front()

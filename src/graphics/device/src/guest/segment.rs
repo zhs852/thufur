@@ -1,12 +1,9 @@
-//! Which memory objects cover which bytes of the shared segment, and which
-//! surfaces each memory object backs.
 use super::memory::Mob;
 use super::wire::Wire;
 use crate::base::*;
 use thufur_svga::Index;
 use thufur_svga::memory;
 
-/// The contiguous segment ranges of one memory object.
 pub struct SegmentMap {
     ranges: Vec<memory::Range>,
     first: u64,
@@ -20,7 +17,6 @@ fn unindex(index: &mut Index, id: u32, mob: &mut Mob) {
 }
 
 impl super::GuestBacked {
-    /// Takes `id` out of the memory objects and the segment index.
     pub fn remove_mob(&mut self, id: u32) -> Option<Mob> {
         let mut mob = self.mobs.remove(&id)?;
         unindex(&mut self.segment_ranges, id, &mut mob);
@@ -47,7 +43,7 @@ impl super::GuestBacked {
 }
 
 impl State {
-    /// Realization writes change scanout before M9 writes the bytes back.
+    /// Realization writes change scanout before writeback completes.
     /// Share the BAR's dirty log; completion still gates actual sampling.
     pub fn mob_dirty(&mut self, id: u32) {
         if !self.extension_display_enabled() {
@@ -59,7 +55,6 @@ impl State {
         }
     }
 
-    /// Indexes a memory object that the segment holds, afresh.
     pub fn mob_index(&mut self, id: u32) {
         self.objects().unindex(id);
         let Some(ranges) = self
@@ -132,7 +127,6 @@ impl State {
         }
     }
 
-    /// The slots of the surfaces a memory object backs, in order.
     pub fn mob_surfaces(&mut self, id: u32) -> Vec<u32> {
         let mut slots = Vec::new();
         self.append_surfaces(id, &mut slots);
@@ -140,7 +134,6 @@ impl State {
         slots
     }
 
-    /// The slots of the surfaces backed by a range of the segment, in order.
     pub fn segment_surfaces(&mut self, offset: u64, bytes: u64) -> Vec<u32> {
         let mut slots = Vec::new();
         let Some(gb) = self
@@ -167,14 +160,11 @@ impl State {
         map.is_some_and(|map| offset <= map.first && map.last - offset < bytes)
     }
 
-    /// The first byte and the length of the segment span a memory object's
-    /// ranges lie in.
     pub fn mob_span(&self, id: u32) -> Option<(u64, u64)> {
         let map = self.mob(id)?.indexed.as_ref()?;
         Some((map.first, map.last - map.first + 1))
     }
 
-    /// Whether a memory object is one contiguous allocation at `offset`.
     pub fn mob_linear(&self, id: u32, offset: u64, bytes: u64) -> bool {
         self.mob(id).is_some_and(|mob| {
             mob.indexed.as_ref().is_some_and(|map| {
@@ -184,7 +174,6 @@ impl State {
         })
     }
 
-    /// Whether `bytes` at `offset` are one memory object's whole allocation.
     pub fn allocation_range(&self, offset: u64, bytes: u64) -> bool {
         let mut found = false;
         if let Some(gb) = self.gb() {

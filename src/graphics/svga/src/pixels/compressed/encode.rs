@@ -1,4 +1,3 @@
-//! Block encoding shares the filtered logical RGBA domain with raw transfers.
 mod color;
 mod scalar;
 

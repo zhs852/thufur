@@ -1,5 +1,3 @@
-//! macOS: one MAP_JIT mapping. On Apple silicon a thread lifts its JIT
-//! write protection before writing and then invalidates the instruction cache.
 #[cfg(target_arch = "aarch64")]
 use super::Feature;
 
@@ -19,11 +17,8 @@ unsafe extern "C" {
     fn sys_icache_invalidate(start: *mut libc::c_void, len: usize);
 }
 
-/// Runs `write`, which changes `len` bytes at `start`, then makes them
-/// visible to instruction fetch.
-///
 /// # Safety
-/// `start..start + len` lies in a [`super::Code`] mapping, and `write` writes
+/// `start..start + len` lies in a live code mapping, and `write` writes
 /// only there.
 #[cfg(target_arch = "aarch64")]
 pub unsafe fn write(start: *mut u8, len: usize, write: impl FnOnce()) {

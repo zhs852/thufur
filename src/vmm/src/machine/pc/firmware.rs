@@ -1,6 +1,3 @@
-//! What the PC firmware starts from: its image at the top of the address
-//! space, the CMOS bytes the BIOS reads, and the memory map and numbered
-//! fw_cfg items both firmwares read.
 use super::{Config, HIGH_MEMORY, ONE_MIB, shadow::ROM_ALIAS_SIZE};
 use crate::{
     Error, Result,
@@ -25,15 +22,12 @@ use std::{
 };
 use thufur_vmm_protocol::Kernel;
 
-/// The fw_cfg items the firmware reads by number.
 const FW_RAM_SIZE: u16 = 0x03;
 const FW_CPUS: u16 = 0x05;
 const FW_BOOT_MENU: u16 = 0x0e;
 const FW_MAX_CPUS: u16 = 0x0f;
-/// RAM's type in the firmware's memory map.
 const E820_RAM: u32 = 1;
 
-/// The CMOS bytes the BIOS reads.
 const CMOS_SHUTDOWN: u8 = 0x0f;
 const CMOS_FLOPPY: u8 = 0x10;
 const CMOS_EQUIPMENT: u8 = 0x14;
@@ -47,7 +41,6 @@ const CMOS_BOOT: u8 = 0x3d;
 const CMOS_ABOVE_4G: u8 = 0x5b;
 const CMOS_CPUS: u8 = 0x5f;
 
-/// Fills in what the BIOS reads from the CMOS.
 pub(super) fn cmos(rtc: &Rtc, config: &Config, low: u64, high: u64) {
     rtc.set(CMOS_SHUTDOWN, 0);
     // A VGA and a coprocessor, and drive A: where the machine has it.
@@ -79,8 +72,7 @@ pub(super) fn cmos(rtc: &Rtc, config: &Config, low: u64, high: u64) {
     rtc.set(CMOS_BOOT_THIRD, 1);
 }
 
-/// Maps the firmware at the top of the address space, returning the image
-/// that shows below 1 MiB.
+/// Returns the firmware image aliased below 1 MiB.
 pub(super) fn map(
     vm: &Arc<impl Vm + Send + 'static>,
     config: &Config,
@@ -133,7 +125,6 @@ pub(super) fn map(
     Ok(rom.expect("two banks"))
 }
 
-/// The memory map the BIOS passes on.
 pub(super) fn e820(low: u64, high: u64) -> Vec<u8> {
     let mut map = Vec::new();
     for (base, size) in [(0, low), (HIGH_MEMORY, high)] {
@@ -146,8 +137,6 @@ pub(super) fn e820(low: u64, high: u64) -> Vec<u8> {
     map
 }
 
-/// The numbered fw_cfg items: the machine's size, no boot menu prompt, and
-/// the kernel OVMF starts where there is one.
 pub(super) fn items(
     cpus: u32,
     memory: u64,

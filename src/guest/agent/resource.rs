@@ -1,11 +1,8 @@
-//! Compiled Windows resource files, the `.res` a linker takes as an input,
-//! holding icons and version information. The agent's build script and the
-//! driver builder, `script/windows/builder.rs`, include this file.
+//! Included by both the agent's `build.rs` and `script/windows/builder.rs`.
 
 /// The icon group's resource id, which the agent names as `-1`.
 pub const ICON: u16 = 1;
 
-/// What a file is, as its version information says.
 #[derive(Clone, Copy)]
 pub enum Kind {
     App,
@@ -14,8 +11,6 @@ pub enum Kind {
     NetworkDriver,
 }
 
-/// A language's version strings: its Windows language id, then its names
-/// and values.
 pub type Strings<'a> = (u16, &'a [(&'a str, &'a str)]);
 
 /// A resource file, opening with the empty entry every one has.
@@ -34,8 +29,6 @@ impl Resources {
         self.0
     }
 
-    /// A resource: its header with an ordinal type and name, then its data
-    /// padded to a whole word.
     fn add(&mut self, kind: u16, name: u16, flags: u16, data: &[u8]) {
         let out = &mut self.0;
         out.extend((data.len() as u32).to_le_bytes());
@@ -51,8 +44,6 @@ impl Resources {
         out.resize(out.len().next_multiple_of(4), 0);
     }
 
-    /// `ico`'s images as RT_ICON resources 1…n and the group that lists
-    /// them as RT_GROUP_ICON [`ICON`].
     pub fn icons(&mut self, ico: &[u8]) {
         const RT_ICON: u16 = 3;
         const RT_GROUP_ICON: u16 = 14;
@@ -73,9 +64,6 @@ impl Resources {
         self.add(RT_GROUP_ICON, ICON, 0x1030, &group);
     }
 
-    /// Version information VS_VERSION_INFO, as Explorer's Details and Task
-    /// Manager show it: `version` as the file's and the product's, and each
-    /// language's strings in Unicode.
     pub fn version(&mut self, version: [u16; 4], kind: Kind, languages: &[Strings]) {
         const RT_VERSION: u16 = 16;
         const UNICODE: u16 = 1200;
@@ -143,9 +131,7 @@ enum Value<'a> {
     Binary(&'a [u8]),
 }
 
-/// A version block: its length, its value's length and type, its key, then
-/// its value and children, each on a four-byte boundary. Its length leaves
-/// out the padding after its end.
+/// VS_VERSION_INFO block length excludes trailing alignment padding.
 fn block(key: &str, value: Value, children: &[Vec<u8>]) -> Vec<u8> {
     let utf16 = |text: &str| -> Vec<u8> {
         text.encode_utf16()
@@ -174,7 +160,6 @@ fn block(key: &str, value: Value, children: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// A dotted version's four numbers, missing ones zero.
 pub fn parts(version: &str) -> Option<[u16; 4]> {
     let mut parts = [0; 4];
     let mut numbers = version.trim().split('.');

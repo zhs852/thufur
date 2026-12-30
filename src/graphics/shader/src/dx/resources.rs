@@ -1,4 +1,3 @@
-//! SM4 resource queries, loads and sampling.
 use super::storage::ResourceExtension;
 use super::*;
 

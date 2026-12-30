@@ -1,8 +1,3 @@
-//! The SM5 objects of DX contexts on the native extension: the hull, domain
-//! and compute shaders the backend compiles, the UAV table with its hidden
-//! counters, the bindings a draw or dispatch derives, shader interfaces and
-//! stream-output declarations. Every backend object here is owned and goes
-//! with its holder.
 use crate::{
     backend::{Backend, Handle, Owned, ShaderModel5, Wake},
     base::*,
@@ -20,11 +15,8 @@ mod stream;
 pub use linkage::{Interfaces, MOB_BYTES as INTERFACE_BYTES};
 pub use stream::binding as stream_binding;
 
-/// The SM5 shaders all contexts may hold.
 const SHADERS: usize = 20000;
-/// The bytes all contexts' UAV tables may hold.
 const UAV_TABLE_BYTES: usize = 64 * 1024 * 1024;
-/// The bytes of a UAV table entry.
 const UAV_ENTRY: usize = 64;
 const STAGES: u32 = 3;
 
@@ -48,7 +40,6 @@ struct Context {
     indirect: Option<Owned>,
 }
 
-/// What a resident shader binds, as a draw or dispatch reads it.
 pub struct ShaderPlan {
     pub handle: Handle,
     pub stage: u32,
@@ -66,18 +57,15 @@ pub struct Sm5 {
     backend: Rc<dyn Backend>,
     contexts: BTreeMap<u32, Context>,
     shader_count: usize,
-    /// Whether the last definition waits for the compiler.
     pending: bool,
 }
 
-/// The stage of SM5-only bytecode: hull, domain or compute.
 fn native_stage(tokens: &[u8]) -> Option<u32> {
     let stage = u32::from_le_bytes(tokens.get(..4)?.try_into().ok()?) >> 16;
     (3..=5).contains(&stage).then_some(stage)
 }
 
 impl Shader {
-    /// A shader the backend compiled from `tokens`, with what they bind.
     fn new(stage: u32, tokens: &[u8], compiled: Owned) -> Io<Self> {
         let program = dx::parse(tokens, stage).map_err(|_| -libc::EINVAL)?;
         Ok(Self {
@@ -161,9 +149,7 @@ impl Sm5 {
         self.shader(cid, id).is_some()
     }
 
-    /// How many constants, buffers and resources a stage binds for a shader:
-    /// none for one that resolves its bindings through a root block, as the
-    /// backend's translation reports.
+    /// Returns zeros for shaders that resolve bindings through a root block.
     fn counts(b: &dx::Bindings) -> [u32; 3] {
         let direct = u32::from(b.root.is_none());
         [b.constants.len(), b.buffers.len(), b.resources.len()].map(|n| n as u32 * direct)
@@ -210,7 +196,6 @@ impl Sm5 {
         Some(plan)
     }
 
-    /// Whether a context's shader table describes each of its shaders.
     pub fn shader_table_valid(&self, cid: u32, table: &[u8]) -> bool {
         let Some(context) = self.contexts.get(&cid) else {
             return true;
@@ -224,7 +209,6 @@ impl Sm5 {
         })
     }
 
-    /// A context's UAV table; empty without one.
     pub fn uav_table(&self, cid: u32) -> &[u8] {
         self.contexts.get(&cid).map_or(&[], |c| &c.uavs)
     }
@@ -233,7 +217,6 @@ impl Sm5 {
         self.contexts.get_mut(&cid).map_or(&mut [], |c| &mut c.uavs)
     }
 
-    /// Replaces a context's UAV table, dropping its counters.
     pub fn replace_uav_table(&mut self, cid: u32, table: Vec<u8>) -> Io {
         if cid == u32::MAX
             || table.len() > UAV_TABLE_BYTES
@@ -247,7 +230,6 @@ impl Sm5 {
         Ok(())
     }
 
-    /// Runs a compute dispatch whose records the caller fills.
     pub fn dispatch(&self, dispatch: &ThufurSM5Dispatch) -> Io {
         if dispatch.memory_count > THUFUR_STORAGE_BINDINGS
             || dispatch.constant_count > 256
@@ -264,8 +246,6 @@ impl Sm5 {
         planned.then_some(plan)
     }
 
-    /// Binds a traditional stage's buffers for a draw; null, releasing the
-    /// stage's last bindings, for none.
     pub fn graphics_bindings(
         &mut self,
         cid: u32,
@@ -290,8 +270,6 @@ impl Sm5 {
         Ok(handle)
     }
 
-    /// Releases the bindings a context's draws derived, apart from the
-    /// images of the stages in the `kept` mask.
     pub fn clear_graphics(&mut self, cid: u32, kept: u32) {
         if let Some(context) = self.contexts.get_mut(&cid) {
             context.graphics = Default::default();
@@ -304,7 +282,6 @@ impl Sm5 {
         }
     }
 
-    /// Binds a stage's images and samplers; none releases the last ones.
     pub fn image_bindings(
         &mut self,
         cid: u32,
@@ -333,7 +310,6 @@ impl Sm5 {
         Ok(())
     }
 
-    /// The images a stage last bound; null for none.
     pub fn image_handle(&self, cid: u32, stage: u32) -> Handle {
         self.contexts
             .get(&cid)
@@ -341,8 +317,6 @@ impl Sm5 {
             .map_or(std::ptr::null_mut(), Owned::handle)
     }
 
-    /// Binds what a hull or domain shader reads for a patch draw, checked
-    /// against what the shader declares.
     pub fn tessellation_bindings(
         &mut self,
         cid: u32,
@@ -365,8 +339,6 @@ impl Sm5 {
         Ok(handle)
     }
 
-    /// Plans an indirect draw, whose arguments the context holds until its
-    /// next one.
     pub fn indirect_draw(
         &mut self,
         cid: u32,
@@ -386,11 +358,10 @@ impl Sm5 {
     }
 }
 
-/// The sampler a DX sampler state describes; D3D11's default for an
-/// unbound one. An indexed shader takes comparison from the state.
+/// Uses D3D11's default for an unbound sampler; indexed shaders take comparison
+/// from the state.
 pub fn sampler(state: Option<&DxSampler>, comparison: bool, indexed: bool) -> R<ThufurSM5Sampler> {
     let Some(state) = state else {
-        // Linear clamp, and comparison NEVER.
         return Ok(ThufurSM5Sampler {
             u: 3,
             v: 3,

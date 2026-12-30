@@ -1,9 +1,7 @@
 import CoreServices
 import Foundation
 
-/// Follows the packages the library could not read with one FSEvents stream, so that one the
-/// user fixes outside the app loads again. It reports the packages whose files changed, or that
-/// were moved or deleted.
+/// Watches unreadable packages so ones fixed outside the app reload automatically.
 @MainActor
 final class PackageWatcher {
   private nonisolated(unsafe) var stream: FSEventStreamRef?

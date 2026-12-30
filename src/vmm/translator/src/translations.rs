@@ -1,6 +1,3 @@
-//! Making, finding, chaining and dropping translations: the code cache's
-//! regions, the granules of each page a translation read, and the exits
-//! patched into branches to them.
 use crate::{
     Access, BEYOND, Error, Frontend, Head, Inner, Key, Memory, SINGLE, Translation, Translator,
     Vcpu,
@@ -13,9 +10,8 @@ use crate::{
     signals::JUMPS,
 };
 use std::{collections::HashSet, sync::atomic::Ordering::SeqCst};
-/// What an exit calls where the jump cache misses, so that finding a block
-/// translated before takes no trip through the dispatcher: after a change of
-/// address space, which empties most of the cache, that is every block.
+/// Jump-cache miss helper so previously translated blocks avoid a trip through
+/// the dispatcher (common after an address-space switch).
 extern "C" fn find<F: Frontend>(head: *mut Head, pc: u64, mode: u64) -> u64 {
     // SAFETY: Generated code passes the running vCPU's head, which starts
     // its context, and run() set the translator that outlives the call.
@@ -32,14 +28,11 @@ fn lasting(translation: &Translation) -> bool {
     translation.pages[0] == translation.pages[1]
 }
 
-/// More than a span's routines take.
 const ROUTINES: usize = 1 << 12;
 
 struct Compiled {
     code: u64,
-    /// The address after the guest code it covers.
     end: u64,
-    /// The next physical page with its host address, if its code reaches it.
     next: Option<(u64, *mut u8)>,
     transient: bool,
     guest_instructions: u32,
@@ -63,8 +56,6 @@ impl Inner {
 }
 
 impl<F: Frontend> Translator<F> {
-    /// Drops what was translated from the `len` bytes at guest physical
-    /// `address`, which were written.
     pub(crate) fn wrote(&self, map: &Map, address: u64, len: u64) {
         let mut dropped = false;
         for (page, granules) in reached(address, len) {
@@ -80,9 +71,6 @@ impl<F: Frontend> Translator<F> {
         }
     }
 
-    /// Drops the translations of guest physical `page` that read any of
-    /// `granules`, unlinking the exits patched into them; `region`, where
-    /// it still holds the page, keeps the granules the others read.
     pub(crate) fn drop_granules(
         &self,
         inner: &mut Inner,
@@ -130,8 +118,6 @@ impl<F: Frontend> Translator<F> {
         stats.invalidations += 1;
     }
 
-    /// Records that `granules` of guest physical `page`, at the host
-    /// address `host`, hold translated code.
     fn mark(&self, vcpu: &Vcpu<F::State>, page: u64, host: *mut u8, granules: u64) {
         let mark = vcpu
             .map
@@ -143,9 +129,6 @@ impl<F: Frontend> Translator<F> {
         }
     }
 
-    /// Compiles the block of at most `limit` instructions at `pc` in mode key
-    /// `mode`, whose code is at `host`, into the vCPU's span, with no lock
-    /// held; or `None` once the code cache's region is full.
     fn compile(
         &self,
         vcpu: &mut Vcpu<F::State>,
@@ -225,9 +208,6 @@ impl<F: Frontend> Translator<F> {
         }))
     }
 
-    /// Makes room once the code cache's region is full: spans come from
-    /// the next region, whose translations go, with every other vCPU held
-    /// at a block boundary.
     fn evict(&self, vcpu: &Vcpu<F::State>) -> Result<(), Error> {
         let alone = vcpu.head.alone;
         if !alone {
@@ -240,8 +220,6 @@ impl<F: Frontend> Translator<F> {
         result
     }
 
-    /// Drops the translations of the region spans come from next, unlinking
-    /// the exits patched into them and forgetting those patched in them.
     fn drop_region(&self, vcpu: &Vcpu<F::State>) -> Result<(), Error> {
         let mut inner = self.inner();
         if inner.cache.fresh() {
@@ -317,10 +295,6 @@ impl<F: Frontend> Translator<F> {
         self.shared.request(JUMPS);
     }
 
-    /// The translation of the block at `pc` in mode key `mode`, or `None`
-    /// once fetching it faulted and the frontend delivered the fault. `once`
-    /// translates one instruction to run once, which no page keeps; `site`
-    /// is the exit to chain to the translation.
     pub(crate) fn code(
         &self,
         vcpu: &mut Vcpu<F::State>,
@@ -435,8 +409,8 @@ impl<F: Frontend> Translator<F> {
             )
     }
 
-    /// Makes the exit at `site` branch to `translation` unless translating
-    /// holds the lock, as the exit comes back; `key` must still name it.
+    /// Chains `site` to `translation` only if the lock is uncontended; the exit
+    /// will retry later.
     fn link(&self, key: &Key, site: u64, translation: Translation) {
         if let Ok(mut inner) = self.inner.try_lock()
             && self.blocks().get(key) == Some(&translation)
@@ -445,8 +419,6 @@ impl<F: Frontend> Translator<F> {
         }
     }
 
-    /// The translation of the block at `pc` in mode key `mode`, if there
-    /// is one and nothing else is to be done to reach it.
     fn found(&self, vcpu: &mut Vcpu<F::State>, pc: u64, mode: u64) -> Option<u64> {
         // What ran once for a store or a split lock must end before the
         // dispatcher lets the others go.
@@ -473,16 +445,12 @@ impl<F: Frontend> Translator<F> {
         &self.frontend
     }
 
-    /// Drops the translations that read `granules` of guest physical
-    /// `page`; every vCPU forgets them before its next block.
     pub(crate) fn invalidate(&self, vcpu: &Vcpu<F::State>, page: u64, granules: u64) {
         let region = vcpu.map.find(page << PAGE_BITS);
         self.drop_granules(&mut self.inner(), region, page, granules);
         self.shared.request(JUMPS);
     }
 
-    /// Drops the translations of the pages `memory` wrote that hold them,
-    /// and the TLBs where the operation asked for that.
     pub(crate) fn written(&self, vcpu: &mut Vcpu<F::State>, memory: Memory) {
         match memory.flushed.get() {
             Flush::None => {}

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The processors and memory a machine gets, within its system's limits; memory in steps of
-/// 256 MiB.
 struct ProcessorsAndMemory: View {
   @Binding var hardware: HardwareConfig
   let preset: Preset

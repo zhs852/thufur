@@ -1,9 +1,5 @@
-//! virtio 1.x over PCI, the modern transport alone: every virtio device's
-//! common configuration, interrupt status, device configuration and
-//! notifications in one memory BAR, described by vendor capabilities, with
-//! INTx, as ARM64 boards deliver no messages. A device runs its queues on
-//! a thread of its own, which [`Transport::pop`] and [`Transport::push`]
-//! serve.
+//! Modern virtio 1.x over PCI using INTx (ARM64 boards do not deliver
+//! MSI/MSI-X).
 pub mod fs;
 mod queue;
 
@@ -16,28 +12,21 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const VENDOR: u16 = 0x1af4;
-/// The transport every device here speaks; drivers refuse a device without.
 const VERSION_1: u64 = 1 << 32;
-/// Chains may point at a table of descriptors.
 const INDIRECT: u64 = 1 << 28;
 
-/// The BAR's regions, a page apart.
 const COMMON: u64 = 0x0000;
 const COMMON_SIZE: u64 = 0x38;
 const ISR: u64 = 0x1000;
 const DEVICE: u64 = 0x2000;
 const NOTIFY: u64 = 0x3000;
-/// Queue `n` is notified at `NOTIFY + n * NOTIFY_STRIDE`.
 const NOTIFY_STRIDE: u32 = 4;
 pub const BAR_SIZE: u64 = 0x4000;
 
-/// Device status bits.
 const FEATURES_OK: u8 = 8;
 
-/// No MSI-X vector, which every vector register reads as.
 const NO_VECTOR: u16 = 0xffff;
 
-/// The PCI identity of virtio device `id`.
 pub const fn identity(id: u16, class: u32) -> Identity {
     Identity {
         vendor: VENDOR,
@@ -49,7 +38,6 @@ pub const fn identity(id: u16, class: u32) -> Identity {
     }
 }
 
-/// The capabilities from 0x40 locating each region in BAR 0.
 pub struct Capabilities;
 
 impl Capabilities {
@@ -90,7 +78,6 @@ impl Vendor for Capabilities {
     fn write_vendor(&self, _: u16, _: u32, _: u32) {}
 }
 
-/// What the guest set up, saved with the machine.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct State {
     status: u8,
@@ -119,21 +106,16 @@ impl State {
     }
 }
 
-/// One device's transport: its BAR 0, its queues and its line.
 pub struct Transport {
     dma: Dma,
     link: Arc<Link>,
     features: u64,
-    /// The device's configuration structure.
     config: Vec<u8>,
     notified: Box<dyn Fn(u16) + Send + Sync>,
     state: Mutex<State>,
 }
 
 impl Transport {
-    /// A transport offering `features` beside the transport's own, with
-    /// `queues` queues, `config` as its device configuration and
-    /// `notified` told of each queue the guest notifies.
     pub fn new(
         dma: Dma,
         link: Arc<Link>,
@@ -156,13 +138,10 @@ impl Transport {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// How many resets the guest made, which a [`Chain`] records.
     pub fn resets(&self) -> u32 {
         self.lock().resets
     }
 
-    /// The next chain the guest made available on `queue`, while the
-    /// driver runs it.
     pub fn pop(&self, queue: u16) -> Option<Chain> {
         let mut state = self.lock();
         let resets = state.resets;
@@ -171,8 +150,6 @@ impl Transport {
         queue.pop(&self.dma, indirect, resets)
     }
 
-    /// Returns `chain` to the guest with `written` bytes written into it and
-    /// interrupts, unless the guest reset the device since it took it.
     pub fn push(&self, queue: u16, chain: &Chain, written: u32) {
         let mut state = self.lock();
         if chain.resets != state.resets {
@@ -268,8 +245,6 @@ impl Transport {
                     self.reset(&mut state);
                     return;
                 }
-                // A driver that wants what is not offered, or does without
-                // the modern transport, finds its features refused.
                 let features = state.driver_features;
                 if status & FEATURES_OK != 0
                     && state.status & FEATURES_OK == 0

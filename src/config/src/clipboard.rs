@@ -1,6 +1,3 @@
-//! The clipboard's configuration: which way copied content crosses between
-//! the host and a guest with Thufur Tools. A machine that names none crosses
-//! both ways, as a clipboard does within one computer.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -27,8 +24,6 @@ impl Clipboard {
 mod tests {
     use super::*;
 
-    /// `config.toml` holds the mode under `tools`, and a file without the
-    /// table crosses both ways.
     #[test]
     fn a_mode_survives_the_configuration_file() {
         let mut config = crate::Config::template("Test");

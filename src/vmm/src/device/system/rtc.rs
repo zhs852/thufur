@@ -1,11 +1,6 @@
-//! The MC146818 real-time clock and its CMOS memory at ports 0x70 and 0x71,
-//! on IRQ 8. The date follows the host's, with the zone the machine asks for
-//! and whatever offset the guest set; the periodic, alarm and update
-//! interrupts run on the virtual clock.
-//!
-//! A machine may ask periodic interrupts the guest has not yet taken to be
-//! remembered and raised again, as Windows keeps its time by them, up to a
-//! backlog of [`BACKLOG`], so that a stall never replays seconds of ticks.
+//! When `reinject` is enabled, missed periodic interrupts are re-raised up to
+//! [`BACKLOG`] because Windows keeps time by them, while capping replays after
+//! a stall.
 use crate::{
     Result,
     bus::Device,
@@ -61,14 +56,10 @@ const C_UF: u8 = 0x10;
 pub struct State {
     index: u8,
     cmos: Vec<u8>,
-    /// Seconds the guest moved its clock from the host's.
     offset: i64,
-    /// The guest second the last update ran for.
     updated: i64,
-    /// When the periodic interrupt last ran, in guest nanoseconds.
     periodic: u64,
-    /// Periodic interrupts to raise again, and the set date while the guest
-    /// holds the clock stopped.
+    /// Missed periodic ticks to re-raise, and the frozen date while `B_SET` is held.
     coalesced: u64,
     held: Option<i64>,
 }
@@ -82,7 +73,6 @@ pub struct Rtc {
     timer: OnceLock<Timer>,
 }
 
-/// Days from 1970-01-01 to the civil date, proleptically.
 fn days(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
@@ -148,13 +138,10 @@ impl Rtc {
         rtc
     }
 
-    /// Sets CMOS byte `index`, as a board fills in the machine's description.
     pub fn set(&self, index: u8, value: u8) {
         self.state.lock().unwrap().cmos[usize::from(index)] = value;
     }
 
-    /// The guest's date in seconds since 1970, and the nanoseconds within
-    /// the second.
     fn now(&self, state: &State) -> (i64, u64) {
         if let Some(held) = state.held {
             return (held, 0);
@@ -212,7 +199,6 @@ impl Rtc {
         }
     }
 
-    /// Writes one field of the date, which moves the guest's clock.
     fn set_time(&self, state: &mut State, index: u8, value: u8) {
         let (now, _) = self.now(state);
         let (day, second) = (now.div_euclid(86_400), now.rem_euclid(86_400));
@@ -276,7 +262,6 @@ impl Rtc {
             && matches(ALARM_HOURS, Self::hours(state, second / 3600))
     }
 
-    /// Runs the updates due since the last, setting their flags.
     fn advance(&self, state: &mut State) {
         let b = state.cmos[usize::from(REGISTER_B)];
         let (now, _) = self.now(state);
@@ -305,7 +290,6 @@ impl Rtc {
         self.raise(state, C_PF);
     }
 
-    /// Arms the timer for the next interrupt the guest enabled.
     fn schedule(&self, state: &State) {
         let Some(timer) = self.timer.get() else {
             return;

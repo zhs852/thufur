@@ -1,8 +1,6 @@
 import Foundation
 
-/// When external agents may use Thufur. It is kept in the App Group's
-/// defaults, where the `thufur-mcp` helper reads it to open the app for an
-/// agent, report that the app is closed, or refuse.
+/// Stored in App Group defaults so the `thufur-mcp` helper can read it.
 enum AgentAccess: String, CaseIterable, Identifiable {
   case always, whileOpen, never
   static let group = "Q6778FGCPH.moe.zhs.thufur"

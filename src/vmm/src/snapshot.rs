@@ -1,11 +1,8 @@
-//! Saved state. Every device keeps its state in a serde structure apart from
-//! its runtime handles; the machine encodes them together with postcard, under
-//! the saved machine's format version, so a device's structure is part of that
-//! format and changes only with a migration.
+//! Device `Snapshot::State` types are postcard-encoded under the saved-state
+//! format version and change only with a migration.
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-/// A device whose state survives save and restore.
 pub trait Snapshot {
     type State: Serialize + DeserializeOwned;
     fn save(&self) -> Self::State;

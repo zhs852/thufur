@@ -70,7 +70,6 @@ const ANNOUNCED: [&str; 11] = [
     "CanControl",
 ];
 
-/// Lets the sessions reach the desktop's media controls.
 pub fn supply() {
     desktop::now_playing::supply(Box::new(Host));
 }
@@ -100,14 +99,12 @@ struct State {
 struct Holder {
     number: u32,
     player: Player,
-    /// When the last position report arrived.
     at: Instant,
     artwork: Option<(Arc<[u8]>, PathBuf)>,
     commands: Commands,
     bus: Bus,
 }
 
-/// The bus name and the objects that serve it.
 struct Bus {
     owner: Option<gio::OwnerId>,
     connection: RefCell<Option<(gio::DBusConnection, Vec<gio::RegistrationId>)>>,
@@ -305,7 +302,6 @@ fn extension(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// Owns the bus name, serving the objects once the bus is there.
 fn own() -> Bus {
     let name = format!("{ROOT}.Thufur.instance{}", std::process::id());
     let owner = gio::bus_own_name(
@@ -391,7 +387,6 @@ fn root_property(name: &str) -> Option<glib::Variant> {
     })
 }
 
-/// Tells the bus the holder's player changed.
 fn announce(holder: &Holder) {
     let connection = holder.bus.connection.borrow();
     let Some((connection, _)) = connection.as_ref() else {

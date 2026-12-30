@@ -1,4 +1,3 @@
-//! DXC's own output for the shaders beside this file.
 use std::{collections::BTreeSet, ops::Range};
 use thufur_dxil::{
     container,

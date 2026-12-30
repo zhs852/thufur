@@ -1,12 +1,6 @@
-//! The two cascaded 8259A interrupt controllers of the PC, the slave on the
-//! master's IRQ 2, with the ELCR's level selection. The master's output is
-//! INTR, and the frontend's acknowledge cycle names the vector.
-//!
-//! A machine may ask for coalesced timer edges to be counted: once the guest
-//! has moved IRQ 0 to vector 0x20 or above and left it unmasked, an edge that
-//! finds IRQ 0 still pending is remembered and raised again when the first
-//! is acknowledged, up to [`REINJECT_LIMIT`]. Masking IRQ 0 or a reset forgets
-//! them.
+//! When `reinject` is enabled and IRQ 0 is unmasked at vector >= 0x20,
+//! coalesced timer edges are re-raised on acknowledge up to [`REINJECT_LIMIT`];
+//! masking IRQ 0 or resetting forgets them.
 use crate::{
     Result,
     bus::Device,
@@ -46,7 +40,6 @@ struct Chip {
 }
 
 impl Chip {
-    /// The highest priority among the bits of `mask`, 8 for none.
     fn priority(&self, mask: u8) -> u8 {
         if mask == 0 {
             return 8;
@@ -56,7 +49,6 @@ impl Chip {
             .unwrap_or(8)
     }
 
-    /// The request that would interrupt now, if any.
     fn request(&self, master: bool) -> Option<u8> {
         let priority = self.priority(self.irr & !self.imr);
         if priority == 8 {
@@ -105,7 +97,6 @@ impl Chip {
         }
     }
 
-    /// What initialization leaves, ELCR kept.
     fn reset(&mut self) {
         *self = Self {
             irr: self.irr & self.elcr,
@@ -120,7 +111,6 @@ impl Chip {
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct State {
     chips: [Chip; 2],
-    /// Timer edges to raise again.
     coalesced: u32,
 }
 
@@ -131,8 +121,6 @@ pub struct Pic {
 }
 
 impl Pic {
-    /// Controllers driving `output`, counting coalesced timer edges if
-    /// `reinject`.
     pub fn new(output: Box<dyn Line>, reinject: bool) -> Arc<Self> {
         let mut state = State::default();
         // IRQ 0, 1, 2, 8 and 13 are always edge-triggered.
@@ -169,7 +157,6 @@ impl Pic {
         self.update(&mut state);
     }
 
-    /// The acknowledge cycle: the vector of the interrupt INTR requested.
     pub fn acknowledge(&self) -> u8 {
         let mut state = self.state.lock().unwrap();
         let vector = match state.chips[0].request(true) {
@@ -324,7 +311,6 @@ impl Device for Ports {
     }
 }
 
-/// The edge/level control registers, a byte per controller.
 pub struct Elcr(pub Arc<Pic>);
 
 impl Device for Elcr {

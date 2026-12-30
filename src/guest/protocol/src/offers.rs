@@ -1,12 +1,9 @@
-//! The offers one side holds for the other to fetch from, at most one for
-//! each purpose, and what a fetch of one of their items reads.
 use crate::{
     Error,
     message::{Item, Message, Offer, Purpose, Representation},
     tree::{self, Entry, Kind},
 };
 
-/// One side's current offers, each with what the side keeps beside it.
 pub struct Offers<T = ()> {
     next: u32,
     held: Vec<(Purpose, Held<T>)>,
@@ -15,18 +12,13 @@ pub struct Offers<T = ()> {
 struct Held<T> {
     id: u32,
     representations: usize,
-    /// The tree's listing and the kind of each entry in it, by place.
     listing: Option<(Vec<u8>, Vec<Kind>)>,
     extra: T,
 }
 
-/// What a fetch of a held offer's item reads.
 pub enum Source<'a, T> {
-    /// One of its representations, with what the side keeps beside it.
     Representation(&'a T),
-    /// Its tree's listing.
     Listing(&'a [u8]),
-    /// A file of its tree.
     File,
 }
 
@@ -40,8 +32,7 @@ impl<T> Default for Offers<T> {
 }
 
 impl<T> Offers<T> {
-    /// Sends an offer for `purpose` into `output` and holds it in place of
-    /// the previous one of that purpose, returning its id.
+    /// Encodes an offer for `purpose` into `output`, replacing any previous offer of that purpose.
     pub fn offer(
         &mut self,
         purpose: Purpose,
@@ -86,7 +77,6 @@ impl<T> Offers<T> {
             .any(|(held, offer)| *held == purpose && offer.id == id)
     }
 
-    /// What the side keeps beside its current offer for `purpose`.
     pub fn extra(&self, purpose: Purpose) -> Option<&T> {
         self.held
             .iter()
@@ -101,8 +91,6 @@ impl<T> Offers<T> {
         self.held.clear();
     }
 
-    /// What a fetch of `item` of offer `id` reads, while it is held and
-    /// `serves` lets the other side fetch from it.
     pub fn source(
         &self,
         id: u32,

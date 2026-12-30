@@ -1,5 +1,4 @@
-//! State objects, shaders and root signatures, as the DX objects a pipeline
-//! state then binds. A shader carries its root layout behind its tokens.
+//! A shader carries its root layout behind its tokens.
 use super::super::{raw::*, resource, state, stream, vertex};
 use super::descriptors;
 use super::device::{BLEND, DEPTH, Device, LAYOUT, QUERY, RASTER, SHADER, STREAM, device};
@@ -8,10 +7,6 @@ use crate::protocol::dx12::{
 };
 use core::ptr;
 
-/// A state object's ID, or `u32::MAX` for none, with what D3D12's dynamic
-/// state takes from it: a depth state's back-face read and write masks, and
-/// a rasterizer's float depth bias, clamp and slope with its definition
-/// words.
 #[derive(Clone, Copy)]
 pub(super) struct State {
     pub id: u32,
@@ -344,17 +339,14 @@ pub(super) unsafe extern "system" fn destroy_layout(
     destroy_state(unsafe { device(h) }, LAYOUT, 1192, s.pDrvPrivate);
 }
 
-/// Where a root parameter's arguments go in the root block.
 #[derive(Clone, Copy)]
 pub(super) struct Parameter {
     pub word: u32,
-    /// A table of samplers offsets from the sampler heap.
     pub samplers: bool,
 }
 
 pub(super) struct RootSignature {
     pub parameters: Vec<Parameter>,
-    /// Each entry with the stages that see it, as SHADER_VISIBILITY.
     entries: Vec<(u32, LayoutEntry)>,
 }
 
@@ -582,11 +574,9 @@ pub(super) unsafe extern "system" fn destroy_root(
 pub(super) struct Shader {
     pub id: u32,
     allocation: D3DKMT_HANDLE,
-    /// The stream-output object a pipeline binds along with the shader.
     stream: u32,
 }
 
-/// A shader's bytes in guest memory, and its definitions for every queue.
 fn create_shader(
     d: &Device,
     args: &D3D12DDIARG_CREATE_SHADER_0026,
@@ -771,7 +761,6 @@ pub(super) unsafe extern "system" fn destroy_shader(
     }
 }
 
-/// What a pipeline binds. A compute pipeline binds only its shader.
 #[derive(Clone, Copy)]
 pub(super) struct Pipeline {
     pub compute: u32,
@@ -780,21 +769,17 @@ pub(super) struct Pipeline {
     pub blend: u32,
     pub sample_mask: u32,
     pub depth: u32,
-    /// The depth state's back-face masks, as D12_DYNAMIC packs them.
     pub back_masks: u32,
     pub raster: u32,
     /// Whether `raster` is the pipeline's own, defined for its sample count.
     pub own_raster: bool,
     pub bias: [f32; 3],
-    /// One where an all-ones index cuts a strip.
     pub strip_cut: u32,
     pub layout: u32,
     pub stream: u32,
     pub views: Views,
 }
 
-/// A pipeline's view instancing: each view's render target array and
-/// viewport offsets, and whether the list's mask selects the views drawn.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Views {
     pub locations: [[u32; 2]; 4],
@@ -813,9 +798,9 @@ fn shader_id(shader: D3D12DDI_HSHADER) -> u32 {
     }
 }
 
-/// Creates a pipeline from either form. One that draws without targets at
-/// more than one sample rasterizes through its own rasterizer, whose forced
-/// count the device draws UAV-only work at.
+/// A pipeline that draws without targets at more than one sample rasterizes
+/// through its own rasterizer, whose forced count the device draws UAV-only
+/// work at.
 macro_rules! create_pipeline {
     ($name:ident, $args:ty) => {
         pub(super) unsafe extern "system" fn $name(
@@ -881,8 +866,6 @@ macro_rules! create_pipeline {
 create_pipeline!(create_pipeline, D3D12DDIARG_CREATE_PIPELINE_STATE_0075);
 create_pipeline!(create_pipeline_0099, D3D12DDIARG_CREATE_PIPELINE_STATE_0099);
 
-/// A pipeline's view instancing, which the runtime validated: at most four
-/// views.
 unsafe fn views(d: &D3D12DDI_VIEW_INSTANCING_DESC) -> Views {
     let mut views = Views {
         count: d.ViewInstanceCount.min(4),
@@ -912,12 +895,9 @@ pub(super) unsafe extern "system" fn destroy_pipeline(
     }
 }
 
-/// A command signature: its stride and arguments, as the device takes them.
 pub(super) struct Signature {
     pub stride: u32,
     pub arguments: Vec<[u32; 4]>,
-    /// It draws rather than dispatches, once for each view of a pipeline's
-    /// view instancing.
     pub draws: bool,
 }
 
@@ -1059,7 +1039,6 @@ pub(super) unsafe extern "system" fn destroy_query_heap(
 }
 
 impl QueryHeap {
-    /// An element's DX query, defined for every queue if it is new.
     pub fn id(&self, element: u32, kind_offset: u32) -> Option<u32> {
         // SAFETY: The runtime retains the device through its heaps.
         let mut definitions = unsafe { (*self.owner).definitions.lock().ok()? };

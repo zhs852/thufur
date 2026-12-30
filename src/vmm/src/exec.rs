@@ -39,7 +39,6 @@ pub enum Access {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stop {
-    /// [`Stopper::request`] was called.
     Requested,
     PowerOff,
     Reset,
@@ -148,7 +147,6 @@ impl Stopper {
     }
 }
 
-/// The guest suspends the machine. Host input can wake it.
 #[derive(Clone)]
 pub struct Sleep(Arc<SleepState>);
 
@@ -290,7 +288,6 @@ impl Log {
         *self.harvest.lock().unwrap() = harvest;
     }
 
-    /// Applies the log's state to a new mapping of every page.
     pub fn mapped(&self, protect: Protect) -> Result<()> {
         let on = self.on.lock().unwrap();
         if *on {
@@ -343,8 +340,7 @@ impl Log {
         Ok(taken)
     }
 
-    /// Records the guest's write to the page holding `offset`, which faulted
-    /// on its protection, and lifts it for that page.
+    /// Records a write fault at `offset` and lifts protection for its page.
     pub fn caught(&self, offset: u64, protect: Protect) -> Result<()> {
         let _on = self.on.lock().unwrap();
         let page = offset / self.page;

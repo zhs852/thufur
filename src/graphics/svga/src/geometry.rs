@@ -1,5 +1,3 @@
-//! Post-adapter geometry helpers. No GPU state is owned.
-
 pub(crate) mod assembly;
 pub mod expansion;
 pub mod tessellation;

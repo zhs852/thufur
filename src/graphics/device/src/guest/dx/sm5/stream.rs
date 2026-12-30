@@ -1,4 +1,3 @@
-//! Stream-output declarations a context binds from a memory object.
 use crate::base::*;
 use crate::guest::sm5;
 use crate::guest::wire::*;

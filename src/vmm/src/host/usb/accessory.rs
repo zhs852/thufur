@@ -1,6 +1,3 @@
-//! The accessory: opening it from its XPC representation, its default pipe
-//! through `IOUSBHostDevice`, selecting its configuration, and the
-//! passthrough device's `Host` calls, which run on its worker.
 use super::{
     NOT_READY, SUCCESS, UNDERRUN, failure,
     iokit::{IORegistryEntryCreateCFProperty, IOReturn, IoObject},
@@ -31,9 +28,7 @@ use std::{
 /// `kIOReturnNotReady`, and how often it is asked again meanwhile.
 const NOT_READY_FOR: Duration = Duration::from_secs(2);
 const NOT_READY_RETRY: Duration = Duration::from_millis(50);
-/// A request on the default pipe that takes longer fails.
 const CONTROL_TIMEOUT: f64 = 5.0;
-/// How long opening the accessory may take.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 const ACCESSORY_ACCESS: &CStr =
@@ -43,7 +38,6 @@ unsafe extern "C" {
     fn xpc_data_create(bytes: *const c_void, length: usize) -> *mut AnyObject;
 }
 
-/// `IOUSBDeviceRequest`, which the default pipe takes by value.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct DeviceRequest {
@@ -68,7 +62,6 @@ unsafe impl Encode for DeviceRequest {
     );
 }
 
-/// `IOUSBConfigurationDescriptor`, read through the device's pointer.
 #[repr(C, packed)]
 struct ConfigurationDescriptor {
     _length: u8,
@@ -103,7 +96,6 @@ unsafe impl RefEncode for ConfigurationDescriptor {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
 }
 
-/// An Objective-C object used from the device's threads.
 #[derive(Clone)]
 struct Object(Retained<AnyObject>);
 
@@ -119,8 +111,6 @@ unsafe impl Send for Object {}
 // SAFETY: as above.
 unsafe impl Sync for Object {}
 
-/// An `NSError`'s code, which IOUSBHost and AccessoryAccess errors carry,
-/// and its description.
 fn describe(error: *mut AnyObject) -> (isize, String) {
     if error.is_null() {
         return (0, "unknown error".into());
@@ -140,7 +130,6 @@ fn describe(error: *mut AnyObject) -> (isize, String) {
     }
 }
 
-/// AccessoryAccess's accessory class, on a system that has it.
 fn accessory_class() -> Result<&'static AnyClass, String> {
     static LOADED: OnceLock<bool> = OnceLock::new();
     // SAFETY: loading a system framework, which stays loaded.
@@ -157,8 +146,7 @@ fn accessory_class() -> Result<&'static AnyClass, String> {
 
 pub struct Accessory {
     accessory: Object,
-    /// The open device, which the worker's thread replaces when it opens
-    /// the accessory again.
+    /// Replaced when `configure` reopens the accessory.
     device: Arc<Mutex<Object>>,
     speed: Speed,
     worker: Arc<Worker>,
@@ -167,8 +155,6 @@ pub struct Accessory {
 }
 
 impl Accessory {
-    /// Opens the accessory whose XPC representation the app sent, for this
-    /// process alone.
     pub fn open(representation: &[u8]) -> Result<Arc<Self>, String> {
         let class = accessory_class()?;
         // SAFETY: `xpc_data_create` copies the bytes and returns an object
@@ -200,7 +186,6 @@ impl Accessory {
     }
 }
 
-/// Closes `accessory`, waiting for it a while.
 fn close_device(accessory: &Object) {
     let (sender, receiver) = mpsc::channel();
     let closed = RcBlock::new(move |_: *mut AnyObject| {
@@ -213,7 +198,6 @@ fn close_device(accessory: &Object) {
     let _ = receiver.recv_timeout(OPEN_TIMEOUT);
 }
 
-/// Opens `accessory` to its device for this process alone.
 fn open_device(accessory: &Object) -> Result<Object, String> {
     let (sender, receiver) = mpsc::channel();
     let opened = RcBlock::new(move |device: *mut AnyObject, error: *mut AnyObject| {
@@ -256,8 +240,6 @@ fn speed(service: IoObject) -> Speed {
     }
 }
 
-/// Starts a request on the default pipe, again while a just-attached device
-/// answers that it is not ready, until `deadline`.
 fn request(device: Object, setup: Setup, mut data: Vec<u8>, deadline: Instant, done: Done) {
     // The device may move as many bytes as the request names, whatever
     // room the guest's transfer gave.
@@ -326,10 +308,6 @@ fn request(device: Object, setup: Setup, mut data: Vec<u8>, deadline: Instant, d
     }
 }
 
-/// Selects configuration `value` of the device open in `slot` with no
-/// driver of the host's matching its interfaces, and opens them with their
-/// completions on `run_loop`. A failure is reported, since the guest sees
-/// only that its request failed.
 fn configure(
     accessory: &Object,
     slot: &Mutex<Object>,
@@ -500,8 +478,6 @@ impl Host for Accessory {
     }
 }
 
-/// Closes the interfaces and the accessory on the worker's thread, then
-/// ends it, waiting for neither.
 impl Drop for Accessory {
     fn drop(&mut self) {
         let (accessory, interfaces, worker) = (

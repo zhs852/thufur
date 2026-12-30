@@ -1,12 +1,9 @@
-//! Fallible SVGA packet batching with allocation references for residency.
 #![forbid(unsafe_code)]
 use crate::protocol::registers::PAGE_BYTES;
 pub(crate) const PRIMARY_LIMIT: usize = 16;
-/// A batch's bytes, and so a command allocation's. Windows keeps two DMA
-/// buffers on an engine and hands over the next one only when the older has
-/// completed, so the host's decoding, encoding and GPU work overlap inside a
-/// buffer but take turns between buffers; a page held about 130 draws, a
-/// twelfth of a game's frame, and each buffer's end closed its render pass.
+/// Sized above one page because Windows keeps two DMA buffers per engine and
+/// waits for the older to finish before handing over the next; a single page
+/// closes render passes mid-frame and serializes host decode with GPU work.
 pub(crate) const BATCH_BYTES: u64 = 4 * PAGE_BYTES;
 
 #[derive(Debug, PartialEq, Eq)]

@@ -3,7 +3,6 @@
 //! of the execution's serialization.
 use super::*;
 
-/// The memory the host offers to take back, in pieces of its own page size.
 #[derive(Clone, Copy)]
 pub(in crate::bindings) struct MemoryPort {
     registers: RegisterView,
@@ -37,7 +36,6 @@ impl Adapter {
 }
 
 impl MemoryPort {
-    /// The bytes the host would like back.
     pub fn target(self) -> u64 {
         self.registers.read(REG_MEMORY_TARGET)
     }

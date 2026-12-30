@@ -1,12 +1,6 @@
-//! The user network's answers to a guest's single-label name lookups, which
-//! a LAN answers by multicast or broadcast and which therefore never leave
-//! the network: LLMNR queries and NetBIOS name queries. Each name goes to
-//! the host's resolver as itself and with `.local`, the name an Avahi or
-//! Bonjour host announces, and the first address found answers as the LAN's
-//! owner of the name would; an LLMNR query for a type the name has no
-//! address of gets the owner's empty answer, so the guest need not wait for
-//! one. A name the host cannot resolve gets no answer, as on a LAN where no
-//! one has it, so the guest falls back when its own wait ends.
+//! Answers guest single-label LLMNR and NetBIOS lookups (which never leave
+//! the LAN) via the host resolver as both `<name>` and `<name>.local`. Missing
+//! names get no answer so the guest falls back after its own timeout.
 use super::dns::{self, Question};
 use crate::host::resolver::{Lookup, Record, word};
 use std::time::{Duration, Instant};
@@ -24,12 +18,9 @@ const NB: u16 = 0x20;
 /// negative answer, so its silence is all there is.
 const SETTLE: Duration = Duration::from_millis(100);
 
-/// A name lookup a guest broadcast.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Llmnr(Question),
-    /// A NetBIOS name query: its identifier, the encoded question name it
-    /// repeats and the name.
     Netbios {
         id: u16,
         encoded: Vec<u8>,
@@ -38,7 +29,6 @@ pub enum Request {
 }
 
 impl Request {
-    /// A standard LLMNR query for an address of a single-label name.
     pub fn llmnr(message: &[u8]) -> Option<Self> {
         let question = dns::parse(message).ok()?;
         let single = question.name.trim_end_matches('.');
@@ -46,7 +36,6 @@ impl Request {
             .then_some(Self::Llmnr(question))
     }
 
-    /// A NetBIOS name query for a workstation or file server name.
     pub fn netbios(message: &[u8]) -> Option<Self> {
         let flags = word(message, 2)?;
         // A request with opcode QUERY, one question and nothing else.
@@ -81,7 +70,6 @@ impl Request {
         })
     }
 
-    /// The names to ask the host's resolver, in its escaped form.
     pub fn names(&self) -> [String; 2] {
         let name = match self {
             Self::Llmnr(question) => question.name.trim_end_matches('.').to_ascii_lowercase(),
@@ -97,8 +85,6 @@ impl Request {
         }
     }
 
-    /// The answer from `records`, if they hold an address of the type asked,
-    /// each address once.
     pub fn answer(&self, records: &[Record]) -> Option<Vec<u8>> {
         let kind = self.kind();
         let mut found: Vec<&Record> = Vec::new();
@@ -145,20 +131,16 @@ impl Request {
     }
 }
 
-/// A request's lookups in the host's resolver: each of its names for the
-/// type asked, and for an LLMNR query of IPv6 addresses also for IPv4 ones,
-/// which tell that the name exists.
+/// For IPv6 LLMNR queries, also queries A to detect whether the name exists.
 pub struct Search {
     request: Request,
     lookups: Vec<(Lookup, u16, bool)>,
-    /// When an address of the other type turned up.
     exists: Option<Instant>,
 }
 
 pub enum Outcome {
     Answer(Vec<u8>),
     Waiting,
-    /// Every lookup ended without the name.
     Nothing,
 }
 
@@ -187,12 +169,10 @@ impl Search {
         self.lookups.iter_mut().map(|(lookup, ..)| lookup)
     }
 
-    /// When [`Search::settle`] may have an answer.
     pub fn deadline(&self) -> Option<Instant> {
         self.exists.map(|at| at + SETTLE)
     }
 
-    /// Takes what lookup `index` has found.
     pub fn read(&mut self, index: usize) -> Outcome {
         let asked = self.request.kind();
         let Some((lookup, kind, ended)) = self.lookups.get_mut(index) else {
@@ -212,8 +192,6 @@ impl Search {
         self.settle(Instant::now())
     }
 
-    /// The empty answer once the name is known to have only the other type,
-    /// or nothing once every lookup has ended without it.
     pub fn settle(&self, now: Instant) -> Outcome {
         let asked = self.request.kind();
         let open = self
@@ -234,7 +212,6 @@ impl Search {
 mod tests {
     use super::*;
 
-    /// A NetBIOS query for a server name, encoded as Windows sends it.
     fn netbios(name: &str, suffix: u8) -> Vec<u8> {
         let mut bytes = [b' '; 16];
         bytes[..name.len()].copy_from_slice(name.as_bytes());
@@ -247,9 +224,6 @@ mod tests {
         message
     }
 
-    /// Queries read for single-label names only, both names go to the
-    /// resolver, and the answers carry the address found under the name
-    /// asked.
     #[test]
     fn single_label_lookups_answer_with_addresses() {
         let query = netbios("SMBBOX", 0x20);

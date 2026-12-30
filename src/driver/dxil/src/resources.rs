@@ -11,8 +11,7 @@ const TYPED_BUFFER: u32 = 10;
 const RAW_BUFFER: u32 = 11;
 const STRUCTURED_BUFFER: u32 = 12;
 
-/// Extension words saying what a resource is, as FXC gives them, after any
-/// words already there.
+/// Appends FXC-style resource type extension words.
 fn describe(resource: &Resource, mut words: Vec<u32>) -> Vec<u32> {
     let stride = if resource.shape == STRUCTURED_BUFFER {
         resource.size
@@ -33,7 +32,6 @@ fn describe(resource: &Resource, mut words: Vec<u32>) -> Vec<u32> {
     words
 }
 
-/// The words two 64-bit fields take, from their mask.
 fn words_of(fields: u32) -> u32 {
     ((fields & 1) * 3) | ((fields & 2) * 6)
 }
@@ -42,7 +40,6 @@ fn is_multisampled(resource: &Resource) -> bool {
     matches!(resource.shape, 3 | 8)
 }
 
-/// What a sampling call adds to its coordinates and offsets.
 enum Sampling {
     Plain,
     Bias(ValueId),
@@ -116,8 +113,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A register for what a resource returns, with only the fields read, and
-    /// the lane for its status if that is read too.
     fn returned(&mut self, result: ValueId) -> (Operand, Option<Operand>) {
         let used = self.used.get(&result).copied().unwrap_or(0);
         let register = self.register();
@@ -170,7 +165,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// An offset's constant lanes as a sample control word, if any is set.
     fn offsets(&self, args: &[ValueId]) -> Result<Vec<u32>> {
         let mut word = 0;
         for (lane, &id) in args.iter().enumerate() {
@@ -478,8 +472,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Whether a native shader's load returns `count` 16-bit fields, and
-    /// whether they are f16.
     fn short_fields(&self, result: ValueId, count: usize) -> Result<Option<bool>> {
         if !self.native16 {
             return Ok(None);
@@ -498,7 +490,6 @@ impl Lower<'_> {
         })
     }
 
-    /// The 16 bits of `word` at bit `shift`, as an f16's f32 or an i16.
     fn short_of(&mut self, word: &Operand, shift: &Operand, half: bool) -> Operand {
         let bits = self.compute(op::UBFE, &[&Operand::literal(16), shift, word]);
         if half {
@@ -508,8 +499,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A raw or structured buffer's byte address of 16-bit field `field`,
-    /// as the word holding it and the bit its half starts at.
     fn short_address(
         &mut self,
         resource: &Resource,
@@ -532,8 +521,6 @@ impl Lower<'_> {
         })
     }
 
-    /// `rawBufferLoad` of native 16-bit fields, each the half of the word
-    /// its byte address selects.
     fn short_buffer_load(
         &mut self,
         result: ValueId,
@@ -575,9 +562,8 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `rawBufferStore` of native 16-bit values: each merges into the word
-    /// its byte address selects with an atomic AND and OR, so that a store to
-    /// the word's other half, by another thread, stays.
+    /// Merges each 16-bit store into its 32-bit word via atomic AND/OR so
+    /// concurrent stores to the other half are preserved.
     fn short_buffer_store(
         &mut self,
         handle: &Handle,
@@ -615,8 +601,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Where the second register of a 64-bit access goes: 16 bytes on in a
-    /// raw buffer's address or a structure's offset.
     fn wide_address(
         &mut self,
         resource: &Resource,
@@ -641,7 +625,6 @@ impl Lower<'_> {
         Ok((index, offset))
     }
 
-    /// `rawBufferLoad.i64`: up to four 64-bit fields, two to a register.
     fn wide_buffer_load(
         &mut self,
         result: ValueId,
@@ -679,7 +662,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `rawBufferStore.i64`: up to four 64-bit fields, two to a register.
     fn wide_buffer_store(
         &mut self,
         handle: &Handle,
@@ -843,9 +825,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A 64-bit atomic on a UAV or groupshared memory, the device's private
-    /// instruction: its values in a register's first two lanes, and the old
-    /// value it returns in those of another.
     pub(crate) fn wide_atomic(
         &mut self,
         operation: Operation,

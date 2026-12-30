@@ -1,9 +1,3 @@
-//! The task register and task switches: a JMP or CALL to a TSS or task gate,
-//! an interrupt through a task gate and IRET with NT, between 16- and 32-bit
-//! TSSs. A switch saves the running task's registers in its TSS, moves the
-//! busy bits and the back link and loads the new task's CR3, LDT, registers
-//! and segments, which a bad one in faults on in the new task. Also the
-//! stacks of inner levels and the I/O permission bitmap.
 use crate::{
     State, rflags,
     segment::{
@@ -14,14 +8,11 @@ use crate::{
 };
 use thufur_translator::Memory;
 
-/// The system descriptor types: available and busy, 16- and 32-bit TSSs,
-/// and an LDT.
 pub(crate) const TSS16: u64 = 1;
 pub(crate) const BUSY16: u64 = 3;
 pub(crate) const TSS32: u64 = 9;
 pub(crate) const BUSY32: u64 = 0xb;
 pub(crate) const LDT: u64 = 2;
-/// The bit that tells a busy TSS from an available one.
 const BUSY: u64 = 2;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -37,7 +28,6 @@ struct Layout {
     ip: u64,
     registers: u64,
     segments: u64,
-    /// The bytes between segment selectors, and the LDT's offset.
     stride: u64,
     ldt: u64,
     minimum: u64,
@@ -69,8 +59,6 @@ fn layout(segment: &Segment) -> &'static Layout {
     }
 }
 
-/// The base of a system descriptor in long mode reaches above 32 bits
-/// through the next eight bytes.
 fn extended(state: &State, memory: &Memory, segment: &mut Segment, at: u64) -> Raise<()> {
     if state.efer & crate::msr::EFER_LMA != 0 {
         let high = read_at(state, memory, at + 8, 4, false)?;
@@ -79,7 +67,6 @@ fn extended(state: &State, memory: &Memory, segment: &mut Segment, at: u64) -> R
     Ok(())
 }
 
-/// LTR: loads the task register and marks its TSS busy.
 pub(crate) fn load_task(state: &mut State, memory: &Memory, selector: u64) -> Raise<()> {
     if selector & !3 == 0 || selector & 4 != 0 {
         return Err(general(selector & !3));
@@ -98,7 +85,6 @@ pub(crate) fn load_task(state: &mut State, memory: &Memory, selector: u64) -> Ra
     Ok(())
 }
 
-/// LLDT: loads the LDT register; a null selector leaves no LDT.
 pub(crate) fn load_ldt(state: &mut State, memory: &Memory, selector: u64) -> Raise<()> {
     if selector & !3 == 0 {
         state.ldtr = Segment::default();
@@ -119,8 +105,6 @@ pub(crate) fn load_ldt(state: &mut State, memory: &Memory, selector: u64) -> Rai
     Ok(())
 }
 
-/// The stack of privilege `level` in the running task's TSS, as a selector
-/// and a pointer.
 pub(crate) fn inner_stack(state: &State, memory: &Memory, level: u64) -> Raise<(u64, u64)> {
     let tss = &state.tr;
     let (at, size) = match layout(tss).size {
@@ -135,8 +119,6 @@ pub(crate) fn inner_stack(state: &State, memory: &Memory, level: u64) -> Raise<(
     Ok((selector, pointer))
 }
 
-/// Whether the TSS's I/O permission bitmap lets the running task reach the
-/// `size` ports at `port`, which a level above IOPL needs.
 pub(crate) fn port_allowed(state: &State, memory: &Memory, port: u64, size: u64) -> Raise<bool> {
     let tss = &state.tr;
     if tss.attributes & 8 == 0 || tss.limit < 0x67 {
@@ -152,21 +134,16 @@ pub(crate) fn port_allowed(state: &State, memory: &Memory, port: u64, size: u64)
     Ok(bits & mask == 0)
 }
 
-/// Whether a level above IOPL or virtual-8086 mode must ask the bitmap.
 pub(crate) fn port_guarded(state: &State) -> bool {
     state.cr0 & crate::system::CR0_PE != 0
         && (state.rflags & VM != 0 || cpl(state) > (state.rflags & IOPL) >> 12)
 }
 
-/// Returns from the task the back link of the running TSS names, which
-/// continues at linear `resume` when it runs again.
 pub(crate) fn back(state: &mut State, memory: &Memory, resume: u64) -> Raise<()> {
     let selector = read_at(state, memory, state.tr.base, 2, false)?;
     switch(state, memory, selector, Cause::Return, resume)
 }
 
-/// Switches to the task whose TSS `selector` names; the running task
-/// continues at linear `resume`.
 pub(crate) fn switch(
     state: &mut State,
     memory: &Memory,
@@ -192,7 +169,6 @@ pub(crate) fn switch(
     }
     let old = layout(&state.tr);
     let (outgoing, tss) = (state.tr, state.tr.base);
-    // The running task's registers go to its TSS.
     let mut flags = rflags(state) & !RF;
     if cause == Cause::Return {
         flags &= !NT;
@@ -220,7 +196,6 @@ pub(crate) fn switch(
         let selector = state.segments[register].selector;
         write_at(state, memory, at, selector, 2, false)?;
     }
-    // Busy bits and the back link.
     if matches!(cause, Cause::Jump | Cause::Return) {
         let (_, at) = descriptor(state, memory, outgoing.selector, general)?;
         let byte = read_at(state, memory, at + 5, 1, false)?;
@@ -238,7 +213,6 @@ pub(crate) fn switch(
     load(state, memory, new, cause)
 }
 
-/// Loads the state of the task in the task register, whose layout is `new`.
 fn load(state: &mut State, memory: &Memory, new: &Layout, cause: Cause) -> Raise<()> {
     let tss = state.tr.base;
     let size = new.size;

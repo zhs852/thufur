@@ -1,6 +1,3 @@
-//! Traditional raster commands: state commands, which change their context
-//! only once every value they carry is valid, and the clears and draws that
-//! read it.
 use crate::base::*;
 use thufur_driver_protocol::allocation::resource::nv12_plane;
 use thufur_svga::{format, guest::state_keys, mips, state};
@@ -8,7 +5,6 @@ use thufur_svga::{format, guest::state_keys, mips, state};
 const TARGETS: usize = THUFUR_COLOR_TARGETS as usize;
 
 impl Context {
-    /// Whether an earlier rejected state command left the context unusable.
     fn state_invalid(&self) -> bool {
         self.raster_error
             || self.vertex_errors != 0
@@ -69,8 +65,6 @@ impl Context {
 }
 
 impl State {
-    /// The color targets a draw writes and the first bound one, checked to
-    /// be distinct images of one size and sample count.
     pub fn color_views(&mut self, c: &Context) -> R<([ThufurColorTarget; TARGETS], Option<u32>)> {
         let mut colors = [ThufurColorTarget::zeroed(); TARGETS];
         let mut first: Option<(u32, u32)> = None;
@@ -163,15 +157,12 @@ impl State {
         Ok((colors, first.map(|(index, _)| index)))
     }
 
-    /// A raster command from the FIFO; FIFO framing bounds its length, and
-    /// repeated fields are legal.
+    /// FIFO framing bounds the length, and repeated fields are legal.
     pub fn raster_command(&mut self, cmd: u32, bytes: u32) {
         let mut w: Vec<u32> = (0..bytes / 4).map(|_| self.fifo_read()).collect();
         self.raster_words(cmd, &mut w, 0);
     }
 
-    /// Applies a raster state command to a context; one that fails leaves it
-    /// unchanged.
     pub fn raster_state(&mut self, c: &mut Context, cmd: u32, w: &mut [u32]) -> R {
         match cmd {
             SVGA_3D_CMD_SETRENDERTARGET => self.render_target(c, w),
@@ -188,7 +179,6 @@ impl State {
         }
     }
 
-    /// Binds a context's color, depth or stencil target.
     fn render_target(&mut self, c: &mut Context, w: &mut [u32]) -> R {
         let cid = c.guest_id;
         let &mut [_, kind, ref mut sid, face, level] = w else {
@@ -263,8 +253,6 @@ impl State {
         Ok(())
     }
 
-    /// Runs a raster command's words: state for a traditional context, a
-    /// clear or a draw.
     pub fn raster_words(&mut self, cmd: u32, w: &mut [u32], first: u32) {
         let bytes = w.len() as u32 * 4;
         if let Err(reason) = self.raster(cmd, w, first) {

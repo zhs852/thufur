@@ -1,9 +1,4 @@
-//! The PC's ACPI tables, handed to SeaBIOS through fw_cfg: ACPI 1.0 forms a
-//! Windows XP guest takes, an RSDT, a FADT over the PIIX4 registers, the
-//! MADT, the HPET table, an SSDT with the processors, and a DSDT with the
-//! PCI host bridge, its interrupt link devices over the PIIX3's routing
-//! registers and the ISA devices.
-//! [`q35`] builds its DSDT and FADT from the same parts.
+//! PC ACPI tables using ACPI 1.0 forms for Windows XP compatibility.
 pub mod q35;
 
 use super::super::acpi::{LOADER, Loader, OEM, RSDP, TABLES, ZONE_FSEG, ZONE_HIGH, table};
@@ -21,30 +16,23 @@ use acpi_tables::{
     },
 };
 
-/// Where the firmware decodes the PM registers.
 pub const PM_BASE: u32 = 0x600;
 const SCI: u16 = 9;
 const LOCAL_APIC: u32 = 0xfee0_0000;
 const LINKS: [&str; 4] = ["LNKA", "LNKB", "LNKC", "LNKD"];
 const ROUTES: [&str; 4] = ["PRQ0", "PRQ1", "PRQ2", "PRQ3"];
-/// The ISA requests a PCI link may take.
 const LINK_IRQS: [u32; 3] = [5, 10, 11];
-/// The level-triggered ISA requests the MADT lists.
 const LEVEL_IRQS: [u8; 4] = [5, 9, 10, 11];
 
-/// The file the firmware logs its TPM measurements to.
 const TPM_LOG: &str = "etc/tpm/log";
 const TPM_LOG_SIZE: usize = 0x1_0000;
 
-/// Where both chipsets' DSDTs have the legacy devices.
 const ISA: &str = "\\_SB_.PCI0.ISA_";
 
-/// The PC's ISA requests are their own global system interrupts.
 const DSDT: Dsdt = Dsdt {
     gsi: std::convert::identity,
 };
 
-/// Bytes put as they are into a resource template.
 struct Raw(Vec<u8>);
 
 impl Aml for Raw {
@@ -92,8 +80,6 @@ fn device(name: &str, id: &str, resources: &[&dyn Aml]) -> Vec<u8> {
     bytes
 }
 
-/// The PCI interrupt link `name`, number `index`, over routing register
-/// `route` of the ISA bridge.
 fn link(name: &str, route: &str, index: usize) -> Vec<u8> {
     let route = Path::new(&format!("\\_SB_.PCI0.ISA_.{route}"));
     let prs = choices(&LINK_IRQS);
@@ -150,7 +136,6 @@ fn link(name: &str, route: &str, index: usize) -> Vec<u8> {
     bytes
 }
 
-/// The link of the SCI, hardwired to its request.
 fn sci_link() -> Vec<u8> {
     let resource = choices(&[SCI.into()]);
     let mut bytes = Vec::new();
@@ -196,7 +181,6 @@ fn isa_devices() -> Vec<u8> {
     [rtc, keyboard, mouse, timer, controller].concat()
 }
 
-/// The fields of `register` in the ISA bridge's configuration, a byte each.
 fn routing(region: &str, register: u8, names: &[&str], children: &mut Vec<u8>) {
     let size = names.len() as u8;
     let space = OpRegion::new(region.into(), OpRegionSpace::PCIConfig, &register, &size);
@@ -217,7 +201,6 @@ fn routing(region: &str, register: u8, names: &[&str], children: &mut Vec<u8>) {
     fields.to_aml_bytes(children);
 }
 
-/// COM1, the 16550A at its usual ports and request.
 pub struct Com1;
 
 impl Describe for Com1 {
@@ -229,7 +212,6 @@ impl Describe for Com1 {
     }
 }
 
-/// The floppy controller with the DMA controllers it moves data through.
 pub struct Floppy;
 
 impl Describe for Floppy {
@@ -259,8 +241,6 @@ impl Describe for Floppy {
     }
 }
 
-/// The battery at its ports, with the general-purpose event that has it
-/// notify.
 pub struct Battery(pub u16);
 
 impl Describe for Battery {
@@ -296,7 +276,6 @@ impl Aml for Hpet {
     }
 }
 
-/// The devices the board placed beside the fixed ones.
 fn described(tree: &Tree, body: &mut Vec<u8>) {
     for description in tree.descriptions() {
         description.dsdt(body, &DSDT);
@@ -398,7 +377,6 @@ fn facs() -> Vec<u8> {
     data
 }
 
-/// The ACPI 1.0 FADT; the loader fills in the FACS and DSDT.
 fn fadt() -> Vec<u8> {
     let mut body = vec![0; 116 - 36];
     let at = |offset: usize| offset - 36;
@@ -456,8 +434,6 @@ fn hpet_table() -> Vec<u8> {
     table(b"HPET", 1, &body)
 }
 
-/// The TPM 2.0 table for a TIS interface, whose log area the loader points
-/// to at the offset this leaves empty.
 fn tpm2() -> Vec<u8> {
     let mut body = Vec::new();
     // Client platform, no control area, the MMIO (TIS) start method and its
@@ -499,13 +475,11 @@ fn place(table: Vec<u8>, blob: &mut Vec<u8>) -> usize {
     offset
 }
 
-/// The fw_cfg files: the RSDP, the tables and the loader script.
 pub fn files(cpus: u32, low_memory: u64, tpm: bool, tree: &Tree) -> Vec<(String, Vec<u8>)> {
     let dsdt = dsdt(low_memory, tree);
     assemble(cpus, dsdt, fadt(), None, tpm)
 }
 
-/// The fw_cfg files around a chipset's DSDT and FADT, and its `extra` table.
 fn assemble(
     cpus: u32,
     dsdt: Vec<u8>,

@@ -1,4 +1,3 @@
-//! Wave and quad operations, as the device's private wave instruction.
 use crate::lower::{Arguments, Location, Lower, temp_read, temp_write};
 use crate::module::ValueId;
 use crate::tokens::{Operand, op};
@@ -11,7 +10,6 @@ use thufur_driver_protocol::dx12::wave::{OPCODE, Operation};
 const LANES: u32 = 32;
 
 impl Lower<'_> {
-    /// `dx.op` 110 to 123, 135, 136, 165 to 167 and 221.
     pub(crate) fn wave(
         &mut self,
         number: u32,
@@ -80,7 +78,6 @@ impl Lower<'_> {
                 _ => return Err(Error::Malformed("quad operation kind")),
             },
             135 => {
-                // The ballot's set lanes.
                 let ballot = self.ballot_register(args.at(1)?)?;
                 let dest = self.define(result);
                 self.out
@@ -110,8 +107,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A register whose first lane holds the lanes where `condition` is
-    /// true, a bit each, and whose others hold zero.
     fn ballot_register(&mut self, condition: ValueId) -> Result<u32> {
         let condition = self.source(condition)?;
         Ok(self.ballot_of(&condition))
@@ -129,7 +124,6 @@ impl Lower<'_> {
         register
     }
 
-    /// `WaveActiveBallot`, four words of lanes.
     fn ballot(&mut self, result: ValueId, condition: ValueId) -> Result<()> {
         let register = self.ballot_register(condition)?;
         let fields = (0..4).map(|lane| temp_read((register, lane))).collect();
@@ -146,9 +140,6 @@ impl Lower<'_> {
         temp_read(lane)
     }
 
-    /// A wave operation over 64-bit values: word by word where the words
-    /// stay apart, otherwise a loop over the active lanes, lowest first,
-    /// that folds each lane's value read from it.
     fn wide_wave(&mut self, number: u32, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let kinds: Vec<Option<u32>> = (0..4)
             .map(|at| {
@@ -215,8 +206,7 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Sum, product, min or max (`fold` 0 to 3) of the active lanes' values,
-    /// or of the lower lanes' alone for a prefix.
+    /// `fold`: 0 sum, 1 product, 2 min, 3 max.
     fn fold_lanes(&mut self, value: &Pair, fold: u32, signed: bool, prefix: bool) -> Pair {
         let top = if signed { 0x8000_0000 } else { 0 };
         let identity = match fold {
@@ -246,10 +236,7 @@ impl Lower<'_> {
         [folded[0].clone(), folded[1].clone()]
     }
 
-    /// A loop over the active lanes, lowest first, that reads each lane's
-    /// words of `value` and folds them into an accumulator that starts as
-    /// `identity`, for the lanes `lanes` admits. The loop is uniform, so the
-    /// lane reads inside it see every active lane.
+    /// The loop is uniform so lane reads inside it see every active lane.
     fn fold_active(
         &mut self,
         identity: &[u32],
@@ -307,8 +294,6 @@ impl Lower<'_> {
         acc
     }
 
-    /// `WaveMatch`: the lanes whose value has the same bits as this lane's,
-    /// found one value at a time from the lowest lane not yet matched.
     fn wave_match(&mut self, result: ValueId, value: ValueId) -> Result<()> {
         let words = if self.is_wide(value)? {
             self.wide(value)?.to_vec()
@@ -351,8 +336,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `WaveMultiPrefixOp`: a prefix over the lower lanes in this lane's
-    /// partition, whose first word holds the 32 lanes a wave has.
     fn multi_prefix(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let kind = self
             .constant_int(args.at(6)?)
@@ -414,8 +397,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `WaveMultiPrefixCountBits`: the lower lanes in this lane's partition
-    /// where the condition holds.
     fn multi_prefix_count(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let condition = self.source(args.at(1)?)?;
         let partition = self.source(args.at(2)?)?;
@@ -431,11 +412,8 @@ impl Lower<'_> {
     }
 }
 
-/// The lanes a fold over the active lanes takes in.
 enum Lanes {
     All,
-    /// Those below this lane.
     Below,
-    /// Those below this lane whose bit is set in a mask of lanes.
     BelowIn(Operand),
 }

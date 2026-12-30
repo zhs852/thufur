@@ -1,6 +1,3 @@
-//! The VMM's side of `thufur-vmm-protocol`: builds the machine the manager
-//! describes, runs it again after each reset, applies requests in order and
-//! reports the machine's state.
 mod launch;
 
 use crate::report::{self, Source};
@@ -36,11 +33,8 @@ use thufur_vmm_protocol::{self as protocol, DETENT, Envelope, Event, Exit, Reque
 pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
 pub type Log = Arc<dyn Fn() -> Box<dyn Write + Send> + Send + Sync>;
 
-/// What the server needs of a machine, whatever its board.
 pub trait Board {
     fn control(&self) -> Control;
-    /// Loads a saved machine of the same configuration; the
-    /// next run continues it.
     fn restore(&self, path: &Path) -> Result<()> {
         self.load(Image::open(path)?)
     }
@@ -49,7 +43,6 @@ pub trait Board {
     fn inputs(&self) -> Inputs {
         Inputs::default()
     }
-    /// The rings the sound cards play into, for the host output.
     fn sound(&self) -> Vec<Arc<Ring>> {
         Vec::new()
     }
@@ -88,7 +81,6 @@ impl Keys for I8042 {
     }
 }
 
-/// A machine's tablet, at absolute positions.
 pub trait Pointing: Send + Sync {
     /// Moves to `x` and `y` in 0..=0x7fff with `buttons` held, left, right
     /// and middle from bit 0.
@@ -120,7 +112,6 @@ impl<const MOUSE: bool> Pointing for hid::Hid<hid::Pointer<MOUSE>> {
     }
 }
 
-/// A machine's mouse, which moves by relative motion.
 pub trait Mouse: Send + Sync {
     /// Moves by `dx` and `dy`, `dy` growing downward, with the tablet's
     /// buttons.
@@ -151,9 +142,7 @@ impl Mouse for I8042 {
 
 pub trait Disc: Send + Sync {
     fn change(&self, path: Option<&Path>) -> Result<()>;
-    /// Says whom to tell when the guest ejects the disc.
     fn on_eject(&self, ejected: Ejected);
-    /// Says whom to tell when the guest ejects the removable disk.
     fn on_removable_eject(&self, ejected: Ejected);
 }
 
@@ -161,7 +150,6 @@ pub trait Diskette: Send + Sync {
     fn change(&self, path: Option<&Path>) -> Result<()>;
 }
 
-/// The devices requests reach, which a board without one leaves out.
 #[derive(Clone, Default)]
 pub struct Inputs {
     pub power: Option<Arc<dyn PowerButton>>,
@@ -172,27 +160,22 @@ pub struct Inputs {
     pub display: Option<Arc<dyn Adapter>>,
     pub media: Option<Arc<dyn Disc>>,
     pub floppy: Option<Arc<dyn Diskette>>,
-    /// The ports that take the host's USB devices.
     pub usb: Option<Arc<Hub>>,
-    /// The network adapters, whose cables the host plugs.
     pub network: Vec<Arc<dyn NetworkAdapter>>,
 }
 
-/// What requests act on in the current machine.
 #[derive(Clone)]
 struct Controls {
     control: Control,
     inputs: Inputs,
 }
 
-/// What a request needs of the machine, or the error that it has none.
 fn input<'a, T>(device: &'a Option<T>, what: &str) -> Result<&'a T> {
     device
         .as_ref()
         .ok_or_else(|| Error::Config(format!("the machine has no {what}")))
 }
 
-/// Turns the wheel of the device the guest reads.
 fn scroll(inputs: &Inputs, vertical: i16, horizontal: i16) -> Result<()> {
     match (&inputs.tablet, &inputs.mouse) {
         (Some(tablet), Some(mouse)) if !tablet.reading() => mouse.scroll(vertical),
@@ -204,31 +187,16 @@ fn scroll(inputs: &Inputs, vertical: i16, horizontal: i16) -> Result<()> {
 #[derive(Default)]
 struct Slot {
     controls: Option<Controls>,
-    /// The host's viewport for each display head, which every machine's
-    /// display is given: width, height and refresh in millihertz.
+    /// `(width, height, refresh_mhz)` per head; reapplied after resets.
     viewports: BTreeMap<u32, (u32, u32, u32)>,
-    /// Whether the host shows its own pointer, which every machine's display
-    /// is told.
     host_pointer: bool,
-    /// Whether the host shows no display's picture, likewise.
     desktop_paced: bool,
-    /// The host's network is gone, which every machine's adapters show as
-    /// a pulled cable.
     network_unplugged: bool,
-    /// The disc the manager last chose, which every later machine of the
-    /// session starts with.
     optical: Option<Option<PathBuf>>,
-    /// The floppy disk the manager last chose, likewise.
     floppy: Option<Option<PathBuf>>,
-    /// The guest ejected the removable disk, which every later machine of
-    /// the session has empty.
     removable_ejected: bool,
-    /// The host's USB devices the manager gave, which every later machine
-    /// of the session takes, by their names.
     usb: BTreeMap<u64, Arc<Passthrough>>,
-    /// The manager closed its side: no machine starts again.
     closed: bool,
-    /// The last machine ended.
     ended: bool,
 }
 
@@ -238,11 +206,8 @@ struct Current {
     changed: Condvar,
 }
 
-/// What the front end that runs the VMM gives the machines of a session.
 #[derive(Clone, Default)]
 pub struct Frontend {
-    /// The display adapters it registers; a machine that names a display
-    /// does not build without them.
     pub adapters: Option<Arc<dyn Adapters>>,
     /// The leases of a front end that shows the display in this process,
     /// which take the place of the description's display service.
@@ -272,11 +237,9 @@ impl TryFrom<Start> for Launch {
     }
 }
 
-/// Runs the machine `start` describes on `host` until it powers off, is
-/// quit or fails, taking `requests` and reporting through `events`, which
-/// ends with [`Event::Exited`]. `log` opens the firmware's debug output for
-/// each machine. Requests that end with the stream quit the machine. The
-/// machine's [reports](crate::report) go to `events` while it runs.
+/// Runs the machine until exit, ending `events` with [`Event::Exited`].
+/// Closing `requests` quits the machine; [reports](crate::report) route to
+/// `events` while it runs.
 pub fn serve(
     start: impl TryInto<Launch, Error: std::fmt::Display>,
     host: Host,
@@ -418,8 +381,6 @@ fn run(
     }
 }
 
-/// Applies one request to the current machine, waiting for one while the
-/// machine restarts.
 fn apply(current: &Arc<Current>, events: &Events, request: Request) -> Result<()> {
     let controls = {
         let mut slot = current
@@ -572,8 +533,6 @@ fn apply(current: &Arc<Current>, events: &Events, request: Request) -> Result<()
     Ok(())
 }
 
-/// Takes host USB device `id` off the session and the current machine;
-/// false if neither had it.
 fn detach(current: &Current, id: u64) -> bool {
     let mut slot = current.slot.lock().unwrap();
     let held = slot.usb.remove(&id).is_some();

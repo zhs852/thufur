@@ -1,4 +1,3 @@
-//! A DX context's pipeline bindings, set by its state commands.
 use super::{DxContext, SAMPLED_STAGES};
 use crate::base::*;
 use crate::guest::wire::*;
@@ -8,7 +7,6 @@ const UAV_TABLE: u32 = VMSVGA_DX_UAV_TABLE;
 const INDEX_32: u32 = 77;
 const INDEX_16: u32 = 89;
 
-/// The shader stage a command names, from one.
 fn stage(stage: u32) -> Option<usize> {
     (1..=6).contains(&stage).then(|| stage as usize - 1)
 }
@@ -20,7 +18,6 @@ impl DxContext {
         }
     }
 
-    /// After a constant buffer changes: stages reading it through a view.
     fn constants_changed(&mut self, stage: usize, buffer: u32) {
         if stage < SAMPLED_STAGES && self.sampling[stage].constants & 1 << buffer != 0 {
             self.sampling[stage].dirty = true;
@@ -327,7 +324,6 @@ impl State {
         Ok(())
     }
 
-    /// A predicate's query, which must have one 32-bit answer.
     fn predicate_valid(&mut self, cid: u32, id: u32, value: u32) -> bool {
         value <= 1
             && self.dx_has(cid, DxQuery::TABLE, id)

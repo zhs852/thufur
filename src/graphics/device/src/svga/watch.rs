@@ -31,11 +31,8 @@ const LIVELY_NS: i64 = 20_000_000;
 const INDEX_PORT: u32 = SVGA_IO_MUL * SVGA_INDEX_PORT;
 const VALUE_PORT: u32 = SVGA_IO_MUL * SVGA_VALUE_PORT;
 
-/// What a look at the FIFO found.
 pub(crate) enum Look {
-    /// The decoder is due and has been woken.
     Ready,
-    /// Nothing for now; look again after these nanoseconds, if at all.
     Nap(Option<i64>),
 }
 
@@ -45,18 +42,13 @@ pub struct Watch {
     /// The FIFO's registers on SVGA II, cleared under the lock before the
     /// FIFO goes.
     registers: RwLock<Option<NonNull<AtomicU32>>>,
-    /// The register the index port selected.
     index: AtomicI32,
-    /// The guest rang since the decoder last looked.
     rung: AtomicBool,
-    /// The decoder is at work or has work left.
     busy: AtomicBool,
-    /// A slice ended with work left.
     again: AtomicBool,
     /// NEXT as the decoder last took it, which it need not see twice when a
     /// partial command is all that remains.
     taken: AtomicU32,
-    /// NEXT as last seen, and when it last changed.
     seen: AtomicU32,
     changed: AtomicI64,
     waker: Waker,
@@ -86,7 +78,6 @@ impl Watch {
         *self.registers.write().unwrap() = Some(registers);
     }
 
-    /// Stops watching, once any look in progress has ended.
     pub(crate) fn clear(&self) {
         *self.registers.write().unwrap() = None;
     }
@@ -109,16 +100,14 @@ impl Watch {
         self.busy.store(busy, Ordering::SeqCst);
     }
 
-    /// The guest's doorbell.
     pub(crate) fn ring(&self) {
         if !self.rung.swap(true, Ordering::SeqCst) {
             self.waker.wake();
         }
     }
 
-    /// The decoder takes what the guest rang for and what NEXT holds now.
-    /// BUSY rises first, so that it stays up across this for an earlier ring,
-    /// and a later one leaves `rung` set.
+    /// `busy` rises before `rung` clears so BUSY stays up across an earlier
+    /// ring while a later one leaves `rung` set.
     pub(crate) fn begin(&self, next: u32) {
         self.busy.store(true, Ordering::SeqCst);
         self.rung.store(false, Ordering::SeqCst);
@@ -126,12 +115,10 @@ impl Watch {
         self.taken.store(next, Ordering::Relaxed);
     }
 
-    /// Asks the decoder to run again at once, for work a slice left.
     pub(crate) fn repeat(&self) {
         self.again.store(true, Ordering::Relaxed);
     }
 
-    /// Answers a port the device lock need not guard, as the device would.
     pub fn port_read(&self, address: u32) -> Option<u32> {
         match address {
             INDEX_PORT => Some(self.index() as u32),
@@ -142,7 +129,6 @@ impl Watch {
         }
     }
 
-    /// Takes a write the device lock need not guard: whether it was one.
     pub fn port_write(&self, address: u32, value: u32) -> bool {
         match address {
             INDEX_PORT => self.set_index(value as i32),
@@ -152,8 +138,6 @@ impl Watch {
         true
     }
 
-    /// Looks at the FIFO until the decoder is due, the device's next turn at
-    /// `due` comes or the guest has gone quiet for a while.
     pub(crate) fn look(&self, timers: &Timers, due: i64) -> Look {
         let registers = self.registers.read().unwrap();
         let Some(registers) = *registers else {

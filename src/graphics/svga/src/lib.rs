@@ -1,6 +1,3 @@
-//! SVGA3D semantics shared by the device and the native backend: guest
-//! formats, transfers, pixels, geometry admission and fixed-function state,
-//! with the C ABI the Metal backend calls.
 pub mod cursor;
 pub mod draw;
 mod ffi;

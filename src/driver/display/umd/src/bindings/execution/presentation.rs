@@ -1,4 +1,3 @@
-//! Present residency survives the runtime callback and its queued GPU work.
 use super::*;
 
 #[derive(Default)]

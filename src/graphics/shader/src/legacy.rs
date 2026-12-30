@@ -1,4 +1,3 @@
-//! Legacy register banks lowered to the shared semantic register domain.
 use crate::bytecode::*;
 
 fn register(token: u32, kind: u32, index: usize) -> u32 {

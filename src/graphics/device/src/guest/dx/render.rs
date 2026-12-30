@@ -1,6 +1,3 @@
-//! The draw state of a DX context, built into its traditional context for a
-//! draw: targets, viewports, fixed-function states and constants. A draw
-//! that reads the same state as the last build keeps the built context.
 use crate::base::*;
 use crate::guest::wire::*;
 use thufur_svga::{
@@ -17,7 +14,6 @@ const BUFFER_TARGET: u32 = 1 << 24;
 const SRGB_FORMATS: [u32; 3] = [69, 115, 117];
 const CONSTANT_BYTES: u32 = 65536;
 
-/// A render target or depth view, resolved against its resource.
 #[derive(Clone, Copy, PartialEq)]
 pub struct TargetView {
     pub slot: u32,
@@ -45,14 +41,10 @@ impl TargetView {
     };
 }
 
-/// The color targets, then the depth view, of a draw.
 type Targets = [TargetView; TARGETS + 1];
 
-/// Everything a DX context's built draw state is derived from besides its
-/// shaders' constants and bindings: the state words, the table entries they
-/// name and the targets those resolve to. Each draw resolves it afresh, so
-/// targets are validated and kept resident as before; an equal key leaves
-/// the built context standing.
+/// Resolved afresh on every draw so targets stay validated and resident even
+/// when the cached draw context is reused.
 #[derive(Clone, Copy, PartialEq)]
 pub struct RenderKey {
     slot: u32,
@@ -91,8 +83,8 @@ fn covered(origin: f32, extent: f32) -> (u32, u32) {
 }
 
 impl State {
-    /// The viewport bounds of this device: native FL11 keeps D3D's signed
-    /// range, which the integer work rectangle clips.
+    /// Native FL11 keeps D3D's signed viewport range, clipped by the integer
+    /// work rectangle.
     fn viewport_bounds(&mut self) -> (f32, f32) {
         if self.native() {
             (THUFUR_VIEWPORT_MIN as f32, THUFUR_VIEWPORT_MAX as f32)
@@ -104,7 +96,6 @@ impl State {
         }
     }
 
-    /// A target or depth view, or `TargetView::NONE` for the invalid ID.
     pub fn target_view(&mut self, cid: u32, depth: bool, id: u32) -> R<TargetView> {
         if id == INVALID {
             return Ok(TargetView::NONE);
@@ -199,9 +190,6 @@ impl State {
         Ok(target)
     }
 
-    /// The constants a shader reads, grouped by buffer, from its bindings,
-    /// into the first `reads.len()` vectors of `output`; what no binding
-    /// holds reads zero.
     pub fn dx_constants(
         &mut self,
         buffers: &[ConstantBuffer; DX_CONSTANT_BUFFERS],
@@ -257,8 +245,6 @@ impl State {
         Ok(())
     }
 
-    /// Loads a traditional stage's constants into `constants` and makes its
-    /// bindings current; returns how many vectors it loaded.
     fn shader_resources(
         &mut self,
         cid: u32,
@@ -284,9 +270,6 @@ impl State {
         Ok(reads.len())
     }
 
-    /// Loads the vertex and pixel stages' constants into `c`, clearing what
-    /// an earlier draw's shaders left past them, and makes their bindings
-    /// current.
     fn stage_resources(&mut self, cid: u32, c: &mut Context) -> R {
         for stage in 0..2 {
             let bank = stage as usize;
@@ -325,8 +308,6 @@ impl State {
         Ok(())
     }
 
-    /// The stages this device draws with: vertex and pixel, then geometry,
-    /// then native tessellation.
     fn drawn_stages(&mut self) -> u32 {
         if self.native() { 5 } else { 3 }
     }
@@ -418,8 +399,6 @@ impl State {
         Ok(())
     }
 
-    /// Reads what a draw's state is built from, resolving and checking its
-    /// targets and their sample patterns.
     fn render_key(&mut self, cid: u32, slot: u32) -> R<RenderKey> {
         let state = &self.dx(cid).state;
         let mut key = RenderKey {
@@ -471,10 +450,8 @@ impl State {
             &key.targets[TARGETS],
             c"DX depth and color require matching multisample patterns",
         )?;
-        // A view-instanced draw draws a view at its location: the targets from
-        // that array slice on and the viewports and scissors from that index
-        // on, so a shader's own index adds to it. An offset past the end
-        // leaves them, as an index out of range selects the first.
+        // View-instanced draws offset targets, viewports, and scissors by the
+        // view's base; out-of-range offsets fall back to index 0.
         let (layer, viewport) = self.d3d12_view_offsets(cid);
         for view in &mut key.targets {
             if view.slot != u32::MAX && !view.buffer && layer < view.count {
@@ -505,8 +482,6 @@ impl State {
         Ok(key)
     }
 
-    /// Binds the color and depth targets; returns the targets bound and
-    /// the sample pattern they share.
     fn apply_targets(&mut self, targets: &Targets, next: &mut Context) -> (u32, u32) {
         let mut bound = 0;
         let pattern = targets
@@ -696,9 +671,6 @@ impl State {
         Ok(())
     }
 
-    /// Makes a DX context's traditional context ready for its next draw:
-    /// the context the last draw built when it reads the same state, with
-    /// its constants reloaded, else one built afresh.
     pub fn dx_render_state(&mut self, cid: u32, slot: u32) -> R {
         self.outputs_writable(cid)?;
         self.check_stages(cid)?;
@@ -739,7 +711,6 @@ impl State {
         result
     }
 
-    /// Fills `next` with the state a DX draw runs with in `slot`.
     fn dx_render_context(&mut self, cid: u32, slot: u32, key: &RenderKey, next: &mut Context) -> R {
         let c = self.context(slot);
         let (guest_id, kind, bound, fixed_slots) = (c.guest_id, c.kind, c.bound, c.fixed_slots);

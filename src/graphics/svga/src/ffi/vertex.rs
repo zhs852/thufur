@@ -1,4 +1,3 @@
-//! Borrowed native vertex allocations; no guest buffer ownership crosses the ABI.
 use crate::vertex;
 use std::{mem::MaybeUninit, slice};
 

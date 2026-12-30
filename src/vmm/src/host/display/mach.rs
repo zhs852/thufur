@@ -1,7 +1,3 @@
-//! macOS: leases are IOSurfaces, and they travel to the manager as Mach
-//! messages in the wire format of the manager's `display::transport`. A
-//! frame's send-once reply returns it after the manager's last reader, on a
-//! thread that also hears of the receiver's death.
 use super::{Lease, Lock, Ref, Shared, Transport};
 use crate::report::{self, Source};
 use crate::{Error, Result};
@@ -28,7 +24,7 @@ use thufur_vmm_protocol::display::{
     },
 };
 
-/// An acknowledgement or notification plus `mach_msg_max_trailer_t`.
+/// Includes `mach_msg_max_trailer_t` for `mach_msg` receive.
 #[repr(C)]
 #[derive(Default)]
 struct Incoming {
@@ -36,7 +32,6 @@ struct Incoming {
     trailer: [u32; 17],
 }
 
-/// An IOSurface and the send right that carries it.
 pub(super) struct Surface {
     surface: CFRetained<IOSurfaceRef>,
     port: Port,
@@ -84,7 +79,6 @@ impl Surface {
         })
     }
 
-    /// The surface as the graphics device names it: its `IOSurfaceRef`.
     pub(super) fn name(&self) -> Ref {
         CFRetained::as_ptr(&self.surface).as_ptr().cast()
     }
@@ -108,7 +102,6 @@ impl Surface {
     }
 }
 
-/// The manager's receiver, and the port its acknowledgements return on.
 pub(super) struct Mach {
     receiver: Port,
     replies: u32,
@@ -149,9 +142,8 @@ impl Mach {
         }
     }
 
-    /// Sends without waiting for room; a dead receiver is lost for good.
-    /// An unsent message's rights return to this task and are released,
-    /// with its reply's send-once right if it made one.
+    /// On `SEND_TIMED_OUT`, Mach returns message rights (and any reply
+    /// send-once right) to this task.
     fn send(&self, message: &mut SurfaceMessage, reply: bool) -> bool {
         let header = &mut message.header;
         // SAFETY: The message is a live local of its size whose rights are
@@ -272,8 +264,6 @@ impl Drop for Mach {
     }
 }
 
-/// Returns leases as the manager acknowledges them, until the sender stops or the manager's
-/// receiver dies.
 fn acknowledgements(shared: &Shared, stopping: &AtomicBool, replies: u32) {
     while !stopping.load(Ordering::Acquire) {
         let mut incoming = Incoming::default();
@@ -319,8 +309,6 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// The first `N` pixels of the surface a received port names, consuming
-    /// the port's right.
     fn first_pixels<const N: usize>(port: u32) -> [u32; N] {
         // SAFETY: The received right is this test's.
         let port = unsafe { Port::from_raw(port) }.expect("a port");
@@ -337,7 +325,6 @@ mod tests {
         trailer: [u32; 17],
     }
 
-    /// The next message, which a test fails without rather than waits for.
     fn receive(port: u32) -> Received {
         const RECEIVE_TIMEOUT: i32 = 0x100;
         let mut received = Received::default();
@@ -357,9 +344,6 @@ mod tests {
         received
     }
 
-    /// A frame carries the picture with an XOR cursor composed in, its lease
-    /// returns, the pointer goes apart, and a head that goes off is removed
-    /// and takes its pointer again when it shows.
     #[test]
     fn frames_compose_cursors_and_return() {
         let service = format!("moe.zhs.thufur.vmm-test.{}", std::process::id());
@@ -386,7 +370,6 @@ mod tests {
         let pixels: Vec<u8> = (0..4u32 * 2)
             .flat_map(|i| (0x0010_2030 * i).to_le_bytes())
             .collect();
-        // One opaque white pixel and one inverting one, at (1, 0).
         let cursor = [0xffff_ffff, 0x00ff_ffff];
         let picture = Picture {
             pixels: Some(&pixels),
@@ -439,8 +422,6 @@ mod tests {
         let sent = unsafe { mach_msg(&mut ack.header, SEND_MSG, ack.header.size, 0, 0, 0, 0) };
         assert_eq!(sent, 0);
         wakes.recv().unwrap();
-        // The pointer goes on its own, inverting pixels black with white
-        // beside them, once per change of image or visibility.
         let image = [0x00ff_ffff, 0, 0xff12_3456];
         let mut pointer = Pointer {
             pixels: &image,
@@ -477,8 +458,6 @@ mod tests {
         for (sequence, visible) in [(2, 1), (3, 0), (4, 1)] {
             pointer_message(sequence, visible);
         }
-        // The manager forgets a removed head's pointer, which goes again,
-        // unchanged, once the head shows again.
         sender.publish(0, None);
         let removed = receive(port).message;
         assert_eq!(

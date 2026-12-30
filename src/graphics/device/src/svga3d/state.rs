@@ -1,14 +1,10 @@
-//! A traditional context's render and texture states: what its commands
-//! set, validated by the shared state rules before the context takes them.
 use crate::base::*;
 use thufur_svga::draw;
 use thufur_svga::state::{self, Binding, Render, Texture};
 
-/// The most words one state command may hold.
 const STATE_WORDS: usize = 0x20000 / 4;
 
 impl Context {
-    /// The sampler state a draw uses for a texture unit.
     pub fn sampler(&self, unit: u32) -> draw::Sampler {
         let u = unit as usize;
         let first = [
@@ -57,7 +53,6 @@ impl Context {
         }
     }
 
-    /// Starts the texture state at D3D's defaults.
     pub fn texture_init(&mut self) {
         self.set_texture_state(&state::texture_defaults());
         self.texture_views = [0; THUFUR_SAMPLERS as usize];
@@ -201,7 +196,6 @@ impl Context {
 }
 
 impl State {
-    /// Applies a render-state command's pairs to a context.
     pub fn render_state(&mut self, c: &mut Context, w: &[u32]) -> R {
         let cid = w[0];
         if w.len() < 3 || !(w.len() - 1).is_multiple_of(2) || w.len() > STATE_WORDS {
@@ -238,7 +232,6 @@ impl State {
         Ok(())
     }
 
-    /// Applies a texture-state command's triples to a context.
     pub fn texture_state(&mut self, c: &mut Context, w: &[u32]) -> R {
         let cid = w[0];
         if !(4..=STATE_WORDS).contains(&w.len()) || !(w.len() - 1).is_multiple_of(3) {

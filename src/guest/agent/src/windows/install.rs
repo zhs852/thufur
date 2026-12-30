@@ -1,21 +1,10 @@
-//! Installation from the Thufur Tools image. The image's `setup.exe`, the
-//! x86 agent, starts the agent for the running Windows's architecture,
-//! which the image keeps in `windows\ARCH`, with `install`, since SetupAPI
-//! refuses drivers from an emulated or WOW64 process; on x86 Windows it
-//! installs itself. Setup's question names what this Windows lacks. Install
-//! copies the agent to Program Files, gives the image's driver packages to
-//! the devices they match, registers and starts the service and writes the
-//! Apps & Features entry; uninstall undoes each step. Installing over an older
-//! version is an upgrade. Setup asks before it starts, and the installed
-//! agent ejects the image once the user has read the result and the image's
-//! programs have ended. A test-signed image's drivers may need Windows test
-//! mode first, which [`test_mode`] turns on and off.
+//! `setup.exe` (x86) delegates to the native-architecture agent under
+//! `windows\ARCH` because SetupAPI refuses driver installation from an
+//! emulated or WOW64 process.
 //!
-//! The driver store keeps a package it already holds at the same DriverVer,
-//! changed or not, and versions rise only at releases, so installing first
-//! removes every package the store holds under the image's INF names; the
-//! store's own record of those names, not anything the agent kept, says
-//! which packages are Thufur's.
+//! The driver store keeps an existing package with the same `DriverVer` even
+//! if its contents changed, and versions only rise at releases, so installing
+//! first removes every store package matching our INF names.
 use super::{
     service,
     system::{self, Value, check, owned, wide, wide_path},
@@ -73,7 +62,6 @@ use windows_sys::core::BOOL;
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Thufur Guest Tools";
 const STATE: &str = r"SOFTWARE\Thufur\Guest Tools";
 const EXECUTABLE: &str = "thufur-agent.exe";
-/// Thufur's driver packages, by their INFs' names, and what each installs.
 const DRIVERS: [(&str, Text); 2] = [
     ("thufur.inf", Text::DisplayDriverComponent),
     ("thufur-net.inf", Text::NetworkDriverComponent),
@@ -82,7 +70,6 @@ const DRIVERS: [(&str, Text); 2] = [
 /// the disc also fails the lock, and ejecting closes that.
 const EJECT_WAIT: Duration = Duration::from_secs(1);
 
-/// Runs the agent for this machine's architecture from the image.
 pub fn setup(arguments: &[String], quiet: bool) -> Result<(), String> {
     let machine = native_machine()?;
     let folder = match machine {
@@ -173,7 +160,6 @@ pub(super) fn replaceable_display() -> bool {
     uefi && present(br"PCI\VEN_15AD&DEV_0405&")
 }
 
-/// Whether a PCI device whose ID starts with `prefix` is present.
 fn present(prefix: &[u8]) -> bool {
     let filter = windows_sys::core::s!("PCI");
     let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
@@ -212,8 +198,6 @@ fn missing(drivers: Option<&Path>) -> Vec<&'static str> {
     list
 }
 
-/// Whether the user goes ahead with what the image would do here, on the
-/// one button that says so.
 fn confirmed(folder: &Path, machine: IMAGE_FILE_MACHINE) -> bool {
     let new = thufur_guest_protocol::AGENT_VERSION;
     let installed = system::get(UNINSTALL, "DisplayVersion").and_then(|mut v| v.pop());
@@ -239,8 +223,6 @@ fn confirmed(folder: &Path, machine: IMAGE_FILE_MACHINE) -> bool {
     system::ask(&question, &text, action.get())
 }
 
-/// Has the installed agent eject the optical disc `folder` is on, if it is
-/// on one, once this process and those that started it have ended.
 fn eject_later(folder: &Path, installed: &Path) {
     let Some(drive) = folder.components().next() else {
         return;
@@ -255,8 +237,6 @@ fn eject_later(folder: &Path, installed: &Path) {
     }
 }
 
-/// Ejects the optical disc in `drive`, as `D:`, waiting for its programs to
-/// end.
 pub fn eject(drive: &str) -> Result<(), String> {
     let path = wide(&format!(r"\\.\{drive}"));
     // SAFETY: A terminated path, opened anew.
@@ -314,8 +294,6 @@ pub(super) fn target() -> PathBuf {
     Path::new(&programs).join("Thufur")
 }
 
-/// Runs this command again elevated, through the consent prompt, and
-/// returns once it ends with its result.
 fn elevate(command: &str, quiet: bool) -> Result<(), String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let (verb, file) = (wide("runas"), wide_path(&executable));
@@ -381,7 +359,6 @@ impl Service {
         unsafe { StartServiceW(self.0, 0, null()) };
     }
 
-    /// Stops the service, which ends its agent, and waits for it.
     fn stop(&self) {
         let mut status = SERVICE_STATUS::default();
         // SAFETY: An open service handle.
@@ -431,8 +408,6 @@ fn replace(from: &Path, to: &Path) -> Result<(), String> {
     }
 }
 
-/// Gives the driver packages in `folder` to the devices they match, in
-/// place of the packages the store holds under the same INF names.
 pub(super) fn install_drivers(folder: &Path) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Ok(());
@@ -466,9 +441,6 @@ pub(super) fn install_drivers(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the store's packages whose INF was named one of `names`, from
-/// the devices using them, which take their next best driver, and from the
-/// store.
 fn remove_drivers(names: &[&str]) -> Result<(), String> {
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     // The store publishes each package's INF as oemN.inf here.
@@ -499,7 +471,6 @@ fn remove_drivers(names: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// The name the published INF at `path` had in its package.
 fn original_name(path: &Path) -> Option<String> {
     let path = wide_path(path);
     let mut size = 0;
@@ -630,8 +601,6 @@ fn lacks_opengl_pack() -> bool {
     count == 0
 }
 
-/// Creates the service that starts the agent at `installed`, or points the
-/// existing one at it.
 fn register_service(manager: &Manager, installed: &Path) -> Result<Service, String> {
     let binary = wide(&format!("\"{}\" service", installed.display()));
     let (name, display) = (wide(service::NAME), wide(Text::ProductName.get()));
@@ -686,7 +655,6 @@ fn register_service(manager: &Manager, installed: &Path) -> Result<Service, Stri
     }
 }
 
-/// Writes the Apps & Features entry of the agent at `installed` in `folder`.
 fn register_uninstall(folder: &Path, installed: &Path) -> Result<(), String> {
     let location = folder.display().to_string();
     let command = format!("\"{}\" uninstall", installed.display());
@@ -741,7 +709,6 @@ pub fn uninstall(quiet: bool) -> Result<(), String> {
     // Explorer would otherwise keep listing the shared folder.
     super::sync::unregister();
     let _ = system::delete(STATE);
-    // Thufur's own key goes too once it holds nothing else.
     system::delete_empty(r"SOFTWARE\Thufur");
     let _ = system::delete(UNINSTALL);
     let folder = target();

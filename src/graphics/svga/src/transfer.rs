@@ -1,4 +1,3 @@
-//! Bounded DMA/PRESENT planning; guest memory and destination ownership stay native.
 #![forbid(unsafe_code)]
 use std::{ffi::CStr, mem::MaybeUninit};
 use zerocopy::FromZeros;
@@ -21,8 +20,6 @@ pub use stretch::{Stretch, StretchBox, stretch_plan, stretch_raw};
 pub const RECTS: usize = 64;
 const BYTE_BUDGET: u64 = crate::memory::RESOURCE_BYTES as u64;
 
-/// Tightly packed raw rows, in command order, for one native image
-/// subresource, including volume slices.
 pub fn image_transfer_regions(
     plan: &Plan,
     count: usize,

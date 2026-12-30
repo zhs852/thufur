@@ -1,5 +1,3 @@
-//! Storage the device derives for DX views it cannot sample directly: typed
-//! buffer views, reinterpreted compressed images and YUY2 images.
 use crate::base::*;
 use crate::guest::wire::*;
 use thufur_svga::{draw, transfer};
@@ -15,7 +13,6 @@ const PACKED_YUY2: u32 = 99;
 pub struct SampleView {
     /// The backend slot, above every surface's.
     slot: u32,
-    /// The elements, or the layers from `first`, the storage holds.
     count: u32,
     format: u32,
     first: u32,
@@ -90,7 +87,6 @@ impl State {
         }
     }
 
-    /// Storage for a view, kept in its context until it is destroyed.
     fn define_view(&mut self, cid: u32, id: u32, storage: Storage) -> Option<&mut SampleView> {
         let old = self.dx(cid).sample_views.get(&id).map(|view| view.slot);
         let slot = match old {
@@ -153,7 +149,6 @@ impl State {
             .expect("the view was just defined")
     }
 
-    /// Uploads `count` elements of `unit` bytes, laid out `width` per row.
     fn upload_elements(&self, slot: u32, source: &[u8], count: u32, width: u32, unit: u32) -> bool {
         let height = 1 + (count - 1) / width;
         for index in 0.. {
@@ -188,8 +183,6 @@ impl State {
         unreachable!()
     }
 
-    /// A typed buffer view's storage, from its buffer; the surface slot and
-    /// texture slot it samples.
     pub fn dx_buffer_view(&mut self, cid: u32, id: u32, view: &DxView) -> R<(u32, u32)> {
         let slot = self.surface_slot(view.resource).unwrap_or(u32::MAX);
         let (first, count) = (view.first_element(), view.elements());
@@ -268,7 +261,6 @@ impl State {
         Ok((slot, texture))
     }
 
-    /// A view that reads a compressed image's blocks as another format.
     pub fn dx_compressed_view(&mut self, cid: u32, id: u32, slot: u32, format: u32) -> R<u32> {
         let decoded = self.compressed_sampling_format(format);
         let surface = *self.surface(slot);
@@ -339,7 +331,6 @@ impl State {
             } else {
                 bytes
             };
-            // The rows lie in the surface's layer.
             let rows_at = self.mips(slot).and_then(|mips| {
                 let source = source as usize;
                 mips.get(source..source.checked_add(held)?)
@@ -377,7 +368,6 @@ impl State {
         unreachable!()
     }
 
-    /// A view of a YUY2 image as packed RGB or as its raw pairs.
     pub fn dx_yuy2_view(
         &mut self,
         cid: u32,

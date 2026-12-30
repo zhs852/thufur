@@ -1,4 +1,3 @@
-// Tiled resources: buffers, textures, residency feedback and LOD clamps.
 static ID3D12Resource *reserved(const D3D12_RESOURCE_DESC &desc,
                                 D3D12_RESOURCE_STATES state)
 {
@@ -19,8 +18,6 @@ static ID3D12Heap *tile_pool(D3D12_HEAP_FLAGS flags, UINT tiles)
     return heap;
 }
 
-/// Maps `count` tiles from a coordinate to a heap's tiles; a flag of NULL or
-/// REUSE_SINGLE_TILE acts as in D3D12.
 static void map_tiles(ID3D12Resource *resource,
                       D3D12_TILED_RESOURCE_COORDINATE start, UINT count,
                       ID3D12Heap *heap, UINT offset,
@@ -32,8 +29,6 @@ static void map_tiles(ID3D12Resource *resource,
                               &offset, &count, D3D12_TILE_MAPPING_FLAG_NONE);
 }
 
-/// Tier 2's rules on a reserved buffer: unmapped tiles read zero and drop
-/// writes, tiles can alias, and a single tile can back a run.
 static void tiled_buffer()
 {
     D3D12_ROOT_PARAMETER parameters[3] = {};
@@ -103,22 +98,16 @@ cbuffer C : register(b0) { uint value; };
         list->ResourceBarrier(1, &barrier);
         read_buffer(name, output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 4);
     };
-    // Tiles 1 and 2 are mapped; 0 and 3 stay unmapped through a write.
     map_tiles(tiles, {1, 0, 0, 0}, 2, heap, 3);
     run("tiled-buffer-partly-mapped", tiles, 0x100);
-    // Tile 0 aliases what tile 1 holds, with no new write.
     map_tiles(tiles, {0, 0, 0, 0}, 1, heap, 3);
     run("tiled-buffer-alias", tiles, 0);
-    // Tile 1 is unmapped after use: it reads zero and drops a write that the
-    // heap would otherwise show through tile 0.
     map_tiles(tiles, {1, 0, 0, 0}, 1, nullptr, 0, D3D12_TILE_RANGE_FLAG_NULL);
     run("tiled-buffer-unmapped", tiles, 0);
     run("tiled-buffer-unmapped-write", tiles, 0x200);
-    // One tile behind two.
     map_tiles(tiles, {2, 0, 0, 0}, 2, heap, 5,
               D3D12_TILE_RANGE_FLAG_REUSE_SINGLE_TILE);
     run("tiled-buffer-repeated", tiles, 0x301);
-    // Another resource takes the same tiles.
     D3D12_TILED_RESOURCE_COORDINATE from = {0, 0, 0, 0}, to = {0, 0, 0, 0};
     D3D12_TILE_REGION_SIZE four = {};
     four.NumTiles = 4;
@@ -141,8 +130,6 @@ static D3D12_RESOURCE_DESC tiled_image_desc(UINT16 levels)
     return desc;
 }
 
-/// The same on a reserved texture, whose tiles lie in levels, with a packed
-/// tail and copies through a buffer.
 static void tiled_texture()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0,
@@ -224,7 +211,6 @@ RWByteAddressBuffer output : register(u2);
         list->ResourceBarrier(1, &barrier);
         read_buffer(name, output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 16);
     };
-    // Tile (1,1) and tile (2,2) of the top level, and the smallest level.
     map_tiles(image, {1, 1, 0, 0}, 1, heap, 0);
     map_tiles(image, {2, 2, 0, 0}, 1, heap, 1);
     map_tiles(image, {0, 0, 0, smallest}, 1, heap, 2);
@@ -237,21 +223,16 @@ RWByteAddressBuffer output : register(u2);
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     list->ResourceBarrier(1, &barrier);
     run("tiled-texture-mapped");
-    // Unmapped after use.
     map_tiles(image, {1, 1, 0, 0}, 1, nullptr, 0, D3D12_TILE_RANGE_FLAG_NULL);
     run("tiled-texture-unmapped");
     list->SetDescriptorHeaps(1, &visible);
     list->ClearUnorderedAccessViewFloat(gpu, cpu, image, green, 0, nullptr);
     list->ResourceBarrier(1, &barrier);
     submit();
-    // That clear reached tile (2,2) only, and the heap tile behind (1,1) kept
-    // its red.
     map_tiles(image, {1, 1, 0, 0}, 1, heap, 0);
     run("tiled-texture-remapped");
-    // Tile (1,1) now shows what tile (2,2) holds.
     map_tiles(image, {1, 1, 0, 0}, 1, heap, 1);
     run("tiled-texture-alias");
-    // A tile through a buffer and back.
     ID3D12Resource *upload = buffer(D3D12_HEAP_TYPE_UPLOAD, 65536,
                                     D3D12_RESOURCE_STATE_GENERIC_READ);
     unsigned *words = nullptr;
@@ -284,8 +265,6 @@ RWByteAddressBuffer output : register(u2);
                 D3D12_RESOURCE_STATE_COPY_DEST, 4);
 }
 
-/// Tiled resource feedback and level of detail clamps on a reserved texture,
-/// with a tile mapped in the top level and in a level below it.
 static void tiled_feedback(DWORD hold_ms)
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,
@@ -395,8 +374,6 @@ RWByteAddressBuffer output : register(u0);
     }
 }
 
-/// Level of detail clamps in a pixel shader, through every level of a texture
-/// whose levels each hold their own color.
 static void lod_clamps()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,

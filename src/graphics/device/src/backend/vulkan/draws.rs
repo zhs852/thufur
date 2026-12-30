@@ -1,5 +1,3 @@
-//! Legacy draws: records of packed attributes through a vertex and a pixel
-//! program, into up to four color targets and a depth-stencil target.
 use super::{
     INVALID, Vulkan,
     commands::Shared,
@@ -18,24 +16,18 @@ use thufur_shader::spirv;
 use thufur_svga::{guest::LineState, mips::TextureKind};
 use zerocopy::{FromZeros, IntoBytes};
 
-/// THUFUR_BLEND_* indices.
 const BLEND_ENABLE: usize = 0;
 pub(super) const BLEND_COLOR: usize = 4;
 const BLEND_LOGIC: usize = 10;
 
-/// ThufurFillMode.
 const FILL_SOLID: u32 = 0;
 const FILL_LINE: u32 = 1;
 const FILL_POINT: u32 = 2;
 
-/// The vertex units' first sampler among a draw's.
 const VERTEX_UNITS: usize = THUFUR_VERTEX_SAMPLER as usize;
 
-/// The default of a vertex input no attribute feeds.
 const DEFAULT_INPUT: [f32; 4] = [0., 0., 0., 1.];
 
-/// Validates a draw's state and plans its sampling and depth range, as
-/// `thufur_draw_prepare` does for the Metal backend.
 fn plan(d: &ThufurDraw) -> Option<draw::Plan> {
     let r = &d.raster;
     if r.sample_state_set > 1 || r.multisample_antialias > 1 {
@@ -90,7 +82,6 @@ fn plan(d: &ThufurDraw) -> Option<draw::Plan> {
         .then(|| unsafe { plan.assume_init() })
 }
 
-/// What a legacy draw asks for that this backend does not do yet.
 fn unsupported_state(d: &ThufurDraw, features: &Features) -> Option<&'static str> {
     let r = &d.raster;
     let b = &d.blend;
@@ -139,8 +130,6 @@ fn unsupported_state(d: &ThufurDraw, features: &Features) -> Option<&'static str
     )
 }
 
-/// Whether a legacy draw has line records, and the state of the lines it
-/// draws, records or wireframe, the default if none.
 fn drawn_lines(d: &ThufurDraw) -> (bool, LineState) {
     let records = markers(d).is_some_and(|m| {
         m.iter().any(|&k| {
@@ -159,8 +148,6 @@ fn drawn_lines(d: &ThufurDraw) -> (bool, LineState) {
     (records, line)
 }
 
-/// The width lines of the guest's `width` draw at, within the device's
-/// range, as the bits of an `f32`.
 pub(super) fn line_width(width: u32, widest: f32) -> u32 {
     // 64 is the device's own MAX_LINE_WIDTH.
     f32::from_bits(width)
@@ -168,7 +155,6 @@ pub(super) fn line_width(width: u32, widest: f32) -> u32 {
         .to_bits()
 }
 
-/// The primitive kind of each record of three vertices, if they differ.
 fn markers(d: &ThufurDraw) -> Option<&[u8]> {
     let markers = d.raster.primitive_types;
     // SAFETY: Set markers hold one byte a record for the call.
@@ -176,8 +162,6 @@ fn markers(d: &ThufurDraw) -> Option<&[u8]> {
         .then(|| unsafe { slice::from_raw_parts(markers, (d.vertex_count / 3) as usize) })
 }
 
-/// The fixed-function vectors of the vertex block: the clip planes, then
-/// the point state of a draw whose points expand after the program.
 fn vertex_fixed(r: &ThufurRasterState) -> [[f32; 4]; 8] {
     let mut fixed = [[0.; 4]; 8];
     if r.clip_disabled == 0 {
@@ -196,7 +180,6 @@ fn vertex_fixed(r: &ThufurRasterState) -> [[f32; 4]; 8] {
     fixed
 }
 
-/// The fixed-function vectors of the pixel block: the fog.
 fn pixel_fixed(r: &ThufurRasterState) -> [[f32; 4]; 8] {
     let mut fixed = [[0.; 4]; 8];
     let fog = &r.fog_formula;
@@ -224,12 +207,10 @@ fn bound_kinds(images: &HashMap<u32, Image>, textures: &[u32]) -> Result<(u32, u
     Ok((kinds, mask))
 }
 
-/// Whether a unit sampling `image` compares depth.
 fn compares(image: &Image) -> bool {
     image.aspect != vk::ImageAspectFlags::COLOR && image.compare == 1
 }
 
-/// The samplers of a program drawn from the units at `first` that compare.
 fn compared(images: &HashMap<u32, Image>, d: &ThufurDraw, first: usize, p: &Compiled) -> u16 {
     p.program
         .samplers
@@ -254,7 +235,6 @@ fn legacy_registers(integers: *const u32, fixed: &[[f32; 4]; 8]) -> [u32; 96] {
     words
 }
 
-/// A stage's uniform block, laid out as `spirv::BLOCK_*` says.
 pub(super) fn block(
     clip: [f32; 4],
     control: [u32; 4],
@@ -294,8 +274,6 @@ pub(super) fn block(
     words
 }
 
-/// The pixels a draw may cover: its viewport within the attachments'
-/// `width` and `height`, then within the scissor; none if empty.
 pub(super) fn bounds(r: &ThufurRasterState, width: u32, height: u32) -> Option<vk::Rect2D> {
     let end = |start: u32, size: u32| u64::from(start) + u64::from(size);
     let (mut x1, mut y1) = (
@@ -321,8 +299,6 @@ pub(super) fn bounds(r: &ThufurRasterState, width: u32, height: u32) -> Option<v
     })
 }
 
-/// A draw's attachments, the extent and layers all cover and their sample
-/// count.
 pub(super) struct Targets<'a> {
     pub colors: Vec<Option<Attachment<'a>>>,
     pub depth: Option<Attachment<'a>>,
@@ -332,7 +308,6 @@ pub(super) struct Targets<'a> {
 }
 
 impl Targets<'_> {
-    /// The rendering of `area` a draw may share.
     pub fn shared(&self, area: vk::Extent2D) -> Shared {
         let target = |a: &Attachment| (a.image.image, a.format, [a.level, a.face, a.layers]);
         Shared {
@@ -344,30 +319,24 @@ impl Targets<'_> {
         }
     }
 
-    /// Whether an attachment's memory may be another resource's too.
     pub fn aliased(&self) -> bool {
         let mut attachments = self.colors.iter().chain([&self.depth]).flatten();
         attachments.any(|a| a.image.sparse.is_some())
     }
 }
 
-/// An attachment's view of `layers` faces, layers or volume slices of one
-/// level, from `face`.
 pub(super) struct Attachment<'a> {
     pub image: &'a Image,
     pub format: vk::Format,
     face: u32,
     layers: u32,
     level: u32,
-    /// The channels the target keeps, its blend state and one past its
-    /// D3D logic operation, or zero without one.
     pub write_mask: u32,
     pub blend: [u32; 9],
+    /// One past the D3D logic operation, or zero without one.
     pub logic: u32,
 }
 
-/// A pass's pipeline variant: its topology and the polygon mode of its
-/// triangles.
 type Variant = (vk::PrimitiveTopology, vk::PolygonMode);
 
 impl Vulkan {
@@ -417,7 +386,6 @@ impl Vulkan {
         .contains(feature)
     }
 
-    /// What a program's sampler `s`, drawn from `unit`, samples.
     fn unit_binding(
         &self,
         images: &HashMap<u32, Image>,
@@ -462,8 +430,6 @@ impl Vulkan {
         })
     }
 
-    /// A color target's attachment: its format with sRGB writes if asked,
-    /// and the channels its format keeps.
     fn color_attachment<'a>(
         &self,
         images: &'a HashMap<u32, Image>,
@@ -520,8 +486,6 @@ impl Vulkan {
         })
     }
 
-    /// A draw's color and depth attachments, at most `limit` colors; an
-    /// empty area without any.
     pub(super) fn attachments<'a>(
         &self,
         images: &'a HashMap<u32, Image>,

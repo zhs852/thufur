@@ -1,5 +1,3 @@
-//! The linkage and tessellation structure of an admitted shader, which
-//! draws check their class instances and hull phases against.
 use crate::bytecode::Error;
 use crate::{dx, program::Program, validate};
 

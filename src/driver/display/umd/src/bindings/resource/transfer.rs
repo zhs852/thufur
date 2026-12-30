@@ -1,4 +1,3 @@
-//! Bounded regions and asynchronous uploads through fence-owned staging storage.
 use super::super::execution::{Execution, Kernel};
 use super::super::{format, raw::*};
 use super::upload::staged_copy;
@@ -112,9 +111,6 @@ unsafe fn queue_copy(
     }
 }
 
-/// A present blit may convert color formats and scale; the device filters it
-/// on the GPU in queue order, like any other copy.
-///
 /// # Safety
 /// Both resource snapshots belong to this retained device and remain live.
 pub(in crate::bindings) unsafe fn present_box(

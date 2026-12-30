@@ -1,5 +1,3 @@
-//! macOS: the helper finds the app through its App Group and Launch
-//! Services.
 use block2::RcBlock;
 use objc2::AnyThread;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
@@ -14,7 +12,6 @@ pub fn main() -> ExitCode {
     helper::main(stored, open_app)
 }
 
-/// The access Settings stores in the App Group's defaults.
 fn stored() -> Access {
     let defaults = NSUserDefaults::initWithSuiteName(
         NSUserDefaults::alloc(),

@@ -19,8 +19,7 @@ pub fn section(title: &str, first: bool) -> View {
         .into()
 }
 
-/// A switch without its On or Off, for a card. The margin takes back the
-/// gap that WinUI keeps before them.
+/// Negative margin removes the gap WinUI reserves for the hidden On/Off label.
 pub fn switch() -> ToggleSwitch {
     ToggleSwitch::new()
         .min_width(0.0)
@@ -29,8 +28,6 @@ pub fn switch() -> ToggleSwitch {
         .off_content("")
 }
 
-/// A settings card: an icon unless `icon` is empty, a title over its
-/// description, and the control at the end, or below them in a narrow window.
 pub fn card(
     narrow: bool,
     icon: &str,
@@ -71,7 +68,6 @@ pub fn card(
     .into()
 }
 
-/// The surface of a card.
 pub fn card_border(content: impl Into<View>) -> Border {
     Border::new()
         .background(ThemeBrush::CardBackground)
@@ -83,7 +79,6 @@ pub fn card_border(content: impl Into<View>) -> Border {
         .content(content)
 }
 
-/// A card that leads to a page or a dialog.
 pub fn link(icon: &str, title: &str, description: &str) -> Button {
     link_button(glyph(icon, 20.0), title, description, icons::CHEVRON_RIGHT)
 }

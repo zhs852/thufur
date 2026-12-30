@@ -15,7 +15,6 @@ pub(crate) struct Tail {
 }
 
 impl Tail {
-    /// Reads `stream` to its end on a thread of its own.
     pub fn follow(mut stream: impl Read + Send + 'static) -> Self {
         let kept = Arc::new(Mutex::new(VecDeque::with_capacity(KEPT)));
         let filling = Arc::clone(&kept);
@@ -34,7 +33,6 @@ impl Tail {
         Self { kept, reader }
     }
 
-    /// Waits for the stream to end; the whole lines it kept, if any.
     pub fn finish(self) -> Option<String> {
         let _ = self.reader.join();
         let kept: Vec<u8> = self.kept.lock().unwrap().iter().copied().collect();

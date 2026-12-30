@@ -52,9 +52,6 @@ static void pixels(void *, uint32_t);
 static id surface(void *, unsigned);
 static id copy(void *, unsigned);
 
-/* A draw to surface 100 of vertices that are a position and a texture
- * coordinate, sampling two surfaces with nearest clamped samplers, and every
- * other state at rest. */
 static ThufurDraw draw_record(const float *attributes, unsigned count,
                               unsigned pixel_shader, unsigned first,
                               unsigned second)
@@ -250,7 +247,6 @@ static IOSurfaceRef scanout_surface(unsigned width, unsigned height)
     });
 }
 
-/* Fills the surface from a primary and reads it back. */
 static void scanout(void *r, uint32_t sid, IOSurfaceRef surface,
                     NSMutableData *pixels, bool alpha, bool ordered)
 {
@@ -533,7 +529,6 @@ static void display_transfer(void)
         NSMutableData *pixels =
             [NSMutableData dataWithLength:width * height * 4];
         IOSurfaceRef lease = scanout_surface(width, height);
-        /* Both 32-bit formats scan out through one BGRA8 path. */
         define(r, 0, 2, width, height);
         CHECK(fill(r, 0, 0x7f123456) == 0);
         scanout(r, 0, lease, pixels, false, false);
@@ -636,10 +631,8 @@ static void stream_versions(void)
         "PASS input versions: rejected replacement, nonblocking overwrite, retained GPU bytes, no submission behind an open chunk and spare storage reused");
 }
 
-/* A placed buffer's storage is the segment's bytes, which nothing tracks: a
- * vertex fetch through it finishes while a texture placed in the segment is
- * still being written, and sees what the CPU wrote with no update. The same
- * fetch through the segment's tracked buffer waits for the write. */
+/* A placed buffer is untracked: a vertex fetch through it does not wait for
+ * a placed texture's write, unlike the segment's tracked buffer. */
 static void placed_buffers(void)
 {
     @autoreleasepool {
@@ -717,8 +710,6 @@ static void placed_buffers(void)
                                      mipmapped:NO];
         target.usage = MTLTextureUsageRenderTarget;
         target.storageMode = MTLStorageModeShared;
-        /* Fetches the triangle at `offset` of `vertices` behind a write to
-         * the placed texture; YES if the fetch ended first. */
         BOOL (^overlaps)(id<MTLBuffer>, NSUInteger, uint32_t) = ^BOOL(
             id<MTLBuffer> vertices, NSUInteger offset, uint32_t expected) {
           id<MTLCommandBuffer> writing = [queue commandBuffer];
@@ -762,7 +753,6 @@ static void placed_buffers(void)
         memcpy(data, triangle, sizeof(triangle));
         CHECK(overlaps(view, 0, 0xff00ff00));
         CHECK(!overlaps(tracked, 1 << 20, 0xff00ff00));
-        /* The CPU's bytes reach the next fetch with no update. */
         for (unsigned i = 0; i < 3; i++) {
             memcpy((float *)data + i * 8 + 4, (const float[]){1, 0, 0, 1}, 16);
         }
@@ -800,8 +790,6 @@ static uint64_t charge(void *r, unsigned sid)
 {
     return [[surface(r, sid) valueForKey:@"bytes"] unsignedLongLongValue];
 }
-/* Fills X8R8G8B8 or A8R8G8B8 surface `sid` with `argb`, through the
- * clear the device uses. */
 static int fill(void *r, uint32_t sid, uint32_t argb)
 {
     return storage->clear(r, sid, 0, 0, 1, &argb, sizeof(argb), NULL, 0);
@@ -1144,7 +1132,6 @@ static void multisample_layers(void)
                     memcpy(peer, expected, bytes);
                 }
             }
-            // Replace one row in layer one. Every other row/sample survives.
             for (unsigned i = 0; i < width * samples; i++) {
                 uint64_t word = cases[formatIndex].patch;
                 memcpy(patch + i * unit, &word, unit);
@@ -1320,7 +1307,6 @@ static void multisample_layers(void)
         "PASS multisample: sample/layer bytes, raw clears, copy/resolve and atomic rejection");
 }
 
-/* Ends a batch as the device does: submits it, then waits until it retires. */
 static int batch_end(void *r)
 {
     int status = asyncBatch->submit(r);

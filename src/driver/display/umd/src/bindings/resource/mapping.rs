@@ -1,4 +1,3 @@
-//! Staging maps acquire the CPU backing after ordered copy/writeback retirement.
 use super::super::raw::*;
 use super::{Resource, Storage, device};
 use crate::protocol::svga3d::SVGA_3D_CMD_UPDATE_GB_SURFACE;
@@ -125,7 +124,6 @@ pub(in crate::bindings) unsafe extern "system" fn map(
                     None
                 };
                 if slice.is_none() {
-                    // The surface path names the resource itself.
                     super::ring::settle(device, &*storage)?;
                 }
                 if discard && slice.is_none() {

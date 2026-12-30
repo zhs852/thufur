@@ -14,7 +14,6 @@ pub(super) struct Lanes {
 }
 
 impl Emitter<'_> {
-    /// A wave or quad operation's result as float bits.
     pub(in crate::spirv) fn wave(
         &mut self,
         i: &Instruction,
@@ -28,7 +27,6 @@ impl Emitter<'_> {
             let helper = self.splat(self.t.bvec4, helper)?;
             return self.mask(helper);
         }
-        // The lane index and the first lane take no value.
         let x = match sources[1] {
             Some(x) => x,
             None => self.vec4([0.0; 4]),
@@ -55,7 +53,6 @@ impl Emitter<'_> {
         self.load(self.t.vec4, result)
     }
 
-    /// The operation over the subgroup's active lanes.
     fn over_lanes(&mut self, op: Opcode, x: Word, y: Option<Word>) -> Result<Word, Error> {
         use Opcode::*;
         let (vec4, uvec4, ivec4, boolean) =
@@ -171,7 +168,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// An arithmetic operation `op` names over `value` of type `ty`.
     fn group_arithmetic(
         &mut self,
         op: Opcode,
@@ -313,7 +309,6 @@ impl Emitter<'_> {
         self.load(self.t.uint, variable)
     }
 
-    /// Whether the lane is a pixel shader's helper; false elsewhere.
     fn helper(&mut self) -> Result<Word, Error> {
         if self.p.stage != Stage::Fragment {
             return Ok(self.boolean(false));

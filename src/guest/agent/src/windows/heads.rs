@@ -1,7 +1,6 @@
-//! The guest's heads where Windows put them on its desktop. The display
-//! driver names each monitor by its head, so a display path's target is the
-//! head the host knows; without display paths, the primary monitor is head
-//! 0 and the others follow in the order Windows lists them.
+//! Maps Windows monitors to host head IDs: display path target IDs match the
+//! display driver's head numbers; without display paths, the primary monitor
+//! is head 0.
 use windows::{
     Win32::{
         Devices::Display::{
@@ -24,7 +23,6 @@ pub(crate) struct Head {
 }
 
 impl Head {
-    /// The desktop point of a position on this head, kept on the head.
     pub fn point(&self, x: u32, y: u32) -> POINT {
         POINT {
             x: self
@@ -45,7 +43,6 @@ pub(crate) fn heads() -> Vec<Head> {
     paths().unwrap_or_else(monitors)
 }
 
-/// The head holding most of `rect`, if any holds part of it.
 pub(crate) fn holding(heads: &[Head], rect: &RECT) -> Option<Head> {
     let overlap = |head: &Head| {
         let width = rect.right.min(head.rect.right) - rect.left.max(head.rect.left);
@@ -59,7 +56,6 @@ pub(crate) fn holding(heads: &[Head], rect: &RECT) -> Option<Head> {
         .max_by_key(overlap)
 }
 
-/// Windows' active display paths and the modes they point at.
 pub(crate) fn active() -> Option<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>)> {
     let (mut path_count, mut mode_count) = (0, 0);
     // SAFETY: Two counts Windows fills.
@@ -86,7 +82,6 @@ pub(crate) fn active() -> Option<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFI
     Some((paths, modes))
 }
 
-/// The source mode a path shows: its desktop's place and size.
 pub(crate) fn source(
     path: &DISPLAYCONFIG_PATH_INFO,
     modes: &[DISPLAYCONFIG_MODE_INFO],

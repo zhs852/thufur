@@ -1,19 +1,9 @@
-//! Windows test mode, which Thufur's test-signed drivers need until Microsoft
-//! signs them. An image whose drivers carry `test.cer` is test-signed, and
-//! installing it where Windows does not yet load test-signed drivers turns
-//! test signing on, with the consent the image's question asks for: the
-//! host restarts the machine with Secure Boot off, which `bcdedit` needs
-//! for the change, the service sets test signing at that start and restarts
-//! Windows, and at the next start installs the drivers. BitLocker protection
-//! is suspended across those restarts, since both change what the TPM
-//! measures. On a PC that still has the VGA adapter, the host's restart also
-//! brings the display adapter the drivers need, which uninstalling keeps.
-//!
-//! What the install changed waits under [`RECORD`], and uninstalling reverts
-//! exactly that: the certificate it trusted, test signing if it set it, and
-//! Secure Boot if it was on. Installing an image without `test.cer` over a
-//! test-mode install reverts the same way; once attestation-signed drivers
-//! ship, that revert is all of this module that stays.
+//! Multi-reboot test-signing setup for test-signed driver images (`test.cer`).
+//! `bcdedit` requires Secure Boot off before enabling test signing, and
+//! BitLocker must be suspended across those restarts because both changes
+//! alter TPM measurements. Uninstalling (or installing a signed image without
+//! `test.cer`) reverts only what [`RECORD`] recorded, keeping any upgraded
+//! display adapter.
 mod certificates;
 mod host;
 
@@ -33,24 +23,17 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST},
 };
 
-/// What the install changed, beside the agent's own state.
 const RECORD: &str = r"SOFTWARE\Thufur\Guest Tools\Test Mode";
-/// The certificate a test-signed image's drivers carry, its only mark.
 const CERTIFICATE: &str = "test.cer";
-/// Where the install keeps the drivers for the service, which installs them
-/// after the image has gone.
 const DRIVERS: &str = "drivers";
 
-/// What the install changed, as [`RECORD`] holds it.
 #[derive(Debug, Default, Eq, PartialEq)]
 struct Record {
-    /// The thumbprint of the certificate it trusted, the image's latest.
     certificate: String,
     /// Secure Boot was on, and it had the host turn it off.
     secure_boot: bool,
     /// It set test signing.
     signing: bool,
-    /// The service has yet to finish installing the drivers.
     pending: bool,
 }
 
@@ -84,36 +67,26 @@ impl Record {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Next {
-    /// Test signing is on: install the drivers.
     Drivers,
-    /// The host changes the setting first.
     Host(FirmwareSetting),
-    /// Test signing is set for the next start.
     Restart,
 }
 
-/// What an install or uninstall leaves to do once it has said what it did.
 pub(super) struct Plan {
-    /// Whether the image's drivers install now.
     pub drivers: bool,
     then: Then,
-    /// The host, connected and willing, when what follows needs it.
     host: Option<Host>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Then {
     Nothing,
-    /// The host restarts the machine with the setting changed.
     Host(FirmwareSetting),
-    /// Windows restarts to take test signing.
     Restart,
-    /// Test signing goes away at the next restart.
     OffAtRestart,
 }
 
 impl Plan {
-    /// The image's drivers install now, and nothing follows.
     const DRIVERS_NOW: Self = Self {
         drivers: true,
         then: Then::Nothing,
@@ -128,16 +101,13 @@ impl Plan {
         }
     }
 
-    /// Connects to the host where what follows needs it, so that the note
-    /// says what will happen. The agent's service must not hold the
-    /// carrier meanwhile.
+    /// Connects to the host if needed; the agent service must not hold the carrier.
     pub fn ready(&mut self) {
         if matches!(self.then, Then::Host(_)) {
             self.host = Host::connect();
         }
     }
 
-    /// Whether Windows shuts down or restarts at once.
     pub fn restarts(&self) -> bool {
         match self.then {
             Then::Host(_) => self.host.is_some(),
@@ -146,8 +116,6 @@ impl Plan {
         }
     }
 
-    /// What the result says of what follows: where the host cannot change
-    /// the setting, how the user does.
     pub fn note(&self) -> Option<&'static str> {
         let text = match (self.then, self.host.is_some()) {
             (Then::Nothing, _) => return None,
@@ -165,7 +133,6 @@ impl Plan {
         Some(text.get())
     }
 
-    /// Carries out what follows; false when the host, once ready, did not.
     pub fn finish(self) -> bool {
         match (self.then, self.host) {
             (Then::Host(setting), Some(host)) => host.restart(setting),
@@ -178,8 +145,6 @@ impl Plan {
     }
 }
 
-/// The question's paragraph on test mode, when installing the image's
-/// `drivers` here would turn it on.
 pub(super) fn consent(drivers: &Path) -> Option<String> {
     if !drivers.join(CERTIFICATE).exists() || test_signing() {
         return None;
@@ -211,11 +176,6 @@ pub(super) fn consent(drivers: &Path) -> Option<String> {
     Some(text)
 }
 
-/// Readies test mode for the image's `drivers`, which the agent installed in
-/// `target`: a test-signed image's certificate is trusted, and where Windows
-/// does not load test-signed drivers yet, what it takes is recorded and set
-/// in motion. An image that is not test-signed reverts an earlier test-mode
-/// install.
 pub(super) fn install(drivers: &Path, target: &Path) -> Result<Plan, String> {
     let certificate = drivers.join(CERTIFICATE);
     if !certificate.exists() {
@@ -256,8 +216,6 @@ pub(super) fn install(drivers: &Path, target: &Path) -> Result<Plan, String> {
     Ok(Plan::then(false, then))
 }
 
-/// Reverts what an install recorded: run by uninstalling, and by installing
-/// an image that is not test-signed over one that was.
 pub(super) fn revert() -> Result<Plan, String> {
     let Some(record) = Record::read() else {
         return Ok(Plan::DRIVERS_NOW);
@@ -279,8 +237,6 @@ pub(super) fn revert() -> Result<Plan, String> {
     Ok(Plan::then(true, then))
 }
 
-/// Goes on with an install as the service starts with Windows, and tells
-/// the signed-in user how it ended.
 pub(super) fn resume() {
     let Some(mut record) = Record::read().filter(|record| record.pending) else {
         return;
@@ -308,9 +264,8 @@ pub(super) fn resume() {
     tell(&report);
 }
 
-/// What the install needs next, setting test signing where Secure Boot no
-/// longer forbids it. A start after test signing was set that still lacks
-/// it ends the install, unless the user is `installing` again.
+/// When `!installing` (service resume), failing to observe test signing after
+/// it was set aborts the install.
 fn next(record: &mut Record, installing: bool) -> Result<Next, String> {
     let display =
         install::replaceable_display().then_some(Next::Host(FirmwareSetting::ThufurDisplay {
@@ -343,7 +298,6 @@ fn next(record: &mut Record, installing: bool) -> Result<Next, String> {
     Ok(display.unwrap_or(Next::Restart))
 }
 
-/// Whether Windows loads test-signed drivers in this start.
 pub(super) fn test_signing() -> bool {
     system::get(r"SYSTEM\CurrentControlSet\Control", "SystemStartOptions")
         .and_then(|values| values.into_iter().next())
@@ -359,8 +313,7 @@ fn system_drive() -> String {
     std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into())
 }
 
-/// Whether BitLocker protects the system drive; a Windows without BitLocker
-/// has no such class.
+/// Editions without BitLocker lack `Win32_EncryptableVolume`, so query errors mean off.
 fn bitlocker_on() -> bool {
     let query = format!(
         "(Get-CimInstance -Namespace root/cimv2/Security/MicrosoftVolumeEncryption \
@@ -373,7 +326,6 @@ fn bitlocker_on() -> bool {
         .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "1")
 }
 
-/// Suspends BitLocker protection of the system drive for `restarts`.
 fn suspend_bitlocker(restarts: u32) -> Result<(), String> {
     let drive = system_drive();
     let count = restarts.to_string();
@@ -385,7 +337,6 @@ fn bcdedit(arguments: &[&str]) -> Result<(), String> {
     run("bcdedit", arguments)
 }
 
-/// Runs `program`, failing with what it said when it fails.
 fn run(program: &str, arguments: &[&str]) -> Result<(), String> {
     let output = Command::new(program)
         .args(arguments)
@@ -403,8 +354,7 @@ fn run(program: &str, arguments: &[&str]) -> Result<(), String> {
         .join("\n"))
 }
 
-/// Shows `text` in the console's session once someone is signed in there,
-/// from the service, which has no desktop of its own.
+/// Displays `text` in the active console session because the service has no desktop.
 fn tell(text: &str) {
     let (title, text) = (wide(Text::ProductName.get()), wide(text));
     loop {

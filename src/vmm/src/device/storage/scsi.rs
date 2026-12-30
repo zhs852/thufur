@@ -1,18 +1,12 @@
-//! The SCSI/MMC command layer of ATAPI: the read-only optical drive, one
-//! data track of 2048-byte blocks reported as a DVD-ROM when the image
-//! exceeds a CD.
 use crate::block::Block;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const BLOCK: usize = 2048;
-/// The most blocks read from the image at once.
 const CHUNK: u64 = 64;
-/// What INQUIRY names the drive.
 const VENDOR: &str = "Thufur";
 const PRODUCT: &str = "DVD-ROM";
-/// The most an image can hold and still be reported as a CD.
 const CD_BYTES: u64 = 700 << 20;
 /// How long a swapped-in disc stays out once the guest has seen the drive
 /// empty: about one media poll, so it lets go of the old disc first.
@@ -71,12 +65,10 @@ pub struct State {
     /// drive empty, as a person swapping discs leaves it: a guest shown the
     /// new disc at once keeps the old one's filesystem mounted.
     swapping: bool,
-    /// When the guest first saw the drive empty during a swap.
     #[serde(skip)]
     emptied: Option<Instant>,
 }
 
-/// Tells the machine's owner that the guest ejected the disc.
 pub type Ejected = Arc<dyn Fn() + Send + Sync>;
 
 pub struct Cdrom {
@@ -102,7 +94,6 @@ fn request_sense(state: &mut Sense, cdb: &[u8]) -> Vec<u8> {
     allocate(data, usize::from(cdb[4]))
 }
 
-/// `data` cut to the CDB's allocation length.
 fn allocate(mut data: Vec<u8>, length: usize) -> Vec<u8> {
     data.truncate(length);
     data
@@ -121,8 +112,6 @@ impl Cdrom {
         }
     }
 
-    /// Changes the disc, which the guest sees as a removal or a new medium;
-    /// a disc replacing another comes after a removal.
     pub fn change(&self, image: Option<Box<dyn Block>>) {
         let mut state = self.state.lock().unwrap();
         let mut current = self.image.lock().unwrap();
@@ -253,7 +242,6 @@ impl Cdrom {
         }
     }
 
-    /// The capabilities page and the all-pages request that contains it.
     fn mode_sense(&self, cdb: &[u8]) -> Result<Vec<u8>, Sense> {
         let page = cdb[2] & 0x3f;
         if page != 0x2a && page != 0x3f {
@@ -303,7 +291,6 @@ fn read(
     Ok(true)
 }
 
-/// The first block and the block count of a READ (10) or READ (12).
 fn read_range(cdb: &[u8]) -> (u64, u64) {
     let count = if cdb[0] == 0x28 {
         be16(&cdb[7..]) as u64
@@ -334,7 +321,6 @@ fn blocks(image: Option<&dyn Block>) -> u64 {
     image.map_or(0, |image| image.size() / BLOCK as u64)
 }
 
-/// Formats 0 (TOC) and 1 (session information), in LBA or MSF form.
 fn read_toc(image: Option<&dyn Block>, cdb: &[u8]) -> Result<Vec<u8>, Sense> {
     let msf = cdb[1] & 2 != 0;
     let address = |lba: u64| -> [u8; 4] {
@@ -372,7 +358,6 @@ fn read_toc(image: Option<&dyn Block>, cdb: &[u8]) -> Result<Vec<u8>, Sense> {
     Ok(allocate(data, be16(&cdb[7..])))
 }
 
-/// GET CONFIGURATION: the profile list, with the current profile.
 fn configuration(image: Option<&dyn Block>) -> Vec<u8> {
     let current: u16 = match image {
         None => 0,
@@ -420,8 +405,7 @@ mod tests {
     use crate::block::Raw;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// A disc of `blocks` blocks, each filled with its number. Tests run
-    /// side by side, so each disc's file has its own name.
+    /// Tests run in parallel, so each temp file gets a unique name.
     fn disc(blocks: usize) -> Box<dyn Block> {
         static DISCS: AtomicUsize = AtomicUsize::new(0);
         let file = std::env::temp_dir().join(format!(
@@ -436,7 +420,6 @@ mod tests {
         Box::new(image)
     }
 
-    /// Runs `cdb`: its data, or its sense key.
     fn answer(drive: &Cdrom, cdb: &[u8]) -> Result<Vec<u8>, u8> {
         let mut data = Vec::new();
         let mut send = |bytes: &[u8]| {
@@ -453,8 +436,6 @@ mod tests {
         let capacity = [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         answer(&drive, &events).unwrap();
         drive.change(Some(disc(2)));
-        // The old disc leaves, and the drive stays empty for a while after
-        // the guest has seen it so.
         assert_eq!(answer(&drive, &events).unwrap()[4..6], [3, 0]);
         assert_eq!(answer(&drive, &[0; 6]), Err(NOT_READY));
         assert_eq!(answer(&drive, &[0; 6]), Err(NOT_READY));

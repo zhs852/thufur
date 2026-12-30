@@ -1,5 +1,3 @@
-//! A queue is a WDDM context: what the device published, the definitions it has
-//! not seen, then its lists.
 use super::super::{
     device::{self as d3d11, execute},
     raw::*,
@@ -12,9 +10,7 @@ use crate::protocol::{dx12::Tile, registers as ext};
 
 pub(super) struct Queue {
     pub legacy: d3d11::Device,
-    /// How much of the definition log this context has run.
     cursor: u64,
-    /// The device's space fence value this context has waited for.
     space: u64,
     owner: *const Device,
     runtime: D3D12DDI_HRTCOMMANDQUEUE,
@@ -28,7 +24,6 @@ impl Queue {
         }
     }
 
-    /// Orders this context after what its next lists rely on.
     fn catch_up(&mut self) -> Result<(), HRESULT> {
         // SAFETY: The runtime retains the device through its queues.
         let owner = unsafe { &*self.owner };
@@ -165,7 +160,6 @@ pub(super) unsafe extern "system" fn destroy(
         let queue = queue.pDrvPrivate.cast::<Queue>();
         let handle = (*queue).handle();
         let _ = execute(handle, |kernel, execution| execution.finish(kernel));
-        // Its batches are out, so what it held can go.
         if let Ok(mut definitions) = d.definitions.lock() {
             for allocation in definitions.forget(queue as usize) {
                 let _ = d.services().free_allocation(allocation, false);
@@ -231,8 +225,6 @@ pub(super) unsafe extern "system" fn execute_lists(
     }
 }
 
-/// The pages of a resource's tile regions, in the order D3D12 walks them.
-///
 /// # Safety
 /// Each pointer holds `count` entries, or is null where D3D12 allows it.
 pub(super) unsafe fn region_pages(
@@ -269,7 +261,6 @@ pub(super) unsafe fn region_pages(
     pages
 }
 
-/// What one mapped tile comes from.
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     Skip,
@@ -278,8 +269,6 @@ enum Source {
     Repeated(u64),
 }
 
-/// Runs of pages that map together, as the kernel takes them, and each run's
-/// last page with the page it should come to match.
 fn operations(
     resource: &Resource,
     pool: Option<&Heap>,

@@ -18,13 +18,11 @@ pub(super) fn root(p: &Program) -> Option<&Root> {
     p.dx.as_ref().and_then(|b| b.root.as_ref())
 }
 
-/// The class a view must have for a declared type: its Metal type and returns.
 fn declared_class(p: &Program, slot: usize) -> u32 {
     class_of(p.sampler_types[slot], p.sampler_returns[slot])
 }
 
-/// Returns the record `r` if it suits a declared class, as a record for that
-/// class; a single layer's descriptor holds a view of each shape.
+/// A single layer's descriptor holds a view of each shape.
 fn accept(image: u32, class: u32) -> String {
     let wanted = image | class << descriptor::CLASS_SHIFT;
     let single = view_class::single(class).map_or(String::new(), |(single, offset)| {
@@ -47,8 +45,6 @@ fn class_of(kind: u8, returns: u8) -> u32 {
     shape | u32::from(returns) << view_class::RETURNS_SHIFT
 }
 
-/// The heap offset of a register's descriptor; `None` for a register the root
-/// signature leaves out, which reads as unbound.
 fn table_index(root: &Root, kind: RangeKind, id: u32, element: &str) -> Option<String> {
     match root.source(kind, id)? {
         Source::Table { word, offset } => Some(format!("words[{word}] + {offset}u + {element}")),
@@ -65,10 +61,8 @@ struct MetalDXResource { uint flags, elements, shadow, reserved; };
 struct MetalDXSampler { uint4 state; float bias; uint addressW, shadow; float minLod, maxLod; uint anisotropy, reserved[2]; float4 border; };
 ";
 
-/// The typed layouts' codec: an element as little-endian words, decoded to
-/// register values, where integers are bits, and encoded under D3D's data
-/// conversion rules, where an integer out of a narrower format's range clamps
-/// to it.
+/// Encodes under D3D data conversion rules (out-of-range integers clamp to
+/// narrower formats).
 const CODEC: &str = "
 uint thufur_element_bytes(uint layout) { return ((layout >> 8) & 255u) * ((layout >> 16) & 255u); }
 float4 thufur_unpack(uint layout, uint4 w) {
@@ -153,8 +147,8 @@ uint4 thufur_words_texel(uint layout, uint4 w) {
 }
 ";
 
-/// The root block's fields and what reads through them, at the head of both
-/// binding structures, which the same bytes back.
+/// Shared prefix of both binding structures, backed by the same root-block
+/// bytes.
 const ROOT: &str = "
     device uchar *self_;
     constant ulong *windows;
@@ -188,8 +182,7 @@ const ROOT: &str = "
     ulong root_va(uint word) constant { return ulong(words[word]) | ulong(words[word + 1u]) << 32; }
 ";
 
-/// Decodes an element of a typed buffer SRV from guest memory: the descriptor's
-/// view word holds its layout.
+/// The descriptor's `view` word holds the element layout.
 const TYPED: &str = "
     float4 typed(ThufurRecord r, uint element) constant {
         if (r.stride == 0u || element >= r.bytes / r.stride) return float4(0.0f);
@@ -201,7 +194,6 @@ const TYPED: &str = "
     }
 ";
 
-/// Whether a slot is a typed buffer SRV, which reads through its descriptor.
 fn typed_slot(p: &Program, slot: usize) -> bool {
     p.code
         .iter()
@@ -221,7 +213,6 @@ pub(super) fn packed(p: &Program, slot: usize) -> bool {
         })
 }
 
-/// Encodes an element of a typed buffer UAV into guest memory.
 const TYPED_STORE: &str = "
     void typed_store(ThufurRecord r, uint element, float4 value) constant {
         if (r.stride == 0u || element >= r.bytes / r.stride) return;
@@ -232,8 +223,6 @@ const TYPED_STORE: &str = "
     }
 ";
 
-/// Declares the resources a stage table would hold, as members that resolve
-/// them.
 pub(super) fn resources(p: &Program, root: &Root, text: &mut String) {
     text.push_str(COMMON);
     text.push_str(CODEC);
@@ -407,8 +396,6 @@ pub(super) fn resources(p: &Program, root: &Root, text: &mut String) {
     text.push_str("};\n");
 }
 
-/// A function that finds the record of a dynamic index: a range and an element
-/// the rewriter packed, or a plain register, which `registers` adds.
 fn indexed_record(
     root: &Root,
     text: &mut String,
@@ -432,7 +419,6 @@ fn indexed_record(
     text.push_str("default: { ThufurRecord none = {}; return none; }\n}\n}\n");
 }
 
-/// Dynamic SRV arrays.
 fn indexed_views(p: &Program, root: &Root, text: &mut String, table: &dyn Fn(&str) -> usize) {
     let bindings = p.dx.as_ref().unwrap();
     if bindings.indexed_shapes == 0 {
@@ -464,7 +450,6 @@ fn coverage_type(p: &Program, slot: usize) -> String {
     format!("texture{kind}<float>")
 }
 
-/// Declares buffers as members that resolve their VAs and bounds.
 pub(super) fn memory(p: &Program, root: &Root, text: &mut String) {
     let b = p.dx.as_ref().unwrap();
     text.push_str("struct MetalMemoryView { uint elements, words, stride, kind, first, format; };\nstruct MetalMemoryBindings {\n");

@@ -1,5 +1,3 @@
-//! The console's File Sharing menu: whether the machine shares items, and
-//! which, changed while it runs, as the macOS console's disk menu does.
 use crate::{app::App, i18n::gettext, sharing};
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -18,10 +16,7 @@ pub struct Folders {
     app: Weak<App>,
     id: Uuid,
     window: glib::WeakRef<adw::ApplicationWindow>,
-    /// A section of the console's menu, empty for a guest without Thufur
-    /// Tools, which share the folders.
     pub menu: gio::Menu,
-    /// The `folders` actions its items name.
     pub group: gio::SimpleActionGroup,
     enabled: gio::SimpleAction,
     edit: gio::SimpleAction,
@@ -107,7 +102,6 @@ impl Folders {
         });
     }
 
-    /// The shared items in a dialog over the console, sent when saved.
     fn open(self: &Rc<Self>) {
         let list = List::new(self.config.borrow().entries.clone());
         let page = adw::PreferencesPage::new();
@@ -162,7 +156,6 @@ impl Folders {
     }
 }
 
-/// The items in the dialog, as the user changes them.
 struct List {
     group: adw::PreferencesGroup,
     entries: RefCell<Vec<Entry>>,

@@ -1,5 +1,3 @@
-//! Ethernet, IPv4, IPv6, UDP and TCP headers as the user network and
-//! adapters read and build them, with the Internet checksum.
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub const ETHERNET: usize = 14;
@@ -11,7 +9,6 @@ pub const UDP: u8 = 17;
 pub const ICMP: u8 = 1;
 pub const ICMPV6: u8 = 58;
 pub const BROADCAST: [u8; 6] = [0xff; 6];
-/// TCP flags.
 pub const FIN: u8 = 1 << 0;
 pub const SYN: u8 = 1 << 1;
 pub const RST: u8 = 1 << 2;
@@ -22,7 +19,6 @@ fn word(data: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([data[at], data[at + 1]])
 }
 
-/// The ones' complement sum of `data` added to `sum`, not yet folded.
 pub fn sum(data: &[u8], mut sum: u32) -> u32 {
     let (pairs, remainder) = data.as_chunks::<2>();
     for pair in pairs {
@@ -34,7 +30,6 @@ pub fn sum(data: &[u8], mut sum: u32) -> u32 {
     sum
 }
 
-/// The Internet checksum of a running sum.
 pub fn fold(mut sum: u32) -> u16 {
     while sum > 0xffff {
         sum = (sum & 0xffff) + (sum >> 16);
@@ -42,9 +37,8 @@ pub fn fold(mut sum: u32) -> u16 {
     !(sum as u16)
 }
 
-/// Whether `frame` is an IPv4 or IPv6 TCP or UDP datagram, unfragmented
-/// and without IPv6 extension headers, whose checksums hold: `Some(true)`
-/// for IPv6, `Some(false)` for IPv4, `None` for anything else.
+/// Returns `Some(true)` for valid IPv6, `Some(false)` for valid IPv4 TCP/UDP
+/// frames, or `None`.
 pub fn verified(frame: &[u8]) -> Option<bool> {
     let packet = Ip::parse(frame)?;
     let v6 = packet.source.is_ipv6();
@@ -71,8 +65,6 @@ pub fn verified(frame: &[u8]) -> Option<bool> {
     (unchecked || fold(sum(segment, start)) == 0).then_some(v6)
 }
 
-/// The pseudo-header sum of a transport segment of `len` bytes, between
-/// addresses of one version.
 pub fn pseudo(source: IpAddr, destination: IpAddr, protocol: u8, len: usize) -> u32 {
     match (source, destination) {
         (IpAddr::V6(source), IpAddr::V6(destination)) => {
@@ -101,18 +93,15 @@ fn v4(address: IpAddr) -> Ipv4Addr {
     }
 }
 
-/// An IPv4 or IPv6 packet inside an Ethernet frame. IPv6 extension headers
-/// are not followed, so a packet that has one, such as a fragment, carries
-/// its kind as the protocol.
+/// IPv6 extension headers are not followed; a packet with one reports its
+/// header type as `protocol`.
 pub struct Ip<'a> {
     pub frame: &'a [u8],
-    /// Where the IP header and the transport header start.
     pub ip: usize,
     pub transport: usize,
     pub protocol: u8,
     pub source: IpAddr,
     pub destination: IpAddr,
-    /// The end of the IP packet, which padding may follow.
     pub end: usize,
 }
 
@@ -172,7 +161,6 @@ impl<'a> Ip<'a> {
         &self.frame[self.transport..self.end]
     }
 
-    /// The source and destination ports of a TCP or UDP packet.
     pub fn ports(&self) -> Option<(SocketAddr, SocketAddr)> {
         let payload = self.payload();
         (payload.len() >= 8).then(|| {
@@ -192,7 +180,6 @@ impl<'a> Ip<'a> {
         (8..=payload.len()).contains(&len).then(|| &payload[8..len])
     }
 
-    /// A TCP segment's flags and sequence number.
     pub fn tcp(&self) -> Option<(u8, u32)> {
         let payload = self.payload();
         (self.protocol == TCP && payload.len() >= 20).then(|| {
@@ -216,7 +203,6 @@ pub fn ethernet_ip(destination: [u8; 6], source: [u8; 6], packet: &[u8]) -> Vec<
     ethernet(destination, source, kind, packet)
 }
 
-/// An IP packet of the addresses' version around `payload`.
 pub fn ip(source: IpAddr, destination: IpAddr, protocol: u8, payload: &[u8]) -> Vec<u8> {
     match (source, destination) {
         (IpAddr::V6(source), IpAddr::V6(destination)) => {
@@ -226,8 +212,7 @@ pub fn ip(source: IpAddr, destination: IpAddr, protocol: u8, payload: &[u8]) -> 
     }
 }
 
-/// An IPv6 packet around `payload`, at the hop limit neighbor discovery
-/// requires, which serves every other packet as well.
+/// Uses hop limit 255 as required by IPv6 neighbor discovery.
 pub fn ipv6(source: Ipv6Addr, destination: Ipv6Addr, protocol: u8, payload: &[u8]) -> Vec<u8> {
     let mut packet = vec![0x60, 0, 0, 0];
     packet.extend((payload.len() as u16).to_be_bytes());
@@ -238,7 +223,6 @@ pub fn ipv6(source: Ipv6Addr, destination: Ipv6Addr, protocol: u8, payload: &[u8
     packet
 }
 
-/// An ICMPv6 message, its checksum filled in.
 pub fn icmpv6(source: Ipv6Addr, destination: Ipv6Addr, message: &[u8]) -> Vec<u8> {
     let mut message = message.to_vec();
     message[2..4].fill(0);
@@ -277,7 +261,6 @@ pub fn udp(source: SocketAddr, destination: SocketAddr, payload: &[u8]) -> Vec<u
     ip(source.ip(), destination.ip(), UDP, &datagram)
 }
 
-/// A TCP segment without options, with its checksum.
 pub fn tcp(
     source: SocketAddr,
     destination: SocketAddr,
@@ -300,7 +283,6 @@ pub fn tcp(
     ip(source.ip(), destination.ip(), TCP, &segment)
 }
 
-/// Why a datagram went nowhere.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Unreachable {
     Network,
@@ -308,8 +290,6 @@ pub enum Unreachable {
     Port,
 }
 
-/// The ICMP or ICMPv6 destination unreachable from `from` that answers
-/// `original`, an IP packet, quoting its header and the first 8 bytes after.
 pub fn unreachable(from: IpAddr, original: &[u8], reason: Unreachable) -> Option<Vec<u8>> {
     match (from, original.first()? >> 4) {
         (IpAddr::V4(from), 4) => {
@@ -341,7 +321,6 @@ pub fn unreachable(from: IpAddr, original: &[u8], reason: Unreachable) -> Option
     }
 }
 
-/// A TCP reset answering a segment, acknowledging up to `acknowledge`.
 pub fn reset(source: SocketAddr, destination: SocketAddr, acknowledge: u32) -> Vec<u8> {
     tcp(source, destination, 0, acknowledge, RST | ACK, &[])
 }
@@ -350,8 +329,6 @@ pub fn reset(source: SocketAddr, destination: SocketAddr, acknowledge: u32) -> V
 mod tests {
     use super::*;
 
-    /// A frame's checksums verify in both versions, and a changed byte fails
-    /// them.
     #[test]
     fn verified_frames_carry_good_checksums() {
         let frame = |source: &str, destination: &str| {

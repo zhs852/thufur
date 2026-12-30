@@ -1,5 +1,3 @@
-//! Shader interfaces: the class instances a context binds, read from and
-//! written back to their memory object.
 use crate::base::*;
 use crate::guest::sm5::{self, Interfaces};
 use crate::guest::wire::*;
@@ -38,7 +36,6 @@ impl State {
         Ok(())
     }
 
-    /// Reads the shader interfaces a state block names, to commit with it.
     pub fn dx_linkage_prepare(&mut self, cid: u32, state: &DxState) -> R<Option<Interfaces>> {
         let (mob, offset) = (state.interface_mob, state.interface_offset);
         if mob == INVALID {
@@ -53,8 +50,6 @@ impl State {
             .ok_or(c"DX context shader interface data is unavailable or invalid")
     }
 
-    /// Writes a context's shader interfaces back to their memory object, or
-    /// with `validate` only checks that it can.
     pub fn dx_linkage_export(&mut self, cid: u32, validate: bool) -> R {
         let state = self.dx(cid).state;
         let (mob, offset) = (state.interface_mob, state.interface_offset);

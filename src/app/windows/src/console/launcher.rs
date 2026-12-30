@@ -1,5 +1,3 @@
-//! What the console shows in seamless mode, when the guest's Start menu does
-//! not: what the guest can open.
 use super::{Console, Message};
 use crate::{app::shared, i18n::tr, keys::VK_RETURN, layout::centered};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -11,7 +9,6 @@ use windows_reactor::*;
 pub struct Launcher {
     applications: Vec<(u32, String, Option<EncodedImage>)>,
     pub search: String,
-    /// The state's number for what shows.
     seen: Option<u64>,
 }
 

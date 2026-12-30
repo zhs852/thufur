@@ -1,4 +1,3 @@
-//! BC3 alpha and BC4/BC5 UNORM share an eight-entry scalar palette.
 struct Fit {
     endpoints: [u8; 2],
     bits: u64,
@@ -97,10 +96,8 @@ impl Fit {
         };
         let entries: [u16; 8] = std::array::from_fn(|i| {
             let code = usize::from(order[i] & 7);
-            // Pack the code, fitting weight, activity and palette value together.
             palette[i] << 7 | weights[code] << 3 | u16::from(SEVEN || code < 6) << 6 | code as u16
         });
-        // Accumulate the next endpoint solve while selecting palette entries.
         let mut codes = [0u8; 16];
         let mut remaining = mask;
         let length = if FULL { 16 } else { mask.count_ones() as usize };

@@ -1,7 +1,3 @@
-//! When the app lets external agents in: its setting, which the helper
-//! reads to open the app for an agent, report that the app is closed, or
-//! refuse.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Access {
     Always,
@@ -20,8 +16,6 @@ impl Access {
         }
     }
 
-    /// The access the app's settings file stores: a JSON object whose
-    /// `agentAccess` the helper reads.
     pub fn stored(settings: Option<std::path::PathBuf>) -> Self {
         let settings = settings.and_then(|path| std::fs::read(path).ok());
         let settings =
@@ -29,7 +23,6 @@ impl Access {
         Self::parse(settings.as_ref().and_then(|s| s["agentAccess"].as_str()))
     }
 
-    /// The access a stored value names; anything else keeps agents out.
     pub fn parse(name: Option<&str>) -> Self {
         match name {
             Some("always") => Self::Always,

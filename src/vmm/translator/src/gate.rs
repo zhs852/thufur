@@ -1,4 +1,3 @@
-//! Holding the other vCPUs at block boundaries.
 use crate::{Signals, signals::HOLD, vcpu::Shared};
 use std::{
     ptr,
@@ -8,15 +7,11 @@ use std::{
     },
     time::{Duration, Instant},
 };
-/// How vCPUs are held at block boundaries. Every vCPU in a dispatcher counts
-/// as inside; one that wants the others held asks them through their
-/// signals and waits until it alone is inside, and they stay out until it
-/// lets go. Only dispatchers take part, so no held vCPU is in generated
-/// code, and one that is waiting to hold lets another go first. A hold
-/// usually lasts one instruction and a vCPU in generated code leaves at its
-/// next block, so a waiter spins a while before it sleeps: protected games
-/// hold the others tens of thousands of times a second, and sleeping and
-/// waking for each made a hold cost ten times as much.
+/// Holds peer vCPUs outside generated code at block boundaries.
+///
+/// Only dispatchers participate, and a waiter yields while another hold is
+/// active. Waiters spin briefly before sleeping because frequent
+/// single-instruction holds (e.g. split locks) make sleep/wake too expensive.
 #[derive(Default)]
 pub(crate) struct Gate {
     /// Taken for each change of the state below, which waiters read without
@@ -25,11 +20,9 @@ pub(crate) struct Gate {
     changed: Condvar,
     inside: AtomicU32,
     held: AtomicBool,
-    /// The waiters asleep on `changed`, the only ones a change must wake.
     sleepers: AtomicU32,
 }
 
-/// How long a waiter at the gate spins before it sleeps.
 const SPIN: Duration = Duration::from_micros(50);
 
 impl Gate {
@@ -37,7 +30,6 @@ impl Gate {
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Waits until `ready`, spinning first, and returns with the lock held.
     fn wait_until(&self, ready: impl Fn() -> bool) -> MutexGuard<'_, ()> {
         let start = Instant::now();
         while !ready() && start.elapsed() < SPIN {
@@ -52,14 +44,12 @@ impl Gate {
         guard
     }
 
-    /// Wakes the waiters asleep, after a change made under the lock.
     fn notify(&self) {
         if self.sleepers.load(SeqCst) != 0 {
             self.changed.notify_all();
         }
     }
 
-    /// Comes in, once nothing holds the vCPUs.
     pub(crate) fn enter(&self) {
         let _guard = self.wait_until(|| !self.held.load(SeqCst));
         self.inside.fetch_add(1, SeqCst);
@@ -81,7 +71,6 @@ impl Gate {
         }
     }
 
-    /// Holds every vCPU but the caller, whose signals are `own`, inside.
     pub(crate) fn hold(&self, shared: &Shared, own: &Signals) {
         let mut guard = self.lock();
         while self.held.load(SeqCst) {

@@ -1,7 +1,3 @@
-//! A guest's own stores into two logged memories, as the display's dirty
-//! tracking meets them: each store lands and is recorded for its memory alone,
-//! a taken page is protected again, and mapping a memory anew at the same
-//! address does not leave it writable.
 use iced_x86::code_asm::*;
 use std::{sync::Arc, thread, time::Duration};
 use thufur_vmm::{
@@ -55,7 +51,6 @@ fn software_gic() -> Interrupts {
     Interrupts::Emulated(gic)
 }
 
-/// Takes the log's record of its memory's first page.
 fn taken<V: Vm>(vm: &V, memory: &Memory, log: &Log) -> u64 {
     let protect = |offset, bytes, writable| vm.protect(memory, offset, bytes, writable);
     log.take(0, log.page(), Some(&protect)).unwrap()[0]
@@ -158,7 +153,6 @@ fn stores(vm: &impl Vm, clock: &Clock, bytes: &[u8]) {
     let mut io = Io::new(&mmio, &Arc::default());
     let mut vcpu = vm.vcpu(0).unwrap();
     vcpu.set_entry(RAM, 0).unwrap();
-    // A guest that stops making progress ends the run instead of the test.
     let watchdog = vm.stopper();
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(5));
@@ -176,8 +170,6 @@ fn stores(vm: &impl Vm, clock: &Clock, bytes: &[u8]) {
     assert_eq!(taken(vm, &first, &first_log), 1);
     assert_eq!(taken(vm, &second, &second_log), 0);
 
-    // The first memory is protected again, and a store to the second leaves
-    // its record apart.
     stage();
     assert_eq!(word(&first, FIRST + 4), VALUE);
     assert_eq!(word(&second, SECOND), VALUE);

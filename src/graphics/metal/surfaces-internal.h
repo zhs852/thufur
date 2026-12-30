@@ -1,5 +1,4 @@
-/* Surfaces: definition, uploads, reads, clears, multisampling and blits. Part
- * of internal.h, which includes it after the context. */
+/* Included by internal.h after MetalContext. */
 #ifndef THUFUR_METAL_SURFACES_INTERNAL_H
 #define THUFUR_METAL_SURFACES_INTERNAL_H
 
@@ -23,7 +22,6 @@ int multisample_resolve(void *, uint32_t, uint32_t, uint32_t, uint32_t,
                         uint32_t, uint32_t);
 void multisample_positions(MetalContext *r, MTLRenderPassDescriptor *,
                            unsigned samples, BOOL antialias);
-/* How many of `forced` samples one pass rasterizes. */
 uint32_t forced_samples(MetalContext *, uint32_t forced);
 void forced_positions(MTLRenderPassDescriptor *, unsigned forced,
                       unsigned samples, unsigned set);
@@ -52,7 +50,6 @@ BOOL completed_regions_valid(MetalSurface *, uint32_t, uint32_t,
                              const ThufurTransferPlan *, uint32_t, size_t);
 int prepare_depth(MetalContext *, uint32_t sid, uint32_t compare);
 int surface_blit(void *opaque, const ThufurBlit *b);
-/* The blit's pipeline for a target format; nil with the error printed. */
 id<MTLRenderPipelineState> blit_pipeline(MetalContext *r,
                                          MTLPixelFormat format);
 int surface_settle(void *opaque, void *segment, uint32_t sid, uint64_t offset,

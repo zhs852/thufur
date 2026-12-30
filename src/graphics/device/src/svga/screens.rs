@@ -1,13 +1,9 @@
-//! Screen Objects: their definitions, the device's copy of each screen's
-//! pixels, the heads that show them and their saved state.
 use crate::Scanout;
 use crate::{base::*, svga::display::black_pixels};
 use std::{ptr, slice};
 use thufur_svga::{pixels, screen};
 
-/// Opaque black.
 const BLACK: u32 = 0xff00_0000;
-/// Screen flags: primary, blanked and deactivated.
 const PRIMARY: u32 = 2;
 const BLANKED: u32 = 8;
 const DEACTIVATED: u32 = 16;
@@ -15,7 +11,6 @@ const DEACTIVATED: u32 = 16;
 const VRAM_SIZE: u32 = 40;
 
 impl Screen {
-    /// Whether the screen's pixels live in the VRAM.
     fn in_vram(&self) -> bool {
         self.definition.size >= VRAM_SIZE && self.definition.flags & BLANKED == 0
     }
@@ -25,7 +20,6 @@ impl Screen {
         self.definition.flags & (BLANKED | DEACTIVATED) == 0 && self.definition.size < VRAM_SIZE
     }
 
-    /// The device's copy of the screen's pixels.
     fn pixels_mut(&mut self) -> &mut [u8] {
         self.pixels.as_deref_mut().unwrap_or_default()
     }
@@ -44,7 +38,6 @@ impl Screen {
         );
     }
 
-    /// Where its pixels are, for a view or a head.
     fn address(&mut self) -> *mut u8 {
         self.pixels
             .as_deref_mut()
@@ -57,7 +50,6 @@ impl ScreenView {
         self.stride as usize * self.height as usize
     }
 
-    /// The view's rows, `stride` bytes apart.
     pub fn pixels(&self) -> &[u8] {
         // SAFETY: A view's pixels hold `height` rows `stride` bytes apart,
         // the screen's copy or the VRAM, which outlive the view.
@@ -70,7 +62,6 @@ impl ScreenView {
     }
 }
 
-/// The definition of the implicit screen zero a mode stands for.
 fn implicit(width: u32, height: u32) -> screen::Definition {
     screen::Definition {
         size: 28,
@@ -87,7 +78,6 @@ impl State {
         thufur_svga::resource_fits(self.graphics_bytes(), self.resource_bytes, 0, bytes)
     }
 
-    /// The bytes of graphics memory the display holds.
     pub fn framebuffer_bytes(&mut self) -> u64 {
         if self.extension_display_enabled() {
             return self.extension_display_bytes();
@@ -176,7 +166,6 @@ impl State {
         Some(view)
     }
 
-    /// Writes a screen's pixels to its place in the VRAM.
     fn screen_to_vram(&mut self, id: u32) {
         let d = self.screens[id as usize].definition;
         let (width, pitch, start) = (d.width as usize * 4, d.pitch as usize, d.offset as usize);
@@ -188,7 +177,6 @@ impl State {
         self.screens[id as usize].pixels = Some(pixels);
     }
 
-    /// Shows a screen on its head.
     fn screen_bind(&mut self, id: u32) {
         let screen = &mut self.screens[id as usize];
         screen.bound = true;
@@ -212,8 +200,6 @@ impl State {
         self.scanout(d.id, &scanout);
     }
 
-    /// Copies a changed range of the VRAM into the screens that live there
-    /// and updates their heads.
     pub fn screens_vram_changed(&mut self, offset: u64, bytes: u64) {
         if !self.screen_objects || bytes == 0 {
             return;
@@ -259,7 +245,6 @@ impl State {
         }
     }
 
-    /// Tells a screen's head that a rectangle of its pixels changed.
     pub fn screen_changed(&mut self, view: &ScreenView, x: u32, y: u32, width: u32, height: u32) {
         if !self.screen_objects {
             self.update_rect_delayed(x as i32, y as i32, width as i32, height as i32);
@@ -293,8 +278,6 @@ impl State {
         self.screens[id as usize] = Screen::default();
     }
 
-    /// Forgets every screen, showing whatever the framebuffer head shows,
-    /// which may be the VGA core's frame.
     pub fn screens_clear(&mut self) {
         (0..THUFUR_SCREENS).for_each(|id| self.screen_release(id));
         self.screen_objects = false;
@@ -392,7 +375,6 @@ impl State {
         Ok(())
     }
 
-    /// DEFINE_SCREEN, unless the extension owns scanout.
     pub fn screen_define(&mut self, words: &[u32]) {
         if self.extension_enabled() {
             let reason = c"legacy screen while extension owns scanout";
@@ -401,7 +383,6 @@ impl State {
         self.screen_define_words(words, false);
     }
 
-    /// Replaces the screens with screen zero in the guest's new mode.
     pub fn screens_mode(&mut self) {
         if self.extension_display_enabled() || !self.screen_objects {
             return;
@@ -495,8 +476,6 @@ impl State {
         Ok(())
     }
 
-    /// Reads each saved screen into `staged`, checked before any takes
-    /// effect.
     fn screens_stage(
         &mut self,
         f: &mut Stream,

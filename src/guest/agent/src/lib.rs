@@ -1,13 +1,3 @@
-//! The guest's side of Thufur Tools, written once for every guest: an
-//! [`Agent`] speaks the protocol with the host session over the carrier's
-//! byte stream and turns it into calls on the guest's [`Desktop`]. Each OS
-//! adds a backend module with its carrier and desktop; the core does no I/O
-//! of its own.
-//!
-//! An epoch starts when the carrier arrives: the agent says Hello, the host
-//! answers with its own and the features it allows. A protocol error ends
-//! the epoch: the agent says why in a last message and waits for the
-//! carrier to leave and return.
 #![deny(unsafe_code)]
 pub use thufur_guest_protocol as protocol;
 
@@ -37,7 +27,6 @@ use std::{
     io::{Cursor, Read},
 };
 
-/// A drag of one side's drag offer over the other's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Drag {
     Enter(message::Drag),
@@ -46,8 +35,6 @@ pub enum Drag {
     Leave,
 }
 
-/// The addresses others can reach the guest at, for [`Agent::network`]:
-/// IPv4 first, each once, without loopback, link-local or unspecified ones.
 pub fn reachable(found: impl IntoIterator<Item = std::net::IpAddr>) -> Vec<String> {
     use std::net::IpAddr;
     let mut addresses: Vec<IpAddr> = Vec::new();
@@ -66,81 +53,46 @@ pub fn reachable(found: impl IntoIterator<Item = std::net::IpAddr>) -> Vec<Strin
     addresses.iter().map(IpAddr::to_string).collect()
 }
 
-/// Outgoing stream bytes one call to [`Agent::take_output`] produces.
 const PUMP_BUDGET: usize = 1 << 20;
 
-/// The guest desktop as the agent sees it. Each backend implements it.
 pub trait Desktop {
-    /// The host allowed features; the clipboard may cross from now on when
-    /// `allowed` names it.
     fn allowed(&mut self, allowed: &[Capability]);
-    /// The channel ended; what the host offered is gone.
     fn disconnected(&mut self);
-    /// The host offers content: its clipboard, which the guest takes only
-    /// when something pastes it, or what it drags.
     fn host_offer(&mut self, offer: &Offer);
-    /// The bytes of a representation or file of the guest's offer `offer`,
-    /// which the host is fetching, or `None` when they are no longer there.
     /// The agent serves the offer's tree listing itself.
     fn open(&mut self, offer: u32, item: Item) -> Option<Box<dyn Read + Send>>;
-    /// The host's drag of its drag offer moves over the guest.
     fn host_drag(&mut self, _event: Drag) {}
-    /// The host's pointer left the guest at `position` with a button held:
-    /// a guest drag under way becomes a drag offer and [`Agent::drag`]'s
-    /// Enter.
     fn drag_query(&mut self, _position: Position) {}
-    /// The host shares these items from now on, at the top of the shared
-    /// folder.
     fn shared(&mut self, _items: &[Shared]) {}
-    /// These directories of the shared folder changed on the host.
     fn changed(&mut self, _paths: &[String]) {}
-    /// The host answered a write or change of the shared folder.
     fn folder_answer(&mut self, _id: u32, _answer: FolderAnswer) {}
     fn media_command(&mut self, _command: message::MediaCommand) {}
-    /// The host shows the guest's windows from now on, so the agent lists
-    /// them through [`Agent::windows`], or it stops. A new epoch starts
-    /// with it stopped.
+    /// A new epoch starts with seamless mode off.
     fn seamless(&mut self, _on: bool) {}
     fn window_control(&mut self, _id: u64, _control: message::WindowControl) {}
     fn launch(&mut self, _id: u32) {}
-    /// The host's click on a listed notification-area icon.
     fn tray_click(&mut self, _id: u32, _click: message::TrayClick, _at: Position) {}
-    /// The host closes what the last secondary click on an icon opened.
     fn tray_dismiss(&mut self) {}
-    /// The host asks to shut the guest down or restart it.
     fn power(&mut self, _power: message::Power) {}
-    /// The host asks a question, which [`Agent::answer`] answers by `id`.
     fn query(&mut self, _id: u32, _query: message::Query) {}
-    /// The host asks to run a program, which [`Agent::ran`] reports by
-    /// `id`; [`runtime::run`] runs it for any backend.
     fn run(&mut self, _id: u32, _run: message::Run) {}
-    /// The host asks to end the program of that id.
     fn kill(&mut self, _id: u32) {}
-    /// Where the bytes of a file the host writes at `path` go until
-    /// [`Desktop::wrote_file`]; [`runtime::files`] serves any backend.
     fn write_file(&mut self, _path: &str) -> Result<Sink, String> {
         Err("this guest takes no files".into())
     }
-    /// The file the host wrote at `path` arrived whole, or did not; a whole
-    /// one takes its place and reports its size.
     fn wrote_file(&mut self, _path: &str, _complete: bool) -> Result<u64, String> {
         Err("this guest takes no files".into())
     }
-    /// A file the host reads, and its size.
     fn read_file(&mut self, _path: &str) -> Result<(Box<dyn Read + Send>, u64), String> {
         Err("this guest gives no files".into())
     }
-    /// A fetch the agent started on `stream` ended.
     fn fetched(&mut self, stream: StreamId, outcome: Outcome);
 }
 
-/// Why the epoch ended: the agent reported it to the host, which replugs
-/// the carrier.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Fault {
     Protocol(Error),
     Violation(&'static str),
-    /// The host's own report of a protocol error.
     Host(String),
 }
 
@@ -162,7 +114,6 @@ impl fmt::Display for Fault {
 
 impl std::error::Error for Fault {}
 
-/// The host as its Hello describes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Host {
     pub major: u16,
@@ -183,23 +134,18 @@ pub struct Agent<D> {
     host: Option<Host>,
     allowed: Vec<Capability>,
     fault: Option<Fault>,
-    /// Where a guest program holds the pointer, which each host that
-    /// connects is told.
+    /// Re-sent whenever a new host connects.
     pointer_held: Option<message::Hold>,
-    /// The guest's names on its network, which each host that connects is
-    /// told after the Hello.
+    /// Re-sent after Hello whenever a new host connects.
     network: Option<message::Network>,
     runs: Vec<Running>,
-    /// The files the host is writing: their streams, requests and paths.
     puts: Vec<(StreamId, u32, String)>,
     decoder: Decoder,
     output: Vec<u8>,
     transfers: Transfers,
-    /// The agent's next stream, and the highest the host has opened.
     next_stream: u32,
     host_stream: u32,
     guest_offers: Offers,
-    /// The host's current offers the guest may fetch from, by purpose.
     host_offers: Vec<(Purpose, u32)>,
     next_request: u32,
 }
@@ -211,8 +157,6 @@ fn send(message: Message, out: &mut Vec<u8>) {
 }
 
 impl<D: Desktop> Agent<D> {
-    /// An agent for `desktop`, describing its guest as `name` and `version`
-    /// and offering `capabilities`; the epoch starts with [`Agent::restart`].
     pub fn new(desktop: D, name: &str, version: &str, capabilities: Vec<Capability>) -> Self {
         let hello = Hello {
             major: MAJOR,
@@ -259,8 +203,6 @@ impl<D: Desktop> Agent<D> {
             .any(|capability| capability.feature == feature)
     }
 
-    /// Starts an epoch as the carrier arrives: what was in flight is dropped
-    /// and reported, and the agent says Hello.
     pub fn restart(&mut self) {
         for stream in self.transfers.clear() {
             self.desktop.fetched(stream, Outcome::Failed);
@@ -286,8 +228,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Reports how the program the host asked for by `id` ended, sending
-    /// what it wrote first; a program of an epoch since gone is dropped.
     pub fn ran(&mut self, id: u32, exit: message::Exit, output: Vec<u8>, errors: Vec<u8>) {
         let Some(place) = self.runs.iter().position(|run| run.local == id) else {
             return;
@@ -315,8 +255,6 @@ impl<D: Desktop> Agent<D> {
         );
     }
 
-    /// Reports the guest's names on its network as they change, cut to the
-    /// protocol's bounds.
     pub fn network(&mut self, mut network: message::Network) {
         network.host_name = network.host_name.chars().take(64).collect();
         network
@@ -332,8 +270,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Takes bytes from the carrier. A fault is reported to the host in a
-    /// last message, and the agent takes nothing more until it restarts.
     pub fn receive(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
@@ -357,8 +293,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// The bytes for the carrier: control messages first, then streams'
-    /// bytes within their credit. After a fault, only the report.
     pub fn take_output(&mut self) -> Vec<u8> {
         if self.fault.is_none() {
             self.transfers.pump(&mut self.output, PUMP_BUDGET);
@@ -366,8 +300,6 @@ impl<D: Desktop> Agent<D> {
         std::mem::take(&mut self.output)
     }
 
-    /// Offers the guest's clipboard to the host, if the host allows the
-    /// clipboard. A new offer replaces the previous one.
     pub fn announce(&mut self, representations: Vec<Representation>) -> Result<Option<u32>, Error> {
         self.offer(Purpose::Clipboard, representations, None)
     }
@@ -380,8 +312,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Offers content for `purpose`, with a file tree, if the host allows
-    /// that feature. It replaces the guest's previous offer of that purpose.
     pub fn offer(
         &mut self,
         purpose: Purpose,
@@ -396,7 +326,6 @@ impl<D: Desktop> Agent<D> {
             .map(Some)
     }
 
-    /// Moves the guest's drag of its drag offer over the host.
     pub fn drag(&mut self, event: Drag) {
         if self.fault.is_some() || !self.allows(Feature::DRAG) {
             return;
@@ -412,8 +341,6 @@ impl<D: Desktop> Agent<D> {
         send(message, &mut self.output);
     }
 
-    /// Fetches `item` of the host's current offer `offer` into `sink`;
-    /// [`Desktop::fetched`] reports the stream's end.
     pub fn fetch(&mut self, offer: u32, item: Item, sink: Sink) -> Option<StreamId> {
         let current = self.fault.is_none()
             && self
@@ -452,8 +379,6 @@ impl<D: Desktop> Agent<D> {
         self.fault.is_none() && self.allows(Feature::FOLDERS)
     }
 
-    /// Reads a directory's listing, or a range of a file's bytes, of the
-    /// shared folder into `sink`; [`Desktop::fetched`] reports the end.
     pub fn folder_read(
         &mut self,
         path: &str,
@@ -475,9 +400,6 @@ impl<D: Desktop> Agent<D> {
         Some(stream)
     }
 
-    /// Writes `source`, `size` bytes, to the shared folder at `path`, as a
-    /// change of the host's version of time `base`;
-    /// [`Desktop::folder_answer`] reports the outcome by the id returned.
     pub fn folder_write(
         &mut self,
         path: &str,
@@ -505,8 +427,6 @@ impl<D: Desktop> Agent<D> {
         Some(id)
     }
 
-    /// Asks the host to change the shared folder; [`Desktop::folder_answer`]
-    /// reports the outcome by the id returned.
     pub fn folder_change(&mut self, change: FolderChange) -> Option<u32> {
         if !self.folders() {
             return None;
@@ -525,8 +445,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Reports the guest's windows, front-most first, or none while they
-    /// cannot be listed, if the host allows listing them.
     pub fn windows(&mut self, windows: Option<Vec<message::Window>>) {
         if self.fault.is_none() && self.allows(Feature::WINDOW_LIST) {
             let _ = Message::Windows(windows).encode(&mut self.output);
@@ -563,23 +481,18 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Reports the guest pointer's shape, if the host allows listing windows.
     pub fn pointer(&mut self, shape: message::PointerShape) {
         if self.fault.is_none() && self.allows(Feature::WINDOW_LIST) {
             let _ = Message::Pointer(shape).encode(&mut self.output);
         }
     }
 
-    /// Reports where a guest program holds the pointer when it changes, if
-    /// the host allows it; a host that connects later hears of a hold then.
     pub fn pointer_held(&mut self, held: Option<message::Hold>) {
         if std::mem::replace(&mut self.pointer_held, held) != held {
             self.send_pointer_held();
         }
     }
 
-    /// Reports where the pointer is while a program holds it, if the host
-    /// allows it.
     pub fn pointer_position(&mut self, position: message::Position) {
         if self.fault.is_none() && self.allows(Feature::POINTER_HOLD) {
             let _ = Message::PointerPosition(position).encode(&mut self.output);
@@ -592,8 +505,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Asks the host to shut the guest down, change `setting` while it is
-    /// off and start it again; false when the host does not allow it.
     pub fn firmware_restart(&mut self, setting: message::FirmwareSetting) -> bool {
         let allowed = self.fault.is_none() && self.allows(Feature::FIRMWARE);
         if allowed {
@@ -608,7 +519,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Gives up a fetch; its stream still reports `Cancelled` when it closes.
     pub fn cancel(&mut self, stream: StreamId) {
         self.transfers
             .abandon(stream, Outcome::Cancelled, &mut self.output);
@@ -913,7 +823,6 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Takes `stream` as one the host just opened, the next of its own.
     fn host_opened(&mut self, stream: StreamId) -> Result<(), Fault> {
         if stream.opener() != Some(Side::Host) || stream.0 <= self.host_stream {
             return Err(Fault::Violation(
@@ -940,9 +849,7 @@ impl<D: Desktop> Agent<D> {
         }
     }
 
-    /// Checks that `stream` is one opened before, by the host or, for a
-    /// write the host receives, by the agent, so that a Credit or Cancel
-    /// racing with its Close is harmless but one for no stream is not.
+    /// Accepts previously closed streams so a Credit or Cancel racing with Close is harmless.
     fn opened_by_host(&self, stream: StreamId) -> Result<(), Fault> {
         let opened = match stream.opener() {
             Some(Side::Host) => stream.0 <= self.host_stream,

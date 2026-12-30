@@ -1,10 +1,6 @@
-//! Packs a function's temporaries: lowering gives every SSA value a fresh lane,
-//! so a large program names far more registers than SM5.1 allows. Each
-//! register lives from its first to its last reference in program order, and
-//! one that lives across a loop's boundary lives through the whole loop. One
-//! that reads a lane before writing it, as a loop's phi or a lane that is
-//! never written, lives from the start so that it still reads zero first.
-//! Registers whose lives do not overlap then share one.
+//! Packs temporaries to stay under SM5.1's register limit. A register live
+//! across a loop boundary extends through the loop; one read before write (e.g.
+//! loop phis or unwritten lanes) stays live from the start so it still reads zero.
 use crate::tokens::{kind, op};
 use crate::{Error, Result};
 use std::cmp::Reverse;
@@ -14,13 +10,10 @@ use std::collections::BinaryHeap;
 struct Life {
     start: usize,
     end: usize,
-    /// Some lane's first reference reads it.
     reads_first: bool,
 }
 
-/// Renumbers the temporaries in `code` and returns how many it now uses.
 pub(crate) fn pack(code: &mut [u32], registers: u32) -> Result<u32> {
-    // The words holding a temporary's index.
     let mut references = Vec::new();
     let mut lives: Vec<Option<Life>> = vec![None; registers as usize];
     let mut touched = vec![0u8; registers as usize];
@@ -129,9 +122,6 @@ pub(crate) fn pack(code: &mut [u32], registers: u32) -> Result<u32> {
     Ok(used)
 }
 
-/// Reads the operand at `at`, noting each temporary it names as its index
-/// word, the lanes it touches and whether it writes them; returns where the
-/// next operand starts.
 fn operand(
     code: &[u32],
     mut at: usize,
@@ -187,7 +177,6 @@ mod tests {
     use super::*;
     use crate::tokens::{Operand, Writer};
 
-    /// Each instruction's temporaries, in operand order.
     fn temporaries(code: &[u32]) -> Vec<Vec<u32>> {
         let mut out = Vec::new();
         let mut at = 0;
@@ -211,7 +200,6 @@ mod tests {
         out.emit(op::MOV, &[&write(0), &Operand::literal(1)]);
         out.emit(op::LOOP, &[]);
         out.emit(op::MOV, &[&write(1), &read(0)]);
-        // r3 is read before this iteration writes it.
         out.emit(op::MOV, &[&write(2), &read(3)]);
         out.emit(op::ADD, &[&write(0), &read(1), &read(1)]);
         out.emit(op::MOV, &[&write(3), &read(2)]);

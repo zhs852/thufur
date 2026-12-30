@@ -1,6 +1,3 @@
-//! The Metal backend: a library loaded at run time whose interface tables,
-//! each from its entry point and checked against this build's layout, carry
-//! the calls of the device's traits.
 use super::*;
 use crate::{module::Module, report};
 use std::{
@@ -8,14 +5,11 @@ use std::{
     ptr::{self, NonNull},
 };
 
-/// A backend interface table and the entry point that gives it.
 trait Table: Sized + 'static {
     const SYMBOL: &'static CStr;
     fn size(&self) -> u32;
 }
 
-/// The module's table `T`, refused when the module lacks it or lays it out
-/// otherwise than this build does.
 fn table<T: Table>(module: &Module) -> Result<&'static T, String> {
     let mismatch = || {
         format!(
@@ -94,7 +88,6 @@ tables! {
     sm5_api: ThufurSVGA3DSM5 = c"thufur_svga3d_sm5";
 }
 
-/// The loaded library, its tables and its context.
 pub struct Metal {
     tables: Tables,
     context: *mut c_void,
@@ -107,9 +100,6 @@ unsafe impl Send for Metal {}
 impl Backend for Metal {}
 
 impl Metal {
-    /// The library at `path` with a context for `graphics_bytes` of memory,
-    /// and its shader self-test's result, refusing a library that does not
-    /// match this build or holds fewer images than `images`.
     pub fn open(path: &CStr, graphics_bytes: u64, images: u32) -> Result<(Self, u32), String> {
         let module = Module::open(path).map_err(|reason| {
             format!(
@@ -152,18 +142,15 @@ impl Drop for Metal {
     }
 }
 
-/// The native buffer a backend call made with its CPU mapping, if it did.
 fn native_buffer(status: i32, handle: Handle, data: *mut c_void) -> Option<Buffer> {
     let data = NonNull::new(data.cast())?;
     (status == 0).then_some(Buffer::Native { handle, data })
 }
 
-/// A readback buffer a backend lends for the current command.
 fn lent(data: *mut c_void) -> Option<NonNull<u8>> {
     NonNull::new(data.cast())
 }
 
-/// The object a call made, which `release` returns.
 fn owned(status: i32, handle: Handle, release: Option<extern "C" fn(Handle)>) -> Io<Owned> {
     match status {
         0 if handle.is_null() => Err(-libc::EIO),

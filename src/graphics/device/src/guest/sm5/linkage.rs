@@ -1,26 +1,19 @@
-//! Shader interfaces: the class instances each stage binds, which belong
-//! to the DX context, apart from its shaders, and live in a memory object
-//! of one fixed layout.
 use super::Sm5;
 use crate::base::*;
 
-/// The class instances a stage may bind.
 const LIMIT: usize = thufur_shader::bytecode::CLASS_INSTANCES;
 pub const MOB_BYTES: usize = 16384;
 /// A stage's words in it: the count, then 256 table and 256 data words.
 const STAGE_WORDS: usize = 1 + 256 + 256;
 const STAGES: usize = 6;
 
-/// Each stage's class instances: the table and the data of each.
 pub type Classes = [Vec<[u32; 2]>; STAGES];
 
-/// Interfaces read for a context, for it to take on commit.
 pub struct Interfaces {
     cid: u32,
     classes: Classes,
 }
 
-/// `count` empty instances, within the limit and the allocator's reach.
 fn instances(count: usize) -> Io<Vec<[u32; 2]>> {
     if count > LIMIT {
         return Err(-libc::EINVAL);
@@ -31,7 +24,6 @@ fn instances(count: usize) -> Io<Vec<[u32; 2]>> {
     Ok(result)
 }
 
-/// Whether an instance's data word fits its field.
 fn valid(record: [u32; 2]) -> bool {
     record[1] >> 27 == 0
 }
@@ -81,7 +73,6 @@ pub fn load(f: &mut Stream) -> Io<Classes> {
 }
 
 impl Sm5 {
-    /// Sets one stage's instance count, and one of its instances.
     pub fn set_interface(&mut self, cid: u32, words: [u32; 5]) -> Io {
         let [stage, count, index, table, data] = words;
         if cid == u32::MAX

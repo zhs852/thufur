@@ -1,18 +1,8 @@
-//! The software MMU: guest physical memory as regions, the TLB that
-//! generated code looks up inline, the jump cache its unchained exits probe,
-//! and the slow paths that fill the TLB through the frontend's walk. A page
-//! records which of its 64-byte granules translations read; a store to one
-//! of those raises a code write, which the dispatcher handles, and a store
-//! elsewhere on the page goes through, so data beside code costs no
-//! translation. An access outside the regions, or a write to a read-only one,
-//! reaches the frontend's devices and the machine's whole, never through
-//! the TLB.
-//!
-//! Other vCPUs change a TLB's write tags while it runs, when a page starts
-//! to hold translations, so its entries are atomic. The dispatcher marks the
-//! page before it reads the code, and a refill checks the mark after it sets
-//! a write tag; a store already past its tag's comparison on another vCPU
-//! may still land, as on x86 cross-modifying code needs synchronization.
+//! Peer vCPUs clear write tags concurrently when a page gains translations, so
+//! TLB entries are atomic. Translation marks the page before reading code and
+//! TLB refill rechecks the mark after publishing a write tag; a store already
+//! past its tag check on another vCPU may still land (cross-modifying code
+//! requires guest synchronization).
 use crate::{
     Devices, Frontend, Head, MEMORY, Mapping, Signals, Vcpu,
     codegen::{PAGE_BITS, TLB_ENTRIES, TLBS, jump_page},
@@ -31,7 +21,6 @@ use std::{
     },
 };
 
-/// What a guest access does, which a page walk checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
     Read,
@@ -39,18 +28,14 @@ pub enum Access {
     Execute,
 }
 
-/// The granules of a page, whose bits [`granules`] sets.
 pub(crate) const GRANULE_BITS: u32 = 6;
 
-/// The granules the `len` bytes at `offset` in a page reach.
 pub(crate) fn granules(offset: u64, len: u64) -> u64 {
     let first = offset >> GRANULE_BITS;
     let last = (offset + len.max(1) - 1).min((1 << PAGE_BITS) - 1) >> GRANULE_BITS;
     (u64::MAX >> (63 - (last - first))) << first
 }
 
-/// Guest memory at a guest physical address, with each page's granules
-/// that hold translated code.
 pub(crate) struct Region {
     pub base: u64,
     pub len: u64,
@@ -92,8 +77,6 @@ impl Region {
         &self.code[(page - (self.base >> PAGE_BITS)) as usize]
     }
 
-    /// The granules of guest physical `page`, which the region holds, that
-    /// hold translated code.
     pub fn granules(&self, page: u64) -> u64 {
         self.word(page).load(SeqCst)
     }
@@ -102,8 +85,8 @@ impl Region {
         self.granules(page) != 0
     }
 
-    /// Records that `granules` of `page` hold translated code; returns
-    /// whether the page held none.
+    /// Marks `granules` as translated code; returns `true` if the page
+    /// previously had none.
     pub fn mark(&self, page: u64, granules: u64) -> bool {
         self.word(page).fetch_or(granules, SeqCst) == 0
     }
@@ -125,14 +108,12 @@ impl Region {
             .map(move |(index, _)| first + index as u64)
     }
 
-    /// The host address of guest physical `address`, which the region holds.
     fn at(&self, address: u64) -> *mut u8 {
         // SAFETY: The offset lies within the mapping.
         unsafe { self.host.add((address - self.base) as usize) }
     }
 }
 
-/// The regions by address, which never overlap.
 #[derive(Clone, Default)]
 pub(crate) struct Map(pub Vec<Arc<Region>>);
 
@@ -151,7 +132,6 @@ impl Map {
             .filter(|region| region.base <= address)
     }
 
-    /// The region holding all `len` bytes, writably where `write`.
     fn whole(&self, address: u64, len: u64, write: bool) -> Option<&Region> {
         let end = address.checked_add(len)?;
         self.find(address)
@@ -180,10 +160,6 @@ pub(crate) enum Flush {
     All,
 }
 
-/// Guest physical memory and the machine's devices as a frontend's walk,
-/// delivery, system operations and device accesses reach them, with the
-/// vCPU's signals. It records the pages and granules holding translations
-/// that it writes, whose translations the dispatcher then drops.
 pub struct Memory {
     pub(crate) map: *const Map,
     pub(crate) devices: *mut dyn Devices,
@@ -194,26 +170,19 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// Asks for the vCPU's TLBs to be dropped once the operation ends, as a
-    /// page-table change that enters a handler needs.
     pub fn flush(&self) {
         self.flushed.set(self.flushed.get().max(Flush::Local));
     }
 
-    /// Invalidates translations of guest addresses on every vCPU.
     pub fn broadcast(&self) {
         self.flushed.set(Flush::All);
     }
 
-    /// Asks for what the vCPU's TLBs hold of the address space to be
-    /// dropped once the operation ends, leaving its global pages.
     pub fn switch(&self) {
         self.flushed
             .set(self.flushed.get().max(Flush::AddressSpace));
     }
 
-    /// Leaves a write to a frontend's own device at `address` for the end of
-    /// the operation, when [`Memory::deferred`] gives it back.
     pub fn defer(&self, address: u64, data: &[u8]) {
         self.deferred.borrow_mut().push((address, data.to_vec()));
     }
@@ -227,8 +196,6 @@ impl Memory {
         unsafe { &*self.map }
     }
 
-    /// Records the granules holding translations among the `len` bytes at
-    /// `address` in `region`, which were written.
     fn wrote(&self, region: &Region, address: u64, len: usize) {
         if let Some(log) = &region.log {
             log(address - region.base, len as u64);
@@ -253,8 +220,6 @@ impl Memory {
         Some(unsafe { region.at(address).cast::<u32>().read_unaligned() })
     }
 
-    /// How many of the `len` bytes at `address` lie in one place, with the
-    /// region if memory holds them there.
     fn run(&self, address: u64, len: usize, write: bool) -> (usize, Option<&Region>) {
         let Some(region) = self.map().at_or_after(address) else {
             return (len, None);
@@ -266,8 +231,6 @@ impl Memory {
         (run, (region.writable || !write).then_some(region))
     }
 
-    /// Copies the bytes at guest physical `address` into `bytes`: from
-    /// memory where it holds them, else from the machine's devices.
     pub fn load(&self, mut address: u64, mut bytes: &mut [u8]) {
         while !bytes.is_empty() {
             let (run, region) = self.run(address, bytes.len(), false);
@@ -282,8 +245,6 @@ impl Memory {
         }
     }
 
-    /// Copies `bytes` to guest physical `address`: to memory where it holds
-    /// it writably, else to the machine's devices.
     pub fn store(&self, mut address: u64, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             let (run, region) = self.run(address, bytes.len(), true);
@@ -312,20 +273,15 @@ impl Memory {
         unsafe { (*self.devices).write(space, address, data) }
     }
 
-    /// The vCPU's signals, whose lines a frontend's devices raise and
-    /// lower and whose alarm they set.
     pub fn signals(&self) -> &Signals {
         // SAFETY: The vCPU owns its signals for as long as it runs.
         unsafe { &*self.signals }
     }
 
-    /// Whether one region holds the `len` bytes at `address`, writably
-    /// where `write`.
     pub fn holds(&self, address: u64, len: usize, write: bool) -> bool {
         self.map().whole(address, len as u64, write).is_some()
     }
 
-    /// Writes eight bytes at `address`, if memory holds them writably.
     pub fn write(&self, address: u64, value: u64) -> bool {
         let Some(region) = self.map().whole(address, 8, true) else {
             return false;
@@ -336,11 +292,8 @@ impl Memory {
         true
     }
 
-    /// Stores `new` in the aligned eight bytes at `address` where they still
-    /// hold `expected`, atomically as another vCPU sees them: a page walk's
-    /// accessed and dirty bits, which must not land on an entry another vCPU
-    /// changed after the walk read it. Whether they held it, or `None` where
-    /// memory does not hold them writably.
+    /// Atomic compare-exchange for page-walk accessed/dirty updates so
+    /// concurrent peer writes are not overwritten.
     pub fn update(&self, address: u64, expected: u64, new: u64) -> Option<bool> {
         let region = self
             .map()
@@ -356,7 +309,6 @@ impl Memory {
         Some(updated)
     }
 
-    /// [`Memory::update`] of the aligned four bytes at `address`.
     pub fn update32(&self, address: u64, expected: u32, new: u32) -> Option<bool> {
         let region = self
             .map()
@@ -371,9 +323,6 @@ impl Memory {
         Some(updated)
     }
 
-    /// Compares the aligned 16 bytes at `address` with `expected` and stores
-    /// `new` where they match, atomically; returns what they held, or `None`
-    /// where memory does not hold them writably.
     pub fn exchange16(&self, address: u64, expected: u128, new: u128) -> Option<u128> {
         let region = self
             .map()
@@ -388,9 +337,8 @@ impl Memory {
     }
 }
 
-/// A TLB entry: the guest page it maps for each kind of access, or none,
-/// and what turns a guest address in it into a host address. A page that
-/// holds translations has no write tag, so its stores take the slow path.
+/// Pages holding translations omit their write tag so stores trap to the slow
+/// path.
 #[repr(C)]
 pub(crate) struct Entry {
     pub read: AtomicU64,
@@ -453,8 +401,6 @@ impl Entry {
     }
 }
 
-/// A jump-cache way: a guest address, the mode key it was reached in and
-/// its translation in that mode.
 #[repr(C, align(32))]
 #[derive(Clone, Copy)]
 pub(crate) struct Jump {
@@ -469,10 +415,8 @@ pub(crate) const NO_JUMP: Jump = Jump {
     code: 0,
 };
 
-/// What a vCPU remembers of a page of devices, which the TLB does not hold:
-/// the guest page each kind of access reached it through, or none, and the
-/// physical page. Windows' HAL reaches the local APIC's TPR at every change
-/// of IRQL, too often for a page walk each time.
+/// Small cache of device-page translations (not held in the TLB) because
+/// Windows' HAL accesses the local APIC TPR on every IRQL change.
 #[derive(Clone, Copy)]
 pub(crate) struct Reached {
     read: u64,
@@ -486,7 +430,6 @@ pub(crate) const NOT_REACHED: Reached = Reached {
     physical: 0,
 };
 
-/// The pages of devices a vCPU remembers in each access mode.
 pub(crate) const REACHED: usize = 8;
 
 impl Reached {
@@ -498,8 +441,6 @@ impl Reached {
         }
     }
 
-    /// Records that `access` reached the physical page `physical` of
-    /// devices through guest `page`.
     fn record(&mut self, access: Access, page: u64, physical: u64) {
         if self.physical != physical || (self.read != page && self.write != page) {
             *self = Reached {
@@ -513,17 +454,12 @@ impl Reached {
     }
 }
 
-/// Where a guest access lands: at a host address in memory with its guest
-/// physical address, or at a guest physical address outside it.
 #[derive(Clone, Copy)]
 pub(crate) enum Place {
     Ram(*mut u8, u64),
     Device(u64),
 }
 
-/// Where the guest byte at `address` lands for `access`, through the
-/// current mode's TLB or the frontend's walk, which refills it with a page
-/// of memory.
 pub(crate) fn resolve<F: Frontend>(
     vcpu: &mut Vcpu<F::State>,
     address: u64,
@@ -599,8 +535,6 @@ pub(crate) fn resolve<F: Frontend>(
     Ok(Place::Ram(host, physical))
 }
 
-/// The vCPU whose context generated code passes.
-///
 /// # Safety
 /// `head` is the running vCPU's, which starts its context.
 unsafe fn vcpu<'a, S>(head: *mut Head) -> &'a mut Vcpu<S> {
@@ -608,8 +542,6 @@ unsafe fn vcpu<'a, S>(head: *mut Head) -> &'a mut Vcpu<S> {
     unsafe { &mut *head.cast::<Vcpu<S>>() }
 }
 
-/// The parts of the `size` bytes at `address` in each page: their address
-/// and their range of the bytes.
 fn pieces(address: u64, size: u64) -> [(u64, usize, usize); 2] {
     let first = size.min((1 << PAGE_BITS) - (address & ((1 << PAGE_BITS) - 1)));
     [
@@ -663,8 +595,6 @@ unsafe fn write_ram(host: *mut u8, bytes: &[u8]) {
     }
 }
 
-/// The slow path of a load of `size` bytes, each page's part whole from
-/// memory or the devices.
 pub(crate) extern "C" fn load<F: Frontend>(head: *mut Head, address: u64, size: u64) -> u64 {
     // SAFETY: Generated code passes the running vCPU's head.
     let vcpu = unsafe { vcpu::<F::State>(head) };
@@ -696,8 +626,6 @@ fn frontend<'a, F: Frontend>(vcpu: &Vcpu<F::State>) -> &'a F {
     unsafe { &*vcpu.head.frontend.cast() }
 }
 
-/// Finds every page of the `size` bytes at `address` for a write, raising a
-/// fault or a code write in the context instead where one stops it.
 fn writable<F: Frontend>(
     vcpu: &mut Vcpu<F::State>,
     pieces: &[(u64, usize, usize); 2],
@@ -730,8 +658,8 @@ fn writable<F: Frontend>(
     Some(places)
 }
 
-/// The slow path of a store, which checks every page it reaches before it
-/// writes, and writes none that holds translations.
+/// Checks every touched page before writing so a faulting or code-writing store
+/// leaves memory unchanged.
 pub(crate) extern "C" fn store<F: Frontend>(head: *mut Head, address: u64, value: u64, size: u64) {
     // SAFETY: Generated code passes the running vCPU's head.
     let vcpu = unsafe { vcpu::<F::State>(head) };
@@ -764,8 +692,6 @@ fn write<F: Frontend>(
     }
 }
 
-/// The slow path of a compare-and-swap of `size` bytes, returning what the
-/// memory held.
 pub(crate) extern "C" fn exchange<F: Frontend>(
     head: *mut Head,
     address: u64,
@@ -779,9 +705,6 @@ pub(crate) extern "C" fn exchange<F: Frontend>(
     })
 }
 
-/// The slow path of an atomic read-modify-write of `size` bytes with
-/// `operand`, the [`Atomic`] at discriminant `op`, returning what the memory
-/// held.
 pub(crate) extern "C" fn atomic<F: Frontend>(
     head: *mut Head,
     address: u64,
@@ -795,12 +718,8 @@ pub(crate) extern "C" fn atomic<F: Frontend>(
     })
 }
 
-/// Replaces the `size` bytes at `address` with what `change` makes of them,
-/// unless it makes nothing, returning what they held. Memory takes it
-/// atomically where its bytes lie within 16 aligned ones. Anything else,
-/// which x86 allows only as a split lock or on a device, raises
-/// [`SPLIT`](crate::SPLIT) unless the vCPU runs alone, when plain accesses
-/// are atomic enough.
+/// Uses hardware atomics within an aligned 16-byte window; split locks across
+/// 16-byte boundaries raise [`SPLIT`](crate::SPLIT) so the vCPU retries alone.
 fn modify<F: Frontend>(
     head: *mut Head,
     address: u64,
@@ -840,7 +759,6 @@ fn modify<F: Frontend>(
     old
 }
 
-/// An aligned atomic change of `size` bytes at `host`.
 fn update(host: *mut u8, size: u64, change: impl Fn(u64) -> Option<u64>) -> u64 {
     macro_rules! update {
         ($atomic:ty, $int:ty) => {{
@@ -863,9 +781,6 @@ fn update(host: *mut u8, size: u64, change: impl Fn(u64) -> Option<u64>) -> u64 
     }
 }
 
-/// An atomic change of the `size` bytes at `offset` in the aligned 16 bytes
-/// at `window`, through compare-and-swaps of all 16 that retry while the
-/// bytes around change.
 fn update_within(
     window: *mut u8,
     offset: u64,
@@ -893,8 +808,6 @@ fn update_within(
     }
 }
 
-/// Drops the TLBs' and the jump cache's entries for the page at `address`,
-/// or all of them.
 pub(crate) extern "C" fn flush<F: Frontend>(head: *mut Head, address: u64) -> u64 {
     // SAFETY: Generated code passes the running vCPU's head.
     let vcpu = unsafe { vcpu::<F::State>(head) };
@@ -915,8 +828,6 @@ pub(crate) extern "C" fn flush<F: Frontend>(head: *mut Head, address: u64) -> u6
     0
 }
 
-/// Whether the guest memory at `host` still holds `bytes`.
-///
 /// # Safety
 /// The bytes at `host` lie in guest memory.
 pub(crate) unsafe fn same(host: *const u8, bytes: &[u8]) -> bool {
@@ -929,8 +840,6 @@ pub(crate) unsafe fn same(host: *const u8, bytes: &[u8]) -> bool {
     })
 }
 
-/// The pages the `len` bytes at guest physical `address` reach, each with
-/// the granules they reach in it.
 pub(crate) fn reached(address: u64, len: u64) -> impl Iterator<Item = (u64, u64)> {
     let size = 1 << PAGE_BITS;
     let end = address + len.max(1);

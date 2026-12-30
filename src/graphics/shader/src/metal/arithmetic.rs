@@ -1,5 +1,3 @@
-//! Typed SM4 and SM5 arithmetic on float4 registers whose integers are their
-//! bits.
 use crate::bytecode::Opcode;
 
 pub(super) fn condition(value: &str, nonzero: bool) -> String {

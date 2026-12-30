@@ -1,5 +1,3 @@
-//! Fails on a string a language lacks, one no source uses, and placeholders
-//! that differ from the English.
 // The driver builder's kinds are unused here.
 #[allow(dead_code)]
 #[path = "../../guest/agent/resource.rs"]
@@ -66,8 +64,6 @@ fn main() {
     }
 }
 
-/// Thufur's icon, which the taskbar and Explorer show, and version
-/// information.
 fn resources() {
     const ICON: &str = "Assets/thufur.ico";
     println!("cargo:rerun-if-changed={ICON}");

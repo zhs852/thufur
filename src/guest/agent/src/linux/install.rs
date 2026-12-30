@@ -1,11 +1,6 @@
-//! Installing on Linux, as root from the image's `install.sh`: the agent
-//! in `/usr/local/bin`, a udev rule that opens the carrier to the signed-in
-//! user, and an XDG autostart entry that starts the agent in every
-//! graphical session with the session's environment, which a systemd user
-//! service does not get on every desktop, and a mount unit for the shared
-//! folder. The user who ran the installer,
-//! through sudo or pkexec, gets the new agent at once, in place of one
-//! already running.
+//! Uses an XDG autostart entry rather than a systemd user service because a
+//! user service does not inherit the graphical session environment on every
+//! desktop.
 use super::carrier::{PRODUCT, VENDOR};
 use crate::text::Text;
 use std::{fs, io, os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -35,7 +30,6 @@ fn mount_text() -> String {
     )
 }
 
-/// The rule that lets the signed-in user open the carrier.
 fn rule_text() -> String {
     format!(
         "# Thufur Tools: the carrier, for the signed-in user.\n\
@@ -106,16 +100,12 @@ pub fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
-/// Ends the user's running agents: those an earlier install started, whose
-/// units this stops and waits for, and those sign-in started.
 fn stop(user: &User) {
     let _ = user.run("systemctl", &["--user", "stop", "thufur-agent*.service"]);
     let _ = run("pkill", &["-x", "-u", &user.name, "thufur-agent"]);
 }
 
-/// Starts the agent in the user's session, with its Wayland display, as
-/// the autostart entry would at the next sign-in. Each start names its unit
-/// anew, since the unit of one just ended may still be loaded.
+/// Names each transient unit uniquely because a just-stopped unit may still be loaded.
 fn start(user: &User) {
     let display = fs::read_dir(format!("/run/user/{}", user.uid))
         .ok()
@@ -142,15 +132,12 @@ fn root() -> Result<(), String> {
     }
 }
 
-/// The user who ran the installer as root.
 struct User {
     name: String,
     uid: u32,
 }
 
 impl User {
-    /// The user who ran the installer through sudo, or through pkexec, as
-    /// the image's `autorun.sh` does; root itself counts as no one.
     fn invoking() -> Option<Self> {
         let variable = |name| std::env::var(name).ok();
         let uid: u32 = variable("SUDO_UID")
@@ -171,9 +158,7 @@ impl User {
         (!name.is_empty()).then_some(Self { name, uid })
     }
 
-    /// Runs `program` as this user on the user's own bus, which root
-    /// reached through `-M user@` under sudo but not in pkexec's bare
-    /// environment.
+    /// Runs on the user's bus via `runuser`; `systemctl -M user@` fails in pkexec's bare environment.
     fn run(&self, program: &str, arguments: &[&str]) -> Result<(), String> {
         let runtime = format!("XDG_RUNTIME_DIR=/run/user/{}", self.uid);
         let bus = format!(

@@ -1,4 +1,3 @@
-// Runtime vertex decoding and constant-buffer update ownership.
 #include <dxgi1_2.h>
 
 enum class VertexEncoding {

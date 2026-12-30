@@ -1,11 +1,6 @@
-//! The Intel HD Audio controller with a fixed ICH6 identity and output codec:
-//! verbs travel through the CORB and RIRB rings or the immediate command
-//! registers, and four input and four output stream descriptors walk their
-//! buffer descriptor lists. Output streams move at their format's rate on the
-//! virtual clock; reading a position or the wall clock first brings every
-//! stream up to that time, so the guest always sees positions that match it.
-//! Input streams record the host's microphone through the codec's ADC on a
-//! machine that has one, and stay still on one that does not.
+//! Intel HD Audio (ICH6) controller. Reading a stream position or the wall
+//! clock advances all streams to the current virtual time first, so positions
+//! and wall clock always agree.
 pub mod codec;
 
 use crate::device::{
@@ -95,7 +90,6 @@ struct Stream {
     watermark: u16,
     format: u16,
     list: u64,
-    /// The current buffer descriptor and the bytes taken from it.
     entry: u16,
     offset: u32,
 }
@@ -129,7 +123,6 @@ pub struct State {
     rirb_count: u16,
     rirb_control: u8,
     rirb_status: u8,
-    /// Responses since the last response interrupt.
     responses: u16,
     immediate: u32,
     immediate_response: u32,
@@ -185,11 +178,8 @@ struct Inner {
     pace: [Pace; STREAMS],
 }
 
-/// What a stream moves between guest memory and the host.
 enum Data<'a> {
-    /// Guest frames for the voice, if the host can play them.
     Play(Option<&'a mut Voice>),
-    /// Recorded bytes for the guest's buffers.
     Record(&'a [u8]),
 }
 
@@ -221,18 +211,14 @@ impl Hda {
         })
     }
 
-    /// Woken when the guest starts a stream.
     pub fn wake(&self) -> &Wake {
         &self.wake
     }
 
-    /// The ring the codec's line-out plays into.
     pub fn output(&self) -> Arc<Ring> {
         Arc::clone(&self.ring)
     }
 
-    /// Brings every output stream up to the current time; returns whether
-    /// one runs.
     pub fn advance(&self) -> bool {
         let mut inner = self.inner.lock().unwrap();
         let running = self.sync(&mut inner);
@@ -320,7 +306,6 @@ impl Hda {
         running
     }
 
-    /// Moves `bytes` between the stream's buffer descriptors and `data`.
     fn transfer(&self, stream: &mut Stream, mut bytes: usize, mut data: Data) {
         let mut buffer = [0u8; 4096];
         let mut done = 0;
@@ -389,7 +374,6 @@ impl Hda {
         }
     }
 
-    /// Runs the verbs between the CORB's read and write pointers.
     fn commands(&self, saved: &mut State) {
         if saved.corb_control & CORB_RUN == 0 {
             return;
@@ -500,7 +484,6 @@ impl Hda {
         }
     }
 
-    /// Writes the bits of `mask` in the register at `offset`.
     fn write_register(&self, inner: &mut Inner, offset: u64, value: u32, mask: u32) {
         let saved = &mut inner.saved;
         let merge = |old: u32| old & !mask | value & mask;
@@ -660,7 +643,6 @@ fn layout(offset: u64) -> (u64, u64) {
         .unwrap_or((offset, 1))
 }
 
-/// The stream descriptor and register offset within it for `offset`.
 fn stream_register(offset: u64) -> Option<(usize, u64)> {
     let index = offset.checked_sub(0x80)? / 0x20;
     (index < STREAMS as u64).then_some((index as usize, (offset - 0x80) % 0x20))
@@ -684,14 +666,12 @@ impl Device for Hda {
     }
 }
 
-/// The microphone the input streams record from, if any.
 impl PciDevice for Hda {
     type Options = Option<Arc<Microphone>>;
     const IDENTITY: Identity = Identity {
         vendor: 0x8086,
         device: 0x2668,
         revision: 0x01,
-        // Multimedia, HD Audio.
         class: 0x04_03_00,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

@@ -2,8 +2,7 @@ import CoreTransferable
 import Foundation
 import UniformTypeIdentifiers
 
-/// A log as the user shares it: a redacted copy the manager makes when it is shared, while the
-/// log itself stays as it is.
+/// Requests a redacted copy on share without altering the stored log.
 struct SharedLog: Transferable {
   let model: AppModel
   let id: String?

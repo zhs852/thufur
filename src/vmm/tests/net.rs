@@ -1,5 +1,4 @@
-//! Guest-driven DHCP and loopback traffic through the adapters' registers
-//! and rings. PCnet stays in dword I/O across reset as BlackBerry 10 needs.
+//! PCnet stays in dword I/O across reset as BlackBerry 10 needs.
 mod common;
 
 use common::Attached;
@@ -43,11 +42,9 @@ const RX_BUFFERS: u64 = 0x20000;
 const TX_BUFFERS: u64 = 0x40000;
 const SLOTS: u32 = 32;
 const BUFFER: u32 = 2048;
-/// The guest's IPv6 address in the network's prefix.
 const ADDRESS6: Ipv6Addr = Ipv6Addr::new(0xfec0, 0, 0, 0, 0x5054, 0xff, 0xfe12, 0x3456);
 const ROUTER: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2);
 const HOST6: Ipv6Addr = Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 2);
-/// The all-routers group and the solicited-node group of ::2.
 const MAC_ALL_ROUTERS: [u8; 6] = [0x33, 0x33, 0, 0, 0, 2];
 const MAC_SOLICITED: [u8; 6] = [0x33, 0x33, 0xff, 0, 0, 2];
 
@@ -79,7 +76,6 @@ impl Guest {
         u32::from_le_bytes(data)
     }
 
-    /// Sends `frame` in one descriptor with offload `mode`.
     fn send(&mut self, frame: &[u8], mode: u32, header: u32, position: u32) {
         let index = self.sent % SLOTS;
         let generation = 1 - (self.sent / SLOTS) % 2;
@@ -103,8 +99,6 @@ impl Guest {
         assert_eq!((completion[0], completion[3] >> 31), (index, generation));
     }
 
-    /// The next frame the adapter received, answering the network's ARP
-    /// and neighbor solicitations for the guest on the way.
     #[track_caller]
     fn receive(&mut self) -> Vec<u8> {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -160,8 +154,7 @@ impl Guest {
         }
     }
 
-    /// The next IP packet of `protocol`, passing over what the earlier
-    /// connection still sends.
+    /// Skips trailing packets from earlier connections.
     #[track_caller]
     fn next(&mut self, protocol: u8) -> Vec<u8> {
         loop {
@@ -172,7 +165,6 @@ impl Guest {
         }
     }
 
-    /// Hands receive buffer `slot` to the adapter with `generation`.
     fn give(&self, slot: u32, generation: u32) {
         let address = RX_BUFFERS + u64::from(BUFFER * slot);
         let words = [address as u32, 0, BUFFER | generation << 31, 0];
@@ -234,7 +226,6 @@ fn ip(address: [u8; 4], port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::from(address), port))
 }
 
-/// A neighbor advertisement for `target` with `flags` and its address.
 fn advertisement(target: Ipv6Addr, to: Ipv6Addr, flags: u8, mac: [u8; 6]) -> Vec<u8> {
     let mut message = vec![136, 0, 0, 0, flags, 0, 0, 0];
     message.extend(target.octets());
@@ -243,15 +234,11 @@ fn advertisement(target: Ipv6Addr, to: Ipv6Addr, flags: u8, mac: [u8; 6]) -> Vec
     packet::icmpv6(target, to, &message)
 }
 
-/// Checks an ICMPv6 message's checksum.
 fn check_icmpv6(ip: &Ip) {
     let start = packet::pseudo(ip.source, ip.destination, ICMPV6, ip.payload().len());
     assert_eq!(packet::fold(packet::sum(ip.payload(), start)), 0);
 }
 
-/// Connects from `local` to a host listener on `loopback` through `host`,
-/// sends three segments' worth in one segmentation-offloaded send and gets
-/// a reply.
 fn connect(guest: &mut Guest, gateway: [u8; 6], local: SocketAddr, host: IpAddr, loopback: &str) {
     let listener = TcpListener::bind(loopback).unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -298,7 +285,6 @@ fn connect(guest: &mut Guest, gateway: [u8; 6], local: SocketAddr, host: IpAddr,
     assert_eq!(data, b"pong");
 }
 
-/// An adapter that hands each frame it receives to a channel.
 struct Received(std::sync::mpsc::Sender<Vec<u8>>);
 
 impl Adapter for Received {
@@ -307,8 +293,6 @@ impl Adapter for Received {
     }
 }
 
-/// A connection to the host's loopback by its own or the unspecified address
-/// is reset at once, never connected on the host.
 #[test]
 fn loopback_is_refused() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -330,8 +314,7 @@ fn loopback_is_refused() {
     assert!(listener.accept().is_err());
 }
 
-/// The socket backend carries a whole frame each way, and stops when dropped
-/// even after its directory is gone, as the session's end removes it.
+/// Dropping the socket must still stop cleanly after its directory is removed.
 #[test]
 fn socket_exchanges_frames() {
     use thufur_vmm::host::net::socket::Socket;
@@ -422,14 +405,11 @@ fn guest_reaches_the_host() {
     // Interrupt 0 unmasked.
     guest.write(0, 0, 0);
 
-    // DHCP leases 10.0.2.15 with the network's router and name server.
     guest.send(&discover(), 0, 0, 0);
     let frame = guest.receive();
     check_offer(&frame);
     let gateway: [u8; 6] = frame[6..12].try_into().unwrap();
 
-    // A datagram to the host address reaches the host's loopback, and the
-    // answer comes back from the host address.
     let echo = UdpSocket::bind("127.0.0.1:0").unwrap();
     let port = echo.local_addr().unwrap().port();
     // Its checksum is offloaded: the driver seeds the field with the
@@ -458,8 +438,6 @@ fn guest_reaches_the_host() {
     );
     assert_eq!(answer.udp(), Some(&b"pong"[..]));
 
-    // A name query to the name server is answered through the host's
-    // resolver, here from its hosts file.
     let resolver = ip([10, 0, 2, 3], 53);
     let asking = ip([10, 0, 2, 15], 40053);
     let mut query = vec![0xab, 0xcd, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
@@ -475,8 +453,6 @@ fn guest_reaches_the_host() {
     assert_eq!(message[..2], [0xab, 0xcd]);
     assert_eq!(message[message.len() - 4..], [127, 0, 0, 1]);
 
-    // A single-label name the guest broadcasts by NetBIOS or multicasts by
-    // LLMNR is answered from the host address with what the host resolves.
     let mut netbios = vec![0x80, 0x01, 0x01, 0x10, 0, 1, 0, 0, 0, 0, 0, 0, 32];
     for byte in *b"LOCALHOST      \x20" {
         netbios.extend([b'A' + (byte >> 4), b'A' + (byte & 0xf)]);
@@ -525,7 +501,6 @@ fn guest_reaches_the_host() {
     request.extend(b"thufur");
     let checksum = packet::fold(packet::sum(&request, 0));
     request[2..4].copy_from_slice(&checksum.to_be_bytes());
-    // The guest resolves the host address first, as any guest does.
     let mut arp = vec![0, 1, 8, 0, 6, 4, 0, 1];
     arp.extend(MAC);
     arp.extend([10, 0, 2, 15]);
@@ -559,7 +534,6 @@ fn guest_reaches_the_host() {
         "127.0.0.1:0",
     );
 
-    // IPv6: a router solicitation brings the prefix and the name server.
     let link_local = Ipv6Addr::new(0xfe80, 0, 0, 0, 0x5054, 0xff, 0xfe12, 0x3456);
     let routers = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 2);
     let solicitation = packet::icmpv6(link_local, routers, &[133, 0, 0, 0, 0, 0, 0, 0]);
@@ -603,7 +577,6 @@ fn guest_reaches_the_host() {
     assert_eq!(answer.payload()[8..24], ROUTER.octets());
     assert_eq!(answer.payload()[26..32], gateway);
 
-    // A datagram to the host address reaches the host's IPv6 loopback.
     let echo = UdpSocket::bind("[::1]:0").unwrap();
     let port = echo.local_addr().unwrap().port();
     let local = SocketAddr::from((ADDRESS6, 40000));
@@ -619,7 +592,6 @@ fn guest_reaches_the_host() {
     assert_eq!(answer.ports(), Some((target, local)));
     assert_eq!(answer.udp(), Some(&b"pong6"[..]));
 
-    // Echo as for IPv4, after the guest resolves the host address.
     let mut solicitation = vec![135, 0, 0, 0, 0, 0, 0, 0];
     solicitation.extend(HOST6.octets());
     solicitation.extend([1, 1]);
@@ -650,7 +622,6 @@ fn guest_reaches_the_host() {
     );
 }
 
-/// A DHCP discover from the guest's address.
 fn discover() -> Vec<u8> {
     let discover = DhcpRepr {
         message_type: DhcpMessageType::Discover,
@@ -683,8 +654,6 @@ fn discover() -> Vec<u8> {
     packet::ethernet(packet::BROADCAST, MAC, IPV4, &datagram)
 }
 
-/// Checks that `frame` offers 10.0.2.15 with the network's router and name
-/// server.
 fn check_offer(frame: &[u8]) {
     let offer = Ip::parse(frame).unwrap();
     let offer = DhcpPacket::new_checked(offer.udp().unwrap()).unwrap();
@@ -698,8 +667,6 @@ fn check_offer(frame: &[u8]) {
     );
 }
 
-/// Thufur's miniport logic on the vmxnet3 model, with guest RAM as its
-/// control block and buffers.
 struct Registers(Arc<Bus>);
 struct Block(Memory);
 
@@ -797,8 +764,6 @@ fn the_miniport_leases_an_address_and_wraps_its_rings() {
     check_offer(&offer);
     let gateway: [u8; 6] = offer[6..12].try_into().unwrap();
 
-    // More datagrams than either ring holds go out with their checksums
-    // offloaded and come back from the host.
     let echo = UdpSocket::bind("127.0.0.1:0").unwrap();
     echo.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let port = echo.local_addr().unwrap().port();
@@ -823,8 +788,6 @@ fn the_miniport_leases_an_address_and_wraps_its_rings() {
         receive(&mut nic, &mut block, &answer);
     }
 
-    // A pulled cable raises the link event, which the driver reads as the
-    // link down, and plugging it back as up.
     for plugged in [false, true] {
         card.device.plug(plugged);
         assert!(card.level.load(Ordering::SeqCst));

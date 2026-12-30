@@ -1,9 +1,5 @@
-//! `thufur run --discard`: the machine writes to clones of the bundle's
-//! disks, removable disk, floppy images, UEFI variables and TPM state,
-//! which go when the run ends, so the bundle stays as it was; a floppy the
-//! monitor puts in the drive from the bundle is its clone. Cloning copies no
-//! data, and the bundle's lock, which the run holds, keeps every other run
-//! away from the clones.
+//! Copy-on-write clones for `thufur run --discard`; the run's bundle lock
+//! keeps other runs away from `.discard`.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -12,8 +8,6 @@ use std::{
 use thufur_config::{Config, bundle};
 use thufur_vmm_protocol::{self as protocol, Envelope, Event, Request};
 
-/// The clones' directory in the bundle, removed when the run that owns it
-/// ends, and the floppy images by their originals.
 pub struct Clones {
     pub directory: PathBuf,
     floppies: Floppies,
@@ -37,7 +31,6 @@ impl Clones {
 pub struct Floppies(Arc<[(PathBuf, PathBuf)]>);
 
 impl Floppies {
-    /// `envelope` with a floppy image of the bundle replaced by its clone.
     pub fn redirect(&self, mut envelope: Envelope) -> Envelope {
         if let Request::Floppy(Some(path)) = &mut envelope.request
             && let Ok(original) = fs::canonicalize(&*path)
@@ -130,9 +123,8 @@ fn clone_file(source: &Path, target: &Path) -> Result<(), String> {
         })
 }
 
-/// Whether a discarded run takes `envelope`: it refuses to save, since a
-/// saved state would outlive the disks it was saved with, and tells
-/// `events` so.
+/// Refuses save/snapshot requests because saved state would outlive the
+/// discarded clones.
 pub fn takes(envelope: &Envelope, events: &dyn Fn(Event)) -> bool {
     let saves = matches!(
         envelope.request,

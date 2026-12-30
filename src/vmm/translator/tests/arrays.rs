@@ -1,8 +1,3 @@
-//! A minimal frontend's one block writes an element of an array of state
-//! fields with a set, the array at a run-time index with a set-at, and reads
-//! the element back: the read finds the set-at's value where the index
-//! names the element and the set's where it names another, so nothing
-//! forwards a field's value across a write of its array.
 use std::mem::offset_of;
 use thufur_translator::{
     Access, Error, Frontend, Mapping, Memory, Ram, Translator,
@@ -22,7 +17,6 @@ struct State {
 const CELLS: Array = Array::new(offset_of!(State, cells) as u32, 8, 4);
 const CODE: u64 = 0x1000;
 
-/// The frontend, with the array its block writes.
 struct Cells(Array);
 
 impl Frontend for Cells {
@@ -84,7 +78,6 @@ fn set_at_between_a_set_and_a_get_is_not_forwarded() {
         let mut vcpu = translator.vcpu();
         (vcpu.state.pc, vcpu.state.index) = (CODE, index);
         assert_eq!(translator.run(&mut vcpu, &mut ()).unwrap(), STOPS);
-        // An index wraps within the array.
         assert_eq!(vcpu.state.out, read, "index {index}");
     }
 }

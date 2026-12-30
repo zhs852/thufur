@@ -1,13 +1,8 @@
-//! Surface definitions: multisample images, images with mips, and plain
-//! images and buffers, each refused without changing the surface it would
-//! replace.
 use super::surfaces::zeroed_storage;
 use crate::{base::*, guest::cache_id};
 use std::ffi::CStr;
 use thufur_svga::{format, mips, pixels};
 
-/// Why a definition was refused, traced against the guest's surface ID. The
-/// old surface stays in place.
 pub enum Refused {
     Reason(&'static CStr),
     Backend(i32),
@@ -19,7 +14,6 @@ impl From<&'static CStr> for Refused {
     }
 }
 
-/// Whether a format defined with a mip layout keeps it.
 fn mips_format(format: u32, flags: u32, count: usize, w: &[u32], layers: u32, depth: bool) -> bool {
     let flags_normal = mips::surface_flags(format, flags).unwrap_or(u32::MAX);
     depth
@@ -164,7 +158,6 @@ impl State {
         Ok(())
     }
 
-    /// Drops the cache entry a definition prepared once its storage failed.
     fn uncache(&mut self, slot: u32, format: u32, refused: impl Into<Refused>) -> Refused {
         if self.cache_define {
             self.residency().remove(cache_id(slot, format));
@@ -179,7 +172,6 @@ impl State {
         }
     }
 
-    /// Whether a depth format keeps native mips.
     pub fn depth_mips_supported(&mut self, format: u32) -> bool {
         match pixels::depth::planes::storage_format(format) {
             0 => false,
@@ -328,8 +320,6 @@ impl State {
         Ok(())
     }
 
-    /// Defines a surface from the words of a definition, refusing it
-    /// without changing the old one.
     pub fn surface_define_words(
         &mut self,
         w: &[u32],
@@ -377,7 +367,6 @@ impl State {
         }
     }
 
-    /// Defines a buffer, a 16-bit depth image or a single-level image.
     fn image_define(&mut self, w: &[u32], metadata_only: bool) -> Result<(), Refused> {
         let [
             sid,
@@ -496,7 +485,6 @@ impl State {
                 (layout.faces, layout.levels, layout.bytes) = (1, 1, bytes);
                 (layout.width[0], layout.height[0], layout.depth[0]) = (width, height, 1);
             }
-            // Storage-owning definitions commit only once allocated.
             if !metadata_only && !buffer && !depth16 {
                 let status = if native16 || matches!(format, SVGA3D_Z_D15S1 | SVGA3D_Z_D32) {
                     let format = if native16 { SVGA3D_Z_D16 } else { format };
@@ -541,8 +529,7 @@ impl State {
         Ok(())
     }
 
-    /// A definition from the FIFO; the caller has checked that the whole
-    /// aligned frame is there.
+    /// Caller must have verified that the full aligned frame is present in the FIFO.
     pub fn surface_define(&mut self, cmd: u32, payload_bytes: u32) {
         let mut words = [0; mips::WORDS + 2];
         let count = payload_bytes as usize / 4;
@@ -572,8 +559,6 @@ impl State {
     }
 }
 
-/// Traces the layout of a definition of an unsupported length: bounded
-/// metadata only, since it is rejected anyway.
 fn trace_define_layout(w: &[u32]) {
     let Some(remaining) = w.len().checked_sub(9) else {
         return;

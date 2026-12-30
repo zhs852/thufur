@@ -58,8 +58,6 @@ pub fn guest_state(kind: u32, words: &[u32]) -> Result<(), &'static CStr> {
     Ok(())
 }
 
-/// A guest-backed draw as the draw command's words, `count` of them, and its
-/// first instance.
 pub struct GuestDraw {
     pub first: u32,
     pub count: u32,

@@ -1,8 +1,3 @@
-//! Each sound card behind its PCI endpoint plays a looped 48 kHz buffer at
-//! its nominal rate on the virtual clock: its interrupt marks each period,
-//! positions wrap, the host ring receives the samples after its prebuffer,
-//! and its state survives a save. The HD Audio controller also answers
-//! codec verbs through its rings and publishes positions in memory.
 mod common;
 
 use common::Attached;
@@ -24,14 +19,10 @@ fn at(clock: &Clock, milliseconds: u64) {
     assert_eq!(clock.nanoseconds(), milliseconds * 1_000_000);
 }
 
-/// A card on guest RAM `ram`, behind an endpoint that decodes its I/O BARs
-/// at `PORT` and 0x100 apart or its memory BAR at `MMIO` and masters the
-/// bus.
 fn attach<D: PciDevice>(ram: &Memory, clock: &Arc<Clock>, options: D::Options) -> Attached<D> {
     common::attach(ram, clock, options).decode(|index| PORT + 0x100 * index as u64, MMIO)
 }
 
-/// The looped test signal: `frames` 16-bit stereo frames at half scale.
 fn signal(frames: usize) -> Vec<u8> {
     [0x4000i16, -0x4000]
         .iter()
@@ -40,8 +31,7 @@ fn signal(frames: usize) -> Vec<u8> {
         .repeat(frames)
 }
 
-/// Mixes the first 1056 frames, which started with the half-ring prebuffer:
-/// one silent frame from the resampler, then the signal.
+/// Half-ring prebuffer: one silent frame from the resampler, then the signal.
 fn check_signal(ring: &thufur_vmm::host::audio::Ring) {
     let mut output = vec![[0.0f32; 2]; 1056];
     ring.mix(&mut output);
@@ -149,8 +139,7 @@ fn hda_plays_a_looped_buffer() {
     assert!(level.load(Ordering::SeqCst));
 }
 
-/// A late read catches up the stream through several passes of its list,
-/// and a full ring holds back neither the position nor the rate.
+/// An undrained ring must not hold back position or rate.
 #[test]
 fn hda_positions_keep_their_rate_across_wraps() {
     const LIST: u64 = 0x1000;

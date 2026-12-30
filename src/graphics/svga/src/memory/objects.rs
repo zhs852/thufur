@@ -1,6 +1,5 @@
 use std::ffi::CStr;
 
-/// The bytes of an object table entry, by table kind.
 pub const ENTRY_BYTES: [u32; 6] = [16, 64, 8, 16, 64, 8];
 #[repr(C)]
 #[derive(Clone, Copy, Default)]

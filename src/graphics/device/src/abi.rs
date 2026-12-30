@@ -1,5 +1,3 @@
-//! The render backend's interface: the records and tables its C headers
-//! declare, by their C names, with the device's limits on them.
 use std::ffi::{c_int, c_void};
 use thufur_driver_protocol::{
     dx12::{ROOT_WORDS, VIEW_WORDS},
@@ -916,7 +914,6 @@ pub struct ThufurSM5Dispatch {
     pub count_index: u32,
 }
 
-/// What a D3D12 stage binds in place of its tables.
 #[derive(Clone, Copy, FromZeros, IntoBytes, Immutable)]
 #[repr(C)]
 pub struct ThufurRootBlock {
@@ -931,7 +928,6 @@ pub struct ThufurRootBlock {
     pub heaps: [u64; 2],
     pub window_bits: u32,
     pub window_count: u32,
-    /// The view table's entries, which bound a descriptor's view index.
     pub view_count: u32,
     pub reserved: u32,
     /// The root signature's words, then the view words.
@@ -1332,7 +1328,6 @@ const RECORDS: &[thufur_svga::layout::Record] = thufur_svga::c_records! {
     }
 };
 
-/// C checks of every record the backend shares with the device.
 pub fn c_layout_checks() -> String {
     thufur_svga::layout::c_checks(&[thufur_svga::layout::RECORDS, RECORDS])
 }

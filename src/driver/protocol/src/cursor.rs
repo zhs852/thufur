@@ -1,4 +1,3 @@
-//! WDDM pointer pixels in the native cursor's canonical BGRA/mask layout.
 use crate::registers::{CURSOR_DIMENSION, CURSOR_HEADER_BYTES};
 
 #[derive(Clone, Copy)]

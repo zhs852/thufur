@@ -1,8 +1,5 @@
-//! The keys and pointer states that tools' arguments ask for.
 use serde_json::Value;
 
-/// The window and the words of a `window_control` call, as the monitor's
-/// `window` request takes them.
 pub fn window_control(arguments: &Value) -> Result<String, String> {
     let window = arguments["window"].as_u64().ok_or("window is required")?;
     let action = arguments["action"].as_str().ok_or("action is required")?;
@@ -24,7 +21,6 @@ pub fn window_control(arguments: &Value) -> Result<String, String> {
     }
 }
 
-/// The usages of a `press_keys` combination such as `win+r` or `0xe3+0x15`.
 pub fn usages(keys: &str) -> Result<Vec<u8>, String> {
     keys.split('+')
         .map(|key| {
@@ -73,8 +69,6 @@ pub fn usages(keys: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-/// A tablet position, 0–32767 on each axis, from the arguments `x` and `y`
-/// in a `width` × `height` screenshot.
 fn position(
     arguments: &Value,
     x: &str,
@@ -90,9 +84,7 @@ fn position(
     Ok((coordinate(x, width)?, coordinate(y, height)?))
 }
 
-/// The pointer's states, each a tablet position and the tablet's buttons
-/// held (left, right and middle from bit 0), that make a `click` or a `drag`
-/// in a screenshot of `size`.
+/// Button bits are left, right, middle from bit 0.
 pub fn gesture(
     name: &str,
     arguments: &Value,
@@ -121,8 +113,7 @@ pub fn gesture(
     Ok(states)
 }
 
-/// A `scroll`'s tablet position and its wheel detents, vertical then
-/// horizontal, positive away from the user and to the right.
+/// Returns `(x, y, vertical, horizontal)` with positive detents up and right.
 pub fn scroll(arguments: &Value, size: (u32, u32)) -> Result<(u16, u16, i8, i8), String> {
     let (x, y) = position(arguments, "x", "y", size)?;
     let amount = arguments["amount"].as_i64().unwrap_or(3);

@@ -1,8 +1,3 @@
-//! SM5 objects: the buffers a stage's shader declares, bound as storage
-//! buffers in its set, and its images; compute shaders and their
-//! dispatches; hull and domain shaders and what a patch draw binds for
-//! them; and the hidden counters of append and consume buffers, a word
-//! each the GPU counts in.
 use super::{
     INVALID, Vulkan,
     bindings::Stage,
@@ -26,19 +21,14 @@ use zerocopy::IntoBytes;
 
 const FAILED: i32 = -1;
 
-/// The buffers a traditional stage binds for a draw, one for each its
-/// shader declares.
 pub struct Memory(Vec<ThufurSM5Memory>);
 
-/// A compute shader's pipeline and the layouts it binds through. Its
-/// objects go to the backend's released list when the device drops it,
-/// as the GPU may still run it; a part never made is null, which
-/// destroys as nothing.
+/// Dropped objects go to `released` because the GPU may still be running them;
+/// uninitialized handles are null.
 struct Compute {
     program: Compiled,
     /// The set of its uniform block, then of its resources.
     sets: [vk::DescriptorSetLayout; 2],
-    /// The layout and the pipeline, none until made.
     pipeline: Option<(Arc<Layout>, Arc<Build>)>,
     released: Released,
 }
@@ -54,8 +44,6 @@ impl Drop for Compute {
     }
 }
 
-/// A hull or domain shader, whose pipelines go once the backend retires
-/// what the device released after dropping it.
 struct Patch {
     program: Rc<Compiled>,
     released: Released,
@@ -68,8 +56,6 @@ impl Drop for Patch {
     }
 }
 
-/// What a hull or domain stage binds for a patch draw, copied from the
-/// records the device lends only through the call.
 pub struct Tessellation {
     pub program: Rc<Compiled>,
     pub constants: Vec<f32>,
@@ -78,7 +64,6 @@ pub struct Tessellation {
     pub bound: Stage,
 }
 
-/// A UAV counter's word.
 struct Counter {
     word: Option<Staging>,
     released: Released,
@@ -110,8 +95,6 @@ pub(super) fn owned<T>(object: T) -> Owned {
     Owned::new(Box::into_raw(Box::new(object)).cast(), release::<T>)
 }
 
-/// The buffers a traditional stage binds, none if its program declares
-/// none or reads its memory through a D3D12 root block.
 pub(super) fn graphics_memory<'a>(
     program: &Compiled,
     bound: Handle,
@@ -125,9 +108,6 @@ pub(super) fn graphics_memory<'a>(
     Ok(&memory.0)
 }
 
-/// What a stage's buffers bind: each one's range, a buffer of zeros for
-/// one left unbound; each counter's word, by the buffer's place; and the
-/// bits of the buffers bound.
 pub(super) struct Storage {
     pub buffers: Vec<vk::DescriptorBufferInfo>,
     pub counters: Vec<(u32, vk::DescriptorBufferInfo)>,
@@ -166,7 +146,6 @@ impl Compiled {
 }
 
 impl Vulkan {
-    /// What `memory` binds for the buffers `program` declares, in order.
     pub(super) fn storage(
         &self,
         program: &Compiled,
@@ -240,8 +219,6 @@ impl Vulkan {
         Ok(storage)
     }
 
-    /// The texel view a typed buffer the program only writes stores
-    /// through, of its elements in the UAV's format.
     fn typed_texels(
         &self,
         buffer: vk::Buffer,
@@ -296,7 +273,6 @@ impl Vulkan {
         unsafe { self.device().create_descriptor_set_layout(&info, None) }.map_err(error)
     }
 
-    /// The pipeline of a compute program with its SPIR-V.
     fn compute(&self, program: Compiled, words: Vec<u32>) -> Result<Compute, i32> {
         let stage = vk::ShaderStageFlags::COMPUTE;
         let resources = stage_bindings(&program, stage);
@@ -348,7 +324,6 @@ impl Vulkan {
         Ok(compute)
     }
 
-    /// Has a scan wait for a compute shader's pipeline.
     pub(super) fn prepare_compute(&self, shader: Handle) -> i32 {
         // SAFETY: The shader is a `Compute` this backend made, which the
         // device holds through the call.

@@ -1,5 +1,3 @@
-//! A machine's snapshots, on a page within the machine's: the list, a
-//! snapshot of the machine as it is, and what to do with each.
 use crate::{
     app::{Pending, Watch, shared},
     cards::card_border,
@@ -21,7 +19,6 @@ const DELETE: &str = "delete";
 #[derive(Clone, PartialEq)]
 pub struct Input {
     pub machine: Uuid,
-    /// The machine's name, the page this one is within.
     pub parent: String,
     pub narrow: bool,
     pub on_back: Callback<()>,
@@ -37,19 +34,9 @@ pub struct Entry {
 
 #[derive(Clone)]
 pub enum Question {
-    /// The name of a new snapshot, or another one for `id`.
-    Name {
-        id: Option<Uuid>,
-        name: String,
-    },
-    Restore {
-        id: Uuid,
-        name: String,
-    },
-    Delete {
-        id: Uuid,
-        name: String,
-    },
+    Name { id: Option<Uuid>, name: String },
+    Restore { id: Uuid, name: String },
+    Delete { id: Uuid, name: String },
 }
 
 #[derive(Clone)]
@@ -65,10 +52,8 @@ pub enum Message {
 
 pub struct Snapshots {
     machine: Uuid,
-    /// None until they were read.
     entries: Option<Vec<Entry>>,
     question: Option<Question>,
-    /// Whether a change was sent, after which the list is read again.
     changing: bool,
     pending: Pending,
     _watch: Watch,

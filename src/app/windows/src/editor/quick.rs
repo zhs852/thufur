@@ -1,5 +1,3 @@
-//! Quick Setup, which installs from an image the user chooses on the
-//! preset's hardware.
 use super::{Editing, Editor, hardware::emulated, rows};
 use crate::{cards, i18n::tr, icons, layout::page, model};
 use thufur_manager::{config::Guest, draft::gib};

@@ -1,15 +1,9 @@
-//! Paging buffers: transfers between system pages and the segment, fills,
-//! copies, page-table updates and memory-object remaps, resumed across
-//! slices.
 use super::{COPY, Mapping};
 use crate::{base::*, guest::residency::Cohere};
 use thufur_driver_protocol::{paging::Paging as Packet, registers as ext};
 
-/// System pages, as paging packets list them.
 const PAGE: u64 = 4096;
 
-/// A paging buffer's progress across slices: the packet, the bytes or
-/// pages done, and its coherence walk.
 #[derive(Clone, Copy, Default)]
 pub struct Paging {
     pub offset: u32,
@@ -20,7 +14,6 @@ pub struct Paging {
     source_ready: bool,
 }
 
-/// Page addresses following a packet's header.
 fn pages(data: &[u8], index: u64) -> u64 {
     let at = thufur_driver_protocol::paging::HEADER_BYTES + index as usize * 8;
     u64::from_le_bytes(data[at..at + 8].try_into().unwrap())
@@ -40,7 +33,6 @@ fn gpu_status(result: i32) -> Step {
 }
 
 impl State {
-    /// Replaces the mappings of a packet's VA interval by its pages.
     fn update_mappings(&mut self, p: &Packet, data: &[u8]) -> bool {
         let mappings = &mut self.ext_mut().mappings;
         let bound = |va: u64| mappings.partition_point(|m| (m.space, m.va) < (p.id, va));
@@ -169,7 +161,6 @@ impl State {
         Ok(())
     }
 
-    /// TRANSFER: system pages to the segment, or back for a readback.
     fn paging_transfer(
         &mut self,
         p: &Packet,
@@ -211,7 +202,6 @@ impl State {
         Ok(())
     }
 
-    /// FILL: segment bytes take a 32-bit value.
     fn paging_fill(
         &mut self,
         node: usize,
@@ -316,8 +306,6 @@ impl State {
         Ok(())
     }
 
-    /// Advances a paging buffer: a fault, zero once done, or `u32::MAX` to
-    /// continue.
     pub fn extension_paging(&mut self, node: usize, data: &[u8], state: &mut Paging) -> u32 {
         let fault = |step: Step| step.err().unwrap_or(0);
         if node == COPY {

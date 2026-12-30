@@ -22,16 +22,13 @@ pub const MAJOR: u16 = 1;
 pub const AGENT_VERSION: &str = "1.0.1";
 /// The streams each side may hold open at once.
 pub const MAX_STREAMS: usize = 64;
-/// The most bytes a receiver takes of one clipboard representation, of the
-/// player's artwork, and of a dragged tree's listing, since the other side is
-/// untrusted and these collect in memory.
+/// Per-item memory bounds for untrusted inputs collected in memory.
 pub const MAX_CLIPBOARD: usize = 256 << 20;
 pub const MAX_ARTWORK: usize = 16 << 20;
 pub const MAX_LISTING: usize = 256 << 20;
 /// The bytes a receiver accepts on a new stream before it returns credit.
 pub const INITIAL_CREDIT: u32 = 256 * 1024;
 
-/// Whether an agent reporting `version` is older than [`AGENT_VERSION`].
 pub fn agent_outdated(version: &str) -> bool {
     older(version, AGENT_VERSION)
 }
@@ -51,7 +48,6 @@ pub struct StreamId(pub u32);
 impl StreamId {
     pub const CONTROL: Self = Self(0);
 
-    /// The side that opened the stream, or `None` for the control stream.
     pub fn opener(self) -> Option<Side> {
         match self.0 {
             0 => None,
@@ -81,11 +77,8 @@ impl Side {
 /// channel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// A frame's payload is longer than [`frame::MAX_PAYLOAD`].
     FrameTooLong,
-    /// A message's body does not decode, or leaves bytes over.
     Malformed,
-    /// A count, length or string exceeds its bound.
     Limit,
 }
 

@@ -1,4 +1,3 @@
-//! Borrowed WDK mode sets release every acquired mode and transfer new sets.
 use super::*;
 
 macro_rules! mode_set {

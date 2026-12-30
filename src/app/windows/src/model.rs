@@ -46,7 +46,6 @@ impl Operation {
         Self::Move,
     ];
 
-    /// Menu items carry a string key.
     pub fn key(self) -> &'static str {
         match self {
             Self::Start => "start",
@@ -71,7 +70,6 @@ impl Operation {
             .find(|operation| operation.key() == key)
     }
 
-    /// The request of an operation that takes nothing but the machine.
     pub fn request(self, id: Uuid) -> Option<Request> {
         Some(match self {
             Self::Start => Request::Start { id },
@@ -96,7 +94,6 @@ impl Operation {
         )
     }
 
-    /// Whether it copies the machine's package, which shows its progress.
     pub fn transfers(self) -> bool {
         matches!(self, Self::Duplicate | Self::Move)
     }
@@ -194,7 +191,6 @@ pub fn architecture(architecture: Architecture) -> &'static str {
     }
 }
 
-/// What helps a machine that Windows' hypervisor could run but does not.
 pub fn obstacle(obstacle: Obstacle) -> String {
     match obstacle {
         Obstacle::Absent => tr("ObstacleAbsent").into(),
@@ -262,7 +258,6 @@ pub fn size(bytes: u64) -> String {
     )
 }
 
-/// What a machine is doing, as its page and list entry say it.
 pub fn state(view: &MachineView) -> String {
     let id = view.machine.config.id;
     let activity = shared().operation(id).and_then(Operation::activity);

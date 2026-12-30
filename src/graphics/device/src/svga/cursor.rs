@@ -1,5 +1,3 @@
-//! The hardware cursor: its image, its position from the FIFO's cursor
-//! registers and what each head shows of it.
 use crate::CursorImage;
 use crate::base::*;
 use std::sync::atomic::Ordering;
@@ -7,14 +5,11 @@ use thufur_svga::cursor::Layout;
 
 /// Screen flags that hide a screen's cursor: blanked or deactivated.
 const HIDDEN: u32 = 8 | 16;
-/// The largest side of a cursor in a memory object, and its header.
 pub const MOB_DIMENSION: u32 = 256;
 const MOB_HEADER: u32 = 32;
-/// The bytes a cursor memory object may need.
 pub const MOB_BYTES: u32 = MOB_HEADER + MOB_DIMENSION * MOB_DIMENSION * 4;
 
 impl State {
-    /// Whether the FIFO has the cursor registers.
     fn fifo_cursor(&self) -> bool {
         !self.svga3
             && self.config
@@ -26,18 +21,15 @@ impl State {
         self.cursor.shape = None;
     }
 
-    /// Takes a new cursor image and shows it.
     pub fn cursor_define(&mut self, shape: CursorImage) {
         self.cursor.shape = Some(shape);
         self.cursor_restore();
     }
 
-    /// Shows the cursor's image and position on each head again.
     pub fn cursor_restore(&mut self) {
         self.cursor_show(true);
     }
 
-    /// Shows the cursor's position, where the FIFO's registers place it.
     pub fn cursor_update(&mut self) {
         if !self.extension_display_enabled() {
             self.cursor.screen_id = if self.fifo_cursor() {
@@ -201,8 +193,6 @@ impl State {
         self.cursor_show(false);
     }
 
-    /// Takes a cursor position the guest published in the FIFO, once a
-    /// consistent set of registers is read.
     pub fn cursor_poll(&mut self) {
         if !self.fifo_cursor() {
             return;

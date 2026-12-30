@@ -1,7 +1,5 @@
-//! A machine's picture: each head's frame where the guest places it on its
-//! desktop, the desktop fitted into the widget and centered, and the guest's
-//! pointer as the widget's cursor. A frame's texture wraps the lease's own
-//! memory, so the lease goes back to the machine once GTK lets the texture go.
+//! Frame textures wrap the lease's own memory, returning the lease to the
+//! machine once GTK drops the texture.
 mod pointer;
 
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
@@ -20,8 +18,6 @@ impl AsRef<[u8]> for FrameLease {
     }
 }
 
-/// A frame's picture, which reads the lease's own memory: on the GPU where
-/// both ends share it.
 pub fn texture(frame: &Arc<Frame>) -> gdk::Texture {
     if let Some(texture) = gpu_texture(frame) {
         return texture;
@@ -64,25 +60,20 @@ type Resized = Box<dyn Fn(i32, i32)>;
 
 struct Head {
     number: u32,
-    /// Its picture, or none while the guest has it off.
     texture: Option<gdk::Texture>,
     origin: [i64; 2],
     size: [u32; 2],
 }
 
-/// Whose pointer the widget shows over the picture.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub enum Cursor {
     #[default]
     Guest,
     /// The host's own, while the pictures show the guest's.
     Host,
-    /// None, while the console holds the pointer.
     Hidden,
 }
 
-/// The desktop's place in the widget: where its top-left corner falls and
-/// how many widget points each of its pixels takes.
 #[derive(Clone, Copy)]
 pub struct Viewport {
     left: f64,
@@ -102,7 +93,6 @@ impl Viewport {
         )
     }
 
-    /// The widget's point (`x`, `y`) as 0..=32767 across the desktop.
     pub fn normalized(&self, x: f64, y: f64) -> (u16, u16) {
         let [.., width, height] = self.desktop;
         let across = |point: f64, start: f64, length: i64| {
@@ -120,8 +110,6 @@ mod imp {
         pub(super) heads: RefCell<Vec<Head>>,
         pub(super) desktop: Cell<[i64; 4]>,
         pub(super) pointer: RefCell<Option<Arc<Pointer>>>,
-        /// The pointer the cursor shows: its sequence, whether the guest
-        /// shows it, and the points each of its pixels takes.
         pub(super) pointed: Cell<Option<(u64, bool, f64)>>,
         pub(super) cursor: Cell<Cursor>,
         pub(super) smooth: Cell<bool>,
@@ -187,8 +175,6 @@ impl Screen {
         glib::Object::new()
     }
 
-    /// Calls `resized` with the widget's size in points whenever GTK lays
-    /// it out.
     pub fn on_resize(&self, resized: impl Fn(i32, i32) + 'static) {
         *self.imp().resized.borrow_mut() = Some(Box::new(resized));
     }
@@ -226,8 +212,6 @@ impl Screen {
         }
     }
 
-    /// Shows the pointer as `cursor` says; the guest's shows again from its
-    /// next picture.
     pub fn show_cursor(&self, cursor: Cursor) {
         let imp = self.imp();
         if imp.cursor.replace(cursor) != cursor {
@@ -236,7 +220,6 @@ impl Screen {
         }
     }
 
-    /// Shows the guest's pointer at the picture's scale.
     fn point(&self) {
         let imp = self.imp();
         let pointer = imp.pointer.borrow();
@@ -256,20 +239,17 @@ impl Screen {
         }
     }
 
-    /// The guest's heads, each with its size and whether it is off.
     pub fn heads(&self) -> Vec<(u32, [u32; 2], bool)> {
         (self.imp().heads.borrow().iter())
             .map(|head| (head.number, head.size, head.texture.is_none()))
             .collect()
     }
 
-    /// The size of the desktop its heads make.
     pub fn desktop(&self) -> [i64; 2] {
         let [.., width, height] = self.imp().desktop.get();
         [width, height]
     }
 
-    /// Where head `number` shows in the widget.
     pub fn place(&self, number: u32) -> Option<graphene::Rect> {
         let viewport = self.viewport()?;
         let heads = self.imp().heads.borrow();
@@ -277,8 +257,6 @@ impl Screen {
         Some(viewport.place(head.origin, head.size))
     }
 
-    /// The guest head nearest the widget's point (`x`, `y`), with the point
-    /// in that head's pixels, kept within it.
     pub fn head_position(&self, x: f64, y: f64) -> Option<(u32, u32, u32)> {
         let (x, y) = self.desktop_point(x, y)?;
         let heads = self.imp().heads.borrow();
@@ -305,7 +283,6 @@ impl Screen {
         ))
     }
 
-    /// Whether a guest head shows at the widget's point (`x`, `y`).
     pub fn shows(&self, x: f64, y: f64) -> bool {
         let Some((x, y)) = self.desktop_point(x, y) else {
             return false;
@@ -317,7 +294,6 @@ impl Screen {
         })
     }
 
-    /// The widget's point (`x`, `y`) in the guest desktop's pixels.
     fn desktop_point(&self, x: f64, y: f64) -> Option<(i64, i64)> {
         let viewport = self.viewport()?;
         let [left, top, ..] = viewport.desktop;

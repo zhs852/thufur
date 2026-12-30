@@ -1,5 +1,3 @@
-//! What the Metal backend's SM5 work takes from the shared semantics: the
-//! indirect-argument kernels and the sampler rules.
 use std::ffi::c_char;
 
 #[unsafe(no_mangle)]

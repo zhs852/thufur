@@ -1,10 +1,5 @@
-//! Software GICv3 for translated vCPUs and hosts without an in-kernel GIC: a
-//! distributor, one redistributor per vCPU and the
-//! system-register CPU interface, laid out like the in-kernel GIC so firmware
-//! and guests see one device. It has a single security state
-//! (GICD_CTLR.DS = 1) in which group 0 signals FIQ and group 1 IRQ, five
-//! priority bits as on the in-kernel GIC, and no LPIs or ITS, so PCI devices
-//! use INTx.
+//! Software GICv3: single security state (GICD_CTLR.DS = 1), 5 priority bits
+//! to match the in-kernel GIC, and no LPIs or ITS (PCI uses INTx).
 use crate::{
     Error, Result,
     bus::Device,
@@ -17,7 +12,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DISTRIBUTOR_SIZE: u64 = 0x1_0000;
 pub const REDISTRIBUTOR_SIZE: u64 = 0x2_0000;
-/// EL1 timer interrupts.
 pub const PHYSICAL_TIMER: u32 = 30;
 pub const VIRTUAL_TIMER: u32 = 27;
 
@@ -28,12 +22,10 @@ const PRIORITY_MASK: u8 = 0xf8;
 const PIDR2_GICV3: u64 = 0x3b;
 const SGI_FRAME: u64 = 0x1_0000;
 
-/// The MPIDR affinity of vCPU `cpu`: Aff1 is its cluster and Aff0 its place in it.
 pub fn affinity(cpu: u32) -> u64 {
     u64::from(cpu / CLUSTER) << 8 | u64::from(cpu % CLUSTER)
 }
 
-/// The vCPU whose affinity is `affinity`, ignoring every other MPIDR field.
 pub fn cpu(affinity: u64) -> Option<u32> {
     let affinity = affinity & 0xff_00ff_ffff;
     (affinity & !0xff00 < u64::from(CLUSTER))
@@ -163,7 +155,6 @@ impl State {
         }
     }
 
-    /// One bit per active group priority, as ICC_AP0R0/ICC_AP1R0 report it.
     fn active_priorities(&self, cpu: usize, group1: bool) -> u64 {
         self.cpus[cpu]
             .running
@@ -179,7 +170,6 @@ impl State {
         }
     }
 
-    /// The highest-priority pending interrupt `cpu` could take, with its group.
     fn best(&self, cpu: usize, group: Option<usize>) -> Option<(u32, Irq, usize)> {
         let interface = &self.cpus[cpu];
         let shared = self
@@ -205,8 +195,6 @@ impl State {
             .min_by_key(|&(intid, irq, _)| (irq.priority, intid))
     }
 
-    /// The interrupt `cpu` would take now, past its priority mask and the
-    /// running priority.
     fn deliverable(&self, cpu: usize, group: Option<usize>) -> Option<(u32, Irq, usize)> {
         let interface = &self.cpus[cpu];
         self.best(cpu, group).filter(|&(_, irq, group)| {
@@ -331,7 +319,6 @@ impl State {
     }
 }
 
-/// The register banks shared by the distributor and the redistributor SGI frame.
 #[derive(Clone, Copy)]
 enum Bank {
     Group,
@@ -344,7 +331,6 @@ enum Bank {
 }
 
 impl Bank {
-    /// Bank and register index for offsets 0x080..0x400.
     fn at(offset: u64) -> Option<(Self, usize)> {
         let bank = match offset >> 7 {
             1 => Self::Group,
@@ -418,7 +404,6 @@ pub struct Gic {
 }
 
 impl Gic {
-    /// `spis` shared interrupts from INTID 32, a multiple of 32.
     pub fn new(cpus: u32, spis: u32) -> Result<Arc<Self>> {
         if cpus == 0 || spis == 0 || !spis.is_multiple_of(32) || 32 + spis > 1020 {
             return Err(Error::Config(format!(
@@ -444,8 +429,6 @@ impl Gic {
         self.inner.lock().unwrap().state.cpus.len() as u32
     }
 
-    /// Installs the backend's wake-up for a vCPU that gains a deliverable
-    /// interrupt; a GIC serves one VM.
     pub fn connect(&self, notify: impl Fn(u32) + Send + Sync + 'static) -> Result<()> {
         self.notify
             .set(Box::new(notify))
@@ -479,7 +462,6 @@ impl Gic {
         Arc::new(Redistributor(Arc::clone(self), cpu as usize))
     }
 
-    /// Drives a private interrupt of one vCPU, such as its timer.
     pub fn set_private(&self, cpu: u32, intid: u32, level: bool) {
         let mut inner = self.inner.lock().unwrap();
         let line = &mut inner.state.cpus[cpu as usize].private[intid as usize].level;
@@ -511,8 +493,6 @@ impl Gic {
         handled
     }
 
-    /// Records which vCPUs gained a deliverable interrupt and wakes them after
-    /// releasing the lock.
     fn commit(&self, mut inner: MutexGuard<'_, Inner>) {
         let raised: Vec<u32> = (0..inner.signaled.len())
             .filter(|&cpu| inner.refresh(cpu))
@@ -683,7 +663,6 @@ impl Snapshot for Gic {
     }
 }
 
-/// A shared peripheral interrupt of the software GIC.
 pub struct GicLine {
     gic: Arc<Gic>,
     intid: u32,
@@ -693,7 +672,6 @@ impl Line for GicLine {
     fn set(&self, level: bool) {
         let mut inner = self.gic.inner.lock().unwrap();
         let irq = &mut inner.state.spis[self.intid as usize - 32];
-        // An edge-triggered interrupt latches on the rising edge.
         irq.latched |= irq.edge && level && !irq.level;
         irq.level = level;
         self.gic.commit(inner);

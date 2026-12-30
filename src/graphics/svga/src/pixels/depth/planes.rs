@@ -1,4 +1,3 @@
-//! Packed depth bytes and the backend's separate depth and stencil planes.
 use std::mem::MaybeUninit;
 
 pub fn storage_format(format: u32) -> u32 {

@@ -1,9 +1,6 @@
-//! D3D9 capabilities from the device's traditional capability record, as
-//! VMware's driver derived them from DEV_CAP.
 use super::super::raw::*;
 use super::{Adapter, format};
 
-/// Capability record entries.
 const MAX_LIGHTS: usize = 1;
 const MAX_TEXTURES: usize = 2;
 const MAX_CLIP_PLANES: usize = 3;
@@ -25,7 +22,6 @@ const MAX_VERTEX_SHADER_TEXTURES: usize = 63;
 const MAX_SIMULTANEOUS_RENDER_TARGETS: usize = 64;
 const AUTOGENMIPMAPS: usize = 74;
 
-/// The record's VS3 and PS3 versions.
 const VS3: u32 = 7;
 const PS3: u32 = 13;
 
@@ -37,7 +33,6 @@ pub(super) const COMBINERS: [u32; 26] = [
     1, 2, 3, 4, 12, 13, 5, 6, 17, 7, 18, 9, 8, 11, 16, 10, 19, 20, 21, 22, 23, 14, 24, 15, 25, 26,
 ];
 
-/// The D3DTEXOPCAPS bits of the combiners the record reports.
 fn texture_operations(record: u32) -> u32 {
     COMBINERS
         .iter()
@@ -273,7 +268,6 @@ unsafe fn d3d7(data: *mut core::ffi::c_void, size: u32, c: &[u32]) -> HRESULT {
     THUFUR_OK
 }
 
-/// The formats the device reports any operation for.
 fn formats(c: &[u32]) -> impl Iterator<Item = FORMATOP> + '_ {
     format::FORMATS.iter().filter_map(|&f| {
         let operations = format::operations(c, f);
@@ -287,8 +281,6 @@ fn formats(c: &[u32]) -> impl Iterator<Item = FORMATOP> + '_ {
     })
 }
 
-/// Copies `value` into the runtime's buffer, which must hold it.
-///
 /// # Safety
 /// `data` is runtime-owned writable storage of `size` bytes.
 unsafe fn write<T: Copy>(data: *mut core::ffi::c_void, size: u32, value: T) -> HRESULT {

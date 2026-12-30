@@ -226,7 +226,6 @@ static int segment_store(void *opaque, void *handle, uint32_t sid,
     }
 }
 
-/* The other way: the guest's rows, where it wrote them, into a texture. */
 static int segment_load(void *opaque, void *handle, uint32_t offset,
                         uint32_t pitch, uint32_t slice, uint32_t sid,
                         uint32_t face, uint32_t level, const uint32_t *image)

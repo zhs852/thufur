@@ -1,7 +1,3 @@
-//! Files dragged across the machine's view. A drag from the host becomes the
-//! host's drag offer and the guest's drag over its head; a guest drag that
-//! leaves the view becomes file promises, whose bytes cross only when the
-//! destination asks for them.
 use crate::{Event, Shared, files};
 use std::{
     io,
@@ -25,13 +21,10 @@ use thufur_guest::{
     },
 };
 
-/// How long a guest drag's listing may take to arrive.
 const LISTING: Duration = Duration::from_secs(30);
 
-/// A drag over the machine's view, in the guest head's pixels.
 #[derive(Clone, Debug)]
 pub enum DragEvent {
-    /// Files from the host entered the view.
     Enter {
         paths: Vec<PathBuf>,
         position: Position,
@@ -44,7 +37,6 @@ pub enum DragEvent {
     Query(Position),
 }
 
-/// The guest's drag out of the view, once its listing arrived.
 pub(crate) struct GuestDrag {
     pub offer: u32,
     pub entries: Option<Arc<Vec<Entry>>>,
@@ -105,8 +97,6 @@ pub(crate) fn serve(shared: Weak<Shared>, events: mpsc::Receiver<DragEvent>) {
     }
 }
 
-/// The guest's drag entered the host: the view may start dragging it out
-/// once its listing arrived, which is fetched once.
 pub(crate) fn entered(shared: &Arc<Shared>, offer: u32) {
     let mut state = shared.state();
     let Some(drag) = state.guest_drag.as_mut().filter(|drag| drag.offer == offer) else {
@@ -171,7 +161,6 @@ fn tops(entries: &[Entry]) -> Vec<usize> {
     entries.iter().enumerate().filter_map(top).collect()
 }
 
-/// The guest's drag behind `token`, if it is still the current one.
 fn current(token: u64) -> Option<(Arc<Shared>, Arc<Vec<Entry>>)> {
     let shared = crate::session((token >> 32) as u32)?;
     let entries = {
@@ -183,9 +172,7 @@ fn current(token: u64) -> Option<(Arc<Shared>, Arc<Vec<Entry>>)> {
     Some((shared, entries))
 }
 
-/// The top-level items of the guest's drag behind `token`, by name and
-/// whether each is a folder, while it is ready to leave the view. A host's
-/// drag source offers each as one item.
+/// Top-level `(name, is_dir)` items of the guest drag while it is ready to leave the view.
 pub fn guest_items(token: u64) -> Option<Vec<(String, bool)>> {
     let shared = crate::session((token >> 32) as u32)?;
     if !shared
@@ -204,10 +191,8 @@ pub fn guest_items(token: u64) -> Option<Vec<(String, bool)>> {
     Some(items.collect())
 }
 
-/// Writes the `index`th top-level item of `token`'s drag to `destination`,
-/// where the host's drop put it, reporting bytes written and the total to
-/// `report`, which answers whether the user cancelled. It works after the
-/// drag ended, for destinations that ask later.
+/// Writes top-level item `index` to `destination`; `report(written, total)` returns whether
+/// cancelled. Valid after the drag ends for late file promises.
 pub fn write_guest_item(
     token: u64,
     index: usize,

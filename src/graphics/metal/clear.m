@@ -205,7 +205,6 @@ static int mip_clear_now(MetalContext *r, uint32_t sid, uint32_t level,
                 clear_color(s.texture.pixelFormat, native, &color)) {
                 if (count == 1 && !first && !level &&
                     s.kind == THUFUR_TEXTURE_2D) {
-                    /* The pass that draws here next clears as it loads. */
                     if (r->renderEncoder || r->encoding.renderPass) {
                         flush_render(r);
                     }

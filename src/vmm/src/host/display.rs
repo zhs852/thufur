@@ -1,20 +1,7 @@
-//! The sender of the display's leases. Each display head's picture, with
-//! its cursor composed in, fills one of four shared surfaces the head
-//! rotates, with the damage since that surface last went out. A window holds
-//! the picture it shows and the one before, which the window server may still
-//! read, and the manager holds its newest until the window takes it; the
-//! fourth lets the next picture start meanwhile, so the device never waits
-//! for the window's turn. For the manager a picture travels in the host's
-//! [`Transport`] and returns after the manager's last reader; for a window in
-//! this process it stays out for at least two pictures and until the
-//! window drops its last reference. The guest's pointer also goes on its
-//! own, as an image with its hot spot and visibility, for a host that shows
-//! it as its own pointer.
-//!
-//! A host's module gives the lease's memory, a `Surface` the GPU, the CPU
-//! and the manager share (`new`, `name`, `locked`, its width and height),
-//! and its [`Transport`] to the manager, which `HostTransport` names: on
-//! macOS, IOSurfaces over Mach. Other hosts share memory over a local socket.
+//! Each head rotates four shared surfaces so the device never waits for a
+//! window: a window holds the current and previous frames (which the compositor
+//! may still read), the manager holds the newest pending frame, and the fourth
+//! is free for the next draw.
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -53,8 +40,7 @@ enum Lock {
     Write,
 }
 
-/// One head's picture: rows of x8r8g8b8 pixels, black without any, and its
-/// cursor if shown.
+/// Rows of x8r8g8b8 pixels (black when `None`).
 pub struct Picture<'a> {
     pub pixels: Option<&'a [u8]>,
     pub width: u32,
@@ -63,15 +49,13 @@ pub struct Picture<'a> {
     pub x: i32,
     pub y: i32,
     pub primary: bool,
-    /// The guest turned the head off, so it shows black as a monitor
-    /// without a signal would, not as a black picture.
+    /// Guest turned the head off (no signal), distinct from a black frame.
     pub off: bool,
     pub cursor: Option<Cursor<'a>>,
 }
 
-/// A cursor image at its top-left corner: premultiplied ARGB words, or
-/// canonical masked pixels for an XOR cursor, whose opaque pixels replace
-/// and transparent ones invert.
+/// Premultiplied ARGB, or canonical masked XOR pixels (opaque replaces,
+/// transparent inverts).
 #[derive(Clone, Copy)]
 pub struct Cursor<'a> {
     pub pixels: &'a [u32],
@@ -83,7 +67,6 @@ pub struct Cursor<'a> {
 }
 
 impl Cursor<'_> {
-    /// Its rectangle, unless it lies wholly outside `width` × `height`.
     fn within(&self, width: u32, height: u32) -> Option<Damage> {
         let (x, y) = (i64::from(self.x), i64::from(self.y));
         let (right, bottom) = (x + i64::from(self.width), y + i64::from(self.height));
@@ -98,9 +81,6 @@ impl Cursor<'_> {
     }
 }
 
-/// The guest's pointer of one head, for a host that shows it as its own:
-/// its image as for [`Cursor`], its hot spot, whether the guest shows it, and
-/// a number that changes with the image.
 pub struct Pointer<'a> {
     pub pixels: &'a [u32],
     pub width: u32,
@@ -112,9 +92,8 @@ pub struct Pointer<'a> {
 }
 
 impl Pointer<'_> {
-    /// The image as premultiplied BGRA words. A host pointer cannot invert
-    /// what is under it, so an XOR cursor's inverting pixels turn black, with
-    /// white where they meet a clear pixel, as the host's own I-beam shows.
+    /// Premultiplied BGRA. Host cursors cannot invert underneath, so XOR
+    /// inverting pixels become black with a 1 px white outline.
     fn image(&self) -> Vec<u32> {
         if !self.xor {
             return self.pixels.to_vec();
@@ -227,7 +206,6 @@ impl Surface {
         })
     }
 
-    /// The surface's pixels as tight x8r8g8b8 rows.
     fn pixels(&self) -> Vec<u32> {
         let width = self.width as usize;
         self.locked(Lock::Read, |base, stride| {
@@ -244,8 +222,6 @@ impl Surface {
         })
     }
 
-    /// Copies `damage` of `picture` and composes its cursor; returns the
-    /// surface's row stride.
     fn fill(&mut self, picture: &Picture, damage: Damage) -> u32 {
         let size = [self.width, self.height];
         let (columns, rows) = damage.clip(self.width, self.height);
@@ -274,7 +250,6 @@ impl Surface {
 }
 
 fn pointer_surface(pointer: &Pointer) -> Option<SentPointer> {
-    // The manager takes the images guests define, up to 256 pixels a side.
     let sides = 1..=MAX_POINTER;
     if !sides.contains(&pointer.width) || !sides.contains(&pointer.height) {
         return None;
@@ -349,7 +324,6 @@ fn invert(pixel: u32, target: &mut [u8; 4]) {
 #[derive(Default)]
 struct Slot {
     surface: Option<Arc<Surface>>,
-    /// The sequence it went out with while the manager holds it.
     sequence: u64,
     busy: bool,
     damage: Damage,
@@ -370,23 +344,16 @@ struct Head {
     slots: [Slot; BUFFERS],
     dirty: bool,
     reported: bool,
-    /// The slot the GPU's newest picture went out in, while the head shows
-    /// leases rather than the CPU's pixels.
     leased: Option<usize>,
-    /// What is composed over the lease shown changed, which only the GPU's
-    /// next picture can show.
+    /// Overlays on the current GPU lease changed; needs a fresh GPU frame.
     stale: bool,
     /// The slots a window in this process shows and showed before, which it
     /// may still be compositing.
     shown: [Option<usize>; 2],
     pointer: Option<SentPointer>,
-    /// The shape and visibility a window in this process last took.
     local_pointer: Option<(u64, bool)>,
 }
 
-/// A head's pointer image, its shape number, and whether the manager last
-/// heard that the guest shows it; nothing when that message did not go or
-/// the manager forgot it with the head.
 struct SentPointer {
     surface: Surface,
     stride: u32,
@@ -429,7 +396,6 @@ impl Head {
     }
 }
 
-/// A local window holds its lease through delivery and redraw.
 pub struct Shown {
     surface: Arc<Surface>,
     pub width: u32,
@@ -439,11 +405,9 @@ pub struct Shown {
     pub primary: bool,
 }
 
-/// Shows `head`'s picture in this process, or removes the head.
 pub type Show = Arc<dyn Fn(u32, Option<Shown>) + Send + Sync>;
 
-/// The guest's pointer for a window in this process: premultiplied BGRA
-/// words, width × height, and its hot spot.
+/// Premultiplied BGRA pointer image.
 pub struct PointerImage<'a> {
     pub pixels: &'a [u32],
     pub width: u32,
@@ -451,13 +415,9 @@ pub struct PointerImage<'a> {
     pub hot: (u32, u32),
 }
 
-/// Shows `head`'s pointer as the host's in this process, or none while the
-/// guest hides it.
 pub type ShowPointer = Arc<dyn Fn(u32, Option<&PointerImage>) + Send + Sync>;
 
-/// What travels with a lease: its head, size, row stride and sequence, and
-/// the head's place and state, or a pointer's hot spot in `x` and `y` and
-/// whether the guest shows it in `primary`.
+/// For pointer leases, `x`/`y` hold the hot spot and `primary` holds visibility.
 #[derive(Default)]
 struct Lease {
     head: u32,
@@ -491,17 +451,10 @@ impl Lease {
     }
 }
 
-/// How leases reach the manager in another process. A frame stays with the
-/// manager until the transport hears it [returned](Shared::returned); a
-/// pointer image the manager keeps. Each call says whether the lease went,
-/// and a transport whose receiver is gone [loses](Shared::lose) it.
 trait Transport: Sized + Send + Sync {
-    /// Connects to the manager's receiver registered as `service`,
-    /// returning leases to `shared`.
     fn connect(service: &str, shared: Arc<Shared>) -> Result<Self>;
     fn frame(&self, surface: &Surface, lease: &Lease) -> bool;
     fn pointer(&self, surface: &Surface, lease: &Lease) -> bool;
-    /// Tells the manager the lease's head is gone.
     fn removed(&self, lease: &Lease) -> bool;
 }
 
@@ -515,7 +468,6 @@ struct State {
     sequence: u64,
 }
 
-/// What a returned lease wakes to publish again.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 struct Shared {
@@ -525,7 +477,6 @@ struct Shared {
 }
 
 impl Shared {
-    /// Takes back the frame the manager returned by its sequence.
     fn returned(&self, sequence: u64) {
         let mut state = self.state.lock().unwrap();
         let slots = state.heads.iter_mut().flat_map(|head| &mut head.slots);
@@ -560,8 +511,6 @@ fn shared() -> Arc<Shared> {
 }
 
 impl Sender {
-    /// Hands each head's pictures to `show` and its pointer to `pointer` in
-    /// this process.
     pub fn local(show: Show, pointer: ShowPointer) -> Self {
         Self {
             destination: Destination::Local { show, pointer },
@@ -582,8 +531,7 @@ impl Sender {
         *self.shared.wake.lock().unwrap() = wake;
     }
 
-    /// Marks `width` × `height` at (`x`, `y`) of `head` for its next leases;
-    /// a zero size marks all of it.
+    /// A zero width or height marks the entire head.
     pub fn damage(&self, head: u32, x: i64, y: i64, width: u32, height: u32) {
         let mut state = self.shared.state.lock().unwrap();
         let Some(head) = state.heads.get_mut(head as usize) else {
@@ -605,9 +553,6 @@ impl Sender {
         head.dirty = true;
     }
 
-    /// Marks what `index` composes over its picture changed, as its cursor
-    /// showing, hiding or taking a new image: a lease the GPU filled then
-    /// waits for the GPU to show the head again.
     pub fn cover_changed(&self, index: u32) {
         let mut state = self.shared.state.lock().unwrap();
         if let Some(head) = state.heads.get_mut(index as usize) {
@@ -615,8 +560,6 @@ impl Sender {
         }
     }
 
-    /// Sends `head`'s picture if it changed and a lease is free, or removes
-    /// the head without one.
     pub fn publish(&self, index: u32, picture: Option<&Picture>) {
         if self.shared.lost.load(Ordering::Acquire) {
             return;
@@ -672,10 +615,8 @@ impl Sender {
         self.deliver(index, head, sequence, at, picture, stride);
     }
 
-    /// Tells the manager or a window in this process about `index`'s
-    /// pointer when its image or whether the guest shows it changed, or
-    /// when the head shows again: the manager keeps a pointer only with its
-    /// head.
+    /// Re-sends the pointer after a head reappears, since the manager drops it
+    /// with the head.
     pub fn pointer(&self, index: u32, pointer: &Pointer) {
         let transport = match &self.destination {
             Destination::Remote(transport) => transport,
@@ -686,7 +627,6 @@ impl Sender {
         if self.shared.lost.load(Ordering::Acquire) {
             return;
         }
-        // A guest without an image, as after a reset, shows none.
         let defined = !pointer.pixels.is_empty();
         let visible = pointer.visible && defined;
         let mut state = self.shared.state.lock().unwrap();
@@ -720,10 +660,7 @@ impl Sender {
         head.pointer = Some(sent);
     }
 
-    /// Hands `index`'s pointer to a window in this process when its shape
-    /// or whether the guest shows it changed.
     fn local_pointer(&self, index: u32, pointer: &Pointer, show: &ShowPointer) {
-        // A guest without an image, as after a reset, shows none.
         let visible = pointer.visible && !pointer.pixels.is_empty();
         {
             let mut state = self.shared.state.lock().unwrap();
@@ -751,9 +688,6 @@ impl Sender {
         );
     }
 
-    /// Lends a free surface of this size for the GPU to fill for `index`; none
-    /// while every surface is out. It comes back with [`Sender::lease_publish`]
-    /// or [`Sender::lease_return`].
     pub fn lease(&self, index: u32, width: u32, height: u32) -> Option<Ref> {
         let mut state = self.shared.state.lock().unwrap();
         let head = state.heads.get_mut(index as usize)?;
@@ -761,7 +695,6 @@ impl Sender {
         Some(surface.name())
     }
 
-    /// Takes back a lease with nothing shown.
     pub fn lease_return(&self, index: u32, lease: Ref) {
         let mut state = self.shared.state.lock().unwrap();
         if let Some(head) = state.heads.get_mut(index as usize)
@@ -773,8 +706,6 @@ impl Sender {
         }
     }
 
-    /// Sends a lease the GPU filled, with `picture`'s cursor composed in; the
-    /// picture has no pixels of its own.
     pub fn lease_publish(&self, index: u32, lease: Ref, picture: &Picture) {
         if self.shared.lost.load(Ordering::Acquire) {
             return;
@@ -809,8 +740,6 @@ impl Sender {
         }
     }
 
-    /// Whether `index` shows a lease that a change composed over it, as its
-    /// cursor's, has outdated: the GPU has to show the head again.
     pub fn stale(&self, index: u32) -> bool {
         let state = self.shared.state.lock().unwrap();
         state
@@ -819,7 +748,6 @@ impl Sender {
             .is_some_and(|head| head.stale)
     }
 
-    /// The pixels of the newest lease `index` showed, while it shows leases.
     pub fn leased_frame(&self, index: u32) -> Option<(u32, u32, Vec<u32>)> {
         let state = self.shared.state.lock().unwrap();
         let head = state.heads.get(index as usize)?;
@@ -886,7 +814,6 @@ impl Sender {
         }
     }
 
-    /// Tells the manager `head` is gone; false when the message did not go.
     fn removed(&self, head: u32, sequence: u64) -> bool {
         match &self.destination {
             Destination::Remote(transport) => transport.removed(&Lease {
@@ -906,8 +833,6 @@ impl Sender {
 mod tests {
     use super::*;
 
-    /// An XOR cursor clipped at the left and bottom edges replaces with its
-    /// opaque pixels, inverts with the others and leaves row padding alone.
     #[test]
     fn xor_cursors_clip_and_keep_padding() {
         let cursor = [
@@ -955,9 +880,6 @@ mod tests {
         assert_eq!(output.as_slice(), expected);
     }
 
-    /// A lease the GPU filled goes stale when what is composed over it
-    /// changes, not with damage alone, until the GPU's next picture or the
-    /// CPU's pixels show the head.
     #[test]
     fn leases_go_stale_with_what_covers_them() {
         let sender = Sender::local(Arc::new(|_, _| {}), Arc::new(|_, _| {}));

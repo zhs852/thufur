@@ -1,4 +1,3 @@
-//! The pointer in the guest's windows.
 use super::{RAISE, Seamless, Shown, holds, whole};
 use crate::console::{button, wheel};
 use adw::prelude::*;
@@ -12,7 +11,6 @@ use thufur_manager::{
 /// How long the guest's program has to let go of a title bar.
 const LET_GO: Duration = Duration::from_millis(150);
 
-/// A press the guest has, and its window as it began.
 pub(super) struct Press {
     pub(super) window: u64,
     frame: Rect,
@@ -106,8 +104,8 @@ impl Seamless {
         shown.pane.add_controller(scroll);
     }
 
-    /// The pointer moved in a window. Over what another window covers in the
-    /// guest, only a held button's motion is the window's.
+    /// Over an occluded region in the guest, only motion with a button held
+    /// belongs to this window.
     fn point(&self, shown: &Rc<Shown>, x: f64, y: f64) {
         if shown.hold().is_some_and(|hold| hold.holding()) {
             return;
@@ -154,7 +152,6 @@ impl Seamless {
         }
     }
 
-    /// The pane's point (`x`, `y`) as 0..=32767 across the guest's desktop.
     fn normalized(&self, shown: &Shown, x: f64, y: f64) -> Option<(u16, u16)> {
         let [x, y] = shown.guest_point(x, y)?;
         let heads = self.heads.borrow();
@@ -205,8 +202,6 @@ impl Seamless {
         self.point_held(shown, x, y);
     }
 
-    /// Whether the guest gives the window `id` a press at `at`: whether that
-    /// is on its display with no other window in front.
     pub(super) fn reaches(&self, id: u64, at: [f64; 2]) -> bool {
         let listed = self.listed.borrow();
         let windows = || listed.iter().flatten().filter(|window| !window.minimized);
@@ -220,8 +215,6 @@ impl Seamless {
         on && front.is_some_and(|window| window.id == id)
     }
 
-    /// Has the guest bring the window `id` in front, and `at` onto its
-    /// display.
     pub(super) fn raise(&self, id: u64, at: [f64; 2]) {
         self.control(id, WindowControl::Activate);
         if let (Some(guest), Some((_, size))) = (self.guest(id), self.display())
@@ -232,8 +225,6 @@ impl Seamless {
         }
     }
 
-    /// Keeps a press back until it reaches its window, or drops it when the
-    /// guest does not bring that in front.
     fn wait(self: &Rc<Self>, id: u64, at: [f64; 2], (x, y): (f64, f64)) {
         self.raise(id, at);
         let buttons = self.pointing.buttons.get();
@@ -253,7 +244,6 @@ impl Seamless {
         (self.waiting.borrow().as_ref()).is_some_and(|waiting| waiting.window == id)
     }
 
-    /// Gives a window the press it waits for, once that reaches it.
     pub(super) fn reach(&self) {
         let ready = self.waiting.borrow().as_ref().and_then(|waiting| {
             let shown = self.windows.borrow().get(&waiting.window).cloned()?;

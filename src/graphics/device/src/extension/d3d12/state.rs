@@ -1,12 +1,8 @@
-//! D3D12's address spaces in the saved state: the definitions a restore
-//! rebuilds each space's backend objects from.
 use super::{COMPUTE, GRAPHICS, Placed, word64};
 use crate::base::*;
 use thufur_driver_protocol::dx12::ROOT_WORDS;
 
 impl State {
-    /// Saves what a restore rebuilds: a space's backend objects come back from
-    /// these definitions, and placed textures read their bytes in the segment.
     pub fn d3d12_save(&mut self, f: &mut Stream) -> Io {
         let e = self.ext();
         let mut out = vec![e.d3d12.spaces.len() as u32];
@@ -68,11 +64,9 @@ impl State {
         f.status()
     }
 
-    /// Rebuilds the spaces a save holds, before any command can use them.
     pub fn d3d12_load(&mut self, f: &mut Stream) -> Io {
         let invalid = -libc::EINVAL;
         let count = f.get(8);
-        // The stream holds every word it counts.
         if count > (f.remaining() / 4) as u64 {
             return Err(invalid);
         }

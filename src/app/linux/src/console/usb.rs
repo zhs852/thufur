@@ -1,8 +1,5 @@
-//! The console's USB Devices menu: the host's devices, each checked while
-//! it is on this machine, as the macOS console's menu lists the devices
-//! given to the app. A device on another machine is left to that machine's
-//! menu; one the machine still holds after the host lost it stays listed
-//! for taking off.
+//! Devices held by another machine stay disabled; a detached host device still
+//! held by this machine stays listed so it can be removed.
 use crate::{app::App, i18n::gettext};
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -18,12 +15,10 @@ pub struct Usb {
     id: Uuid,
     window: glib::WeakRef<adw::ApplicationWindow>,
     pub menu: gio::Menu,
-    /// The `usb` actions its items name, one for each device.
     pub group: gio::SimpleActionGroup,
     shown: RefCell<Option<Vec<Item>>>,
 }
 
-/// A menu item as shown.
 #[derive(PartialEq)]
 struct Item {
     device: u64,
@@ -105,7 +100,6 @@ impl Usb {
         self.shown.replace(Some(shown));
     }
 
-    /// Gives the machine `accessory`, or takes `device` off it without one.
     fn change(&self, device: u64, accessory: Option<UsbAccessory>) {
         let (Some(app), Some(window)) = (self.app.upgrade(), self.window.upgrade()) else {
             return;

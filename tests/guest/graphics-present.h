@@ -1,4 +1,3 @@
-// Swap chains, flip statistics and exclusive scanout use the DXGI runtime.
 #include <dxgi1_2.h>
 
 static void focus_present_window(HWND hwnd);
@@ -123,12 +122,9 @@ static void srgb_presentation_workload(HWND hwnd, bool warp, bool fullscreen)
     device->Release();
 }
 
-// A window four times the size of its back buffer, whose quadrants are red
-// and blue above and red and green below. The runtimes stretch each Present
-// through the UMD to the size the window believes it has. The window is not
-// DPI aware and the child of one that is, as a browser's GPU window is in its
-// frame, so at a display scale above 100% it is larger than it believes; DWM
-// scales it then. GDI reads the pixels its parent shows.
+// DPI-unaware child of a DPI-aware parent (like a browser's GPU window): at
+// >100% display scale it is larger than it believes, so DWM scales its Present
+// while the UMD stretches the 1/4-size back buffer.
 static void stretched_pixels(HWND host, UINT dpi, UINT api)
 {
     const struct {

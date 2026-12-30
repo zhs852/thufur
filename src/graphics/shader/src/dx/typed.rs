@@ -1,4 +1,3 @@
-//! Typed UAV declarations retain buffer elements and image dimensions.
 use super::storage::ResourceExtension;
 use super::*;
 

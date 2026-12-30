@@ -21,8 +21,6 @@ pub fn encode(stream: StreamId, payload: &[u8], out: &mut Vec<u8>) -> Result<(),
     Ok(())
 }
 
-/// Splits a byte stream into frames as its bytes arrive. It holds at most
-/// one frame's bytes beyond what the caller has not yet taken.
 #[derive(Debug, Default)]
 pub struct Decoder {
     buffer: Vec<u8>,
@@ -33,8 +31,7 @@ impl Decoder {
         self.buffer.extend_from_slice(bytes);
     }
 
-    /// The next whole frame, or `None` until more bytes arrive. A header
-    /// announcing an oversized payload is an error at once, before its bytes.
+    /// Returns an oversized-length error as soon as the header arrives, without waiting for the payload.
     pub fn next_frame(&mut self) -> Result<Option<Frame>, Error> {
         let Some(header) = self.buffer.get(..HEADER) else {
             return Ok(None);
@@ -54,7 +51,6 @@ impl Decoder {
         Ok(Some(Frame { stream, payload }))
     }
 
-    /// Bytes waiting for the rest of their frame.
     pub fn pending(&self) -> usize {
         self.buffer.len()
     }

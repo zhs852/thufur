@@ -76,7 +76,6 @@ impl Program {
         }
     }
 
-    /// A sampled 2D image bound at `binding`.
     fn source(&mut self, sampled: Word, multisampled: bool, binding: u32) -> (Word, Word) {
         let b = &mut self.b;
         let image = b.type_image(
@@ -130,7 +129,6 @@ impl Program {
         self.b.load(self.uint, None, at, None, []).unwrap()
     }
 
-    /// The pixel's column and row.
     fn pixel(&mut self) -> (Word, Word) {
         let vec4 = self.b.type_vector(self.float, 4);
         let uvec2 = self.b.type_vector(self.uint, 2);

@@ -1,16 +1,7 @@
 #!/bin/sh
-# Installs Thufur Tools in a Linux guest from the root of the Thufur Tools
-# image, where the agents wait in linux/ARCH:
-#   ./install.sh            installs, or upgrades, starts them and ejects
-#                           the image
-#   ./install.sh uninstall  removes them
-# Run by a user, it asks for an administrator: through sudo in a terminal,
-# else through polkit's dialog, as from a file manager or GNOME's autorun.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# Says the message KEY, with ARGUMENT for its %s, in the user's language as
-# the agent chooses it. script/build-tools-image puts the messages in from
-# the agent's Localizable.xcstrings.
+# script/build-tools-image injects localized cases at `# Messages` below.
 say() {
     case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
     zh_TW* | zh_HK* | zh_MO* | zh_Hant* | zh-Hant*) language=zh-Hant ;;
@@ -48,10 +39,8 @@ trap 'rm -rf "$work"' EXIT
 cp "$here/linux/$arch/thufur-agent" "$work/thufur-agent"
 chmod 755 "$work/thufur-agent"
 "$work/thufur-agent" "${1:-install}"
-# As on Windows, an install ejects the image once this script has ended and
-# no longer holds it, from a process of its own, which leaves the image first,
-# as a file manager or autorun starts the script there. A terminal still in
-# the image keeps it.
+# Eject from a detached process after leaving the mount dir, since file
+# managers and autorun start this script with cwd inside the image.
 if [ "${1:-install}" = install ]; then
     device=$(findmnt -n -o SOURCE --target "$here" 2>/dev/null || true)
     case $device in

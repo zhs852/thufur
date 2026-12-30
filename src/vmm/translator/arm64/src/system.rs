@@ -1,4 +1,3 @@
-//! Exception entry, the EL1 register bank and changes to address translation.
 use super::*;
 use thufur_translator::Signals;
 
@@ -25,7 +24,7 @@ pub(super) const FJCVTZS: u32 = 0x1e7e_0000;
 /// The controller has a new deliverable interrupt.
 pub const PENDING: u64 = 1;
 
-/// A CPU's interrupt interface. The register encoding is op0:op1:CRn:CRm:op2.
+/// Register encodings are `op0:op1:CRn:CRm:op2`.
 pub trait Interrupts: Send + Sync {
     fn pending(&self, cpu: u32) -> u64;
     fn timer(&self, cpu: u32, virtual_timer: bool, level: bool);

@@ -1,6 +1,3 @@
-//! What the console's window shows in seamless mode, when the guest's
-//! taskbar does not show: its running windows, what it can open, and its
-//! notification area.
 use crate::i18n::gettext;
 use adw::prelude::*;
 use gtk::{gdk, glib, pango};
@@ -15,11 +12,9 @@ use thufur_manager::{
 };
 use uuid::Uuid;
 
-/// What the user picked.
 pub enum Pick {
     Application(u32),
     Window(u64),
-    /// A notification-area icon, whose menu shows at the widget.
     Tray(u32, TrayClick, gtk::Widget),
 }
 
@@ -31,7 +26,6 @@ pub struct Launcher {
     applications: Tiles<u32>,
     tray: gtk::Box,
     picked: Rc<dyn Fn(Pick)>,
-    /// The state's numbers for what shows.
     seen: Cell<Option<[u64; 3]>>,
 }
 
@@ -136,7 +130,6 @@ impl Launcher {
         self.search.grab_focus();
     }
 
-    /// Follows what the guest runs, front-most first.
     pub fn follow_windows(&self, manager: &Manager, id: Uuid, windows: &[Window]) {
         let windows = (windows.iter()).filter(|window| window.kind == WindowKind::Normal);
         self.running.list(
@@ -194,7 +187,6 @@ impl Launcher {
             });
     }
 
-    /// The icons the guest keeps on its taskbar, then those it hides.
     fn show_tray(&self, manager: &Manager, id: Uuid) {
         while let Some(child) = self.tray.first_child() {
             self.tray.remove(&child);
@@ -241,7 +233,6 @@ impl Launcher {
     }
 }
 
-/// A heading over a grid of icons with their names.
 struct Tiles<Id> {
     section: gtk::Box,
     grid: gtk::FlowBox,
@@ -290,7 +281,6 @@ impl<Id: Copy + Eq + 'static> Tiles<Id> {
         }
     }
 
-    /// Lists `items`, keeping the tiles of those that stay.
     fn list(&self, items: Vec<(Id, String)>) {
         let mut tiles = self.tiles.borrow_mut();
         let same = (tiles.iter().map(|tile| tile.id)).eq(items.iter().map(|(id, _)| *id));
@@ -352,7 +342,6 @@ impl<Id: Copy + Eq + 'static> Tiles<Id> {
         }
     }
 
-    /// Shows `icon`, a PNG in Base64, on the tile of `id`, unless it has one.
     fn picture(&self, id: Id, icon: &str) {
         let tiles = self.tiles.borrow();
         if let Some(tile) = tiles.iter().find(|tile| tile.id == id)
@@ -363,7 +352,6 @@ impl<Id: Copy + Eq + 'static> Tiles<Id> {
         }
     }
 
-    /// Shows only what `search` finds, and returns whether that is any.
     fn filter(&self, search: &str) -> bool {
         let mut any = false;
         for tile in self.tiles.borrow().iter() {
@@ -382,7 +370,6 @@ impl<Id: Copy + Eq + 'static> Tiles<Id> {
     }
 }
 
-/// A PNG in Base64, as the manager gives the guest's icons.
 pub fn texture(icon: &str) -> Option<gdk::Texture> {
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(icon))).ok()
 }

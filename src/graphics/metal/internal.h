@@ -1,7 +1,5 @@
-/* Private renderer state and cross-module operations. */
 #ifndef THUFUR_METAL_PRIVATE_H
 #define THUFUR_METAL_PRIVATE_H
-/* D16 and quantized D24 depth use native depth/stencil tests. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <os/lock.h>
@@ -48,8 +46,6 @@
 #define SHADER_SLOTS THUFUR_SVGA3D_SHADER_SLOTS
 #define EXPORT __attribute__((visibility("default")))
 
-/* Reports one line, formatted from `format`, with an optional `detail` for the
- * machine's log; `severity` is THUFUR_REPORT_WARNING or THUFUR_REPORT_ERROR. */
 void metal_report(int severity, const char *detail, const char *format, ...)
     __attribute__((format(printf, 3, 4)));
 /* A command buffer of `queue`, named `label`, whose failure reports Metal's
@@ -70,8 +66,6 @@ static inline MTLCompileOptions *compile_options(void)
     return options;
 }
 
-/* One of the backend's own libraries, compiled from its embedded source;
- * nil, logged under `name`, when the source does not compile. */
 static inline id<MTLLibrary> builtin_library(id<MTLDevice> device,
                                              NSString *source, const char *name)
 {
@@ -548,7 +542,6 @@ int depth_storage_io(MetalContext *, MetalSurface *, uint32_t face,
     id<MTLTexture> renderColors[THUFUR_COLOR_TARGETS], renderDepth,
         renderStencil;
     id<MTLBuffer> renderVisibility;
-    /* The binding tables whose resources the open render encoder uses. */
     MetalDXTable *renderTables[2];
     id<MTLBuffer> queryBuffers[THUFUR_QUERY_CONTEXTS];
     id<MTLBuffer> statisticsBuffers[THUFUR_QUERY_CONTEXTS];

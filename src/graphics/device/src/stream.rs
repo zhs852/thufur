@@ -1,5 +1,4 @@
-//! The device's saved state: bytes it writes, or reads back, in order,
-//! with the first error kept.
+//! Latches the first stream error across subsequent reads and writes.
 use crate::{
     abi::ThufurStateStream,
     base::{Io, status},
@@ -78,7 +77,6 @@ impl<'a> Stream<'a> {
         }
     }
 
-    /// Zero after an error.
     pub fn get(&mut self, bytes: usize) -> u64 {
         self.take(bytes)
             .unwrap_or_default()
@@ -98,15 +96,12 @@ impl<'a> Stream<'a> {
         status(self.error)
     }
 
-    /// Fails the stream: what it holds is invalid.
     pub fn invalid(&mut self) {
         if self.error == 0 {
             self.error = -libc::EINVAL;
         }
     }
 
-    /// Lends the stream to a call through the C stream interface, keeping
-    /// the first error of the stream, the call's stream or its result.
     pub fn lend(&mut self, call: impl FnOnce(&mut ThufurStateStream) -> c_int) -> Io {
         extern "C" fn read(stream: *mut c_void, data: *mut u8, bytes: usize) -> c_int {
             // SAFETY: The stream `lend` passes, and the caller's buffer.
@@ -147,13 +142,11 @@ impl<'a> Stream<'a> {
         self.status()
     }
 
-    /// Saves a field, or loads it in place.
     pub fn field<T: Field + ?Sized>(&mut self, value: &mut T) {
         value.transfer(self);
     }
 }
 
-/// A field a state stream saves, and loads in place.
 pub trait Field {
     fn transfer(&mut self, f: &mut Stream<'_>);
 }

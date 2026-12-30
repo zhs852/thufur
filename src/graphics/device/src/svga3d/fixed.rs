@@ -1,5 +1,3 @@
-//! Fixed-function shaders: the programs a traditional context's texture
-//! stages and fog stand for, generated into host shader slots.
 use crate::base::*;
 use thufur_shader::combiner::{self, FixedState};
 use thufur_svga::mips;
@@ -33,7 +31,6 @@ impl Context {
         }
     }
 
-    /// The constants the fixed-function pixel program reads.
     pub fn fixed_constants(&self, output: &mut [[f32; 4]; 58]) {
         combiner::constants(
             &self.fixed_state(),
@@ -53,8 +50,6 @@ impl Context {
 }
 
 impl State {
-    /// Defines the fixed-function programs a draw needs in the context's
-    /// slots, keeping slots whose programs are unchanged.
     pub fn fixed_shaders(
         &mut self,
         c: &mut Context,
@@ -93,7 +88,6 @@ impl State {
             };
             let stage_id = stage as u32;
             let slot = match held {
-                // Replacing a derived program keeps its slot and guest state.
                 0 => match self.free_shader_slot(stage_id) {
                     Some(slot) => slot,
                     None => return false,

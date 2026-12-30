@@ -1,4 +1,3 @@
-//! Configured virtual outputs and modes supplied by the host viewport.
 use super::*;
 use crate::protocol::display::{EDID_BYTES, Mode, edid};
 use core::mem::{size_of, zeroed};

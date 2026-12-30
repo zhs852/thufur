@@ -1,6 +1,3 @@
-//! External agents: the socket the app serves them on while the user lets
-//! them in, which of them uses which machine, and the runs they start,
-//! which the app announces.
 use crate::{
     app::{App, with},
     i18n::{gettext, gettext_f},
@@ -11,7 +8,6 @@ use std::{collections::HashSet, fs, os::unix::fs::DirBuilderExt, time::Duration}
 use thufur_mcp::access::Access;
 use uuid::Uuid;
 
-/// How long an app started for agents stays with nothing to do.
 const IDLE: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
@@ -37,7 +33,6 @@ pub struct Start {
     pub show: bool,
 }
 
-/// An agent's name as the user reads it, quoted when the agent gave one.
 pub fn quoted(name: Option<&str>) -> String {
     match name {
         Some(name) => gettext_f("“{name}”", &[("name", name)]),
@@ -46,9 +41,8 @@ pub fn quoted(name: Option<&str>) -> String {
 }
 
 impl App {
-    /// Serves agents on the socket unless `access` is never, and keeps the
-    /// choice where `thufur-mcp` reads it; a socket that cannot be served
-    /// keeps them out.
+    /// Persists the choice where `thufur-mcp` reads it; failing to serve the
+    /// socket denies access.
     pub fn set_agent_access(&self, access: Access) -> Result<(), String> {
         let socket = (access != Access::Never)
             .then(thufur_mcp::socket::agents)
@@ -78,23 +72,19 @@ impl App {
         self.state_changed();
     }
 
-    /// The agent using machine `id`.
     pub fn agent(&self, id: Uuid) -> Option<Connection> {
         let status = self.agent_status.borrow();
         let agent = status.connected.iter().find(|c| c.machines.contains(&id));
         agent.cloned()
     }
 
-    /// The agent using machine `id`, as its state says it.
     pub fn agent_usage(&self, id: Uuid) -> Option<String> {
         let agent = quoted(self.agent(id)?.name.as_deref());
         Some(gettext_f("Used by {agent}", &[("agent", &agent)]))
     }
 
-    /// Reads which agents connect and what they started, and announces a
-    /// run an agent started: its console opens when the agent asked, or a
-    /// notification tells the user, since a run in the background shows
-    /// nowhere they look. Each start is announced once.
+    /// Announces each agent-started run once; notifies on background starts
+    /// because nothing else surfaces them.
     pub fn agents_changed(&self) {
         let status = self.agents.borrow().status(&self.manager);
         let status: AgentStatus = serde_json::from_value(status).unwrap_or_default();
@@ -136,9 +126,8 @@ impl App {
         }
     }
 
-    /// Quits an app that `thufur-mcp` started without a window once no
-    /// agent is connected and no machine runs for a while, since nothing
-    /// shows the user that it is there.
+    /// Quits a windowless app started by `thufur-mcp` after being idle, since
+    /// nothing shows the user it is running.
     pub fn leave_when_idle(&self) {
         if !self.background.get() || self.busy() || self.leaving.borrow().is_some() {
             return;

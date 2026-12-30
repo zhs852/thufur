@@ -1,4 +1,3 @@
-//! Host-endian SVGA mip layout admission; outputs commit only after validation.
 #![forbid(unsafe_code)]
 use std::ffi::CStr;
 use zerocopy::FromZeros;
@@ -98,11 +97,9 @@ pub fn surface_flags(format: u32, flags: u32) -> Option<u32> {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureKind {
-    /// One 2D image.
     Flat = 2,
     Cube = 3,
     Volume = 4,
-    /// 2D layers.
     Array = 5,
 }
 
@@ -218,7 +215,6 @@ pub(crate) fn depth_texture_size(
     )
 }
 
-/// Where one image of a surface lies in its storage.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Image {
@@ -230,8 +226,6 @@ pub struct Image {
     pub bytes: u32,
 }
 
-/// Image `subresource` of a surface whose storage `[mode, pitch]` holds
-/// texels of `unit` bytes, if the surface is valid.
 pub fn image(
     dimensions: [u32; 3],
     levels: u32,

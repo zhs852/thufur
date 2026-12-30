@@ -1,5 +1,3 @@
-//! A thread that waits for submissions and runs jobs as they complete: it
-//! wakes the device and hands out what the GPU read back.
 use ash::vk;
 use std::{
     sync::{Arc, Condvar, Mutex, mpsc},
@@ -8,7 +6,6 @@ use std::{
 
 type Job = Box<dyn FnOnce(bool) + Send>;
 
-/// The jobs not yet run, and what tells of the last one.
 type Left = Arc<(Mutex<usize>, Condvar)>;
 
 pub struct Waiter {
@@ -46,21 +43,18 @@ impl Waiter {
         })
     }
 
-    /// Runs `job` once the GPU reaches `value`, with whether it did. Values
-    /// come in the order they were submitted.
+    /// Callers must push `value` in submission order; the waiter blocks on each in FIFO order.
     pub fn push(&self, value: u64, job: impl FnOnce(bool) + Send + 'static) {
         *self.left.0.lock().unwrap() += 1;
         let jobs = self.jobs.as_ref().expect("the waiter runs");
         jobs.send((value, Box::new(job))).expect("the waiter runs");
     }
 
-    /// Waits until every job ran.
     pub fn settle(&self) {
         let left = self.left.0.lock().unwrap();
         drop(self.left.1.wait_while(left, |left| *left != 0).unwrap());
     }
 
-    /// Ends the thread once every job ran.
     pub fn stop(&mut self) {
         self.jobs = None;
         if let Some(thread) = self.thread.take() {

@@ -1,9 +1,5 @@
-//! The guest's player on Linux through MPRIS on the session bus: the player
-//! that most recently began playing, its track, artwork, state and
-//! position, sent when its properties change or a player comes or goes,
-//! and the host's commands carried out on it. MPRIS does not signal the
-//! position's steady advance, so the position is read with each change,
-//! and the host advances it by the rate in between.
+//! MPRIS does not signal steady position advance, so position is queried on
+//! each change and the host advances it by playback rate in between.
 use super::desktop::AGENT;
 use std::{
     collections::HashMap,
@@ -31,12 +27,10 @@ const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
 enum Event {
-    /// A player's properties changed, or a player came or went.
     Changed,
-    /// An epoch started: the new host has heard nothing yet.
     Resend,
     Command(MediaCommand),
-    /// A web artwork's download ended, empty where it failed.
+    /// Empty bytes signal a failed download.
     Downloaded(String, Vec<u8>),
 }
 
@@ -48,7 +42,6 @@ fn send(event: Event) {
     }
 }
 
-/// Sends the player and its artwork again, as for a new epoch.
 pub(crate) fn resend() {
     send(Event::Resend);
 }
@@ -57,8 +50,6 @@ pub(crate) fn command(command: MediaCommand) {
     send(Event::Command(command));
 }
 
-/// Starts following the session bus's players, returning whether there is
-/// a session bus to follow.
 pub fn start() -> bool {
     let Ok(connection) = Connection::session() else {
         return false;
@@ -105,9 +96,6 @@ pub fn start() -> bool {
     spawned.is_ok()
 }
 
-/// The thread's memory: when each player began playing, the one followed,
-/// the last artwork it offered by its URL, the web artwork last asked for
-/// and its bytes once they came, and what the host last heard.
 #[derive(Default)]
 struct Players {
     started: HashMap<String, Instant>,
@@ -121,7 +109,6 @@ fn run(connection: &Connection, events: &mpsc::Receiver<Event>) {
     let mut players = Players::default();
     let _ = send_player(connection, &mut players);
     while let Ok(event) = events.recv() {
-        // Signals come in bursts; one look answers them all.
         let mut resend = false;
         let mut next = Some(event);
         while let Some(event) = next {
@@ -151,7 +138,6 @@ fn run(connection: &Connection, events: &mpsc::Receiver<Event>) {
     }
 }
 
-/// Picks the player to follow and tells the host of it if it changed.
 fn send_player(connection: &Connection, players: &mut Players) -> zbus::Result<()> {
     let names: Vec<String> = DBusProxy::new(connection)?
         .list_names()?
@@ -176,8 +162,6 @@ fn send_player(connection: &Connection, players: &mut Players) -> zbus::Result<(
             read.insert(name.clone(), properties);
         }
     }
-    // The player that most recently began playing, or else the one before
-    // while it is there.
     let latest = players
         .started
         .iter()
@@ -211,7 +195,6 @@ fn properties(connection: &Connection, name: &str) -> zbus::Result<HashMap<Strin
     Ok(proxy.get_all(InterfaceName::try_from(PLAYER)?)?)
 }
 
-/// The host's view of a player, offering its artwork when it is new.
 fn player(
     connection: &Connection,
     name: &str,
@@ -296,11 +279,8 @@ fn player(
     }
 }
 
-/// The offer of the track's artwork, from a local file, the web, as players
-/// such as NetEase Cloud Music's give the address they show, or a `data:`
-/// URL, as mpv's MPRIS plugin gives embedded artwork: a new image gets a
-/// new offer, which the host fetches. A web image comes later, so the track
-/// is sent at once and again once its artwork arrives.
+/// Supports `file://`, `http(s)://` (e.g. NetEase Cloud Music), and `data:`
+/// (e.g. mpv MPRIS). Web artwork downloads asynchronously and re-sends the track.
 fn artwork(url: Option<String>, players: &mut Players) -> Option<u32> {
     let url = url?;
     if players.artwork.as_ref().map(|(old, _)| old) != Some(&url) {
@@ -342,11 +322,8 @@ fn artwork(url: Option<String>, players: &mut Players) -> Option<u32> {
     })
 }
 
-/// A web artwork's bytes once its download has ended, which this starts on
-/// a thread of its own the first time the URL is asked for. One download
-/// runs at a time, so a player that keeps changing its address starts no
-/// more: the end of one looks at the player again and starts the next. A
-/// download that failed is not tried again for the same URL.
+/// Serializes web downloads to one at a time and caches failures so a player
+/// rapidly changing URLs does not spawn unbounded downloads or retry failures.
 fn downloaded(url: &str, players: &mut Players) -> Option<Vec<u8>> {
     match &players.download {
         Some((asked, done)) if asked == url => return done.clone().filter(|b| !b.is_empty()),
@@ -367,12 +344,8 @@ fn downloaded(url: &str, players: &mut Players) -> Option<Vec<u8>> {
     None
 }
 
-/// Downloads through the guest's own curl, or else wget, which desktops
-/// carry, so the agent needs no TLS of its own. The address is a player's,
-/// any program of the user's, so the download is held to what an artwork
-/// needs: http and https only, redirects included, at most five of them,
-/// [`MAX_ARTWORK`] bytes and [`DOWNLOAD_TIME`] in all, after which the
-/// program is killed. The URL follows `--`, so it is never an option.
+/// Uses the guest's curl/wget so the agent needs no TLS of its own, bounding
+/// protocols, redirects, size, and time because URLs come from untrusted players.
 fn download(url: &str) -> Option<Vec<u8>> {
     let curl = [
         "-fsL",
@@ -403,8 +376,6 @@ fn download(url: &str) -> Option<Vec<u8>> {
 
 const DOWNLOAD_TIME: Duration = Duration::from_secs(30);
 
-/// A program's standard output, when it ends well within [`MAX_ARTWORK`]
-/// bytes and [`DOWNLOAD_TIME`].
 fn limited(program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
     let mut child = Command::new(program)
         .args(arguments)
@@ -444,8 +415,7 @@ fn limited(program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
         .then_some(bytes)
 }
 
-/// A local artwork's bytes: a regular file of at most [`MAX_ARTWORK`] bytes,
-/// so that a player naming a device or a pipe holds nothing.
+/// Rejects non-regular files (devices, pipes) so an untrusted player path cannot block.
 fn read_file(path: &str) -> Option<Vec<u8>> {
     let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_ARTWORK as u64 {
@@ -460,8 +430,6 @@ fn read_file(path: &str) -> Option<Vec<u8>> {
     (bytes.len() <= MAX_ARTWORK).then_some(bytes)
 }
 
-/// The bytes of a `data:` URL's base64 payload, refused unread past what
-/// [`MAX_ARTWORK`] bytes encode to.
 fn data_url(url: &str) -> Option<Vec<u8>> {
     let (header, payload) = url.strip_prefix("data:")?.split_once(',')?;
     if !header.ends_with(";base64") || payload.len() > MAX_ARTWORK.div_ceil(3) * 4 {
@@ -471,7 +439,6 @@ fn data_url(url: &str) -> Option<Vec<u8>> {
     STANDARD_NO_PAD_INDIFFERENT.decode(payload).ok()
 }
 
-/// A `file://` URL's path with its `%XX` escapes decoded.
 fn percent_decoded(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());

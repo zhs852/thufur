@@ -1,8 +1,5 @@
 #!/bin/sh
-# Package APP, the notarized app script/release dmg exports, as the disk
-# image the website offers: the app beside a link to Applications. Finder
-# lays the window out, so the first run asks to let this terminal control
-# Finder.
+# Finder lays out the window, so the first run asks to let this terminal control Finder.
 set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"

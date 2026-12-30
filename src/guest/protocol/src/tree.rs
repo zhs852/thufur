@@ -1,15 +1,11 @@
-//! A file tree's listing, the bytes of [`Item::Tree`](crate::message::Item):
-//! postcard's encoding of its entries, each a relative path of `/`-separated
-//! UTF-8 components, every directory before what it holds. A receiver
-//! checks a listing against traversal before anything of it touches a disk;
-//! names its own file system reserves are each side's to refuse.
+//! Postcard-encoded file tree listings: relative `/`-separated UTF-8 paths with
+//! each directory before its contents. Traversal is rejected here; host-reserved
+//! names are each receiver's responsibility.
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Entries in one tree.
 pub const MAX_ENTRIES: usize = 1 << 20;
-/// Bytes in one path.
 pub const MAX_PATH: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -32,7 +28,6 @@ pub fn name(name: &str) -> bool {
     relative(name) && !name.contains('/')
 }
 
-/// Whether `path` is relative and stays inside its root.
 pub fn relative(path: &str) -> bool {
     path.len() <= MAX_PATH
         && !path.is_empty()
@@ -44,8 +39,6 @@ pub fn relative(path: &str) -> bool {
             .all(|component| !matches!(component, "" | "." | ".."))
 }
 
-/// Checks a listing: bounded, relative paths, no duplicates, and every
-/// entry's parent listed before it.
 pub fn validate(entries: &[Entry]) -> Result<(), Error> {
     if entries.len() > MAX_ENTRIES {
         return Err(Error::Limit);
@@ -88,7 +81,6 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, Error> {
     Ok(entries)
 }
 
-/// The summary an offer carries for `entries`.
 pub fn summary(entries: &[Entry]) -> crate::message::Tree {
     crate::message::Tree {
         entries: entries.len() as u32,
@@ -133,7 +125,6 @@ mod tests {
                 "{bad}"
             );
         }
-        // A file under a directory not listed before it, and a duplicate.
         assert!(validate(&[entry("d/x", Kind::File)]).is_err());
         assert!(validate(&[entry("x", Kind::File), entry("x", Kind::File)]).is_err());
     }

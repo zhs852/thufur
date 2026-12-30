@@ -1,21 +1,15 @@
-//! Interrupt handles given to devices; the machine wires them to its
-//! interrupt controller.
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU32, Ordering},
 };
 
-/// A level-sensitive interrupt line. Devices own the level and drive it again
-/// after a restore, so the line itself carries no saved state.
+/// Devices own the level and re-drive it on restore; lines carry no saved state.
 pub trait Line: Send + Sync {
     fn set(&self, level: bool);
 }
 
-/// A level line several devices share, raised while any of them raises it,
-/// as a wire-OR of PCI interrupt pins is.
 pub struct Shared {
     line: Box<dyn Line>,
-    /// One bit for each source's level.
     raised: Mutex<u64>,
     sources: AtomicU32,
 }
@@ -29,7 +23,6 @@ impl Shared {
         })
     }
 
-    /// A new device's own line onto this one.
     pub fn source(self: &Arc<Self>) -> Box<dyn Line> {
         let index = self.sources.fetch_add(1, Ordering::Relaxed);
         assert!(index < 64, "at most 64 sources share a line");
@@ -53,8 +46,6 @@ impl Line for Source {
     }
 }
 
-/// Where a function's message-signaled interrupts go: a write of `data` to
-/// `address`, which the machine turns into an interrupt.
 pub trait Msi: Send + Sync {
     fn send(&self, address: u64, data: u32);
 }

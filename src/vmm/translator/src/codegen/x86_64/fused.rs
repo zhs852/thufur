@@ -30,9 +30,7 @@ fn raising(operands: [u64; 3], signs: u32, fraction: u32, exponent: u32) -> u64 
     result
 }
 
-/// `a * b + c` in the format of `fraction` and `exponent` bits, with the
-/// product negated for bit 1 of `signs` and `c` for bit 0, and the flags it
-/// raises.
+/// Bit 1 of `signs` negates `a * b`; bit 0 negates `c`.
 fn fused(
     [mut a, mut b, mut c]: [u64; 3],
     signs: u32,
@@ -122,7 +120,6 @@ fn fused(
     }
 
     let away = if result != 0 { DOWN } else { UP };
-    // The sum without its low `count` bits, and whether they held anything.
     let round = |count: i32| {
         if count <= 0 {
             return ((sum << -count) as u64, false);

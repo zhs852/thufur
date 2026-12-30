@@ -1,4 +1,3 @@
-// Cross-process resource grants, independent MOB bytes and last-close denial.
 #include "kmt-sampling.h"
 #include <winternl.h>
 

@@ -44,7 +44,6 @@ id<MTLComputePipelineState> indirect_pipeline(MetalContext *r, NSString *name)
     return compute_pipeline(r, r->indirectShader, name);
 }
 
-/* One owned copy of a dispatch, for the worker to run behind queued draws. */
 typedef struct {
     ThufurSM5Dispatch dispatch;
     ThufurRootBlock root;

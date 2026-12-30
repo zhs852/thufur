@@ -1,5 +1,4 @@
-//! Long-mode execution under four-level paging with an IDT. The handlers
-//! run in guest code so a fault's saved state and its retry are observable.
+//! Handlers run in guest code so a fault's saved state and retry are observable.
 mod common;
 
 use iced_x86::{BlockEncoderOptions, code_asm::*};
@@ -23,19 +22,15 @@ const KERNEL_DATA: u64 = 0x3000;
 const TSS: u64 = 0x4000;
 const GDT: u64 = 0x4800;
 const IDT: u64 = 0x5000;
-/// User pages: code, code both levels run, data and the stack.
 const USER: u64 = 0x6000;
 const SHARED: u64 = 0x7000;
 const USER_DATA: u64 = 0x8000;
 const USER_STACK: u64 = 0xa000;
 const NO_EXECUTE: u64 = 0xb000;
-/// SYSCALL's entry, on a supervisor page.
 const ENTRY: u64 = HANDLER + 0x800;
 const TABLES: u64 = 0x10000;
 const PT: u64 = TABLES + 0x3000;
 const STACK: u64 = 0x38000;
-/// The page the code faults on, mapped to the first frame and then the
-/// second.
 const PAGE: u64 = 0x40000;
 const FRAMES: [u64; 2] = [0x80000, 0x81000];
 const TIMER: u8 = 0x20;
@@ -48,14 +43,10 @@ fn get(memory: &[u8], address: u64) -> u64 {
     u64::from_le_bytes(memory[address as usize..][..8].try_into().unwrap())
 }
 
-/// Where the handler of each vector a test gives starts.
 fn handler(index: usize) -> u64 {
     HANDLER + 0x100 * index as u64
 }
 
-/// RAM with `code` in place, the pages below [`PAGE`] identity-mapped for
-/// the supervisor and `handlers` behind interrupt gates at their vectors,
-/// each assembled at [`handler`] of its index.
 fn ram(code: &[u8], handlers: &[(u64, &[u8])]) -> Ram {
     let mut ram = Ram::new(1 << 20).unwrap();
     let memory = ram.as_mut_slice();
@@ -83,15 +74,11 @@ fn translator(frontend: X86) -> Translator<X86> {
     Translator::new(frontend, 1 << 20).unwrap()
 }
 
-/// A segment descriptor of `base` with access byte `access` and the flags
-/// above the limit, which spans 4 GiB.
 const fn descriptor(base: u64, access: u64, flags: u64) -> u64 {
     0xf_0000_0000_ffff | (base & 0xff_ffff) << 16 | access << 40 | flags << 52 | (base >> 24) << 56
 }
 
-/// The GDT: the kernel's code and data, the user's, user data based at
-/// [`USER_DATA`] for FS, the user's data and code where SYSRETQ expects
-/// them, and the user's 32-bit code at [`COMPATIBLE`].
+// Slots 6 and 7 order user DS then CS as SYSRETQ requires.
 const DESCRIPTORS: [u64; 9] = [
     0,
     descriptor(0, 0x9a, 0xa),
@@ -105,7 +92,6 @@ const DESCRIPTORS: [u64; 9] = [
 ];
 const COMPATIBLE: usize = 8;
 
-/// Long mode with paging and the IDT, at CPL 0 on the stack.
 fn boot(state: &mut thufur_x86::State) {
     (state.cr0, state.cr3) = (CR0_PG | CR0_WP | CR0_NE | 1, TABLES);
     (state.gdt_base, state.gdt_limit) = (GDT, 8 * DESCRIPTORS.len() as u64 - 1);
@@ -188,7 +174,6 @@ fn page_fault_returns_to_its_instruction() {
     assert_eq!(entry(STACK - 8), (STACK - 0x1000) | 0x63);
 }
 
-/// Where the walker's end is flagged, and the other vCPU's code.
 const WALKED: u64 = KERNEL_DATA;
 const TOGGLER: u64 = CODE + 0x400;
 
@@ -237,7 +222,6 @@ fn walks_never_mark_an_entry_another_vcpu_changed() {
     let translator = translator(X86::default());
     // SAFETY: `ram` is declared first, so it outlives the translator.
     unsafe { translator.map_ram(&mut ram) }.unwrap();
-    // Each vCPU lives on its own thread, as the VMM's do.
     let run = |rip: u64, stack: u64| {
         let mut vcpu = translator.vcpu();
         vcpu.state = thufur_x86::State::long();
@@ -254,8 +238,6 @@ fn walks_never_mark_an_entry_another_vcpu_changed() {
     assert_eq!(marked, 0, "unmapped entries a walk marked");
 }
 
-/// Code that STI's shadow ends on a taken JNZ, and a handler that records
-/// the address it returns to; with the JNZ's target.
 fn interrupted() -> Result<(Vec<u8>, Vec<u8>, u64), IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let (mut over, mut spin) = (a.create_label(), a.create_label());
@@ -282,7 +264,6 @@ fn interrupted() -> Result<(Vec<u8>, Vec<u8>, u64), IcedError> {
     Ok((code, a.assemble(HANDLER)?, over))
 }
 
-/// An interrupt controller that queues timer interrupts on INTR.
 struct Controller {
     queued: Mutex<u32>,
     signals: Arc<Signals>,
@@ -351,10 +332,6 @@ fn interrupts_wait_for_if_and_the_sti_shadow() {
     vcpu.signals().resume();
 }
 
-/// The kernel's code, which reads its data, runs the shared code and IRETQs
-/// to the user's code; the user's, which reads both data pages and runs the
-/// shared code; the shared code; and the page-fault handler, which makes the
-/// kernel's data a user page, and the #GP handler.
 fn privileged() -> Result<[Vec<u8>; 5], IcedError> {
     let mut a = CodeAssembler::new(64)?;
     a.mov(rax, qword_ptr(KERNEL_DATA))?;
@@ -409,7 +386,6 @@ fn user_mode_has_its_own_tlb_and_translations() {
     put(memory, KERNEL_DATA, 0x1111);
     put(memory, USER_DATA, 0x2222);
     put(memory, TSS + 4, STACK);
-    // The frame the shared code's IRETQ pops into CPL 3.
     let frame = STACK - 40;
     for (index, value) in [USER, 0x1b, 2, USER_STACK, 0x23].into_iter().enumerate() {
         put(memory, frame + 8 * index as u64, value);
@@ -480,12 +456,6 @@ fn iretq_into_compatibility_mode_writes_esp_whole() {
     assert_eq!(state.regs[7], USER_STACK, "the RSP #GP pushes from CPL 3");
 }
 
-/// The kernel's code, which sets EFER, STAR, LSTAR, SFMASK and the kernel's
-/// GS base and enters the user's with SYSRETQ; the user's, which calls a
-/// function, makes a system call with CF set, pushes and pops, POPFQs and
-/// jumps to a no-execute page; the function, which returns its return
-/// address through a frame; SYSCALL's entry; the page-fault handler; and
-/// the addresses after the CALL and the SYSCALL.
 fn calls() -> Result<([Vec<u8>; 5], [u64; 2]), IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let msrs = [
@@ -616,8 +586,6 @@ fn system_calls_reach_their_entry_and_return() {
     assert_eq!(bases, (0, KERNEL_DATA), "GS swapped back");
 }
 
-/// Code that unmasks division by zero, divides one by zero and waits,
-/// storing the stack after, and a #MF handler that counts and clears it.
 fn math() -> Result<(Vec<u8>, Vec<u8>), IcedError> {
     let mut a = CodeAssembler::new(64)?;
     a.fninit()?;
@@ -658,11 +626,8 @@ const NOT_AVAILABLE: u64 = 7;
 const CR0_TS: u64 = 1 << 3;
 const CR4_SSE: u64 = 1 << 9;
 const CR4_OSXSAVE: u64 = 1 << 18;
-/// Where XSAVE stores, aligned as it asks.
 const AREA: u64 = USER_DATA;
 
-/// The vector `code` raises with the vector state `setup` leaves, if any,
-/// and the vCPU and RAM after it.
 fn raised(
     setup: impl FnOnce(&mut State),
     code: impl FnOnce(&mut CodeAssembler) -> Result<(), IcedError>,
@@ -843,7 +808,6 @@ fn xsave_keeps_and_xrstor_initializes_the_upper_halves() {
 
 #[test]
 fn masked_elements_fault_alone() {
-    /// The last 16 bytes before the page nothing maps.
     const LAST: u64 = PAGE - 16;
     let masked = |mask: [u64; 2], store: bool| {
         raised(
@@ -877,7 +841,6 @@ fn masked_elements_fault_alone() {
         "a store that faulted"
     );
 
-    // A gather keeps the elements before the one that faults.
     let (vector, state, _) = raised(
         |state| {
             state.fpu.xmm[2].0 = [1 << 32, 4 | 2 << 32];
@@ -894,13 +857,11 @@ fn masked_elements_fault_alone() {
     assert_eq!(state.fpu.xmm[3].0, [0, u64::MAX], "the mask that is left");
 }
 
-/// Where the test moves the APIC to, beyond RAM, and a device after it.
 const APIC: u64 = 0x10_0000;
 const DEVICE: u64 = APIC + 0x1000;
 const IPI: u64 = 0x31;
 const COUNTDOWN: u64 = 0x32;
 
-/// Devices that record every access and answer reads with a pattern.
 #[derive(Default)]
 struct Recorder {
     accesses: Vec<(u32, u64, Vec<u8>)>,
@@ -921,9 +882,6 @@ impl Devices for Recorder {
     }
 }
 
-/// Code that moves the APIC, reaches the device and ports, sends itself an
-/// IPI that CR8 holds until it drops, then counts the timer down and
-/// waits; and the IPI's and the timer's handlers.
 fn local() -> Result<[Vec<u8>; 3], IcedError> {
     let mut a = CodeAssembler::new(64)?;
     a.mov(ecx, 0x1b)?;
@@ -1032,7 +990,6 @@ fn devices_and_the_local_apic() {
         "whole accesses in order, none to the APIC"
     );
 
-    // The timer's alarm wakes the halted vCPU.
     let waited = Instant::now();
     while vcpu.signals().pending() & apic::TIMER == 0 {
         assert!(waited.elapsed() < Duration::from_secs(5), "no alarm");
@@ -1067,8 +1024,6 @@ fn devices_and_the_local_apic() {
     assert_eq!(kept(state), before, "what INIT leaves");
 }
 
-/// Read-only memory beyond the device, which a write to it unmaps, as a
-/// flash bank leaving read-array mode does.
 const ROM: u64 = DEVICE + 0x1000;
 
 struct Flash<'a> {
@@ -1125,10 +1080,7 @@ fn a_write_that_unmaps_memory_sends_the_next_load_to_the_device() {
     );
 }
 
-/// 64-bit code sets R8 to R15 and enters compatibility mode, whose loop
-/// keeps many values at once in a chain of blocks with slow paths, a
-/// helper and exits to the dispatcher; back in 64-bit mode R8 to R15 are
-/// what they were and the loop's stores are its reference's.
+// Exercises register pressure, slow paths, helpers, and dispatcher exits.
 #[test]
 fn compatibility_mode_keeps_r8_to_r15() {
     const DATA: u64 = USER_STACK - 0x100;
@@ -1166,7 +1118,6 @@ fn compatibility_mode_keeps_r8_to_r15() {
     a.pop(edx).unwrap();
     a.pop(ebx).unwrap();
     a.pop(ecx).unwrap();
-    // Narrow views of values while many are live.
     a.mov(eax, ebp).unwrap();
     a.add(al, bl).unwrap();
     a.rol(ax, 3).unwrap();

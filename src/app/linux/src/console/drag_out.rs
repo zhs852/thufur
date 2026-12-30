@@ -1,8 +1,5 @@
-//! A guest drag leaving the console: the guest is asked once, with its
-//! button still held, and once it answers its files leave as a host drag,
-//! as on macOS. The host has no file promises, so the files are fetched
-//! into a cache folder as the drag begins, and a drop is given their paths
-//! once they arrived.
+//! GTK has no file promises, so files are fetched into a cache folder as the
+//! drag begins and delivered as paths once they arrive.
 use crate::{
     app::{App, ID},
     screen::Screen,
@@ -34,7 +31,6 @@ pub struct DragOut {
     id: Uuid,
     screen: glib::WeakRef<Screen>,
     phase: Cell<Phase>,
-    /// Gives the guest back its input once the host's drag ended.
     ended: Box<dyn Fn()>,
     drag: RefCell<Option<gdk::Drag>>,
 }
@@ -51,11 +47,6 @@ impl DragOut {
         })
     }
 
-    /// Handles the pointer's move to the screen's point (`x`, `y`) with
-    /// `buttons` held, returning whether it did, in which case the guest
-    /// is not told of the move. A left-button drag that leaves the guest's
-    /// picture asks whether the guest is dragging; once the guest's drag is
-    /// ready, it leaves the console.
     pub fn moved(
         self: &Rc<Self>,
         motion: &gtk::EventControllerMotion,
@@ -145,7 +136,6 @@ impl DragOut {
         true
     }
 
-    /// The guest's drag ends where the pointer left it once the host's ends.
     fn end(&self) {
         self.phase.set(Phase::None);
         self.drag.replace(None);
@@ -153,8 +143,6 @@ impl DragOut {
     }
 }
 
-/// The files of a guest's drag, fetched into a folder of the cache that the
-/// next drag clears.
 struct Fetch {
     fetched: Mutex<Option<Option<Vec<PathBuf>>>>,
     arrived: Condvar,
@@ -197,7 +185,6 @@ impl Fetch {
         Some(fetch)
     }
 
-    /// The fetched files' paths, once all arrived; none if one failed.
     fn wait(&self) -> Option<Vec<PathBuf>> {
         let fetched = self.fetched.lock().unwrap_or_else(PoisonError::into_inner);
         let fetched = self
@@ -213,7 +200,6 @@ impl Fetch {
 }
 
 glib::wrapper! {
-    /// A guest drag's files, given to a drop as a URI list once they arrived.
     pub struct Promise(ObjectSubclass<imp::Promise>) @extends gdk::ContentProvider;
 }
 

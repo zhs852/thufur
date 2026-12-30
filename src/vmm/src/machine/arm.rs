@@ -1,10 +1,4 @@
-//! The ARM64 board. Its memory map is the one EDK2's ARM virtual platform
-//! expects: two flash banks at zero, the GIC, the PL011 and PL031, fw_cfg,
-//! the GED, PCIe ECAM below RAM and RAM at 1 GiB with the device tree at its
-//! start, and a 64-bit PCI window above RAM. Its fixed devices are the
-//! platform's, the AHCI controller with the disk and optical drive, and the
-//! xHCI with the keyboard and tablet; the catalog's optional PCI devices
-//! take the slots the description gives them.
+//! ARM64 board using the memory map EDK2's ARM virtual platform expects.
 mod acpi;
 mod fdt;
 
@@ -68,7 +62,6 @@ const UART: u64 = 0x0900_0000;
 const RTC: u64 = 0x0901_0000;
 const FW_CFG: u64 = 0x0902_0000;
 const GED: u64 = 0x0908_0000;
-/// The battery's registers and the TPM's TIS window.
 const BATTERY: u64 = 0x090c_0000;
 pub(super) const TPM: u64 = 0x0c00_0000;
 const MMIO: u64 = 0x1000_0000;
@@ -76,19 +69,15 @@ const MMIO_SIZE: u64 = 0x2eff_0000;
 const PIO: u64 = 0x3eff_0000;
 const PIO_SIZE: u64 = 0x1_0000;
 const ECAM: u64 = 0x3f00_0000;
-/// The 64-bit PCI window, which holds BARs too large for the low one, such
-/// as the display adapter's segment. It starts at the first multiple of its
-/// size above RAM.
+/// 64-bit PCI window for BARs too large for the low window (e.g. display).
 const HIGH_MMIO_SIZE: u64 = 0x8_0000_0000;
-/// Sixteen buses.
 const ECAM_SIZE: u64 = 0x100_0000;
 const RAM: u64 = 0x4000_0000;
 fn high_mmio(memory: u64) -> u64 {
     (RAM + memory).next_multiple_of(HIGH_MMIO_SIZE)
 }
 
-/// The software GIC's path in the machine tree, which a machine on the
-/// in-kernel GIC lacks.
+/// Tree path of the emulated GIC; absent when using the in-kernel GIC.
 const GIC_PATH: &str = "/intc@8000000";
 /// A section with no state, whose presence says the machine has a virtual
 /// EL2: the guest found it in the firmware tables and may be running on it.
@@ -102,30 +91,24 @@ pub(super) fn storage_and_display() -> (String, String) {
     )
 }
 
-/// The SPIs of PCI INTA–INTD, swizzled by slot.
 const PCI_SPI: u32 = 3;
 const GED_SPI: u32 = 9;
-/// The PMU's private interrupt.
 const PMU_INTERRUPT: u32 = 23;
 /// Secure physical, non-secure physical, virtual and hypervisor timer PPIs.
 const TIMERS: [u32; 4] = [29, gic::PHYSICAL_TIMER, gic::VIRTUAL_TIMER, 26];
-/// The UART's, where EDK2's platform and other virtual boards have it.
+/// Matches EDK2's ARM virtual platform.
 const UART_SPI: u32 = 1;
-/// The AHCI controller's and the xHCI's slots.
 const AHCI_SLOT: u8 = 2;
 const XHCI_SLOT: u8 = 3;
-/// Where the catalog's devices go first.
 const SLOTS: Slots = Slots {
     display: 1,
     network: 4,
     sound: 5,
     shared_folder: 6,
 };
-/// The SATA ports of the hard disks in order around the optical drive's.
 const HARD_DISKS: [usize; AHCI_DISKS] = [0, 2, 3, 4, 5];
 const OPTICAL_PORT: usize = 1;
 
-/// A boot device's OpenFirmware path, whose root EDK2 takes by its name.
 fn boot_path(device: Boot) -> Option<String> {
     let port = match device {
         Boot::Disk(index) => *HARD_DISKS.get(index)?,
@@ -136,7 +119,6 @@ fn boot_path(device: Boot) -> Option<String> {
         "/pci@{ECAM:x}/pci8086,2922@{AHCI_SLOT:x}/drive@{port:x}/disk@0"
     ))
 }
-/// SPIs the software GIC provides.
 const SPIS: u32 = 64;
 
 fn gsi(spi: u32) -> u32 {
@@ -144,45 +126,28 @@ fn gsi(spi: u32) -> u32 {
 }
 
 pub struct Config {
-    /// The host facilities to use, normally [`Host::probe`]; a subset runs
-    /// the machine as an older host would.
     pub host: Host,
     pub cpus: u32,
     pub memory: u64,
-    /// The firmware image, executed in place from the first bank.
     pub firmware: PathBuf,
-    /// The UEFI variable store backing the second bank.
     pub variables: PathBuf,
-    /// The hard disks' images, qcow2 or raw, on the SATA ports in order
-    /// around the optical drive's.
     pub disks: Vec<PathBuf>,
-    /// A removable disk, placed after the hard disks, with its image or
-    /// empty.
     pub removable: Option<Option<PathBuf>>,
-    /// The optical image on the second SATA port, which always has a drive.
     pub optical: Option<PathBuf>,
     pub boot: Vec<Boot>,
     /// Seconds east of UTC that the guest's real-time clock keeps.
     pub zone: i64,
-    /// The processor SMBIOS reports; its speed also clocks the PMU's cycle
-    /// counter where the VMM emulates it.
+    /// Reported in SMBIOS; its speed also clocks the emulated PMU cycle counter.
     pub processor: Processor,
     pub tpm: Option<PathBuf>,
     pub battery: Option<battery::Status>,
-    /// The Thufur Tools session's socket, which the carrier connects to.
     pub tools: Option<PathBuf>,
-    /// VMware's backdoor port beyond the display's own calls.
     pub vmport: Option<thufur_vmm_protocol::Vmport>,
-    /// The catalog's devices; at most one display.
     pub devices: Vec<Pci>,
-    /// Whether the firmware enforces Secure Boot, enrolling Thufur's keys on
-    /// an unprovisioned variable store.
     pub secure_boot: bool,
     pub log: Box<dyn Write + Send>,
-    /// The host's side of the serial port, on a machine whose guest finds
-    /// one; the firmware's output goes there too, as both use the one UART.
+    /// Shares the single PL011 UART with firmware output.
     pub serial: Option<Arc<Port>>,
-    /// A kernel the firmware starts in place of the boot devices.
     pub kernel: Option<Kernel>,
     /// The backend's [`arm::Config::el1_start`], for a Windows guest.
     pub el1_start: bool,
@@ -300,7 +265,6 @@ impl<V: ArmVm> Arm<V> {
         let mut tree = Tree::default();
         let clock = Arc::new(Clock::paused_at(0));
         let mmio = Arc::new(Bus::default());
-        // A guest's own hypervisor runs wherever the host can give it an EL2.
         let el2 = host.el2 && host.kernel_gic;
         if el2 {
             tree.add(EL2_PATH.into(), Arc::new(El2))?;
@@ -384,7 +348,6 @@ impl<V: ArmVm> Arm<V> {
         mmio.insert(PIO, PIO_SIZE, Arc::new(PortWindow(Arc::clone(&pio))))?;
         mmio.abort(MMIO, MMIO_SIZE);
         mmio.abort(high_mmio(config.memory), HIGH_MMIO_SIZE);
-        // Functions whose pins swizzle to one SPI share it.
         let wires = (0..4)
             .map(|pin| Ok(Shared::new(vm.line(gsi(PCI_SPI + pin))?)))
             .collect::<Result<Vec<_>>>()?;
@@ -414,7 +377,6 @@ impl<V: ArmVm> Arm<V> {
         devices[0] = Some(Arc::clone(&keyboard) as _);
         devices[1] = Some(Arc::clone(&tablet) as _);
         let xhci = pci.attach::<Xhci>(&mut tree, XHCI_SLOT, devices)?;
-        // Host devices take the ports the built-in devices leave.
         let hub = Arc::new(
             Hub::default()
                 .ports(Arc::clone(&xhci), 2..xhci::USB3_PORT, passthrough::USB2)
@@ -519,7 +481,6 @@ impl<V: ArmVm> Arm<V> {
         })
     }
 
-    /// Guest RAM, to inspect or save while the vCPUs are stopped.
     pub fn ram(&self) -> &Memory {
         self.runtime.ram()
     }
@@ -532,8 +493,6 @@ impl<V: ArmVm> Arm<V> {
         self.runtime.stopper()
     }
 
-    /// Pauses, resumes, saves, resets or quits the running machine; see
-    /// [`Control`].
     pub fn control(&self) -> Control {
         self.runtime.control()
     }
@@ -577,8 +536,6 @@ impl<V: ArmVm> Board for Arm<V> {
     }
 }
 
-/// The two flash banks: the firmware's code, executed in place, and the
-/// variable store, written through to `variables`.
 fn flash(
     vm: &Arc<impl ArmVm>,
     mmio: &Bus,
@@ -613,13 +570,10 @@ fn flash(
     Ok(())
 }
 
-/// The SPI of INTA in `slot`, swizzled as the device tree's interrupt map
-/// describes.
 fn intx(slot: u8) -> u32 {
     PCI_SPI + u32::from(slot) % 4
 }
 
-/// A flash bank holding the start of `file`, the rest erased.
 fn load(base: u64, mut file: &File) -> Result<Memory> {
     let mut contents = Vec::new();
     file.read_to_end(&mut contents)

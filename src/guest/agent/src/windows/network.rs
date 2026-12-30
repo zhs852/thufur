@@ -1,6 +1,3 @@
-//! The guest's names on its network: the computer's name and the addresses
-//! of its working adapters, read as the agent starts and again whenever
-//! Windows reports a unicast address coming or going.
 use super::desktop::AGENT;
 use std::{
     mem::size_of,
@@ -23,7 +20,6 @@ use windows_sys::Win32::{
     System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW},
 };
 
-/// Reports the network now and whenever an address changes.
 pub fn start() {
     report();
     let mut handle: HANDLE = null_mut();
@@ -68,7 +64,6 @@ fn host_name() -> Option<String> {
     (done != 0).then(|| String::from_utf16_lossy(&units[..size as usize]))
 }
 
-/// The working adapters' addresses others can reach.
 fn addresses() -> Vec<String> {
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     let mut buffer: Vec<u64> = Vec::new();

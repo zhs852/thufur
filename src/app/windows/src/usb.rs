@@ -1,5 +1,3 @@
-//! The USB devices of this PC that a machine can take, listed again whenever
-//! a device comes or goes and shared with the manager for its agents.
 use crate::{app::shared, i18n::tr_f};
 use std::{
     collections::HashSet,
@@ -40,7 +38,6 @@ use windows_sys::Win32::{
     },
 };
 
-/// How long the devices settle before they are listed again.
 const SETTLE: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
@@ -51,7 +48,6 @@ pub struct Recovery {
 
 static CHANGES: OnceLock<mpsc::Sender<Option<u64>>> = OnceLock::new();
 
-/// Lists the devices now and as they change, until the app ends.
 pub fn start() {
     let (changed, changes) = mpsc::channel();
     CHANGES.set(changed).unwrap();
@@ -167,7 +163,6 @@ fn device(id: &str) -> Option<UsbAccessory> {
     })
 }
 
-/// Whether this PC keeps the device: a hub, or a keyboard or mouse.
 fn kept(node: u32) -> bool {
     let kinds = strings(node, &DEVPKEY_Device_CompatibleIds);
     kinds.iter().any(|id| {
@@ -260,7 +255,6 @@ fn numbers(id: &str) -> Option<(u16, u16)> {
     Some((hex(vendor)?, hex(product)?))
 }
 
-/// The path of the interface that the device's own WinUSB setup registers.
 fn interface(node: u32, id: &str) -> Option<String> {
     let mut key: HKEY = null_mut();
     // SAFETY: The key is this call's to return and closes once below.

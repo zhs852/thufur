@@ -1,5 +1,3 @@
-//! Expected results and defined flags come from the instruction manuals.
-//! The guest records them in flat 64-bit mode so partial writes remain visible.
 mod common;
 
 use iced_x86::code_asm::*;
@@ -23,11 +21,8 @@ const ZF: u64 = 1 << 6;
 const SF: u64 = 1 << 7;
 const OF: u64 = 1 << 11;
 
-/// Each checked value and what it is.
 type Expected = Vec<(u64, &'static str)>;
 
-/// Code that stores checked values in order at [`OUT`], with what each
-/// should be.
 struct Checks {
     a: CodeAssembler,
     expected: Expected,
@@ -40,7 +35,6 @@ impl Checks {
         self.expected.push((value, what));
     }
 
-    /// The arithmetic flags in `mask`, through PUSHFQ.
     fn flags(&mut self, mask: u64, value: u64, what: &'static str) {
         self.a.pushfq().unwrap();
         self.a.pop(r15).unwrap();
@@ -55,7 +49,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
         expected: Vec::new(),
     };
 
-    // Narrow writes.
     c.a.mov(rax, 0x1122_3344_5566_7788u64)?;
     c.a.mov(al, 0x99)?;
     c.a.mov(ah, 0xaa)?;
@@ -66,7 +59,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.check(rax, 0xffff_0000, "a 16-bit INC");
     c.flags(ZF | OF, ZF, "its flags");
 
-    // Extensions.
     c.a.mov(ecx, 0x8000_0080u32)?;
     c.a.movsx(edx, cl)?;
     c.check(rdx, 0xffff_ff80, "MOVSX to 32 bits");
@@ -75,7 +67,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.movzx(esi, cx)?;
     c.check(rsi, 0x80, "MOVZX");
 
-    // Carry chains.
     c.a.mov(rax, -1i64)?;
     c.a.mov(edx, 1)?;
     c.a.add(rax, 1)?;
@@ -88,7 +79,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.check(rcx, 2, "SBB");
     c.flags(CF | ZF, 0, "SBB's flags");
 
-    // NEG and NOT.
     c.a.mov(eax, 5)?;
     c.a.neg(eax)?;
     c.check(rax, 0xffff_fffb, "NEG");
@@ -96,7 +86,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.not(al)?;
     c.check(rax, 0xffff_ff04, "an 8-bit NOT");
 
-    // Shifts.
     c.a.mov(eax, 0x1234)?;
     c.a.xor(ecx, ecx)?;
     c.a.stc()?;
@@ -123,7 +112,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.check(rax, 0, "a 64-bit SHLD");
     c.flags(CF | OF | ZF, CF | OF | ZF, "SHLD shifts bit 63 into CF");
 
-    // Rotates.
     c.a.xor(ebx, ebx)?;
     c.a.mov(eax, 0x8000_0001u32)?;
     c.a.rol(eax, 1)?;
@@ -144,7 +132,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.ror(rax, cl)?;
     c.check(rax, 2, "ROR by CL");
 
-    // Multiplication.
     c.a.mov(rax, -1i64)?;
     c.a.mov(ecx, 2)?;
     c.a.mul(rcx)?;
@@ -165,7 +152,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.check(rdx, 2, "a 32-bit MUL's high half");
     c.check(rax, 0, "and its low half");
 
-    // Division.
     c.a.mov(edx, 1)?;
     c.a.xor(eax, eax)?;
     c.a.mov(ecx, 3)?;
@@ -194,7 +180,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.div(cx)?;
     c.check(rax, 0x5555, "a 16-bit DIV");
 
-    // Bits.
     c.a.mov(eax, 0x10)?;
     c.a.bt(eax, 4)?;
     c.flags(CF, CF, "BT");
@@ -218,7 +203,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.check(rax, 0x1234, "BSF of zero");
     c.flags(ZF, ZF, "and its ZF");
 
-    // Exchanges.
     c.a.mov(eax, 1)?;
     c.a.mov(ecx, 2)?;
     c.a.xadd(eax, ecx)?;
@@ -235,7 +219,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.mov(ebx, 7)?;
     c.a.xchg(ebx, ecx)?;
     c.check(rbx, 9, "XCHG");
-    // Locked accesses misaligned within 16 bytes keep the bytes around.
     c.a.mov(qword_ptr(DATA + 0x20), -1)?;
     c.a.mov(qword_ptr(DATA + 0x28), -1)?;
     c.a.mov(dword_ptr(DATA + 0x26), 5)?;
@@ -254,8 +237,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     );
     c.a.mov(rdx, qword_ptr(DATA + 0x28))?;
     c.check(rdx, 0xffff_ffff_ffff_1234, "and those after them");
-    // Locked arithmetic, logic and bit changes are one atomic access each,
-    // whose flags come from the old value.
     c.a.mov(dword_ptr(DATA + 0x40), 0x7fff_fff0)?;
     c.a.mov(eax, 0x10)?;
     c.a.lock().add(dword_ptr(DATA + 0x40), eax)?;
@@ -303,7 +284,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.flags(CF | ZF, CF, "a locked 8-bit XADD's carry");
     c.a.mov(rdx, qword_ptr(DATA + 0x50))?;
     c.check(rdx, 0x1122_3344_0000_0004, "and its sum");
-    // LEA and addresses wrap at their sizes, scaled indexes too.
     c.a.mov(rcx, 0xffff_ffff_ffff_fff0u64)?;
     c.a.mov(rdx, 0x4000_0000_0000_0001u64)?;
     c.a.lea(eax, ptr(rcx + rdx * 4 + 8))?;
@@ -325,7 +305,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.mov(rax, qword_ptr(ecx + edx))?;
     c.check(rax, 0x5a5a, "a load at a 32-bit address that wraps");
 
-    // Conditions.
     c.a.mov(eax, 1)?;
     c.a.mov(ecx, 2)?;
     c.a.cmp(eax, ecx)?;
@@ -340,7 +319,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.sete(bl)?;
     c.check(rbx, 0x101, "SETE");
 
-    // Sign extensions and BSWAP.
     c.a.mov(eax, 0x80)?;
     c.a.cbw()?;
     c.check(rax, 0xff80, "CBW");
@@ -353,7 +331,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.bswap(eax)?;
     c.check(rax, 0x4433_2211, "BSWAP");
 
-    // Single flags.
     c.a.stc()?;
     c.a.lahf()?;
     c.a.movzx(eax, ah)?;
@@ -367,7 +344,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.clc()?;
     c.flags(CF, 0, "CLC");
 
-    // An indirect jump.
     let mut target = c.a.create_label();
     c.a.lea(rax, ptr(target))?;
     c.a.mov(ebx, 1)?;
@@ -376,8 +352,7 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.set_label(&mut target)?;
     c.check(rbx, 1, "an indirect JMP");
 
-    // Counter tests on the whole of ECX and RCX. The assembler leaves out
-    // JECXZ in 64-bit code, so it is spelled out, past the 3-byte OR after it.
+    // iced's 64-bit assembler omits JECXZ; raw encoding jumps past the 3-byte OR.
     let jecxz = [0x67, 0xe3, 3];
     let mut wide = c.a.create_label();
     c.a.xor(eax, eax)?;
@@ -392,7 +367,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.or(eax, 4)?;
     c.check(rax, 3, "JECXZ and JRCXZ above CX");
 
-    // Strings.
     c.a.mov(esi, SOURCE as u32)?;
     c.a.mov(edi, DESTINATION as u32)?;
     c.a.mov(ecx, COPIED as u32)?;
@@ -438,7 +412,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.flags(ZF | CF, CF, "with the mismatch's flags");
     c.check(rsi, TEXT + 0x14, "and its step");
 
-    // POPCNT, CRC32, the double compare-exchanges and CPUID.
     c.a.mov(rax, 0xf0f0_0000_0000_0001u64)?;
     c.a.popcnt(rdx, rax)?;
     c.check(rdx, 9, "POPCNT");
@@ -524,7 +497,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
     c.a.xlatb()?;
     c.a.prefetchw(byte_ptr(rbx))?;
     c.check(rax, 0x1111_1111_1111_115a, "XLAT, indexed by AL alone");
-    // BMI1, BMI2, LZCNT and MOVBE on what the corpus seldom reaches.
     c.a.mov(rax, 0xffff_ffff_ffff_0000u64)?;
     c.a.tzcnt(cx, ax)?;
     c.a.movzx(ecx, cx)?;
@@ -579,7 +551,6 @@ fn program() -> Result<(Vec<u8>, Expected), IcedError> {
         "ROL's CF and OF beside the ZF before it, across a load",
     );
     c.check(rax, 3, "ROL by one");
-    // Without a shadow stack RDSSP is a no-operation.
     c.a.mov(rax, 0x1234u64)?;
     c.a.rdsspq(rax)?;
     c.check(rax, 0x1234, "RDSSPQ, which leaves its register");

@@ -4,7 +4,6 @@ use thufur_vmm::{
     device::{display::Guest, pci::Placed},
 };
 
-/// SVGA II's FIFO at BAR2: guest memory.
 pub struct Fifo {
     guest: Arc<dyn Guest>,
     host: usize,

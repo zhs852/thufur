@@ -1,12 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// What can be done with a machine: the main menu's Virtual Machine menu, and
-/// the seamless launcher's More menu.
 struct VirtualMachineMenu: View {
   @ObservedObject var model: AppModel
   let id: String
-  /// Where the Power menu's confirmations show.
   let confirmation: Binding<Operation?>
   @Environment(\.openWindow) private var openWindow
   var body: some View {
@@ -50,7 +47,6 @@ struct VirtualMachineMenu: View {
     }
   }
 
-  /// Inserts Thufur Tools once the user, told which systems they work in, continues.
   private static func install(_ insert: @escaping () -> Void) {
     // The menu that asked finishes closing first.
     DispatchQueue.main.async {

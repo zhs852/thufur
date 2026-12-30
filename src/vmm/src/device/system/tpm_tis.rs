@@ -1,9 +1,5 @@
-//! The TPM's TIS 1.3 FIFO interface for TPM 2.0 on MMIO: five localities of
-//! 4 KiB, of which one at a time owns the command interface. A command is
-//! written byte by byte to the data FIFO, executed on `tpmGo` and read back
-//! the same way; status reports what the FIFO expects or holds. Execution
-//! is synchronous, and the interface raises no interrupts: the platform
-//! describes none, so drivers poll.
+//! Execution is synchronous and the interface exposes no interrupts, so drivers
+//! poll.
 use crate::device::{Platform, reply, value};
 use crate::{
     Error, Result,
@@ -35,7 +31,6 @@ const EXTENDED_FIFO: u64 = 0x80;
 const IDENTITY: u64 = 0xf00;
 const REVISION: u64 = 0xf04;
 
-/// Access bits.
 const VALID: u8 = 1 << 7;
 const ACTIVE: u8 = 1 << 5;
 const SEIZED: u8 = 1 << 4;
@@ -43,7 +38,6 @@ const SEIZE: u8 = 1 << 3;
 const PENDING: u8 = 1 << 2;
 const REQUEST: u8 = 1 << 1;
 const ESTABLISHMENT: u8 = 1 << 0;
-/// Status bits.
 const FAMILY_2: u32 = 1 << 26;
 const STATUS_VALID: u32 = 1 << 7;
 const COMMAND_READY: u32 = 1 << 6;
@@ -79,12 +73,10 @@ pub struct State {
     vectors: [u8; LOCALITIES],
     phase: Phase,
     buffer: Vec<u8>,
-    /// How much of a response the driver has read.
     read: usize,
 }
 
 impl State {
-    /// The command's length from its header once that has arrived.
     fn expected(&self) -> Option<usize> {
         (self.buffer.len() >= 6)
             .then(|| u32::from_be_bytes(self.buffer[2..6].try_into().unwrap()) as usize)
@@ -115,7 +107,6 @@ impl State {
         status | (burst.min(0xffff) as u32) << 8
     }
 
-    /// Grants the interface to the highest locality waiting for it.
     fn grant_pending(&mut self) {
         if let Some(locality) = (0..LOCALITIES)
             .rev()
@@ -168,7 +159,6 @@ impl TpmTis {
             return;
         }
         if value & ACTIVE != 0 && current == Some(locality as u8) {
-            // Relinquishing hands the interface on.
             state.active = None;
             state.phase = Phase::Idle;
             state.grant_pending();
@@ -232,8 +222,6 @@ impl Device for TpmTis {
             CAPABILITY..0x18 => CAPABILITIES.into(),
             STATUS..0x1c if owner => state.status().into(),
             FIFO..0x28 | EXTENDED_FIFO..0xc0 if owner => {
-                // Each byte read takes the next response byte; past the end,
-                // or outside completion, it reads as all ones.
                 let mut bytes = 0u64;
                 for index in 0..data.len() {
                     let byte =
@@ -303,8 +291,6 @@ impl Snapshot for TpmTis {
     }
 }
 
-/// The interface's section: its state, then the TPM's volatile state, which
-/// a restore loads first.
 impl Section for TpmTis {
     fn save(&self) -> Result<Saved<'_>> {
         let state = (Snapshot::save(self), self.engine.save()?);
@@ -318,8 +304,6 @@ impl Section for TpmTis {
     }
 }
 
-/// The interface at its base: the device tree's node for the firmware and,
-/// for the guest, a TPM 2.0 device without an interrupt, so drivers poll.
 pub struct Description(pub u64);
 
 impl Describe for Description {

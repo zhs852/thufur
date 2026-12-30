@@ -1,11 +1,9 @@
-//! Opening and closing the render backend.
 use crate::base::*;
 #[cfg(target_os = "macos")]
 use std::ffi::CStr;
 use std::{ffi::c_void, ptr, rc::Rc};
 
 impl State {
-    /// Checks the device's options before its backend opens.
     pub fn options_valid(&self) -> Result<(), String> {
         let screens = THUFUR_SCREENS;
         if !(1..=screens).contains(&self.display_count) {
@@ -44,7 +42,6 @@ impl State {
         Ok(())
     }
 
-    /// Opens the Metal backend at `path`, with its context.
     #[cfg(target_os = "macos")]
     pub fn backend_open(&mut self, path: &CStr) -> Result<(), String> {
         self.options_valid()?;
@@ -53,7 +50,6 @@ impl State {
         self.backend_attach(Rc::new(metal), selftest)
     }
 
-    /// Opens the Vulkan backend.
     #[cfg(not(target_os = "macos"))]
     pub fn backend_open(&mut self) -> Result<(), String> {
         self.options_valid()?;
@@ -79,7 +75,6 @@ impl State {
         Ok(())
     }
 
-    /// Closes the backend with everything it holds for the device.
     pub fn backend_close(&mut self) {
         if self.render.is_some() {
             self.async_ops().discard();
@@ -98,7 +93,6 @@ impl State {
         self.contexts_clear();
     }
 
-    /// Recovers a backend whose GPU work failed.
     pub fn recover(&mut self) -> bool {
         if self.recovery().recover() <= 0 {
             return false;
@@ -109,7 +103,6 @@ impl State {
     }
 }
 
-/// The residency interface's request to evict a cached realization.
 extern "C" fn evict(device: *mut c_void, id: u32) -> i32 {
     // SAFETY: The residency interface passes back the device it was given.
     unsafe { &mut *device.cast::<State>() }.cache_evict(id)

@@ -1,12 +1,6 @@
-//! The AArch64 patterns of the IR's vector and floating-point operations.
-//! Operands load from their context fields into NEON registers v0 to v5,
-//! which no value outlives a pattern in, and results store back, only the
-//! low lane of a scalar one; shuffle indices and constants load from the
-//! block's literal pool. The guest's environment is the host's FPCR while
-//! generated code runs, and FPSR collects the exceptions it raises. With
-//! FEAT_AFP, FPCR.AH gives an environment's alternate handling: the default
-//! NaN's sign bit, as x86 has it, and inputs and results flushed apart;
-//! without it, flushing results flushes inputs too, and the default NaN is
+//! NEON v0..=v5 are scratch per pattern. With FEAT_AFP, FPCR.AH gives x86's
+//! alternate handling (negative default NaN, separate input/result flushing);
+//! without it, flushing results also flushes inputs and default NaN is
 //! positive.
 use super::{Asm, CONTEXT, Label, Reg, S0, S1, ZR, r};
 use crate::os::{self, Feature};
@@ -35,7 +29,6 @@ const AH: u64 = 1 << 1;
 const FIZ: u64 = 1;
 const FZ: u64 = 1 << 24;
 
-/// FPCR for `environment`: its rounding mode and flushing.
 pub fn control(environment: Environment) -> u64 {
     static AFP: OnceLock<bool> = OnceLock::new();
     let rounding: u64 = match environment.rounding {
@@ -53,7 +46,6 @@ pub fn control(environment: Environment) -> u64 {
     rounding << 22 | flushing | u64::from(environment.default_nan) << 25
 }
 
-/// The exceptions FPSR records, whose cumulative bits are the IR's.
 pub fn exceptions(fpsr: u64) -> u32 {
     fpsr as u32 & (0x9f | crate::SATURATED)
 }
@@ -67,12 +59,10 @@ fn size(lanes: Lanes) -> u32 {
     }
 }
 
-/// A precision's bit in a floating-point encoding.
 fn sz(precision: Precision) -> u32 {
     u32::from(precision == Precision::Double) << 22
 }
 
-/// The log2 of a precision's bytes.
 fn bytes(precision: Precision) -> u32 {
     match precision {
         Precision::Single => 2,
@@ -80,12 +70,10 @@ fn bytes(precision: Precision) -> u32 {
     }
 }
 
-/// A three-same integer operation on 128 bits.
 fn same(unsigned: bool, opcode: u32, lanes: Lanes) -> u32 {
     0x4e20_0400 | u32::from(unsigned) << 29 | size(lanes) << 22 | opcode << 11
 }
 
-/// A three-same or two-register vector operation's scalar form.
 fn form(vector: u32, scalar: bool) -> u32 {
     match scalar {
         true => vector | 1 << 28,
@@ -101,7 +89,6 @@ fn shape(size: VectorSize) -> u32 {
     }
 }
 
-/// The bits of `lanes` copies of `value`.
 fn splat(value: u64, lanes: u32) -> u128 {
     let bits = 128 / lanes;
     (0..lanes).fold(0, |all, lane| all | u128::from(value) << (bits * lane))
@@ -116,8 +103,6 @@ impl Asm {
         self.emit(base | rn << 5 | rd);
     }
 
-    /// A load or store of `1 << size` bytes, 4 to 16, of NEON register `rt`
-    /// at `offset` in the context.
     fn vector_memory(&mut self, store: bool, size: u32, rt: u32, offset: u32) {
         let (field, opc) = match size {
             4 => (0, 2),
@@ -145,7 +130,6 @@ impl Asm {
         self.branch_short(0x9c00_0000 | rt, label);
     }
 
-    /// Places the literal pool, aligned, after the code.
     pub(super) fn place_pool(&mut self) {
         let pool: Vec<(u128, Label)> = std::mem::take(&mut self.pool);
         if pool.is_empty() {
@@ -162,7 +146,6 @@ impl Asm {
         }
     }
 
-    /// `dst = a op b` on 128-bit fields at context offsets.
     pub fn vector(&mut self, op: Vector, dst: u32, a: u32, b: u32) {
         let [first, second] = op.inputs();
         if first {
@@ -193,8 +176,6 @@ impl Asm {
         }
     }
 
-    /// The pattern of `op` on v0 and v1, returning the register its result
-    /// is in.
     fn vector_op(&mut self, op: Vector, dst: u32) -> u32 {
         match op {
             Vector::And => self.three(0x4e20_1c00, 0, 0, 1),
@@ -599,8 +580,6 @@ impl Asm {
 
     fn float(&mut self, op: Float, precision: Precision, scalar: bool) -> u32 {
         let sz = sz(precision);
-        // The data-processing form of a scalar operation, else the vector
-        // form.
         let arithmetic = |opcode: u32, vector: u32| match scalar {
             true => 0x1e20_0800 | sz | opcode << 12,
             false => vector | sz,
@@ -719,14 +698,11 @@ impl Asm {
         self.three(0x4ea0_8400, 2, 2, 0);
     }
 
-    /// DPPS or DPPD: the picked lanes' products, with the others zero
-    /// before they multiply, summed pairwise into the lanes picked.
     fn dot_product(&mut self, precision: Precision, mask: u8) {
         let (lanes, all) = match precision {
             Precision::Single => (4, u64::from(u32::MAX)),
             Precision::Double => (2, u64::MAX),
         };
-        // The lanes that the mask's bits from `shift` pick.
         let field = |shift: u32| {
             (0..lanes).fold(0u128, |picked, lane| match mask >> (shift + lane) & 1 {
                 1 => picked | u128::from(all) << (128 / lanes * lane),
@@ -879,7 +855,6 @@ impl Asm {
         None
     }
 
-    /// `rd` as the float at context `offset` converted to a signed integer.
     pub fn float_to_int(
         &mut self,
         ty: Type,
@@ -924,16 +899,12 @@ impl Asm {
         }
     }
 
-    /// The signed `from`, `I32` or `I64`, in `rn` rounded to a float at
-    /// context `offset`.
     pub fn int_to_float(&mut self, offset: u32, precision: Precision, from: Type, rn: Reg) {
         let sf = u32::from(from == Type::I64) << 31;
         self.emit(0x1e22_0000 | sf | sz(precision) | r(rn) << 5);
         self.vector_memory(true, bytes(precision), 0, offset);
     }
 
-    /// `rd` as the relation of the floats at context offsets `a` and `b`:
-    /// bit 0 for less or unordered, bit 1 for equal or unordered.
     pub fn float_compare(
         &mut self,
         rd: Reg,

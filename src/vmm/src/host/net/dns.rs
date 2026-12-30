@@ -1,21 +1,13 @@
-//! The user network's name server: each query the guest sends to the
-//! network's DNS address is answered through the host's own resolver, so the
-//! guest sees the names the host sees: its search of split DNS, VPN resolvers, `/etc/hosts`, `.local`
-//! names and the router's names for the LAN. Any record type passes, its data
-//! as the resolver gives it; CNAMEs come first as the resolver follows them,
-//! and the answer waits for the end of their chain.
-//! The resolver tells no missing name from a name without that type, so a
-//! negative answer is an empty NOERROR, which leaves the guest's cache of the
-//! name's other types alone.
+//! Answers guest DNS queries via the host resolver. Because the host resolver
+//! does not distinguish NXDOMAIN from NODATA, negative answers return an empty
+//! NOERROR so the guest's cache for other record types stays intact.
 use crate::host::resolver::{EDNS, Lookup, OPT_RECORD, Record, Results, word};
 use std::time::{Duration, Instant};
 
-/// The longest wait for the resolver, after which the guest hears SERVFAIL.
 const TIMEOUT: Duration = Duration::from_secs(4);
 /// How long a negative answer from the resolver's cache waits for a fresh
 /// one, which mDNSResponder may send right after it.
 const GRACE: Duration = Duration::from_millis(250);
-/// The answer size every resolver takes.
 const CLASSIC: usize = 512;
 
 const CNAME: u16 = 5;
@@ -28,15 +20,11 @@ const NOTIMP: u8 = 4;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Question {
     id: u16,
-    /// The query's opcode and recursion-desired bits, which the answer keeps.
     flags: u16,
-    /// The question as it came, which the answer repeats.
     raw: Vec<u8>,
-    /// Its name in the resolver's escaped form.
     pub(super) name: String,
     pub(super) kind: u16,
     class: u16,
-    /// The answer size the guest takes.
     size: usize,
 }
 
@@ -50,13 +38,10 @@ pub struct Query {
     pub(super) lookup: Lookup,
     question: Question,
     started: Instant,
-    /// When a negative answer from the cache stands.
     settles: Option<Instant>,
 }
 
 impl Query {
-    /// Starts resolving `message`; an answer at once when it asks for
-    /// nothing the resolver can take.
     pub fn start(message: &[u8]) -> Result<Self, Option<Vec<u8>>> {
         let question = parse(message).map_err(|(id, rcode)| id.map(|id| refusal(id, rcode)))?;
         let Ok(lookup) = Lookup::start(&question.name, question.kind, question.class) else {
@@ -70,17 +55,14 @@ impl Query {
         })
     }
 
-    /// The guest's query identifier, which tells its retransmissions.
     pub fn id(&self) -> u16 {
         self.question.id
     }
 
-    /// When [`Query::expire`] has an answer.
     pub fn deadline(&self) -> Instant {
         self.settles.unwrap_or(self.started + TIMEOUT)
     }
 
-    /// Takes what the resolver sent; the answer once it is complete.
     pub fn process(&mut self) -> Option<Vec<u8>> {
         let results = self.lookup.read();
         if results.failed {
@@ -103,8 +85,6 @@ impl Query {
         }
     }
 
-    /// The answer once the deadline has passed: what the resolver said, or
-    /// SERVFAIL if it said nothing.
     pub fn expire(&mut self, now: Instant) -> Option<Vec<u8>> {
         if now < self.deadline() {
             return None;
@@ -118,18 +98,14 @@ impl Query {
     }
 }
 
-/// Whether `results` end the CNAME chain they follow: with a record of
-/// another type, a negative answer for its last name, or a query for the
-/// CNAMEs themselves. The resolver may end a batch with the CNAMEs it had
-/// cached and send the addresses in a later one; answering then would tell
-/// the guest the name has none.
+/// The resolver may end a batch with cached CNAMEs and deliver the target
+/// records in a later batch; answering early would look like NODATA.
 fn ended(kind: u16, results: &Results) -> bool {
     [CNAME, ANY].contains(&kind)
         || results.negative.is_some()
         || results.records.iter().any(|record| record.kind != CNAME)
 }
 
-/// The additional record count for a single question without answers.
 pub(super) fn additional(message: &[u8]) -> Option<u16> {
     if word(message, 4)? != 1 || word(message, 6)? != 0 || word(message, 8)? != 0 {
         return None;
@@ -137,9 +113,6 @@ pub(super) fn additional(message: &[u8]) -> Option<u16> {
     word(message, 10)
 }
 
-/// Reads a standard query of one question, with at most an EDNS record
-/// beside it. A malformed or other query fails with its identifier, if it
-/// has one, and the code to answer.
 pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     let id = word(message, 0).ok_or((None, FORMERR))?;
     let flags = word(message, 2).ok_or((None, FORMERR))?;
@@ -190,7 +163,6 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     at += 4;
     let mut size = CLASSIC;
     if additional == 1 {
-        // The EDNS record: the root name, its type and the size it takes.
         if message.get(at) != Some(&0) || word(message, at + 1) != Some(OPT) {
             return Err(malformed);
         }
@@ -207,7 +179,6 @@ pub(super) fn parse(message: &[u8]) -> Result<Question, (Option<u16>, u8)> {
     })
 }
 
-/// An answer that repeats no question, for a query that could not be read.
 fn refusal(id: u16, rcode: u8) -> Vec<u8> {
     let mut message = id.to_be_bytes().to_vec();
     message.extend((0x8080 | u16::from(rcode)).to_be_bytes());
@@ -215,8 +186,6 @@ fn refusal(id: u16, rcode: u8) -> Vec<u8> {
     message
 }
 
-/// The answer to `question` with `rcode` and `records`, with recursion
-/// available.
 fn answer(question: &Question, rcode: u8, records: &[Record]) -> Vec<u8> {
     reply(
         question,
@@ -225,8 +194,6 @@ fn answer(question: &Question, rcode: u8, records: &[Record]) -> Vec<u8> {
     )
 }
 
-/// A response to `question` with header `flags` and `records`, cut to the
-/// size the guest takes, with the truncation bit if that left records out.
 pub(super) fn reply(question: &Question, flags: u16, records: &[Record]) -> Vec<u8> {
     let edns = question.size > CLASSIC;
     let room = question.size - if edns { OPT_RECORD.len() } else { 0 };
@@ -294,9 +261,6 @@ mod tests {
         message
     }
 
-    /// A query reads with its name escaped for the resolver, names go back
-    /// to wire form, and an answer points at the question's name and the
-    /// CNAMEs' targets and cuts what does not fit with the truncation bit.
     #[test]
     fn queries_and_answers_round_trip() {
         let message = query(b"\x03a.b\x06thufur\x00", 1, false);
@@ -328,7 +292,6 @@ mod tests {
         assert_eq!(&answered[12..12 + question.raw.len()], question.raw);
         assert_eq!(&answered[12 + question.raw.len()..][..2], [0xc0, 12]);
 
-        // A chain's next name points at the CNAME's target.
         let target = Record {
             name: encode(b"c.thufur.").unwrap(),
             ..record(vec![10, 0, 2, 3])
@@ -354,8 +317,6 @@ mod tests {
         assert_eq!(parse(&status), Err((Some(0x1234), NOTIMP)));
     }
 
-    /// An answer waits past a batch that ends with the CNAMEs alone, until
-    /// the chain reaches a record of the type asked or a negative answer.
     #[test]
     fn cname_chains_end_before_answering() {
         let record = |kind| Record {

@@ -1,7 +1,3 @@
-//! What D3D12's guest driver, device and shaders agree on: the descriptors the
-//! GPU reads from guest memory, and the root block a draw carries.
-
-/// The handle increment of every descriptor heap, the size of a record.
 pub const DESCRIPTOR_BYTES: u32 = 32;
 /// A shader-visible heap can hold a million descriptors. A single-layer
 /// view can need an array twin and a packed UAV an integer view of each.
@@ -10,11 +6,8 @@ pub const VIEW_TABLE: u32 = 4 * VIEW_HEAP_SIZE;
 /// With D3D12_VIEW_ACCESS a UAV, which has no component mapping, uses
 /// this value outside the SRV mapping range in D12_VIEW.
 pub const UAV_MAPPING: u32 = 1 << 13;
-/// The unique samplers a device's descriptor heaps name, as sampler
-/// records' indices: one shader-visible heap of DDI 0102's 4000, each
-/// different. The backend's table has as many.
+/// Matches the backend's sampler table (covers DDI 0102's 4000-sampler heap limit).
 pub const SAMPLER_TABLE: u32 = 4096;
-/// D3D12's root signature limit, in words.
 pub const ROOT_WORDS: usize = 64;
 /// The words after a root signature's that the driver sets for each view a
 /// view-instanced draw draws: the view's index, its render target array
@@ -47,7 +40,6 @@ pub mod descriptor {
     pub const CLASS_SHIFT: u32 = 8;
 }
 
-/// The shape a view has, with its returned scalar: float, uint or int.
 pub mod view_class {
     pub const PLANE: u32 = 0;
     pub const ARRAY: u32 = 1;
@@ -62,7 +54,6 @@ pub mod view_class {
     pub const CUBE_ARRAY: u32 = 7;
     pub const RETURNS_SHIFT: u32 = 4;
 
-    /// The single-layer descriptor class and view offset for a shader's class.
     pub fn single(class: u32) -> Option<(u32, u32)> {
         let shape = (1 << RETURNS_SHIFT) - 1;
         let (single, offset) = match class & shape {
@@ -154,7 +145,6 @@ pub struct Tile {
 pub struct Tiling {
     pub tile_width: u32,
     pub tile_height: u32,
-    /// The first level packed with the smaller ones.
     pub first_packed: u32,
     pub packed_tiles: u32,
     pub width: u32,
@@ -163,7 +153,6 @@ pub struct Tiling {
 }
 
 impl Tiling {
-    /// What the device answers about a texture's tile shape.
     pub fn encode(self) -> u64 {
         u64::from(self.first_packed)
             | u64::from(self.packed_tiles) << 8
@@ -187,7 +176,6 @@ impl Tiling {
         }
     }
 
-    /// A level's size in tiles, across and down.
     pub fn level_tiles(self, level: u32) -> (u32, u32) {
         (
             (self.width >> level)
@@ -259,7 +247,6 @@ impl Tiling {
     }
 }
 
-/// How a shader decodes and encodes a typed buffer's elements.
 pub mod typed {
     pub const FLOAT: u32 = 0;
     pub const UNORM: u32 = 1;
@@ -272,18 +259,15 @@ pub mod typed {
     pub const R11G11B10_FLOAT: u32 = 7;
     pub const B8G8R8A8_UNORM: u32 = 8;
 
-    /// The layout word: encoding, a component's bytes and their count.
     pub const fn layout(encoding: u32, bytes: u32, count: u32) -> u32 {
         encoding | bytes << 8 | count << 16
     }
 }
 
-/// What one argument of an indirect command signature does.
 pub mod indirect {
     pub const DRAW: u32 = 0;
     pub const DRAW_INDEXED: u32 = 1;
     pub const DISPATCH: u32 = 2;
-    /// Its slot.
     pub const VERTEX_BUFFER: u32 = 3;
     pub const INDEX_BUFFER: u32 = 4;
     /// The bind point, first root word and how many words.
@@ -295,7 +279,6 @@ pub mod indirect {
 /// The word that opens a root layout after a shader's tokens and signature.
 pub const ROOT_LAYOUT_MAGIC: u32 = 0x08a9_2d13;
 
-/// How a range of a root signature finds its descriptors.
 pub mod source {
     pub const TABLE: u32 = 0;
     pub const DESCRIPTOR: u32 = 1;
@@ -307,7 +290,6 @@ pub mod source {
     pub const HEAP: u32 = 4;
 }
 
-/// One range of a root layout, as seven words.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayoutEntry {
@@ -320,7 +302,6 @@ pub struct LayoutEntry {
     pub source: u32,
     /// The root word holding the heap offset, VA or first constant.
     pub word: u32,
-    /// The range's first descriptor after the table's start.
     pub offset: u32,
 }
 

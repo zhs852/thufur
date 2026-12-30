@@ -18,7 +18,6 @@ pub mod svga3d;
 use core::sync::atomic::{AtomicU64, Ordering};
 use registers::*;
 
-/// Current-build KMD discovery returned through QueryAdapterInfoCb.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct AdapterInfo {
@@ -26,21 +25,15 @@ pub struct AdapterInfo {
     pub fl11_formats: u32,
     /// The bits of a D3D12 VA window; zero without D3D12.
     pub window_bits: u32,
-    /// The D3D12 resource binding tier the host allows.
     pub binding_tier: u32,
-    /// The `D3D12_*` features of REG_D3D12_FEATURES the host implements.
     pub d3d12_features: u32,
-    /// The device's traditional capability record by index, which D3D9's
-    /// capabilities come from.
     pub capabilities: [u32; TRADITIONAL_CAPABILITIES],
-    /// The `FORMAT_*` features of REG_FORMAT_FEATURES by SVGA3D format.
     pub d3d12_formats: [u8; D3D12_FORMATS],
 }
 
 /// The traditional capability indices, below the DX ones.
 pub const TRADITIONAL_CAPABILITIES: usize = 95;
 
-/// The SVGA3D formats a D3D12 resource may name.
 pub const D3D12_FORMATS: usize = 152;
 
 impl Default for AdapterInfo {

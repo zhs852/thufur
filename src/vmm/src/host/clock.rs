@@ -1,9 +1,6 @@
-//! The host's monotonic clock in its own ticks, the counter the hypervisor's
-//! virtual timer offset is relative to: `mach_absolute_time` on Apple silicon, the
-//! generic timer's virtual counter on other ARM64 hosts, and nanoseconds elsewhere.
+//! Host monotonic clock in raw ticks matching the hypervisor's virtual timer offset.
 use std::{sync::OnceLock, time::Duration};
 
-/// Nanoseconds per tick, as a fraction.
 #[derive(Default)]
 #[repr(C)]
 struct Timebase {
@@ -56,14 +53,12 @@ pub fn now() -> u64 {
     thufur_translator::codegen::counter()
 }
 
-/// The host ticks in `duration`.
 pub fn ticks(duration: Duration) -> u64 {
     let timebase = timebase();
     let ticks = duration.as_nanos() * u128::from(timebase.denom) / u128::from(timebase.numer);
     ticks.try_into().unwrap_or(u64::MAX)
 }
 
-/// `ticks` of the host's clock in nanoseconds.
 pub fn nanoseconds(ticks: u64) -> u64 {
     let timebase = timebase();
     (u128::from(ticks) * u128::from(timebase.numer) / u128::from(timebase.denom))

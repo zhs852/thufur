@@ -1,11 +1,4 @@
-//! Memory the guest returns to its host while it runs. A thread of the
-//! driver's takes pieces of physical memory out of Windows' use, each the
-//! size of a host page, as far as the host's target and what Windows can
-//! spare allow, and tells the host which are out, so that it frees the pages
-//! behind them. It adds them back when Windows runs short, when the target
-//! falls and before the driver stops.
-//!
-//! Windows moves the pages in use out of a piece it gives up, which is why
+//! Windows moves pages in use out of a piece it gives up, which is why
 //! pieces are single host pages: a larger range seldom goes whole.
 use super::{
     adapter::{Adapter, Memory, MemoryPort},
@@ -21,15 +14,11 @@ use core::{
     ptr::null_mut,
 };
 
-/// Between two looks at the target and at what Windows has available.
 const TICK: i64 = -10_000_000;
-/// The most taken out in one tick, and the most looked at for it.
 const STEP: u64 = 64 << 20;
 const SCAN: u64 = 256 << 20;
-/// Below this much available memory Windows gets some back, this much.
 const LOW: u64 = 256 << 20;
 const RESTORE: u64 = 256 << 20;
-/// A window's bitmap is one page.
 const WINDOW_BYTES: u64 = MEMORY_WINDOW_PIECES / 8;
 /// SystemPerformanceInformation, whose AvailablePages is at this offset.
 const PERFORMANCE: u32 = 2;
@@ -43,20 +32,15 @@ pub(super) struct Reclaim {
 struct State {
     stop: UnsafeCell<KEVENT>,
     port: MemoryPort,
-    /// A bit for each piece that is out, a page for each window.
     bitmap: Memory,
-    /// The bytes that are out.
     out: u64,
-    /// The piece the next ones are taken below.
     cursor: u64,
     generation: u64,
-    /// The length this build's performance information takes, once found.
     information: u32,
 }
 
 impl Reclaim {
-    /// Starts the thread on a host that takes memory back. Failing to is no
-    /// error: the guest then keeps its memory.
+    /// Failure is non-fatal: the guest simply keeps its memory.
     pub(super) fn start(adapter: &Adapter) -> Option<Self> {
         let port = adapter.memory_port()?;
         let pieces = port.bytes / port.piece;
@@ -191,7 +175,6 @@ impl State {
         *byte = *byte & !(1 << (piece % 8)) | u8::from(out) << (piece % 8);
     }
 
-    /// Tells the host of windows `first..end`.
     fn report(&self, first: u64, end: u64) {
         for window in first..end {
             self.port.report(
@@ -212,7 +195,6 @@ impl State {
         )
     }
 
-    /// Takes up to `bytes` out, from the cursor down and once around.
     fn remove(&mut self, bytes: u64) {
         let pieces = self.port.bytes / self.port.piece;
         let (mut taken, mut looked) = (0, 0);
@@ -245,8 +227,6 @@ impl State {
         }
     }
 
-    /// Adds up to `bytes` back, from the cursor up and once around, and
-    /// leaves the cursor above them.
     fn restore(&mut self, bytes: u64) {
         let pieces = self.port.bytes / self.port.piece;
         let mut wanted = bytes.min(self.out) / self.port.piece;
@@ -288,7 +268,6 @@ impl State {
         }
     }
 
-    /// The memory Windows could hand out without paging, in bytes.
     fn available(&mut self) -> Option<u64> {
         let mut information = [0u32; 128];
         // The structure has grown by build and the call takes only its own

@@ -135,8 +135,6 @@ impl Emitter<'_> {
         self.splat(vec4, passed)
     }
 
-    /// The 2x2 texels a gather of the red component reads, each compared
-    /// with the reference by the sampler's function: 1 where it passes.
     pub(super) fn compared_texels(
         &mut self,
         sampled: Word,

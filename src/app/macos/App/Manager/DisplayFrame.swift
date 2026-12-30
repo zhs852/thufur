@@ -35,8 +35,6 @@ struct DisplayHead {
   }
 }
 
-/// The guest's pointer: its premultiplied image, its hot spot in the image's
-/// pixels, and whether the guest shows it.
 struct DisplayPointer {
   let surface: IOSurfaceRef
   let width: Int
@@ -109,9 +107,6 @@ final class DisplayFrame: @unchecked Sendable {
 
   deinit { thufur_frame_free(handle) }
 
-  /// Where the desktop and each of its heads lie in a view of `size`, from
-  /// its top-left corner: the desktop scaled to fit and centered, or
-  /// stretched to fill the view.
   func layout(in size: CGSize, fill: Bool) -> (desktop: CGRect, heads: [CGRect]) {
     let scale = min(size.width / Double(width), size.height / Double(height))
     let w = fill ? size.width : Double(width) * scale

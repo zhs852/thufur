@@ -1,8 +1,5 @@
-//! The sizes the console offers the guest's displays. While the machine
-//! adjusts its resolution, that is the window's size, shared by the displays
-//! as they share it now, and a size the guest did not take is offered again.
-//! Otherwise it is the monitor's, once, which leaves the resolution chosen
-//! in the guest alone.
+//! In non-automatic mode, offers the monitor's size once so the resolution
+//! chosen inside the guest is left alone.
 use super::send;
 use crate::{app::App, screen::Screen};
 use gtk::{glib, prelude::*};
@@ -19,9 +16,7 @@ use thufur_manager::{
 };
 use uuid::Uuid;
 
-/// How long the window's size settles before the guest is offered it.
 const SETTLE: Duration = Duration::from_millis(250);
-/// How long the guest has to take a size, and how often it is offered again.
 const TAKE: Duration = Duration::from_secs(2);
 const ATTEMPTS: u32 = 3;
 /// The refresh offered where the monitor gives none, in millihertz.
@@ -36,19 +31,14 @@ pub struct Sizes {
     /// The smallest size worth offering: Windows keeps a smaller one, even
     /// one a window had only in passing.
     smallest: [u32; 2],
-    /// Whether seamless mode decides the sizes instead.
     paused: Cell<bool>,
-    /// Whether something in the guest takes the sizes offered.
     taken: Cell<bool>,
-    /// The displays the guest had when they were last offered sizes.
     heads: RefCell<Vec<u32>>,
     offered: RefCell<BTreeMap<u32, Info>>,
     settling: RefCell<Option<glib::SourceId>>,
     repeating: RefCell<Option<glib::SourceId>>,
 }
 
-/// What a surface's monitor offers a guest: its size in the guest's pixels,
-/// its refresh, and how many pixels a point of the surface takes.
 pub struct Monitor {
     pub size: [f64; 2],
     pub refresh: u32,
@@ -56,8 +46,6 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    /// The monitor `widget` is on, in its own pixels, or in points unless
-    /// the preferences ask for the physical resolution.
     pub fn of(app: &App, widget: &impl IsA<gtk::Widget>) -> Option<Self> {
         let surface = widget.native()?.surface()?;
         let physical = app.settings.borrow().use_physical_resolution;
@@ -76,12 +64,10 @@ impl Monitor {
     }
 }
 
-/// Whether the guest's displays follow the window's size.
 pub fn automatic(config: &Config) -> bool {
     config.graphics.resizes() && config.guest.kind != Guest::BlackBerry10
 }
 
-/// The smallest size worth offering `guest`.
 pub fn smallest(guest: Guest) -> [u32; 2] {
     if guest == Guest::Windows {
         [800, 600]
@@ -133,7 +119,6 @@ impl Sizes {
         self.taken.set(thufur || vmware);
     }
 
-    /// Offers sizes to displays the guest turned on since.
     pub fn follow_heads(self: &Rc<Self>) {
         let heads: Vec<u32> = (self.screen.heads().iter())
             .map(|&(head, ..)| head)
@@ -143,8 +128,6 @@ impl Sizes {
         }
     }
 
-    /// Leaves the guest's sizes to seamless mode, or offers them anew after
-    /// it.
     pub fn pause(self: &Rc<Self>, paused: bool) {
         if self.paused.replace(paused) != paused {
             self.offered.borrow_mut().clear();
@@ -207,9 +190,8 @@ impl Sizes {
         }
     }
 
-    /// Offers again, `attempt` times so far, the sizes the guest has not
-    /// taken. A monitor's mode is new to the guest only if it differs, so
-    /// each differs in a refresh no one can see.
+    /// Perturbs refresh rate by `attempt` because a guest only treats a mode as
+    /// new if it differs.
     fn repeat(self: &Rc<Self>, attempt: u32) {
         let this = Rc::downgrade(self);
         let source = glib::timeout_add_local_once(TAKE, move || {

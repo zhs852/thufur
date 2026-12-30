@@ -1,4 +1,3 @@
-// Real D3D11 video-format views, transfers and sharing.
 #include <d3d11_1.h>
 
 static void region_complete(ID3D11Device *device, ID3D11DeviceContext *context)

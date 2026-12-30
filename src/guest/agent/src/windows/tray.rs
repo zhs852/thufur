@@ -1,35 +1,17 @@
-//! The notification area while seamless mode is on, when the host's launcher
-//! shows its icons in place of the hidden taskbar's. Programs add, change and
-//! remove their icons with `Shell_NotifyIcon`, which sends each change as a
-//! `WM_COPYDATA` to the front-most window of class `Shell_TrayWnd`. A hidden
-//! top-most window of that class takes that place for the session: it hands
-//! every such message on to Explorer's taskbar and answers with Explorer's
-//! answer, keeping what it learns of each icon. Programs add their icons
-//! again when told that the taskbar was made, which it tells everyone as it
-//! comes. Every program's `Shell_NotifyIcon` waits for that answer, so the
-//! window has a thread of its own that does nothing else, and what it learns
-//! goes on to [`shell`]'s thread, which keeps the icons, carries out the
-//! host's clicks and notices Explorer and the programs with icons end.
+//! Notification-area proxy for seamless mode.
 //!
-//! Explorer has every icon all along, so the window going, as seamless mode
-//! ends or as the agent ends however it does, leaves nothing to give back:
-//! Explorer's taskbar is the front-most again and programs talk to it. A new
-//! Explorer must start without the window, which it would take for its own
-//! taskbar and fail on: the window goes as Explorer's process ends and comes
-//! back once the new taskbar has settled. Explorer's own icons stay out, as
-//! the host has its own volume and network.
+//! `Shell_NotifyIcon` sends `WM_COPYDATA` to the front-most `Shell_TrayWnd`
+//! and blocks for a reply, so a hidden topmost `Shell_TrayWnd` on a dedicated
+//! thread intercepts and forwards each message to Explorer's taskbar. Because
+//! Explorer keeps every icon, destroying the stand-in requires no cleanup.
+//! A newly starting Explorer mistakes our window for an existing taskbar and
+//! fails, so the stand-in is torn down when Explorer exits and recreated only
+//! after the new taskbar settles. Explorer's own icons are excluded (the host
+//! provides volume/network).
 //!
-//! Windows keeps, for each icon it has seen, whether the user shows it on
-//! the taskbar or among the hidden icons, and the host follows that choice;
-//! the agent rereads it whenever it changes.
-//!
-//! A click is what the taskbar sends, in the layout of the version the
-//! program chose, with the pointer where the host names: the agent takes the
-//! foreground first and lets the program take it, so that its menu comes in
-//! front and closes on a click elsewhere. A click elsewhere on the host never
-//! reaches the guest, so the host dismisses the menu instead: while the
-//! program still has the foreground, it is told to leave its menu and the
-//! window that had the foreground before the click has it again.
+//! On click, the agent takes foreground and calls `AllowSetForegroundWindow`
+//! so the program's menu opens in front; because clicks elsewhere on the host
+//! never reach the guest, the host explicitly dismisses the menu.
 use super::{
     applications,
     desktop::AGENT,
@@ -89,17 +71,12 @@ use windows::{
 
 /// Wakes the shell's thread for the requests, beside its own message.
 const REQUEST: u32 = WM_APP + 1;
-/// Ask the stand-in's thread to take the place of the taskbar the WPARAM
-/// names, or to leave it.
 const STAND: u32 = WM_APP;
 const SIT: u32 = WM_APP + 1;
-/// The timer that takes the taskbar's place once a new Explorer's taskbar
-/// has settled, and how long that takes; the timers are the shell's
-/// window's, beside its own.
+/// Timer IDs share `shell::window()`'s namespace with `shell::AGAIN`.
 const SETTLE: usize = shell::AGAIN + 1;
 const SETTLED: u32 = 3000;
-/// The timer that sends what changed once a burst of changes ends, as when
-/// every program adds its icons again.
+/// Debounces bursts of icon updates (e.g., after `TaskbarCreated`).
 const SEND: usize = shell::AGAIN + 2;
 const QUIET: u32 = 50;
 /// How long a program's change may wait for Explorer, as `Shell_NotifyIcon`
@@ -114,7 +91,6 @@ const WATCHED: usize = 62;
 /// icon's data with 32-bit handles.
 const SIGNATURE: u32 = 0x3475_3423;
 const NOTIFY: usize = 1;
-/// Where each field of that message lies.
 const MESSAGE: usize = 4;
 const OWNER: usize = 12;
 const ID: usize = 16;
@@ -128,7 +104,6 @@ const STATE_MASK: usize = 292;
 const VERSION: usize = 808;
 const ITEM: usize = 944;
 const LENGTH: usize = 960;
-/// Its messages, flags and states.
 const ADD: u32 = 0;
 const MODIFY: u32 = 1;
 const DELETE: u32 = 2;
@@ -141,12 +116,10 @@ const HAS_ITEM: u32 = 0x20;
 const HIDDEN: u32 = 0x1;
 /// What a program of version 3 or later hears after a click.
 const SELECT: u32 = 0x400;
-/// Where Windows keeps what it knows of each icon, as Windows 11 does.
 const SETTINGS: &str = r"Control Panel\NotifyIconSettings";
 
 static REQUESTS: Mutex<Vec<Request>> = Mutex::new(Vec::new());
 static STAND_IN: OnceLock<u32> = OnceLock::new();
-/// Explorer's taskbar, to which the stand-in hands each message.
 static EXPLORER: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
@@ -160,14 +133,12 @@ enum Request {
     Dismiss,
 }
 
-/// Explorer's taskbar and its process, whose end the thread waits for.
 struct Explorer {
     tray: HWND,
     id: u32,
     process: OwnedHandle,
 }
 
-/// The program behind an icon and how it hears of clicks.
 #[derive(Clone, Copy)]
 struct Program {
     owner: HWND,
@@ -198,18 +169,13 @@ struct Tray {
     announced: Option<Instant>,
     icons: Vec<Icon>,
     next: u32,
-    /// The programs with icons whose end the thread waits for.
     watched: Vec<(u32, OwnedHandle)>,
     sent: Option<Vec<TrayIcon>>,
     menu: Option<Menu>,
-    /// Windows' settings of the icons, and the event their change sets.
     settings: Option<(UserKey, OwnedHandle)>,
     known: Vec<Setting>,
 }
 
-/// What Windows keeps of an icon it has seen: its program's executable in
-/// lower case, its number or identity, and whether the user shows it on the
-/// taskbar.
 struct Setting {
     path: String,
     number: Option<u32>,
@@ -231,12 +197,10 @@ struct Change {
     image: Option<Vec<u8>>,
 }
 
-/// Clicks a listed icon, whose program shows what it opens at `at`.
 pub(crate) fn click(id: u32, click: TrayClick, at: Position) {
     request(Request::Click(id, click, at));
 }
 
-/// Closes the menu the last secondary click opened, if it is still open.
 pub(crate) fn dismiss() {
     request(Request::Dismiss);
 }
@@ -303,9 +267,7 @@ pub fn start() -> Result<(), String> {
     Ok(())
 }
 
-/// Takes the place of Explorer's taskbar `tray` with a hidden window of the
-/// registered class over it, which some programs measure, and tells every
-/// program of it.
+/// Matches `tray`'s bounds because some programs measure `Shell_TrayWnd`.
 fn stand(tray: HWND) -> Option<HWND> {
     let mut rect = RECT::default();
     // SAFETY: Reading a window's place, then a window of this thread.
@@ -344,13 +306,10 @@ fn stand_in(message: u32, tray: HWND) {
     }
 }
 
-/// Takes the taskbar's place from now on, or gives it back.
 pub(super) fn keep(on: bool) {
     TRAY.with_borrow_mut(|tray| tray.keep(on));
 }
 
-/// Waits for a message on the shell's thread, or for Explorer or a program
-/// with icons to end.
 pub(super) fn wait() {
     let handles: Vec<HANDLE> = TRAY.with_borrow(Tray::handles);
     // SAFETY: Handles the state owns while the call waits on them.
@@ -361,7 +320,6 @@ pub(super) fn wait() {
     }
 }
 
-/// Takes the notification area's part of a message to the shell's window.
 pub(super) fn message(message: u32, wparam: WPARAM) {
     match message {
         REQUEST => {
@@ -399,8 +357,6 @@ pub(super) fn message(message: u32, wparam: WPARAM) {
     }
 }
 
-/// The window in the taskbar's place, which hands each program's message on
-/// to Explorer's taskbar and passes on what it learns.
 unsafe extern "system" fn standing(
     window: HWND,
     message: u32,
@@ -452,8 +408,6 @@ unsafe extern "system" fn standing(
     }
 }
 
-/// A program's change from `Shell_NotifyIcon`'s message, with its icon's
-/// image while its handle is good.
 fn decode(bytes: &[u8]) -> Option<Change> {
     let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
     if bytes.len() < LENGTH || word(0)? != SIGNATURE {
@@ -489,8 +443,6 @@ fn decode(bytes: &[u8]) -> Option<Change> {
     })
 }
 
-/// A tooltip as the host shows it: its lines, without other control
-/// characters, within the protocol's bound.
 fn tooltip(text: &str) -> String {
     let mut tip = String::new();
     for c in text.replace("\r\n", "\n").chars() {
@@ -503,8 +455,6 @@ fn tooltip(text: &str) -> String {
     tip
 }
 
-/// An icon's image as a PNG, at its own size: its colours with their alpha,
-/// or with its mask's where they have none.
 fn image(icon: HICON) -> Option<Vec<u8>> {
     let mut info = ICONINFO::default();
     // SAFETY: An icon handle a program passed, which fails harmlessly if it
@@ -635,8 +585,6 @@ impl Tray {
             .collect()
     }
 
-    /// Explorer, or a program with icons, ended, or Windows' settings of the
-    /// icons changed.
     fn ended(&mut self, index: usize) {
         let index = match self.explorer {
             Some(_) if index == 0 => {
@@ -656,8 +604,6 @@ impl Tray {
         self.changed();
     }
 
-    /// Reads Windows' settings of the icons, and waits for their next
-    /// change. Windows without them shows every icon.
     fn reread(&mut self) {
         let Some((key, event)) = &self.settings else {
             return;
@@ -677,8 +623,6 @@ impl Tray {
             .collect();
     }
 
-    /// Whether Windows shows an icon on the taskbar: one it has not seen yet
-    /// starts among the hidden icons.
     fn promoted(&self, icon: &Icon) -> bool {
         self.settings.is_none()
             || self.known.iter().any(|setting| {
@@ -722,8 +666,6 @@ impl Tray {
         }
     }
 
-    /// Takes the taskbar's place and tells every program of it, which adds
-    /// its icons again.
     fn stand(&mut self) {
         if !self.on || self.standing {
             return;
@@ -747,8 +689,6 @@ impl Tray {
         }
     }
 
-    /// Leaves the taskbar's place and forgets Explorer, whose icons programs
-    /// add again to its next taskbar.
     fn forget(&mut self) {
         self.sit();
         self.explorer = None;
@@ -757,8 +697,6 @@ impl Tray {
         self.changed();
     }
 
-    /// A taskbar was made: the agent's own word coming back, or a new
-    /// Explorer's taskbar, whose place the window takes once it settles.
     fn taskbar_created(&mut self) {
         if !self.on {
             return;
@@ -782,7 +720,6 @@ impl Tray {
         }
     }
 
-    /// Keeps a program's change, which Explorer took or refused.
     fn apply(&mut self, change: Change, taken: bool) {
         let explorer = self.explorer.as_ref().map(|explorer| explorer.id);
         let owner = HWND(change.owner as *mut _);
@@ -870,14 +807,11 @@ impl Tray {
         }
     }
 
-    /// Sends what changed once changes stop for a moment.
     fn changed(&self) {
         // SAFETY: A timer on this thread's window, set again on each call.
         unsafe { SetTimer(Some(shell::window()), SEND, QUIET, None) };
     }
 
-    /// Sends the listed icons if they changed, and the images the host does
-    /// not have.
     fn send(&mut self) {
         let Some((shared, _)) = AGENT.get() else {
             return;
@@ -919,9 +853,8 @@ impl Tray {
 }
 
 impl Program {
-    /// Sends what the taskbar sends for `click` at `at`, which a program of
-    /// version 4 hears of and the others read from the pointer, and gives the
-    /// menu it may open: a secondary click's, or a primary one's, as Steam's.
+    /// Version 4 icons read coordinates from wparam; older ones read the cursor.
+    /// Primary clicks can also open a menu (e.g., Steam).
     fn click(&self, click: TrayClick, at: Position) -> Option<Menu> {
         if !exists(self.owner) {
             return None;
@@ -975,8 +908,6 @@ impl Program {
     }
 }
 
-/// A program's menu from a click, and the window that had the foreground
-/// before it.
 struct Menu {
     owner: HWND,
     process: u32,
@@ -984,9 +915,6 @@ struct Menu {
 }
 
 impl Menu {
-    /// Closes the menu, as a click elsewhere would, if it still has the
-    /// foreground; else the menu has gone, or what the user picked from it
-    /// has the foreground now.
     fn dismiss(&self) {
         // SAFETY: Reading which window has the foreground, its thread's
         // state, its visibility, styles and owner.

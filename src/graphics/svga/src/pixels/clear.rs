@@ -14,8 +14,6 @@ fn truncate_float(value: f32, fraction: u32) -> f32 {
     })
 }
 
-/// The texel a ClearView of a view in `format` writes for `value`, `srgb`
-/// encoding its color, and its size; `None` for a format no view clears.
 pub fn texel(mut value: [f32; 4], format: u32, srgb: bool) -> Option<([u8; 16], usize)> {
     let unit = render_unit(format) as usize;
     if !(1..=16).contains(&unit) || (srgb && !matches!(format, 1 | 2 | 68)) {

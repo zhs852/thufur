@@ -1,14 +1,7 @@
-//! The x87 operations games make millions of times a second, lowered into
-//! the IR for the case they nearly always meet: every exception masked,
-//! rounding to nearest, and for arithmetic double precision, as Direct3D
-//! and the C runtime leave the control word. FLD, FST and FSTP of binary32,
-//! binary64 and registers, FADD, FSUB, FSUBR and FMUL of those, and FCOM of
-//! them run on zeros and on normal numbers whose exponents stay far from
-//! the extremes, arithmetic on significands of at most 53 bits: integer
-//! arithmetic gives the same rounding, precision flag and C1 as
-//! [`extended`](crate::extended). Where a register is empty or full, an
-//! operand is anything else or the control word another, the operation's
-//! writes keep what was there and the helper runs it exactly.
+//! Fast-path IR lowering for common x87 operations under Direct3D/CRT defaults
+//! (all exceptions masked, round-to-nearest, double precision for arithmetic)
+//! on zeros and tame normals; anything else preserves state and falls back to
+//! the exact helper.
 use super::{
     ADD, ARITHMETIC, C0, C1, C2, C3, COMPARE, DOUBLE, EFLAGS, LOAD, MUL, POPS, REGISTER, REVERSE,
     SINGLE, STORE, SUB, SUBR, TOP, x87,
@@ -21,8 +14,6 @@ const FCW: u32 = offset_of!(State, fpu.fcw) as u32;
 const FSW: u32 = offset_of!(State, fpu.fsw) as u32;
 const FTW: u32 = offset_of!(State, fpu.ftw) as u32;
 const STORED: u32 = offset_of!(State, fpu.stored) as u32;
-/// The registers' significands, and their signs and exponents, by
-/// physical register.
 const SIGNIFICANDS: Array = Array::new(offset_of!(State, fpu.st) as u32, 16, 8);
 const TOPS: Array = Array::new(offset_of!(State, fpu.st) as u32 + 8, 16, 8);
 
@@ -32,15 +23,12 @@ const BIAS: u64 = 16383;
 const SPAN: u64 = 8000;
 const PRECISION_FLAG: u64 = 1 << 5;
 
-/// An extended value: its significand, and its sign above its biased
-/// exponent.
 #[derive(Clone, Copy)]
 struct Extended {
     significand: Value,
     top: Value,
 }
 
-/// The block, with the few operations the soft float needs by name.
 struct Ir<'a>(&'a mut Block);
 
 impl Ir<'_> {
@@ -114,7 +102,6 @@ impl Ir<'_> {
         self.is(Condition::Eq, any, 0)
     }
 
-    /// Whether a value is normal, with an exponent arithmetic takes.
     fn tame(&mut self, value: Extended) -> Value {
         let exponent = self.and(value.top, 0x7fff);
         let offset = self.add(exponent, (BIAS - SPAN).wrapping_neg());
@@ -124,7 +111,6 @@ impl Ir<'_> {
         self.all(&[within, integer])
     }
 
-    /// Whether a value is zero or tame with at most 53 significant bits.
     fn narrow(&mut self, value: Extended) -> Value {
         let zero = self.zero(value);
         let tame = self.tame(value);
@@ -134,8 +120,6 @@ impl Ir<'_> {
         self.any(zero, number)
     }
 
-    /// The binary32 or binary64 `bits` as an extended value, and whether
-    /// they are zero or normal.
     fn extended_of(&mut self, bits: Value, fraction: u64, exponent: u64) -> (Extended, Value) {
         let field = self.shr(bits, fraction);
         let field = self.and(field, (1 << exponent) - 1);
@@ -158,10 +142,6 @@ impl Ir<'_> {
         (Extended { significand, top }, ok)
     }
 
-    /// Rounds `significand`, whose top bit is set, to nearest at its bits
-    /// above `cut`, with `sticky` nonzero for bits lost below it: the kept
-    /// bits, whether they carried into a new top bit, whether the result
-    /// is inexact and whether it grew.
     fn round(&mut self, significand: Value, cut: u64, sticky: Option<Value>) -> Rounded {
         let kept = self.shr(significand, cut);
         let rest = self.and(significand, (1 << cut) - 1);
@@ -199,14 +179,12 @@ struct Rounded {
     up: Value,
 }
 
-/// A rounded result and the words it leaves.
 struct Outcome {
     value: Extended,
     inexact: Value,
     up: Value,
 }
 
-/// The unit's words as an instruction finds them, and its top.
 #[derive(Clone, Copy)]
 struct Stack {
     fsw: Value,
@@ -215,7 +193,6 @@ struct Stack {
 }
 
 impl Ir<'_> {
-    /// The words, and whether the control word is `control` in `mask`.
     fn stack(&mut self, mask: u64, control: u64) -> (Stack, Value) {
         let fcw = self.0.get(Type::I64, FCW);
         let fcw = self.and(fcw, mask);
@@ -238,7 +215,6 @@ impl Ir<'_> {
         self.is(Condition::Ne, tag, 0)
     }
 
-    /// The tags and the top once `pops` registers from `top` are popped.
     fn pop(&mut self, mut tags: Value, mut top: Value, pops: u64) -> (Value, Value) {
         for _ in 0..pops {
             let one = self.c(1);
@@ -251,7 +227,6 @@ impl Ir<'_> {
         (tags, top)
     }
 
-    /// `status` with the precision flag where `inexact` and C1 where `up`.
     fn rounding(&mut self, status: Value, inexact: Value, up: Value) -> Value {
         let inexact = self.flag(inexact, PRECISION_FLAG);
         let up = self.flag(up, C1);
@@ -266,8 +241,6 @@ impl Ir<'_> {
 }
 
 impl Lower<'_> {
-    /// Lowers an x87 operation without a memory store if it is one of
-    /// these, with `operand` loaded; `false` leaves it to the caller.
     pub(super) fn inline_x87(&mut self, operation: u64, operand: Option<Value>) -> bool {
         let (kind, code) = (operation & 0xff, operation >> 8 & 0xff);
         let index = operation >> 16 & 7;
@@ -289,7 +262,6 @@ impl Lower<'_> {
             _ => ir.stack(0xc3f, 0x03f),
         };
         let mut require = |ir: &mut Ir, condition: Value| ok = ir.all(&[ok, condition]);
-        // ST(i), or the memory operand, with whether it is zero or normal.
         let other = |ir: &mut Ir| match format {
             REGISTER => {
                 let slot = ir.slot(stack, index);
@@ -360,7 +332,6 @@ impl Lower<'_> {
             }
         };
         let mut tags = stack.ftw;
-        // Where the helper runs instead, the writes leave what was there.
         if let Some((slot, value)) = written {
             let one = ir.c(1);
             let bit = ir.op(Binary::Shl, one, slot);
@@ -384,9 +355,6 @@ impl Lower<'_> {
         true
     }
 
-    /// Lowers FST or FSTP of ST(0) to memory as binary32 or binary64 at
-    /// `address` if the operation is one of these: the helper's protocol,
-    /// whose value and words it takes where the lowered ones do not hold.
     pub(super) fn inline_store(&mut self, operation: u64, format: u64, address: Value) -> bool {
         if self.exact_x87 || !matches!(format, SINGLE | DOUBLE) {
             return false;
@@ -400,7 +368,6 @@ impl Lower<'_> {
         let rounded = ir.round(value.significand, 63 - fraction, None);
         let exponent = ir.and(value.top, 0x7fff);
         let exponent = ir.op(Binary::Add, exponent, rounded.carry);
-        // The exponent field it takes, which must be a normal one.
         let bias = (1u64 << (field_bits - 1)) - 1;
         let field = ir.add(exponent, bias.wrapping_sub(BIAS));
         let less = ir.add(field, u64::MAX);
@@ -446,11 +413,9 @@ impl Lower<'_> {
 }
 
 impl Ir<'_> {
-    /// `a * b` of zeros and narrow normal numbers, rounded to 53 bits.
     fn multiply(&mut self, a: Extended, b: Extended) -> Outcome {
         let low = self.op(Binary::Mul, a.significand, b.significand);
         let high = self.op(Binary::MulHighUnsigned, a.significand, b.significand);
-        // The product's top bit is bit 127 or 126.
         let normal = self.shr(high, 63);
         let one = self.c(1);
         let shift = self.op(Binary::Xor, normal, one);
@@ -489,8 +454,6 @@ impl Ir<'_> {
         }
     }
 
-    /// `a + b`, or `a - b`, of zeros and narrow normal numbers, rounded to
-    /// 53 bits.
     fn sum(&mut self, a: Extended, b: Extended, subtract: bool) -> Outcome {
         let b = if subtract {
             let sign = self.c(0x8000);
@@ -503,7 +466,6 @@ impl Ir<'_> {
         };
         let ea = self.and(a.top, 0x7fff);
         let eb = self.and(b.top, 0x7fff);
-        // The larger magnitude first.
         let higher = self.0.compare(Condition::Ugt, ea, eb);
         let level = self.0.compare(Condition::Eq, ea, eb);
         let larger = self.0.compare(Condition::Uge, a.significand, b.significand);
@@ -525,8 +487,6 @@ impl Ir<'_> {
         let far = self.is(Condition::Ugt, distance, 63);
         let limit = self.c(63);
         let distance = self.select(far, limit, distance);
-        // Significands below bit 63, the smaller one aligned with its lost
-        // bits jammed into bit 0.
         let big = self.shr(x.significand, 1);
         let small = self.shr(y.significand, 1);
         let aligned = self.op(Binary::Shr, small, distance);
@@ -580,7 +540,6 @@ impl Ir<'_> {
         }
     }
 
-    /// FCOM's condition codes for zeros and normal numbers.
     fn compare(&mut self, a: Extended, b: Extended) -> Value {
         let ea = self.and(a.top, 0x7fff);
         let eb = self.and(b.top, 0x7fff);
@@ -602,8 +561,6 @@ impl Ir<'_> {
         let za = self.zero(a);
         let zb = self.zero(b);
         let zeros = self.all(&[za, zb]);
-        // Of differing signs, the negative one is less unless both are
-        // zeros; of the same, the magnitudes decide, reversed below zero.
         let by_magnitude = self.select(negative, greater, smaller);
         let not_zeros = self.not(zeros);
         let by_sign = self.all(&[negative, not_zeros]);

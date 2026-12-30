@@ -1,4 +1,3 @@
-//! Texture formats, typed view families and conservative optional capabilities.
 use super::{device, raw::*, vertex};
 use crate::protocol::allocation::resource::{storage_format, typeless_format};
 
@@ -275,7 +274,6 @@ pub(super) unsafe extern "system" fn quality(
     }
 }
 
-/// How many texels a block of this format spans each way.
 #[cfg(target_pointer_width = "64")]
 pub(super) fn block_extent(format: DXGI_FORMAT) -> u32 {
     let compressed = native(format)
@@ -284,7 +282,6 @@ pub(super) fn block_extent(format: DXGI_FORMAT) -> u32 {
     if compressed.is_some() { 4 } else { 1 }
 }
 
-/// The bytes of a block of this format, or of a texel.
 #[cfg(target_pointer_width = "64")]
 pub(super) fn block_bytes(format: DXGI_FORMAT) -> Option<u32> {
     use crate::protocol::allocation::resource::{compressed_bytes, texel_bytes};

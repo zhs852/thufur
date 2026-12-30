@@ -1,4 +1,3 @@
-//! VidMm's physical residency becomes an ordered segment MOB remapping.
 use super::*;
 use crate::protocol::{paging::Paging, registers::*};
 

@@ -1,14 +1,6 @@
-//! The Thufur Tools carrier: a vendor device whose bulk endpoints carry the
-//! agent's byte stream to the host session's socket and back, parsing
-//! nothing. Microsoft OS 2.0 descriptors bind Windows' in-box WinUSB with no
-//! INF. The carrier holds at most one transfer in each direction, refusing
-//! bulk OUT until the session took the last one.
-//!
-//! The carrier is on its port only while it is connected to the session. A
-//! connection that ends, or a restore, takes it off the port, and it returns
-//! on a new connection, so the agent sees the device leave and arrive and
-//! the session starts a new epoch with each connection. Nothing of the
-//! channel is saved.
+//! The carrier is plugged in only while connected to the host session:
+//! disconnect or restore unplugs it so the guest agent sees a replug and starts
+//! a new epoch; nothing of the channel is saved.
 use super::{Descriptors, IN, Ports, Reply, Setup, Speed, Standard, UsbDevice, Wake, reply};
 use crate::{
     Result,
@@ -40,7 +32,6 @@ const VENDOR_CODE: u8 = 0x20;
 const MS_OS_20_DESCRIPTOR_INDEX: u16 = 7;
 const BULK_IN: u8 = 1;
 const BULK_OUT: u8 = 2;
-/// The bytes one transfer carries from the session.
 const TRANSFER: usize = 64 * 1024;
 /// How long the carrier stays off its port before it returns, and between
 /// attempts to reach the session.
@@ -82,7 +73,6 @@ fn descriptor_set() -> Vec<u8> {
     set
 }
 
-/// The BOS platform capability that points Windows at the descriptor set.
 fn platform(set: &[u8]) -> Vec<u8> {
     let mut capability = vec![28, 16, 5, 0];
     // {D8DD60DF-4589-4CC7-9CD2-659D9E648A9F}, in GUID byte order.
@@ -99,11 +89,8 @@ fn platform(set: &[u8]) -> Vec<u8> {
 #[derive(Default)]
 struct State {
     standard: Standard,
-    /// Bytes from the session, and how many bulk IN has taken.
     inbound: Option<(Vec<u8>, usize)>,
-    /// A bulk OUT transfer the session has not taken yet.
     outbound: Option<Vec<u8>>,
-    /// The connection ended, or a restore asked for a new one.
     broken: bool,
 }
 
@@ -117,16 +104,12 @@ pub struct Carrier {
     state: Mutex<State>,
     changed: Condvar,
     wake: Mutex<Option<Wake>>,
-    /// The current connection, shut down when the carrier goes.
     stream: Mutex<Option<Arc<LocalStream>>>,
-    /// The machine ended; the carrier connects no more.
     stopped: AtomicBool,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Carrier {
-    /// A carrier for the session listening at `socket`, which plugs itself
-    /// into `port` of `controller` once connected.
     pub fn new(
         socket: PathBuf,
         controller: impl Ports + 'static,
@@ -180,8 +163,6 @@ impl Carrier {
         self.state.lock().unwrap()
     }
 
-    /// Ends the connection; the carrier leaves its port and returns on the
-    /// next one.
     pub fn replug(&self) {
         self.lock().broken = true;
         self.changed.notify_all();
@@ -198,8 +179,6 @@ impl Carrier {
         }
     }
 
-    /// Takes a bulk OUT transfer for the session, or leaves it pending while
-    /// the session has not taken the last.
     fn send(&self, data: &[u8]) -> Reply {
         let mut state = self.lock();
         if state.broken {
@@ -213,8 +192,6 @@ impl Carrier {
         Reply::Done(data.len())
     }
 
-    /// Fills a bulk IN transfer from the session's bytes, or leaves it
-    /// pending until they come.
     fn receive(&self, buffer: &mut [u8]) -> Reply {
         let mut state = self.lock();
         let Some((data, taken)) = state.inbound.as_mut() else {
@@ -239,7 +216,6 @@ impl Drop for Carrier {
     }
 }
 
-/// Keeps the carrier connected while the machine that holds it exists.
 pub struct Running(pub Arc<Carrier>);
 
 impl Drop for Running {
@@ -254,8 +230,6 @@ impl Drop for Running {
     }
 }
 
-/// Connects to the session, puts the carrier on its port for as long as the
-/// connection lasts, and repeats, until the carrier goes.
 fn connections(this: Weak<Carrier>) {
     loop {
         let stream = loop {
@@ -309,7 +283,6 @@ fn connections(this: Weak<Carrier>) {
     }
 }
 
-/// Moves the session's bytes to bulk IN, one transfer at a time.
 fn read(this: Weak<Carrier>, mut stream: &LocalStream) {
     let mut buffer = vec![0; TRANSFER];
     loop {
@@ -338,7 +311,6 @@ fn read(this: Weak<Carrier>, mut stream: &LocalStream) {
     }
 }
 
-/// Moves bulk OUT transfers to the session until the connection breaks.
 fn write(this: &Weak<Carrier>, mut stream: &LocalStream) {
     loop {
         let Some(carrier) = this.upgrade() else {
@@ -408,8 +380,6 @@ impl UsbDevice for Carrier {
     }
 }
 
-/// The carrier's section: nothing, since the channel starts again after a
-/// restore, which takes the carrier off its port for a new connection.
 pub struct Port(pub Arc<Carrier>);
 
 impl Section for Port {

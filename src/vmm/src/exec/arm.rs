@@ -1,7 +1,3 @@
-//! What an ARM64 board asks of its backend: what the host's hypervisor
-//! offers, a VM made to the board's [`Config`], and lines into the GIC's
-//! shared peripheral interrupts. [`ArmBackend`](super::ArmBackend) names
-//! the backend this host has.
 use super::Vm;
 use crate::{Result, clock::Clock, device::system::gic::Gic, irq::Line};
 use std::sync::Arc;
@@ -11,17 +7,13 @@ use thufur_platform::hypervisor::Obstacle;
 pub(crate) const BACKDOOR_HVC: u16 = 0x86;
 pub(crate) const BACKDOOR_X7: u64 = 0x86_0000_000e;
 
-/// The execution mode and facilities an ARM64 machine boots with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Host {
     /// Run the A64 translator even on a host with an ARM64 hardware backend.
     pub translated: bool,
     pub fallback: Option<Obstacle>,
-    /// An in-kernel GICv3.
     pub kernel_gic: bool,
-    /// A 4 KiB stage-2 granule.
     pub granule_4k: bool,
-    /// A virtual EL2.
     pub el2: bool,
 }
 
@@ -30,7 +22,6 @@ impl Host {
         super::ArmBackend::host()
     }
 
-    /// The translator in place of a hardware backend.
     pub fn fallback(reason: Obstacle) -> Self {
         Self {
             fallback: Some(reason),
@@ -40,12 +31,10 @@ impl Host {
 }
 
 pub enum Interrupts {
-    /// The in-kernel GICv3 at these guest-physical bases.
     Kernel {
         distributor: u64,
         redistributors: u64,
     },
-    /// The software GIC, whose registers the machine places on its bus.
     Emulated(Arc<Gic>),
 }
 
@@ -68,15 +57,12 @@ pub struct Config {
     pub cpus: u32,
     pub interrupts: Interrupts,
     pub granule: Granule,
-    /// The guest-physical address bits the machine's map needs.
     pub address_bits: u32,
     /// The emulated PMU cycle counter's rate in MHz; zero counts
     /// nanoseconds.
     pub cycle_mhz: u32,
-    /// The PMU's private interrupt, for a PMU the hypervisor keeps.
     pub pmu_interrupt: u32,
-    /// Whether vCPUs have a virtual EL2 and start there, for the guest's own
-    /// hypervisor. It needs the in-kernel GIC.
+    /// Requires the in-kernel GIC.
     pub el2: bool,
     /// Whether CPU_ON from EL1 under a virtual EL2 starts the vCPU at EL1
     /// under its caller's EL2 configuration, which Windows needs, and not at
@@ -89,7 +75,6 @@ pub trait ArmVm: Vm + Sized + Send + 'static {
 
     fn host() -> Host;
     fn new(config: Config, clock: Arc<Clock>) -> Result<Self>;
-    /// A line driving shared peripheral interrupt `intid`.
     fn line(&self, intid: u32) -> Result<Box<dyn Line>>;
 }
 
@@ -159,7 +144,6 @@ pub mod psci {
     pub const SMC64: u64 = 0x4000_0000;
 
     pub const TRNG: [u64; 4] = [TRNG_VERSION, TRNG_FEATURES, TRNG_GET_UUID, TRNG_RND];
-    /// Version 1.1 of both PSCI and SMCCC.
     pub const VERSION_1_1: u64 = 0x1_0001;
     pub const TRNG_VERSION_1_0: u64 = 0x1_0000;
     /// The TRNG back end's UUID, 5e3a6c1d-8f27-4b90-a4c2-7d1e93b6f058, as

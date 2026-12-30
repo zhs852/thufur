@@ -1,6 +1,3 @@
-//! Host services: everything that reaches the host's system on the devices'
-//! behalf. Devices see only these interfaces; each host's parts sit behind
-//! them.
 #[cfg_attr(windows, path = "host/windows/alarm.rs")]
 pub(crate) mod alarm;
 pub mod audio;

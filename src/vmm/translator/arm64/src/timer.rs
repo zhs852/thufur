@@ -94,7 +94,6 @@ impl Arm64 {
         self.update_timers(state, signals);
     }
 
-    /// Rebase deadlines after a pause or restore.
     pub fn resume(&self, state: &mut State, signals: &Signals, offset: u64) {
         state.offset = offset;
         self.update_timers(state, signals);

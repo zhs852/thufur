@@ -1,4 +1,3 @@
-//! Shaders of DX contexts and what they bind.
 use super::DxShader;
 use crate::base::*;
 use crate::guest::wire::*;
@@ -13,10 +12,8 @@ const HULL: u32 = 3;
 const SM5_TOKEN: u32 = 0x50;
 
 impl State {
-    /// The bytecode a batch that has not started binds to its context's
-    /// vertex, pixel and geometry shaders, read as it stands: what the
-    /// backend can translate side by side before the batch starts. Binding
-    /// reads it again, and translates what changed since.
+    /// Speculatively reads shader bytecode before the batch runs for parallel
+    /// translation; binding re-reads and re-translates if it changed.
     pub fn dx_shaders_ahead(&mut self, cid: u32, data: &[u8]) -> Vec<(u32, Vec<u8>)> {
         let mut defined = std::collections::HashMap::new();
         let mut found = Vec::new();
@@ -59,12 +56,10 @@ impl State {
         found
     }
 
-    /// Whether this device runs a stage, numbered from one as commands do.
     fn shader_stage(&mut self, stage: u32) -> bool {
         (1..=3).contains(&stage) || ((4..=6).contains(&stage) && self.native())
     }
 
-    /// Compiles a shader's tokens and binds it to its memory object.
     fn dx_shader_bind(&mut self, cid: u32, id: u32, mob: u32, offset: u32) -> R {
         let entry = self.dx_entry::<DxShaderEntry>(cid, id);
         let Some(mut entry) = entry.filter(|entry| self.shader_stage(entry.stage)) else {
@@ -145,8 +140,8 @@ impl State {
         Ok(())
     }
 
-    /// Lowers the absent pixel stage to a program with no outputs. Derived
-    /// slots already share context cleanup and saved state.
+    /// Synthesizes a no-output pixel shader; derived slots share context
+    /// cleanup and saved state.
     fn empty_pixel_shader(&mut self, slot: u32) -> R {
         const TOKENS: [u8; 12] = [0x40, 0, 0, 0, 3, 0, 0, 0, 0x3e, 0, 0, 1];
         if self.context(slot).fixed_slots[0][1] != 0 {
@@ -165,7 +160,6 @@ impl State {
         Ok(())
     }
 
-    /// Makes a shader the one a stage of `cid` runs, compiling it if needed.
     pub fn dx_shader_set(&mut self, cid: u32, stage: u32, id: u32) -> R {
         let slot = self
             .dx_slot(cid)
@@ -387,7 +381,6 @@ impl State {
         f.status()
     }
 
-    /// Geometry shaders follow the resident DX contexts and their tables.
     pub fn dx_geometry_save(&mut self, f: &mut Stream) -> Io {
         let ids = self.dx_ids();
         f.put(ids.len() as u64, 4);

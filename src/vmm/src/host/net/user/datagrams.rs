@@ -1,10 +1,7 @@
-//! UDP: guest flows out through host sockets, with the refusals that come
-//! back as ICMP, and host clients of forwarded ports in to the guest.
 use super::*;
 
-/// The destinations a UDP flow reaches through sockets of their own, which
-/// bring their errors back; datagrams to more leave from the flow's socket,
-/// as many as a guest sends, without them.
+/// Max per-destination connected sockets per flow (for ICMP errors); excess
+/// destinations fall back to the flow's unconnected socket.
 const PEERS: usize = 16;
 
 impl Stack {
@@ -102,10 +99,6 @@ impl Stack {
         }
     }
 
-    /// The socket of `flow` connected to `target`, which the guest knows as
-    /// `destination`, sharing the flow's port where possible. None past
-    /// [`PEERS`] or [`ENTRIES`] or if the host has no socket to spare, and
-    /// the refusal if connecting fails as sending would.
     fn peer(
         &mut self,
         flow: Token,
@@ -159,8 +152,6 @@ impl Stack {
         Ok(Some(token))
     }
 
-    /// Tells the guest that its datagram `sent` to `destination` went
-    /// nowhere: from the destination when it refused, else from the router.
     fn unreachable(&mut self, destination: SocketAddr, sent: &[u8], reason: Unreachable) {
         let from = match (reason, destination) {
             (Unreachable::Port, destination) => destination.ip(),
@@ -172,8 +163,6 @@ impl Stack {
         }
     }
 
-    /// Passes a connected socket's datagrams to the guest, and its errors
-    /// as ICMP about the guest's last datagram to it.
     pub(super) fn peer_in(&mut self, token: Token) {
         let mut buffer = [0u8; 65536];
         let mut failure = None;
@@ -207,8 +196,6 @@ impl Stack {
         }
     }
 
-    /// Passes datagrams from host clients of a forwarded UDP port to the
-    /// guest, each client behind its own network port.
     pub(super) fn forward_datagrams(&mut self, listener: Token) {
         let mut buffer = [0u8; 65536];
         loop {

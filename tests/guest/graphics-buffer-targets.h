@@ -1,4 +1,3 @@
-// Buffer RTV offsets, raster coordinates and subsequent typed shader reads.
 static void buffer_target_bytes(ID3D11DeviceContext *context,
                                 ID3D11Buffer *image, ID3D11Buffer *staging,
                                 bool rendered)

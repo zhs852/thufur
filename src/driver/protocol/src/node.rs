@@ -1,4 +1,3 @@
-//! Physical execution nodes and their private register banks.
 use crate::registers::{DISPLAY_STRIDE, MAX_DISPLAYS, NODE_COUNT, NODE_STRIDE, REG_DISPLAY_BASE};
 
 #[repr(u32)]

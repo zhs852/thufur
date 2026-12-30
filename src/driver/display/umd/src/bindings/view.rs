@@ -1,4 +1,3 @@
-//! Typed mip views in native cotables.
 use super::{
     device,
     execution::{Execution, Kernel},
@@ -12,10 +11,8 @@ mod clear;
 mod depth;
 mod discard;
 mod unordered;
-/// The unordered access slots FL11_1 gives every stage.
 pub(super) const UAV_SLOTS: usize = 64;
 
-/// What a pipeline has bound in those slots.
 #[derive(Clone, Copy)]
 pub(super) struct UavSlots(pub [*const View; UAV_SLOTS]);
 

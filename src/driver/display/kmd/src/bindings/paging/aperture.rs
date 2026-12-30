@@ -1,16 +1,13 @@
-//! WDK MDL validation and nonpaged ownership for the software DMA aperture.
 use super::*;
 use crate::aperture::{self, Change};
 use core::{mem::size_of, ptr::NonNull, sync::atomic::AtomicU64};
 
-/// The aperture's nonpaged entries, one per page.
 pub(in crate::bindings) struct Table {
     entries: NonNull<AtomicU64>,
     pages: usize,
 }
 
 impl Table {
-    /// The table of an adapter with `sources` display sources.
     pub fn new(sources: u32) -> Result<Self, NTSTATUS> {
         let pages = (aperture::bytes(sources) / 4096) as usize;
         // SAFETY: ExAllocatePool2 zero-initializes nonpaged, naturally aligned

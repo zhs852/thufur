@@ -1,13 +1,6 @@
-//! A host's USB device on a guest port. Each transfer the guest starts goes
-//! to the host device and stays pending until the host answers, so no
-//! doorbell or vCPU waits for the device; the answer wakes the controller,
-//! which asks for it again. An isochronous endpoint's packets go to the host
-//! as the guest queues them, several runs at a time. The standard requests
-//! that change what the host has opened, the configuration, an interface's
-//! alternate setting and an endpoint's halt, go through the host's own calls
-//! for them; SET_ADDRESS and the test modes never reach the device. The
-//! device keeps nothing of its own to save: a save carries the port empty,
-//! so the guest sees the device leave and arrive again with its next plug.
+//! Transfers stay pending until the host answers so no doorbell or vCPU blocks.
+//! Nothing is saved: a restore finds the port empty so the guest sees the
+//! device leave and replug.
 use super::{
     CLEAR_FEATURE, GET_CONFIGURATION, GET_INTERFACE, IN, Ports, Reply, Run, SET_CONFIGURATION,
     SET_FEATURE, SET_INTERFACE, Setup, Speed, UsbDevice, Wake,
@@ -21,36 +14,26 @@ const SET_ADDRESS: u8 = 0x05;
 const ENDPOINT_HALT: u16 = 0;
 const TEST_MODE: u16 = 2;
 
-/// Why a host transfer failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
-    /// The device halted the endpoint.
     Stall,
-    /// The transfer failed on the host's bus, or the host refused it.
     Error,
-    /// The device left the host.
     Gone,
 }
 
-/// The bytes a host transfer moved: what arrived for IN, what went for OUT.
 pub type Answer = Result<Vec<u8>, Failure>;
 
 /// Takes a host transfer's answer. It runs later on the host's own thread,
 /// never inside the call that starts the transfer.
 pub type Done = Box<dyn FnOnce(Answer) + Send>;
 
-/// Takes a run back with what its packets moved, as [`Done`] takes an answer.
 pub type Moved = Box<dyn FnOnce(Run) + Send>;
 
-/// A USB device of the host's, as the passthrough device drives it.
 pub trait Host: Send + Sync {
     fn speed(&self) -> Speed;
 
-    /// Starts a request on the default pipe whose data stage is `data`: the
-    /// bytes to send, or room for the reply.
     fn control(&self, setup: Setup, data: Vec<u8>, done: Done);
 
-    /// Starts a transfer on the interrupt or bulk endpoint at `address`.
     fn transfer(&self, address: u8, data: Vec<u8>, done: Done);
 
     /// Moves `run` on the isochronous endpoint at `address` right after the
@@ -58,12 +41,10 @@ pub trait Host: Send + Sync {
     /// endpoint never halts, and the guest would send the next one at once.
     fn queue(&self, _address: u8, _run: Run, _moved: Moved) {}
 
-    /// Selects configuration `value`, or none for 0.
     fn configure(&self, value: u8, done: Done);
 
     fn select(&self, interface: u8, alternate: u8, done: Done);
 
-    /// Clears the halt of the endpoint at `address`, at the device too.
     fn clear_halt(&self, address: u8, done: Done);
 
     /// Aborts the transfers on the endpoint at `address`, 0 for the default
@@ -75,9 +56,7 @@ pub trait Host: Send + Sync {
     fn watch(&self, gone: Gone);
 }
 
-/// A transfer the guest started on an endpoint.
 enum Transfer {
-    /// The host moves it, under a number its answer must carry.
     Moving(u64),
     Answered(Answer),
 }
@@ -86,17 +65,12 @@ enum Transfer {
 struct State {
     // The host can keep its own configuration across a guest reset.
     configuration: u8,
-    /// By endpoint address, 0 for the default pipe.
     transfers: BTreeMap<u8, Transfer>,
-    /// By isochronous endpoint address, the runs the guest queued, oldest
-    /// first, each under its number and given once the host moved it.
     runs: BTreeMap<u8, VecDeque<(u64, Option<Run>)>>,
     next: u64,
 }
 
 impl State {
-    /// Forgets what the guest started on the endpoint at `address`; true if
-    /// the host still moves some of it.
     fn forget(&mut self, address: u8) -> bool {
         let transfer = self.transfers.remove(&address);
         let runs = self.runs.remove(&address).unwrap_or_default();
@@ -104,11 +78,8 @@ impl State {
     }
 }
 
-/// Called once when the device left the host.
 pub type Gone = Box<dyn FnOnce() + Send>;
 
-/// Whom to tell when the device leaves the host, or that it left before
-/// anyone asked.
 #[derive(Default)]
 struct Leaving {
     gone: Option<Gone>,
@@ -141,8 +112,6 @@ impl Passthrough {
         device
     }
 
-    /// Says whom to tell when the device leaves the host, at once if it left
-    /// already.
     pub fn on_gone(&self, gone: Gone) {
         let mut leaving = self.leaving.lock().unwrap();
         if leaving.left {
@@ -184,9 +153,6 @@ impl Passthrough {
         }
     }
 
-    /// Answers a transfer on the endpoint at `address`: the host's answer
-    /// once it came, pending while the host moves it, or pending after
-    /// `start` gave it to the host with a copy of `data`.
     fn ask(
         &self,
         address: u8,
@@ -223,8 +189,6 @@ impl Passthrough {
         Reply::Pending
     }
 
-    /// Keeps the host's answer to transfer `id`, unless the guest gave it up,
-    /// and wakes the controller.
     fn answered(&self, address: u8, id: u64, answer: Answer) {
         if answer == Err(Failure::Gone) {
             self.left();
@@ -241,8 +205,6 @@ impl Passthrough {
         self.wake();
     }
 
-    /// Keeps what run `id` moved, unless the guest gave it up, and wakes the
-    /// controller.
     fn moved(&self, address: u8, id: u64, run: Run) {
         let mut state = self.lock();
         let mut runs = state.runs.get_mut(&address).into_iter().flatten();
@@ -262,7 +224,6 @@ impl Passthrough {
     }
 }
 
-/// The reply for a host's answer, an IN transfer's bytes copied to `data`.
 fn reply(answer: Answer, data: &mut [u8], input: bool) -> Reply {
     match answer {
         Ok(moved) if input => {
@@ -381,9 +342,6 @@ impl UsbDevice for Passthrough {
     }
 }
 
-/// The ports that take host devices, on one controller or several, each
-/// with the speeds it serves, and the devices on them by the names the host
-/// gave them.
 #[derive(Default)]
 pub struct Hub {
     controllers: Vec<Box<dyn Ports>>,
@@ -393,8 +351,6 @@ pub struct Hub {
     plugged: Mutex<BTreeMap<usize, u64>>,
 }
 
-/// The speeds a USB 2 port serves on its own, and those that need a USB 1
-/// controller beside a USB 2 one.
 pub const USB2: &[Speed] = &[Speed::Low, Speed::Full, Speed::High];
 pub const USB1: &[Speed] = &[Speed::Low, Speed::Full];
 pub const HIGH: &[Speed] = &[Speed::High];
@@ -414,8 +370,6 @@ impl Hub {
         self
     }
 
-    /// Plugs `device` as `id` into the first free port that serves its
-    /// speed.
     pub fn plug(&self, id: u64, device: Arc<Passthrough>) -> Result<usize, String> {
         let mut plugged = self.plugged.lock().unwrap();
         if plugged.values().any(|&held| held == id) {
@@ -435,7 +389,6 @@ impl Hub {
         Ok(port)
     }
 
-    /// Takes device `id` off its port; false if it was on none.
     pub fn unplug(&self, id: u64) -> bool {
         let mut plugged = self.plugged.lock().unwrap();
         let Some(index) = plugged

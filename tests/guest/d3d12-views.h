@@ -1,4 +1,3 @@
-// Views, multisampling, queries and depth through one vertex and pixel stage.
 struct Stage {
     ID3D12DescriptorHeap *rtv;
     D3D12_CPU_DESCRIPTOR_HANDLE handle;
@@ -29,7 +28,6 @@ static Stage stage_begin(
     return s;
 }
 
-/// Raw, structured and typed buffer views in one table.
 static void buffer_views()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0,
@@ -91,8 +89,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     read_target("buffer-views", s.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// The same direction in a cube and the second cube of an array must
-/// read faces six slices apart.
 static void image_views()
 {
     D3D12_DESCRIPTOR_RANGE ranges[2] = {
@@ -126,7 +122,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     auto desc = pipeline_desc(root, vs, ps);
     ID3D12PipelineState *pipeline = graphics_pipeline(desc);
 
-    // Each subresource holds its index in every channel, in sixteenths.
     ID3D12Resource *upload = buffer(D3D12_HEAP_TYPE_UPLOAD, 1 << 20,
                                     D3D12_RESOURCE_STATE_GENERIC_READ);
     unsigned char *bytes = nullptr;
@@ -211,7 +206,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     read_target("image-views", s.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// A 4x target resolved, and depth read back through its own view.
 static void multisample()
 {
     D3D12_ROOT_SIGNATURE_DESC root_desc = {0, nullptr, 0, nullptr,
@@ -235,7 +229,6 @@ static void multisample()
     read_target("resolve", single, D3D12_RESOURCE_STATE_RESOLVE_DEST);
 }
 
-/// Geometry and tessellation stages, reading a root CBV.
 static void stages()
 {
     // Through a table, as games bind constants to hull and domain shaders.
@@ -323,7 +316,6 @@ float4 main(Patch patch_data, float3 at : SV_DomainLocation, const OutputPatch<V
     read_target("tessellation", p.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// Typed buffer UAVs, written and read back through R32_UINT, with a counter.
 static void typed_unordered()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0, 0,
@@ -382,8 +374,6 @@ void main() {
     read_buffer("typed-uav", memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 12);
 }
 
-/// Occlusion counted and reduced to a boolean, a timestamp's order, and a
-/// predicate read from a resolved result.
 static void queries()
 {
     D3D12_ROOT_SIGNATURE_DESC root_desc = {0, nullptr, 0, nullptr,
@@ -427,8 +417,6 @@ static void queries()
                            predicate, 0);
     transition(predicate, D3D12_RESOURCE_STATE_COPY_DEST,
                D3D12_RESOURCE_STATE_PREDICATION);
-    // Samples passed, so a draw predicated on nonzero is hidden: only the clear
-    // shows.
     FLOAT green[4] = {0, 1, 0, 1};
     list->ClearRenderTargetView(s.handle, green, 0, nullptr);
     list->SetPredication(predicate, 0, D3D12_PREDICATION_OP_NOT_EQUAL_ZERO);
@@ -446,10 +434,6 @@ static void queries()
     results->Unmap(0, nullptr);
 }
 
-/// A flip-model swap chain shows a solid colour, read by the host's capture.
-/// A depth clear by rectangle keeps the draw off half of the target, and a
-/// view's component mapping rearranges what it reads.
-/// Depth in a typeless resource of the given format, through a typed view.
 static void depth_and_mapping(DXGI_FORMAT storage, DXGI_FORMAT format,
                               const char *name)
 {
@@ -548,8 +532,6 @@ float4 main(float4 position : SV_Position) : SV_Target {
     read_target(name, s.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// A texture uploaded by a copy and read through a view of another format,
-/// loaded and sampled: an alpha-only glyph cache, or sRGB colors.
 static void texture_reads(DXGI_FORMAT storage, DXGI_FORMAT copied,
                           DXGI_FORMAT format, const char *name)
 {
@@ -615,8 +597,6 @@ float4 main(float4 position : SV_Position) : SV_Target {
     read_target(name, s.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// A vertex shader reading no input at all, with no input layout, still
-/// draws: one point at the center of a pixel.
 static void inputless_vertices()
 {
     ID3D12RootSignature *root =
@@ -638,8 +618,6 @@ float4 main() : SV_Target { return float4(0.25, 0.5, 0.75, 1); }
                 D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// A pixel shader returning early from one branch writes only what that
-/// branch wrote.
 static void early_return()
 {
     ID3D12RootSignature *root =
@@ -661,7 +639,6 @@ float4 main(float4 p : SV_Position) : SV_Target {
     read_target("early-return", s.target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// Logic operations on an integer target, keeping to its channels' bits.
 static void logic_ops()
 {
     ID3D12RootSignature *root =

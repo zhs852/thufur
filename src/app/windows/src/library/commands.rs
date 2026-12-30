@@ -30,8 +30,6 @@ impl Library {
             .run_window(|window| Message::Picked(pick::folder(window.as_raw(), tr("OpenTitle"))));
     }
 
-    /// Opens the packages dropped on the window, or else sets up a machine
-    /// from an image.
     pub(super) fn dropped(&mut self, paths: Vec<PathBuf>, context: &ComponentContext<Self>) {
         let is = |path: &PathBuf, kinds: &[&str]| {
             let kind = path.extension().and_then(|kind| kind.to_str());
@@ -255,8 +253,6 @@ fn menu_command(key: Key) -> Message {
     }
 }
 
-/// Opens the package at `path` where it is; one with the identity of a
-/// machine that is not available asks how first.
 pub(super) fn open(
     path: PathBuf,
     resolution: Option<Resolution>,

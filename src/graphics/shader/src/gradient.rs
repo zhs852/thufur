@@ -164,7 +164,6 @@ pub(crate) fn plan(code: &[Instruction], samplers: &[u8]) -> Vec<Gradient> {
     result
 }
 
-/// The planned gradient an instruction reads, and its place in the plan.
 pub(crate) fn find(p: &Program, i: Instruction) -> Option<(usize, Gradient)> {
     let g = Gradient::from_instruction(i, &p.sampler_types)?;
     p.gradients

@@ -1,4 +1,3 @@
-//! The menus of the guest's notification area.
 use super::Seamless;
 use adw::prelude::*;
 use std::time::{Duration, Instant};
@@ -7,13 +6,10 @@ use thufur_manager::{
     guest::{TrayClick, WindowKind},
 };
 
-/// How long a notification-area icon's menu may take to come.
 const MENU: Duration = Duration::from_secs(3);
 
-/// The menu a click on a notification-area icon opens, shown at the icon.
 pub(super) struct TrayMenu {
     pub(super) place: gtk::Widget,
-    /// Where the guest was told the click was, on its first display.
     pub(super) at: [i32; 2],
     before: Vec<u64>,
     until: Instant,
@@ -21,8 +17,8 @@ pub(super) struct TrayMenu {
 }
 
 impl Seamless {
-    /// Clicks an icon of the guest's notification area, in the middle of its
-    /// display, where what it opens has room on every side.
+    /// Sends the click at the center of the display so the resulting menu has
+    /// room on every side.
     pub(super) fn click_tray(&self, icon: u32, click: TrayClick, place: gtk::Widget) {
         let Some((head, [width, height])) = self.display() else {
             return;
@@ -46,9 +42,8 @@ impl Seamless {
         }));
     }
 
-    /// Takes the first menu to come after a click on a notification-area
-    /// icon, or the first owned window kept on top, as a browser's menu is,
-    /// for the icon's.
+    /// Matches the first new menu/popup or topmost owned window (such as a
+    /// browser's tray menu).
     pub(super) fn follow_tray(&self) {
         let mut tray = self.tray.borrow_mut();
         let Some(menu) = tray.as_mut() else {
@@ -74,8 +69,6 @@ impl Seamless {
         }
     }
 
-    /// Closes the menu of a notification-area icon, as a click elsewhere in
-    /// the guest would.
     pub fn dismiss_tray(&self) {
         let open = self.tray.take().is_some_and(|menu| menu.window.is_some());
         if open {

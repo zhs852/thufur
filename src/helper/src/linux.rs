@@ -30,10 +30,8 @@ use std::{
 /// usbfs nodes' character-device major.
 const USB_MAJOR: u32 = 189;
 const SIOCBRADDIF: libc::c_ulong = 0x89a2;
-/// The longest name the helper sends back with a descriptor.
 const PAYLOAD: usize = 64;
 
-/// A USB device's usbfs node, opened for its transfers.
 pub fn usb(path: &str) -> Result<OwnedFd, String> {
     match open_usb(path) {
         Ok(fd) => Ok(fd),
@@ -87,7 +85,6 @@ pub fn open_usb(path: &str) -> io::Result<OwnedFd> {
     Ok(file.into())
 }
 
-/// Whether `name` is one of the host's bridges.
 pub fn is_bridge(name: &str) -> bool {
     let valid = !name.is_empty()
         && name.len() < libc::IFNAMSIZ
@@ -106,7 +103,6 @@ fn interface_request(name: &str) -> libc::ifreq {
     request
 }
 
-/// Makes a TAP device, puts it on `bridge` and brings it up.
 pub fn create_tap(bridge: &str) -> io::Result<(OwnedFd, String)> {
     if !is_bridge(bridge) {
         return Err(io::Error::new(
@@ -165,13 +161,11 @@ pub fn create_tap(bridge: &str) -> io::Result<(OwnedFd, String)> {
     Ok((tun, name))
 }
 
-/// Sends the helper's descriptor and its nonempty payload.
 pub fn send(socket: BorrowedFd<'_>, fd: BorrowedFd<'_>, payload: &[u8]) -> io::Result<()> {
     send_message(socket, Some(fd), payload, SendFlags::empty())
 }
 
-/// Sends one message with an optional file descriptor. A stream socket
-/// needs at least one byte to carry a descriptor.
+/// A stream socket needs at least one byte of payload to carry a file descriptor.
 pub fn send_message(
     socket: BorrowedFd<'_>,
     fd: Option<BorrowedFd<'_>>,
@@ -198,8 +192,7 @@ pub fn send_message(
     Ok(())
 }
 
-/// Receives one message with at most one descriptor. Reject truncated
-/// packets and excess descriptors before handing either to the caller.
+/// Rejects truncated packets and excess descriptors.
 pub fn receive_message(
     socket: BorrowedFd<'_>,
     payload: &mut [u8],

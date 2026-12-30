@@ -1,7 +1,3 @@
-//! Command buffers: SVGA3 submissions through the command registers and
-//! the extension's descriptors, queued per engine, decoded through the
-//! FIFO decoder or the paging engine, and retired in order once the GPU
-//! completes them.
 use crate::{
     Waker,
     backend::Handle,
@@ -16,26 +12,20 @@ use std::{
 };
 use thufur_driver_protocol::{Descriptor, registers as ext};
 
-/// Completion statuses the guest reads.
 const COMPLETED: u32 = 1;
 const QUEUE_FULL: u32 = 2;
 const COMMAND_ERROR: u32 = 3;
 const HEADER_ERROR: u32 = 4;
 const PREEMPTED: u32 = 5;
-/// Header flags.
 const NO_IRQ: u32 = 1;
 const DX_CONTEXT: u32 = 2;
-/// The context of device commands.
 const DEVICE_CONTEXT: u32 = 0x3f;
 const MAX_BYTES: u32 = 512 << 10;
 const MAX_QUEUED: usize = 32;
-/// Where a buffer's commands go in the FIFO staging the decoder reads.
 pub(super) const START: u32 = 0x48c;
 
-/// Work a buffer runs once its GPU work retires, told whether it failed.
 type Action = dyn FnOnce(&mut State, bool) -> bool;
 
-/// What a buffer publishes once its GPU work retires.
 enum Fence {
     /// A FIFO fence (no bytes) or a guest memory write of `bytes` bytes.
     Value {
@@ -58,26 +48,18 @@ pub struct CommandBuffer {
     status: u32,
     error: u32,
     reason: &'static CStr,
-    /// The backend's sealed submission.
     token: Handle,
     fences: Vec<Fence>,
-    /// Surfaces whose mipmaps the extension's paging reads.
     mips: Vec<u32>,
     started: bool,
     decoded: bool,
     extension: bool,
     aborted: bool,
-    /// A preemption passed over the buffer: its driver replays it.
     replayed: bool,
     began: bool,
-    /// How many of its pipeline marks its scan prepared, once it has.
     prepared: Option<u32>,
-    /// The marks it has run.
     marks: u32,
-    /// The draws or dispatches of its current indirect command that ran
-    /// before one had to wait.
     pub indirect: u32,
-    /// The shader translations it waits for before it starts, once scanned.
     translations: Option<Vec<(u32, Vec<u8>)>>,
     writes_published: bool,
     fault: u32,
@@ -125,8 +107,6 @@ impl CommandBuffer {
     }
 }
 
-/// An engine's buffers in submission order, the one decoding, and the
-/// backend's completion timeline.
 pub struct Node {
     queue: VecDeque<CommandBuffer>,
     decoding: Option<u64>,
@@ -162,8 +142,6 @@ impl Node {
         self.decoding.and_then(|ticket| self.find(ticket))
     }
 
-    /// Whether a buffer is decoding with a completion timeline, so work can
-    /// wait for the GPU asynchronously.
     pub fn asynchronous(&self) -> bool {
         self.decoding.is_some() && !self.completion.is_null()
     }
@@ -172,7 +150,6 @@ impl Node {
 #[derive(Default)]
 pub struct Commands {
     pub nodes: [Node; ENGINES],
-    /// The buffer running on the device thread, by engine and ticket.
     current: Option<(usize, u64)>,
     tickets: u64,
 }
@@ -203,8 +180,6 @@ impl Done {
     }
 }
 
-/// Wakes the decoder, from a backend's thread, without the device lock:
-/// `data` is the waker `State::wake_data` lends.
 pub extern "C" fn command_buffer_wake(data: *mut c_void) {
     // SAFETY: Null or the device's waker, which outlives the backend's work.
     if let Some(waker) = unsafe { data.cast::<Waker>().as_ref() } {
@@ -215,7 +190,6 @@ pub extern "C" fn command_buffer_wake(data: *mut c_void) {
 mod engines;
 
 impl State {
-    /// The data backends pass `command_buffer_wake` when their work is done.
     pub fn wake_data(&self) -> *mut c_void {
         self.command_waker
             .as_deref()
@@ -224,7 +198,6 @@ impl State {
             })
     }
 
-    /// Runs the decoder at `deadline`, only moving it earlier when `earlier`.
     fn command_wake_at(&self, deadline: i64, earlier: bool) {
         if let Some(timer) = &self.command_timer {
             timer.arm(deadline, earlier);
@@ -259,7 +232,6 @@ impl State {
         Some(self.current()?.descriptor.context)
     }
 
-    /// The buffer running on the device thread.
     fn current(&self) -> Option<&CommandBuffer> {
         let (node, ticket) = self.commands().current?;
         self.commands().nodes[node].find(ticket)
@@ -285,13 +257,11 @@ impl State {
         self.commands().nodes[node].queue.len()
     }
 
-    /// Whether the extension's copy engine runs the current buffer.
     pub fn command_copy(&self) -> bool {
         self.current()
             .is_some_and(|cb| cb.extension && cb.engine == COPY)
     }
 
-    /// The current submission touched memory it may not.
     pub fn command_memory_fault(&mut self) {
         if let Some(cb) = self.current_mut().filter(|cb| cb.extension) {
             cb.fault = ext::FAULT_MEMORY;
@@ -327,7 +297,6 @@ impl State {
         }
     }
 
-    /// The current render submission reads or writes a surface.
     pub fn command_surface_use(&mut self, slot: u32) {
         let user = self
             .current()
@@ -338,7 +307,6 @@ impl State {
         }
     }
 
-    /// Whether no started render submission has this serial.
     pub fn serial_ready(&self, serial: u64) -> bool {
         serial == 0
             || !self.commands().nodes[RENDER]
@@ -347,12 +315,10 @@ impl State {
                 .any(|cb| cb.extension && cb.started && cb.descriptor.serial == serial)
     }
 
-    /// Whether the submission that last wrote a surface for display retired.
     pub fn command_surface_ready(&self, slot: u32) -> bool {
         self.serial_ready(self.surface(slot).display_writer)
     }
 
-    /// Whether the last render submission that used a surface retired.
     pub fn command_surface_idle(&self, slot: u32) -> bool {
         self.serial_ready(self.surface(slot).render_user)
     }
@@ -372,8 +338,6 @@ impl State {
         true
     }
 
-    /// Runs `action` once the work the running command queued finished on
-    /// the GPU, with whether it failed; false when nothing could be queued.
     pub fn command_defer(
         &mut self,
         action: impl FnOnce(&mut State, bool) -> bool + 'static,
@@ -381,8 +345,6 @@ impl State {
         self.append_fence(Fence::Action(Box::new(action)))
     }
 
-    /// Writes `bytes` bytes of `value` to guest memory, or publishes a FIFO
-    /// fence without bytes, once the running command's work completes.
     pub fn command_fence(&mut self, address: u64, value: u64, bytes: u32) -> bool {
         self.append_fence(Fence::Value {
             address,
@@ -398,8 +360,6 @@ impl State {
         }
     }
 
-    /// Publishes a buffer's fences: the actions run, and values publish
-    /// unless the work failed.
     fn publish_fences(&mut self, fences: Vec<Fence>, mut failed: bool) -> bool {
         for fence in fences {
             match fence {
@@ -420,8 +380,6 @@ impl State {
         !failed
     }
 
-    /// Publishes the decoding buffer's fences once the GPU caught up: zero
-    /// published, positive pending, negative failed.
     pub fn command_publish(&mut self) -> Status {
         let node = &self.commands().nodes[RENDER];
         let Some(ticket) = node.decoding.filter(|_| !node.completion.is_null()) else {
@@ -443,12 +401,9 @@ impl State {
         }
     }
 
-    /// Whether a command must first publish the work before it: done runs
-    /// it, pending waits. Observation commands still
-    /// synchronize their own work, and CPU transfers wait while GPU input
-    /// reads or stream-output writes are pending, even in a buffer's first
-    /// packet, so their later stream sync never waits for the GPU under the
-    /// device lock. Draws and state changes keep decoding behind the GPU.
+    /// CPU transfers wait while GPU input reads or stream-output writes are
+    /// pending (even in a buffer's first packet) so later stream sync never
+    /// blocks on the GPU under the device lock.
     pub fn command_observe(&mut self, command: u32) -> Status {
         let node = &self.commands().nodes[RENDER];
         let Some(cb) = node.decoding().filter(|_| !node.completion.is_null()) else {
@@ -518,8 +473,6 @@ impl State {
         }
     }
 
-    /// A private command of an extension submission: a fault, zero, or
-    /// `u32::MAX` to wait.
     pub fn command_private(&mut self, command: u32, data: &[u8]) -> u32 {
         let Some(cb) = self.decoding_mut().filter(|cb| cb.extension) else {
             return ext::FAULT_COMMAND;
@@ -608,8 +561,6 @@ impl State {
         fault
     }
 
-    /// Whether the running submission may use the device's global state:
-    /// without the extension, or as the kernel.
     pub fn command_privileged(&self) -> bool {
         !self.extension_enabled()
             || self
@@ -617,8 +568,6 @@ impl State {
                 .is_some_and(|cb| cb.extension && cb.descriptor.flags & ext::FLAG_KERNEL != 0)
     }
 
-    /// Whether the running submission may use traditional context `cid`:
-    /// the kernel may use any, a user submission only its own context.
     pub fn command_owns_context(&self, cid: u32) -> bool {
         self.command_privileged() || !self.command_active || self.command_context() == Some(cid)
     }
@@ -631,7 +580,6 @@ impl State {
         Some(self.ext().contexts[context as usize].process)
     }
 
-    /// Writes a legacy buffer's completion and raises its interrupt.
     fn complete(&mut self, address: u64, flags: u32, status: u32, error: u32, reason: &CStr) {
         let mut failed = matches!(status, COMMAND_ERROR | HEADER_ERROR);
         if failed {
@@ -681,7 +629,6 @@ impl State {
         self.command_trace(operation, self.cb(node, ticket));
     }
 
-    /// Marks what a retired copy-engine paging buffer wrote, once.
     fn publish_writes(&mut self, cb: &mut CommandBuffer) {
         if cb.extension && cb.engine == COPY && !cb.writes_published {
             if !self.extension_paging_dirty(&cb.data) {
@@ -695,8 +642,6 @@ impl State {
         }
     }
 
-    /// Retires an engine's decoded buffers whose GPU work completed, in
-    /// order.
     pub fn command_retire(&mut self, node: usize) {
         while let Some(cb) = self.commands().nodes[node]
             .queue
@@ -717,7 +662,6 @@ impl State {
                 .expect("the head");
             self.publish_writes(&mut cb);
             let fences = mem::take(&mut cb.fences);
-            // Neither an aborted buffer nor one its driver replays reports.
             let silent = cb.aborted || cb.replayed;
             let published =
                 silent || self.publish_fences(fences, result < 0 || cb.status != COMPLETED);
@@ -737,7 +681,6 @@ impl State {
                 if !silent
                     && !self.extension_completion(node, &cb.descriptor, reason, cb.error, cb.reason)
                 {
-                    // The record ring is full: the buffer waits at the head.
                     self.commands_mut().nodes[node].queue.push_front(cb);
                     break;
                 }
@@ -775,7 +718,6 @@ impl State {
         self.command_timer = Some(timer);
     }
 
-    /// Decodes and retires every queued buffer.
     pub fn command_buffer_flush(&mut self) {
         while self.command_buffer_busy() {
             self.command_buffer_run();
@@ -796,7 +738,6 @@ impl State {
             .any(|node| !node.queue.is_empty())
     }
 
-    /// Drops every queued buffer without completing it.
     pub fn command_buffer_clear(&mut self) {
         // A backend that failed to load never made the queues.
         if self.commands.is_none() {
@@ -864,7 +805,6 @@ impl State {
         commands.tickets
     }
 
-    /// Queues an extension descriptor's buffer, or its fault.
     pub fn command_enqueue(&mut self, node: usize, d: Descriptor, data: Vec<u8>, fault: u32) {
         let mut cb = CommandBuffer::new(self.ticket());
         (cb.extension, cb.engine, cb.descriptor, cb.fault) = (true, node, d, fault);
@@ -904,9 +844,6 @@ impl State {
         }
     }
 
-    /// Aborts an engine's extension buffers, of one context or all: queued
-    /// ones go, and started ones retire without publishing. The serial the
-    /// abort reaches.
     pub fn command_abort(&mut self, node: usize, context: u32) -> u64 {
         let mut serial = self.ext().nodes[node].completed;
         let queue = mem::take(&mut self.commands_mut().nodes[node].queue);
@@ -933,8 +870,6 @@ impl State {
         serial
     }
 
-    /// A device-context command: START_STOP of a context, or PREEMPT of its
-    /// queued buffers.
     fn device_command(&mut self, data: &[u8]) -> bool {
         let words: Vec<u32> = data
             .as_chunks::<4>()
@@ -971,7 +906,6 @@ impl State {
         }
     }
 
-    /// A buffer the guest submits through COMMAND_LOW or CMD_PREPEND_LOW.
     pub fn command_buffer(&mut self, low: u32, high: u32, prepend: bool) {
         let mut cb = CommandBuffer::new(self.ticket());
         (cb.address, cb.context) = (u64::from(high) << 32 | u64::from(low & !0x3f), low & 0x3f);
@@ -1027,8 +961,6 @@ impl State {
         self.command_wake_at(self.now() + 1, true);
     }
 
-    /// Reads and checks a buffer's header: the address of its payload, for
-    /// which the buffer makes room.
     fn command_header(&mut self, cb: &mut CommandBuffer) -> Result<u64, &'static CStr> {
         if self.extension_enabled() {
             return Err(c"legacy submission while the Thufur extension owns node 0");

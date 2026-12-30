@@ -1,4 +1,3 @@
-//! What the editor asks over its window.
 use super::{Editor, rows};
 use crate::{
     dialog::{destructive, paragraph},
@@ -34,7 +33,6 @@ pub enum Question {
         index: Option<usize>,
         mapping: PortMapping,
     },
-    /// Whether to remove a medium the machine has.
     Remove {
         index: usize,
         name: String,

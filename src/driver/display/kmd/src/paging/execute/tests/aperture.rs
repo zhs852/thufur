@@ -2,7 +2,6 @@ use super::*;
 use crate::aperture::{Change, Table, bytes};
 use core::sync::atomic::AtomicU64;
 
-/// Zeroed entries for an aperture of `sources` display sources.
 fn entries(sources: u32) -> Vec<AtomicU64> {
     (0..bytes(sources) / 4096)
         .map(|_| AtomicU64::new(0))

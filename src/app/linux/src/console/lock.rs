@@ -12,14 +12,11 @@ pub enum Lock {
 }
 
 impl Lock {
-    /// The lock on `display`, if its window system offers one.
     pub fn new(display: &gdk::Display) -> Option<Self> {
         (wayland::Lock::new(display).map(Self::Wayland))
             .or_else(|| x11::Lock::new(display).map(Self::X11))
     }
 
-    /// Holds the pointer on `widget` and calls `moved` with its motion in
-    /// whole pixels, and `ended` if the window system ends the hold.
     pub fn hold(
         &self,
         widget: &impl IsA<gtk::Widget>,

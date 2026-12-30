@@ -1,4 +1,3 @@
-//! Perceptual least-squares RGB565 fitting over ordered color clusters.
 const WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
 fn unpack(word: u16) -> [f32; 3] {
@@ -166,7 +165,6 @@ fn clusters<const THREE: bool>(points: &mut [([f32; 3], f32)]) -> [u16; 2] {
     }
     let projection = |p: &[f32; 3]| (0..3).map(|c| p[c] * axis[c]).sum::<f32>();
     points.sort_unstable_by(|a, b| projection(&a.0).total_cmp(&projection(&b.0)));
-    // Prefix sums evaluate contiguous color clusters without rescanning pixels.
     let mut sums = [[0.; 3]; 17];
     let mut counts = [0.; 17];
     for (i, &(point, weight)) in points.iter().enumerate() {

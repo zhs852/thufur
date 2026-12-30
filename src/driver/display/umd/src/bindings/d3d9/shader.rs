@@ -1,4 +1,3 @@
-//! SM1–3 shaders, defined per context, and their constants.
 use super::super::raw::*;
 use super::device::Device;
 use crate::protocol::svga3d::{
@@ -8,13 +7,11 @@ use crate::protocol::svga3d::{
 
 const VERTEX: u32 = 1;
 const PIXEL: u32 = 2;
-/// A traditional context's shader IDs per stage.
 const IDS: u32 = 5000;
 const FLOAT: u32 = 0;
 const INTEGER: u32 = 1;
 const BOOLEAN: u32 = 2;
 
-/// Free shader IDs per stage.
 #[derive(Default)]
 pub(super) struct Ids {
     next: [u32; 2],

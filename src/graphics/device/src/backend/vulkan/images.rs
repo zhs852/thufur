@@ -1,5 +1,4 @@
-//! A surface's image: made in the general layout, which it keeps, and
-//! cleared to zero.
+//! Surface images stay in the general layout for their entire lifetime.
 use super::{
     commands::{Commands, Staging},
     context::Context,
@@ -12,18 +11,15 @@ use thufur_svga::{mips::TextureKind, pixels};
 pub struct Image {
     pub image: vk::Image,
     memory: vk::DeviceMemory,
-    /// The SVGA3D format.
     pub svga: u32,
     pub format: vk::Format,
     pub aspect: vk::ImageAspectFlags,
     pub kind: TextureKind,
-    /// The base level's size.
     pub extent: vk::Extent3D,
     pub levels: u32,
     pub layers: u32,
     pub samples: vk::SampleCountFlags,
     pub bytes: u64,
-    /// Whether UAVs can view it as storage.
     pub storage: bool,
     /// How draws sample a depth image: 1 compares, as D3D9 samples a
     /// shadow map; 0 reads the depth into every channel; 2 is a DX view's,
@@ -35,7 +31,6 @@ pub struct Image {
     /// NV12 uses independently renderable R8 and RG8 planes. The luma
     /// image owns both and accounts for their combined allocation.
     pub chroma: Option<Box<Image>>,
-    /// A reserved image's tiles, which bind one by one.
     pub sparse: Option<Sparse>,
 }
 
@@ -53,7 +48,6 @@ pub struct Sparse {
     pub tail_bytes: u64,
 }
 
-/// What an image holds, before it exists.
 #[derive(Clone, Copy)]
 pub struct Shape {
     pub svga: u32,
@@ -67,7 +61,6 @@ pub struct Shape {
 }
 
 impl Shape {
-    /// A single-level 2D image.
     pub fn flat(
         svga: u32,
         format: vk::Format,
@@ -117,9 +110,7 @@ impl Image {
         Ok(made)
     }
 
-    /// An image at `offset` of memory it does not own, keeping what the
-    /// memory holds: a D3D12 placed resource may alias live contents.
-    /// Imported memory names its `handles`.
+    /// Skips clearing because a D3D12 placed resource may alias live contents.
     pub fn placed(
         context: &Context,
         commands: &mut Commands,
@@ -148,7 +139,6 @@ impl Image {
         Ok(made)
     }
 
-    /// The bytes and alignment a placed image of `shape` takes.
     pub fn requirements(
         context: &Context,
         shape: &Shape,
@@ -160,8 +150,6 @@ impl Image {
         Some(requirements)
     }
 
-    /// A reserved image, none of its tiles bound, whose tiles bind memory
-    /// of type `memory_type` where one is named.
     pub fn reserved(
         context: &Context,
         commands: &mut Commands,
@@ -182,7 +170,6 @@ impl Image {
         Some(made)
     }
 
-    /// Where a reserved image of `shape` would have its tiles.
     pub fn reserved_layout(
         context: &Context,
         shape: &Shape,
@@ -196,9 +183,6 @@ impl Image {
         sparse
     }
 
-    /// A sparse image's tiles, if they are D3D12's: one plane with all the
-    /// image's aspects in 64 KiB blocks, a 2D block shape, and a tail per
-    /// layer.
     fn sparse_layout(
         context: &Context,
         image: vk::Image,
@@ -244,9 +228,6 @@ impl Image {
         })
     }
 
-    /// An image of `shape` without memory, with its usage and what memory
-    /// it needs; one for imported memory names its `handles`, and a
-    /// `sparse` one binds its memory block by block.
     fn create(
         context: &Context,
         shape: &Shape,
@@ -376,7 +357,6 @@ impl Image {
         }
     }
 
-    /// Moves the new image to the general layout, clearing it if `clear`.
     fn initialize(&self, device: &ash::Device, commands: &mut Commands, clear: bool) {
         let buffer = commands.record(device);
         let range = self.range();
@@ -430,9 +410,8 @@ impl Image {
         }
     }
 
-    /// The usage of a view that draws into the image. A view states its
-    /// usage, since it otherwise takes all of the image's, storage
-    /// included, which its format, as an sRGB one, may not support.
+    /// Views must state attachment usage explicitly; inheriting the image's
+    /// STORAGE usage fails for formats like sRGB.
     pub fn attachment(&self) -> vk::ImageUsageFlags {
         if self.aspect == vk::ImageAspectFlags::COLOR {
             vk::ImageUsageFlags::COLOR_ATTACHMENT
@@ -449,7 +428,6 @@ impl Image {
         }
     }
 
-    /// One face's or layer's level, as copies name it.
     pub fn layers_of(&self, face: u32, level: u32) -> Option<vk::ImageSubresourceLayers> {
         (face < self.layers && level < self.levels).then_some(vk::ImageSubresourceLayers {
             aspect_mask: self.aspect,
@@ -487,7 +465,6 @@ fn is_compressed(format: vk::Format) -> bool {
         .contains(&format.as_raw())
 }
 
-/// The texels on a side of an SVGA3D format's block, and its bytes.
 pub fn block(format: u32) -> Option<(u32, u32)> {
     let (side, unit) = if formats::compressed(format) {
         (
@@ -514,7 +491,6 @@ pub fn block(format: u32) -> Option<(u32, u32)> {
     (unit != 0).then_some((side, unit))
 }
 
-/// The bytes a level of an SVGA3D format takes, packed tightly.
 pub fn level_bytes(format: u32, extent: vk::Extent3D) -> Option<usize> {
     let (side, unit) = block(format)?;
     let blocks = extent.width.div_ceil(side) as usize * extent.height.div_ceil(side) as usize;

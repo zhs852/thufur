@@ -1,5 +1,4 @@
 #!/bin/sh
-# Install under PREFIX, which defaults to the user's ~/.local.
 set -eu
 prefix=${PREFIX:-$HOME/.local}
 target=${CARGO_TARGET_DIR:-target}

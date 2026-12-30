@@ -11,7 +11,6 @@ class NativeAppTestCase: XCTestCase {
     return view.subviews.lazy.compactMap { self.display(in: $0) }.first
   }
 
-  /// A new machine of `config` with one new 1 GiB disk and no Automatic Setup.
   final func draft(_ config: VMConfig) -> MachineDraft {
     var setup = AutomaticSetup()
     setup.enabled = false

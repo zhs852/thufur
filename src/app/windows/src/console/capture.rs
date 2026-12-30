@@ -1,5 +1,5 @@
-//! The keyboard ahead of Windows and its shell, whose own shortcuts then
-//! reach the guest: all but Ctrl+Alt+Del and Win+L, which Windows keeps.
+//! Low-level keyboard hook forwarding Windows shell shortcuts to the guest
+//! (except Ctrl+Alt+Del and Win+L, which Windows reserves).
 use crate::keys;
 use std::{cell::RefCell, collections::HashSet, ptr::null, rc::Rc};
 use windows_sys::Win32::{
@@ -46,7 +46,6 @@ impl Taken {
     }
 }
 
-/// Takes the keyboard for this thread's active window until dropped.
 pub struct Capture(HHOOK);
 
 impl Capture {

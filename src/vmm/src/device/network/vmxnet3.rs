@@ -1,12 +1,3 @@
-//! The VMware vmxnet3 adapter at revision 1 with UPT 1, the ARM64
-//! machine's network adapter. The driver describes its queues in a shared area it
-//! hands over with the activate command; transmit and receive rings carry
-//! generation bits, and completion rings report back. Transmit honors
-//! checksum and segmentation offload; received frames arrive whole, their
-//! IP, TCP and UDP checksums verified here. Every transmit queue the driver
-//! sets up carries traffic, and frames arrive on the first receive queue. Interrupts, with optional
-//! automasking, are INTx or, on a board that delivers messages, one MSI-X
-//! vector each; there is no VLAN tagging or RSS hashing.
 use crate::device::{
     network::{Held, Locked},
     pci::{self, Bar, Context, Dma, Identity, Link, PciDevice, msix},
@@ -33,15 +24,12 @@ use std::{
     },
 };
 
-/// The pass-through and virtual-device register BARs, and the MSI-X BAR
-/// with the table and the pending bits.
 const REGISTERS_SIZE: u64 = 0x1000;
 const MSIX_SIZE: u64 = 0x2000;
 const MSIX_PENDING: u32 = 0x1000;
 
 const MAGIC: u32 = 0xbabe_fee1;
 const INTERRUPTS: usize = 25;
-/// Frames held for a guest without receive buffers.
 const BACKLOG: usize = 256;
 const MAX_PACKET: usize = 64 * 1024 + 256;
 /// The largest transmit ring the specification allows, as drivers and
@@ -68,10 +56,8 @@ const RX_BROADCAST: u32 = 1 << 2;
 const RX_ALL_MULTICAST: u32 = 1 << 3;
 const RX_PROMISCUOUS: u32 = 1 << 4;
 
-/// The event cause that tells the driver to ask for the link again.
 const EVENT_LINK: u32 = 1 << 2;
 
-/// Shared-area offsets.
 const SHARED_QUEUES: u64 = 40;
 const SHARED_QUEUE_COUNTS: u64 = 62;
 const SHARED_AUTOMASK: u64 = 80;
@@ -81,8 +67,6 @@ const SHARED_EVENT_INTERRUPT: u64 = 82;
 const SHARED_EVENTS: u64 = 696;
 const SHARED_RX_MODE: u64 = 120;
 const SHARED_FEATURES: u64 = 24;
-/// UPT1's receive checksum feature, and a receive completion's checksum
-/// bits: transport checksum good, TCP, UDP, IPv4 header good, IPv6, IPv4.
 const RX_CHECKSUM: u64 = 1;
 const RX_TRANSPORT_OK: u32 = 1 << 16;
 const RX_TCP: u32 = 1 << 17;
@@ -141,7 +125,6 @@ struct Receive {
 struct Interrupt {
     masked: bool,
     asserted: bool,
-    /// Raised while masked; delivered when unmasked.
     pending: bool,
 }
 
@@ -212,7 +195,6 @@ pub struct Vmxnet3 {
     link: Arc<Link>,
     permanent: [u8; 6],
     backend: OnceLock<Arc<dyn Backend>>,
-    /// The cable is in; the host's network, not the guest, sets it.
     plugged: AtomicBool,
     inner: Mutex<Inner>,
 }
@@ -241,8 +223,6 @@ impl Vmxnet3 {
         let _ = self.backend.set(backend);
     }
 
-    /// Plugs the cable in or pulls it out; an active driver is told through
-    /// its event interrupt and asks for the link again.
     pub fn plug(&self, plugged: bool) {
         let mut inner = self.inner.lock().unwrap();
         if self.plugged.swap(plugged, Ordering::AcqRel) == plugged {
@@ -266,7 +246,6 @@ impl Vmxnet3 {
         self.plugged.load(Ordering::Acquire)
     }
 
-    /// Mirrors the pending event causes into the shared area.
     fn publish_events(&self, saved: &State) {
         let _ = self
             .memory
@@ -364,7 +343,6 @@ impl Vmxnet3 {
         }
     }
 
-    /// Sends every whole packet the driver has handed over on queue `index`.
     fn transmit(&self, saved: &mut State, index: usize) {
         let Some(mut queue) = saved.transmit.get(index).copied() else {
             return;
@@ -429,8 +407,6 @@ impl Vmxnet3 {
         ring.advance();
     }
 
-    /// Hands backlogged frames to the first receive queue while it has
-    /// buffers.
     fn deliver(&self, inner: &mut Inner) {
         let saved = &mut inner.saved;
         let queues = saved.receive.len() as u32;
@@ -476,9 +452,7 @@ impl Vmxnet3 {
                 break;
             }
             let frame = inner.backlog.pop_front().unwrap();
-            // The checksums, verified here where it costs little, which a
-            // guest then skips: the IPv4 or IPv6 bit, IPv4's header and the
-            // TCP or UDP checksum. Otherwise "not calculated".
+            // Verify checksums here so the guest can skip them; otherwise report "not calculated".
             let checked = match packet::verified(&frame) {
                 Some(v6) if saved.features & RX_CHECKSUM != 0 => {
                     let transport = if frame[if v6 { ETHERNET + 6 } else { ETHERNET + 9 }] == TCP {
@@ -677,14 +651,12 @@ impl Device for Window {
     }
 }
 
-/// The station address; the pass-through, virtual-device and MSI-X BARs.
 impl PciDevice for Vmxnet3 {
     type Options = [u8; 6];
     const IDENTITY: Identity = Identity {
         vendor: crate::device::pci::VMWARE,
         device: 0x07b0,
         revision: 0x01,
-        // Ethernet controller.
         class: 0x02_00_00,
         subsystem_vendor: crate::device::pci::VMWARE,
         subsystem: 0x07b0,

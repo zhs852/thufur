@@ -1,15 +1,10 @@
-//! The SVGA framebuffer: its mode, the device's committed copy of the
-//! guest's pixels and the rectangles that update what a head shows.
 use crate::Scanout;
 use crate::base::*;
 use std::{ffi::CStr, ptr};
 use thufur_svga::{pixels, screen, transfer};
 
-/// Opaque black.
 const BLACK: u32 = 0xff00_0000;
 
-/// Whether a guest rectangle lies within what a head shows, tracing the
-/// first bound it breaks.
 fn verify_rect(shown: &Scanout, name: &CStr, [x, y, w, h]: [i32; 4]) -> bool {
     let (max_width, max_height) = (SVGA_MAX_WIDTH as i32, SVGA_MAX_HEIGHT as i32);
     for (value, axis, bound) in [(x, c"x", max_width), (w, c"w", max_width)] {
@@ -67,7 +62,6 @@ pub fn black_pixels(width: u32, height: u32) -> Option<Box<[u8]>> {
     Some(pixels.into_boxed_slice())
 }
 
-/// Where a head's scanout pixels are.
 fn address(pixels: &mut Option<Box<[u8]>>) -> *mut u8 {
     pixels
         .as_deref_mut()
@@ -75,8 +69,6 @@ fn address(pixels: &mut Option<Box<[u8]>>) -> *mut u8 {
 }
 
 impl State {
-    /// The pitch of the guest's framebuffer mode, if it is a valid 32-bit
-    /// mode that fits the VRAM and graphics memory.
     pub fn framebuffer_stride(&mut self) -> Option<u32> {
         let (width, height) = (self.new_width, self.new_height);
         if self.new_depth != 32 || width <= 0 || height <= 0 {
@@ -105,7 +97,6 @@ impl State {
         valid.then_some(pitch as u32)
     }
 
-    /// Shows the committed framebuffer on its head.
     fn framebuffer_bind(&mut self) {
         let head = self.framebuffer_head();
         let (width, height) = (self.mode.width, self.mode.height);
@@ -122,8 +113,6 @@ impl State {
         self.invalidated = true;
     }
 
-    /// Commits the guest's mode: the device's copy of its pixels and the
-    /// head that shows them.
     pub fn check_size(&mut self) -> bool {
         if self.extension_display_enabled() {
             return false;
@@ -162,8 +151,6 @@ impl State {
         true
     }
 
-    /// Drops the committed framebuffer, leaving its head a black pixel if
-    /// it showed it.
     pub fn framebuffer_clear(&mut self) {
         let head = self.framebuffer_head();
         if self.mode.pixels.is_some()
@@ -182,8 +169,6 @@ impl State {
         self.mode = Default::default();
     }
 
-    /// Picks up writes the guest made to a framebuffer it scans out without
-    /// commands.
     pub fn framebuffer_trace(&mut self) {
         if self.extension_display_enabled() || self.config || !self.enable {
             return;
@@ -213,7 +198,6 @@ impl State {
         self.screens_update(0, 0, width, height);
     }
 
-    /// Shows a mode restored from saved state.
     pub fn restore_mode(&mut self) -> Io {
         let mode = &self.mode;
         if mode.width == 0 {
@@ -273,8 +257,6 @@ impl State {
         Ok(())
     }
 
-    /// Copies the guest's rectangle of the VRAM into the committed pixels
-    /// and queues its update.
     pub fn update_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
         if !self.check_size() {
             return;
@@ -344,7 +326,6 @@ impl State {
         }
     }
 
-    /// Queues a rectangle's update, flushing a full queue first.
     pub fn update_rect_delayed(&mut self, x: i32, y: i32, w: i32, h: i32) {
         if self.redraw_fifo_last as usize >= self.redraw_fifo.len() {
             trace_vmware_update_rect_delayed_flush();
@@ -354,7 +335,6 @@ impl State {
         self.redraw_fifo_last += 1;
     }
 
-    /// Marks a rectangle of the framebuffer in the VRAM changed.
     fn framebuffer_changed(&mut self, stride: u32, [x, y, w, h]: [u32; 4]) {
         let stride = u64::from(stride);
         if w != 0 {

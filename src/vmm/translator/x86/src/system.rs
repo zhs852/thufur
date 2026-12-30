@@ -1,6 +1,3 @@
-//! What system operations share: faults, linear accesses as a level reaches
-//! them, and RFLAGS as POPF and IRET write it. A fault is its vector above
-//! its error code, or above [`NO_CODE`].
 use crate::{
     ARITHMETIC, Flags, Kind, State, paging, rflags,
     segment::{Stack, cpl},
@@ -32,7 +29,6 @@ pub(crate) const VM: u64 = 1 << 17;
 pub(crate) const AC: u64 = 1 << 18;
 const ID: u64 = 1 << 21;
 
-/// The error code of a fault that has none.
 pub const NO_CODE: u64 = 1 << 31;
 
 pub fn fault(vector: u64, code: u64) -> u64 {
@@ -43,8 +39,6 @@ pub fn exception(vector: u64) -> u64 {
     vector << 32 | NO_CODE
 }
 
-/// What stops a system operation: a guest fault, with the address a page
-/// fault reports, or what the frontend does not model.
 pub(crate) enum Raised {
     Fault(u64, u64),
     Error(Error),
@@ -66,13 +60,10 @@ pub(crate) fn invalid() -> Raised {
     Raised::Fault(exception(INVALID_OPCODE), 0)
 }
 
-/// The physical address of linear `address` for `access` at the state's
-/// CPL.
 pub fn walk(state: &State, memory: &Memory, address: u64, access: Access) -> Result<u64, u64> {
     translate(state, memory, address, access).map(|mapping| mapping.physical)
 }
 
-/// [`walk`], with whether the page is global and its size.
 pub(crate) fn translate(
     state: &State,
     memory: &Memory,
@@ -85,9 +76,6 @@ pub(crate) fn translate(
     })
 }
 
-/// CMPXCHG16B at linear `address`, which is 16-byte aligned: RDX:RAX against
-/// the memory, which takes RCX:RBX where they match and otherwise loads into
-/// the first pair, and ZF tells which.
 pub(crate) fn exchange16(state: &mut State, memory: &Memory, address: u64) -> Raise<()> {
     let physical =
         walk(state, memory, address, Access::Write).map_err(|f| Raised::Fault(f, address))?;
@@ -131,9 +119,7 @@ pub(crate) fn set_arithmetic(state: &mut State, flags: u64) {
     };
 }
 
-/// Each page's part of the `len` bytes at linear `address` for `access`:
-/// its physical address and its range of the bytes; a page fault walks
-/// before anything is accessed.
+/// Walks both pages before any access so a crossing fault leaves memory untouched.
 fn pieces(
     state: &State,
     memory: &Memory,
@@ -155,9 +141,6 @@ fn pieces(
     Ok(pieces)
 }
 
-/// The `size` bytes at linear `address`, as CPL 3 reads them where `user`,
-/// else as the supervisor does, for the descriptor tables, the TSS and a
-/// handler's stack.
 pub(crate) fn read_at(
     state: &State,
     memory: &Memory,
@@ -172,8 +155,6 @@ pub(crate) fn read_at(
     Ok(u64::from_le_bytes(bytes) & (u64::MAX >> (64 - 8 * size)))
 }
 
-/// Writes the `size` low bytes of `value` at linear `address`, as
-/// [`read_at`] reads, after checking every page.
 pub(crate) fn write_at(
     state: &State,
     memory: &Memory,
@@ -189,8 +170,6 @@ pub(crate) fn write_at(
     Ok(())
 }
 
-/// Reads physical `address`: from the APIC where it claims it, else from
-/// memory or the machine; outside RAM a read finds what the machine answers.
 fn access_read(state: &State, memory: &Memory, address: u64, data: &mut [u8]) {
     if crate::apic::claims(state, address) {
         crate::apic::read(state, address, data);
@@ -199,9 +178,7 @@ fn access_read(state: &State, memory: &Memory, address: u64, data: &mut [u8]) {
     }
 }
 
-/// Writes physical `address`, as [`access_read`] reads, but for the APIC,
-/// whose side effects need the state mutable: those writes wait in `memory`
-/// for the end of the operation.
+/// APIC writes are deferred in `memory` because their side effects require `&mut State`.
 fn access_write(state: &State, memory: &Memory, address: u64, data: &[u8]) {
     if crate::apic::claims(state, address) {
         memory.defer(address, data);
@@ -210,15 +187,10 @@ fn access_write(state: &State, memory: &Memory, address: u64, data: &[u8]) {
     }
 }
 
-/// The `size` bytes at linear `address`, as the state's CPL reads them;
-/// outside RAM they read as all ones.
 pub(crate) fn read(state: &State, memory: &Memory, address: u64, size: usize) -> Raise<u64> {
     read_at(state, memory, address, size, cpl(state) == 3)
 }
 
-/// Writes the `size` low bytes of `value` at linear `address` as the
-/// state's CPL does, after checking every page; outside RAM they are
-/// dropped.
 pub(crate) fn write(
     state: &State,
     memory: &Memory,
@@ -229,9 +201,6 @@ pub(crate) fn write(
     write_at(state, memory, address, value, size, cpl(state) == 3)
 }
 
-/// The pages an operation that steps through memory reached last, one for
-/// reads and one for writes, as a TLB keeps them: it walks again only on
-/// another page.
 #[derive(Default)]
 pub(crate) struct Walked {
     read: Option<(u64, u64)>,
@@ -239,7 +208,6 @@ pub(crate) struct Walked {
 }
 
 impl Walked {
-    /// The physical address of linear `address` for `access`.
     pub(crate) fn physical(
         &mut self,
         state: &State,
@@ -263,7 +231,6 @@ impl Walked {
         Ok(at)
     }
 
-    /// [`read`] through the pages walked.
     pub(crate) fn read(
         &mut self,
         state: &State,
@@ -280,7 +247,6 @@ impl Walked {
         Ok(u64::from_le_bytes(bytes) & (u64::MAX >> (64 - 8 * size)))
     }
 
-    /// [`write`] through the pages walked.
     pub(crate) fn write(
         &mut self,
         state: &State,
@@ -298,13 +264,10 @@ impl Walked {
     }
 }
 
-/// The RFLAGS bits that IRET and POPF write: IOPL only from CPL 0 and IF
-/// only at or below IOPL.
 pub(crate) fn writable(state: &State) -> u64 {
     writable_at(cpl(state), state.rflags >> 12 & 3)
 }
 
-/// The RFLAGS bits that IRET and POPF write at `cpl` under `iopl`.
 pub(crate) fn writable_at(cpl: u64, iopl: u64) -> u64 {
     let mut writable = ARITHMETIC | TF | IF | DF | IOPL | NT | AC | ID;
     if cpl > 0 {
@@ -316,7 +279,6 @@ pub(crate) fn writable_at(cpl: u64, iopl: u64) -> u64 {
     writable
 }
 
-/// Sets RFLAGS, keeping its arithmetic flags as a raw flag operation.
 pub(crate) fn set_rflags(state: &mut State, flags: u64) {
     state.rflags = flags & !ARITHMETIC;
     state.flags = Flags {
@@ -326,8 +288,6 @@ pub(crate) fn set_rflags(state: &mut State, flags: u64) {
     };
 }
 
-/// POPF of `size` bytes: pops RFLAGS or its low word, clearing RF; in
-/// virtual-8086 mode below IOPL 3 it raises #GP.
 pub(crate) fn popf(state: &mut State, memory: &Memory, size: u64) -> Raise<()> {
     if state.rflags & VM != 0 && state.rflags & IOPL != IOPL {
         return Err(general(0));

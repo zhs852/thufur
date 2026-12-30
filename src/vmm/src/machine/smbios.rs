@@ -1,11 +1,3 @@
-//! SMBIOS 3.0 structures for the firmware to install, through fw_cfg as
-//! the firmware reads them: the 64-bit entry point and the structure
-//! table. They name Thufur as the system, baseboard, chassis and memory
-//! manufacturer, or VMware as the system's where the machine serves VMware
-//! Tools, with a serial number naming VMware only on a PC, the host's
-//! processor name and speed, one socket with every vCPU and one memory
-//! device per RAM range. The firmware adds its own BIOS information.
-
 const ANCHOR: &str = "etc/smbios/smbios-anchor";
 const TABLES: &str = "etc/smbios/smbios-tables";
 const MANUFACTURER: &str = "Thufur";
@@ -18,13 +10,10 @@ const VMWARE: &str = "VMware, Inc.";
 /// without it, so other machines leave the serial number out.
 const VMWARE_SERIAL: &str = "VMware-Thufur";
 
-/// Whose machine the system structure names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Identity {
     Thufur,
-    /// VMware's, which systemd and VMware Tools look for.
     Vmware,
-    /// VMware's, with the serial number a PC's Linux looks for.
     VmwarePc,
 }
 
@@ -37,29 +26,22 @@ const MEMORY_DEVICE: u16 = 0x1100;
 const MEMORY_MAPPING: u16 = 0x1300;
 const BOOT: u16 = 0x2000;
 const END: u16 = 0x7f00;
-/// No handle, or information not provided.
 const NONE: u16 = 0xffff;
 const NOT_PROVIDED: u16 = 0xfffe;
 
-/// The guest's processor architecture, which the processor structure
-/// names: ARMv8, or an x86 processor of no family SMBIOS lists, as QEMU
-/// reports it, 64-bit capable only with long mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Architecture {
     Arm64,
     X86 { long_mode: bool },
 }
 
-/// What the host reports about its processor.
 #[derive(Clone, Debug, Default)]
 pub struct Processor {
-    /// The brand string, such as "Apple M4 Max" or "Thufur Virtual CPU".
     pub name: String,
     /// The maximum speed in MHz; zero if unknown.
     pub mhz: u16,
 }
 
-/// One structure: its formatted area, then its strings.
 struct Structure {
     data: Vec<u8>,
     strings: Vec<u8>,
@@ -97,7 +79,6 @@ impl Structure {
         self
     }
 
-    /// A string field: its number, or zero for none.
     fn string(&mut self, value: &str) -> &mut Self {
         if value.is_empty() || value.contains('\0') {
             return self.byte(0);
@@ -294,8 +275,6 @@ fn memory(table: &mut Vec<u8>, ranges: &[(u64, u64)]) {
     }
 }
 
-/// The fw_cfg files for `cpus` vCPUs of `architecture` and RAM `ranges` of
-/// (base, size): the entry point and table, naming `identity`'s system.
 pub fn files(
     host: &Processor,
     architecture: Architecture,
@@ -331,7 +310,6 @@ pub fn files(
 mod tests {
     use super::*;
 
-    /// The formatted area and strings of the first structure of `kind`.
     fn structure(
         architecture: Architecture,
         identity: Identity,
@@ -361,15 +339,10 @@ mod tests {
         }
     }
 
-    /// The type 1 structure's strings: manufacturer, product and serial
-    /// number.
     fn system(identity: Identity) -> Vec<String> {
         structure(Architecture::Arm64, identity, 1).1
     }
 
-    /// Only a machine serving VMware Tools names VMware as its system's
-    /// manufacturer, which systemd takes as VMware's, and only a PC adds a
-    /// serial number in which Linux finds VMware.
     #[test]
     fn vmware_tools_machines_name_vmware() {
         assert_eq!(

@@ -1,13 +1,3 @@
-//! The host desktop's side of Thufur Tools, written once for the app's
-//! manager and `thufur run`'s window: the pasteboard and the machine's view
-//! behind a session's [`Desktop`]. The pasteboard's types cross as an offer
-//! while the machine has focus, and its bytes only when the guest pastes;
-//! the guest's offers go on the pasteboard with a provider, which fetches a
-//! type only when something on the host pastes it. Files dragged across the
-//! view cross as [drags](drag).
-//!
-//! This core is the same on every host; what touches the host's own APIs
-//! lives in its platform module, such as [`macos`].
 mod drag;
 mod files;
 #[cfg(target_os = "macos")]
@@ -53,62 +43,41 @@ pub use unintegrated::{
 };
 
 const POLL: Duration = Duration::from_millis(250);
-/// How long a paste on the host waits for the guest's bytes.
 const FETCH: Duration = Duration::from_secs(10);
 /// How long a query waits for the agent, which takes longer than a capture's
 /// first frame may.
 const QUERY: Duration = Duration::from_secs(8);
-/// How often a waiting fetch asks whether to go on.
 const TICK: Duration = Duration::from_millis(100);
 /// How often at most the guest's player reaches Now Playing and the front
 /// end, each time on the main thread.
 const PACE: Duration = Duration::from_millis(100);
 
-/// What the host's session reports, for a front end that shows it.
 #[derive(Clone, Debug)]
 pub enum Event {
     Connected(Agent),
     Disconnected,
-    /// A guest connection ended on this fault, for the machine's log.
     Faulted(Fault),
-    /// The guest's clipboard crossed, with its media types.
     GuestOffer(Vec<String>),
-    /// A guest drag is ready to leave the machine's view with this token,
-    /// which [`guest_items`] and [`write_guest_item`] take, as the host's
-    /// `thufur_desktop_drag_out` does; `None` once it is gone.
+    /// Token for [`guest_items`], [`write_guest_item`], and `thufur_desktop_drag_out`; `None`
+    /// once the drag ends.
     GuestDrag(Option<u64>),
     /// The guest's windows while seamless mode is on, front-most first, or
     /// none while the guest cannot list them.
     Windows(Option<Vec<Window>>),
-    /// The guest pointer's shape while seamless mode is on.
     Pointer(PointerShape),
-    /// Where a guest program holds the pointer inside part of its desktop.
     PointerHeld(Option<Hold>),
-    /// Where the guest's pointer is while a program holds it.
     PointerPosition(Position),
-    /// The guest's player while the host shows it, or none.
     Media(Option<Player>),
     /// The artwork of the player reported next, or none.
     Artwork(Option<Vec<u8>>),
-    /// What the guest can open, whose icons follow.
     Applications(Vec<Application>),
-    /// An application's icon, as a PNG.
     ApplicationIcon(u32, Vec<u8>),
-    /// The icon of what a listed window belongs to, as a PNG.
     WindowIcon(u64, Vec<u8>),
-    /// The notification area's icons while seamless mode is on, whose images
-    /// follow.
     Tray(Vec<TrayIcon>),
-    /// A listed notification-area icon's image, as a PNG.
     TrayImage(u32, Vec<u8>),
-    /// What VMware Tools in the guest says of itself, through the backdoor
-    /// port's guest RPC.
     GuestTools(GuestTools),
-    /// The guest's names on its network, as Thufur Tools report them.
     Network(Network),
-    /// The guest is shutting down and asks to start again with this
-    /// firmware setting changed, which a front end whose policy allows it
-    /// applies once the machine is off.
+    /// Guest requested a restart with this firmware setting applied once the machine is off.
     FirmwareRestart(FirmwareSetting),
 }
 
@@ -117,17 +86,11 @@ pub type Report = Arc<dyn Fn(Event) + Send + Sync>;
 #[derive(Default)]
 struct State {
     agent: Option<Agent>,
-    /// The pasteboard types of the host's offer, by index.
     host: Vec<&'static str>,
-    /// The guest's offer and the pasteboard types it went on as, by index.
     guest: Option<(u32, Vec<&'static str>)>,
-    /// The change count of the pasteboard's last own write.
     written: i64,
-    /// The outcomes of fetches, until their waiters take them.
     fetches: HashMap<StreamId, Outcome>,
-    /// The host's drag into the guest: its offer and listing.
     drop: Option<(u32, Arc<thufur_guest::protocol::listing::Listing>)>,
-    /// The guest's drag offer, whose listing arrives once it enters the host.
     guest_drag: Option<drag::GuestDrag>,
 }
 
@@ -178,7 +141,6 @@ impl Shared {
     }
 }
 
-/// The sessions whose offers are on the pasteboard or in a drag, by number.
 fn sessions() -> &'static Mutex<HashMap<u32, Weak<Shared>>> {
     static SESSIONS: OnceLock<Mutex<HashMap<u32, Weak<Shared>>>> = OnceLock::new();
     SESSIONS.get_or_init(Mutex::default)
@@ -190,7 +152,6 @@ fn session(number: u32) -> Option<Arc<Shared>> {
 }
 
 impl Pasteboard {
-    /// Passes the guest's player to Now Playing, while media controls are on.
     fn media(&self, player: Option<Player>) {
         if let Some(media) = self.0.media().as_mut() {
             media.player = player;
@@ -205,7 +166,6 @@ impl Pasteboard {
     }
 }
 
-/// The session's desktop: the general pasteboard.
 pub struct Pasteboard(Arc<Shared>);
 
 impl Desktop for Pasteboard {
@@ -370,14 +330,11 @@ impl Desktop for Pasteboard {
     }
 
     fn fetched(&mut self, stream: StreamId, outcome: Outcome) {
-        // Every fetch's waiter takes its outcome out.
         self.0.state().fetches.insert(stream, outcome);
         self.0.done.notify_all();
     }
 }
 
-/// The pasteboard's types, as the model's representations and the
-/// pasteboard types behind them.
 fn offered() -> (Vec<Representation>, Vec<&'static str>) {
     let present = platform::pasteboard::types();
     platform::pasteboard::TYPES
@@ -393,9 +350,7 @@ fn offered() -> (Vec<Representation>, Vec<&'static str>) {
         .unzip()
 }
 
-/// Supplies `kind` of the offer `token` names to a paste on the host,
-/// fetching it from the guest; `None` when the guest no longer has it. It
-/// waits for the guest, so a front end calls it off its main thread.
+/// Fetches `kind` for offer `token` from the guest; blocks, so call off the main thread.
 pub fn provide(token: u64, kind: &str) -> Option<Vec<u8>> {
     let shared = session((token >> 32) as u32)?;
     fetch(&shared, token as u32, kind)
@@ -447,9 +402,6 @@ fn read_type(own: &Shared, kind: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Fetches `item` of the guest's offer `offer` into `sink` and waits for
-/// the outcome, asking `go_on` between waits; a fetch it gives up is
-/// cancelled and has none. `None` as well when the fetch cannot start.
 fn fetch_into(
     shared: &Shared,
     offer: u32,
@@ -482,12 +434,10 @@ fn fetch_into(
     outcome
 }
 
-/// A machine's Thufur Tools session on the host's desktop.
 pub struct Tools {
     shared: Arc<Shared>,
     channel: Channel<Pasteboard>,
-    /// Has the pasteboard thread offer the pasteboard; dropping it ends the
-    /// thread.
+    /// Dropping this ends the pasteboard thread.
     announce: mpsc::Sender<()>,
 }
 
@@ -532,9 +482,8 @@ impl Tools {
         &self.channel
     }
 
-    /// The machine's window gained or lost focus; gaining it offers what the
-    /// pasteboard holds, from the pasteboard's thread, since reading it may
-    /// wait on another machine's guest.
+    /// Dispatches pasteboard announcement to the pasteboard thread on focus, since reading it
+    /// may block on another guest.
     pub fn focus(&self, focused: bool) {
         self.channel().with(|session| session.set_focus(focused));
         if focused {
@@ -546,7 +495,6 @@ impl Tools {
         self.channel().serve_vmport(socket)
     }
 
-    /// Serves the shared folder's virtio-fs device at `socket`.
     pub fn serve_files(&self, socket: &Path) -> io::Result<()> {
         self.channel().serve_files(socket)
     }
@@ -555,14 +503,10 @@ impl Tools {
         self.channel().with(|session| session.guest_tools())
     }
 
-    /// Has the guest's tools shut it down, or restart it: Thufur Tools, else
-    /// VMware Tools; false when neither listens.
     pub fn guest_power(&self, restart: bool) -> bool {
         self.channel().with(|session| session.guest_power(restart))
     }
 
-    /// Has VMware Tools in the guest set its displays to `heads`, widths and
-    /// heights left to right; false when no resolution server listens.
     pub fn guest_topology(&self, heads: &[(u32, u32)]) -> bool {
         self.channel().with(|session| session.guest_topology(heads))
     }
@@ -575,8 +519,6 @@ impl Tools {
         self.channel().with(|session| session.set_policy(policy));
     }
 
-    /// Shares `items` with the guest's shared folder from now on, watching
-    /// them for changes the guest then lists again.
     pub fn share(&self, items: Vec<thufur_guest::folders::Item>) {
         let mut watch = self.shared.watch.lock().unwrap_or_else(|p| p.into_inner());
         *watch = None;
@@ -608,8 +550,6 @@ impl Tools {
         self.channel().with(|session| session.share(server));
     }
 
-    /// Shows the guest's player in the host's Now Playing, or stops. Only the
-    /// app does; `thufur run` leaves it off.
     pub fn set_media(&self, on: bool) {
         let mut media = self.shared.media();
         match (on, media.is_some()) {
@@ -640,7 +580,6 @@ impl Tools {
             .with(|session| session.media_command(command));
     }
 
-    /// While on, the agent lists the guest's windows as [`Event::Windows`].
     pub fn set_seamless(&self, on: bool) {
         self.channel().with(|session| session.seamless(on));
     }
@@ -649,15 +588,11 @@ impl Tools {
         self.channel().with(|session| session.launch(id));
     }
 
-    /// Clicks a listed notification-area icon, whose program shows what it
-    /// opens at `at`.
     pub fn tray_click(&self, id: u32, click: TrayClick, at: Position) {
         self.channel()
             .with(|session| session.tray_click(id, click, at));
     }
 
-    /// Closes the menu the last secondary click on an icon opened, if it is
-    /// still open.
     pub fn tray_dismiss(&self) {
         self.channel().with(|session| session.tray_dismiss());
     }
@@ -678,7 +613,6 @@ impl Tools {
         self.channel().query(query, QUERY)
     }
 
-    /// As the guest's signed-in user.
     pub fn run(
         &self,
         program: &str,
@@ -689,7 +623,6 @@ impl Tools {
         self.channel().run(program, arguments, directory, limit)
     }
 
-    /// As the guest's signed-in user.
     pub fn put_file(
         &self,
         path: &str,
@@ -734,8 +667,6 @@ impl Drop for Tools {
     }
 }
 
-/// Passes a session's players to Now Playing, each with its artwork, which
-/// it fetches when the guest offers new artwork.
 fn media_players(shared: &Weak<Shared>, wakes: &mpsc::Receiver<()>) {
     use media::Update;
     use platform::now_playing::update;
@@ -794,15 +725,12 @@ fn media_players(shared: &Weak<Shared>, wakes: &mpsc::Receiver<()>) {
     }
 }
 
-/// Sends a command from the host's controls to the session that holds Now
-/// Playing.
 fn media_command(number: u32, command: MediaCommand) {
     if let Some(channel) = session(number).as_ref().and_then(|shared| shared.channel()) {
         channel.with(|session| session.media_command(command));
     }
 }
 
-/// The shared folder's path of a host directory below one of `roots`.
 fn relative(roots: &[(String, PathBuf)], path: &Path) -> Option<String> {
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     roots.iter().find_map(|(name, root)| {
@@ -820,10 +748,8 @@ fn relative(roots: &[(String, PathBuf)], path: &Path) -> Option<String> {
     })
 }
 
-/// Offers the pasteboard's content, which the session lets cross only with
-/// focus and the policy's consent. VMware's copy and paste takes the content
-/// itself, which is read here, outside the session, since a paste of the
-/// guest's own clipboard asks the session for it.
+/// Reads pasteboard content outside the session lock for VMware copy-paste, since reading a
+/// guest offer calls back into the session.
 fn announce(shared: &Shared) {
     // The guest already holds what it offered, which only it can serve.
     if holds_own(shared) {
@@ -856,9 +782,8 @@ fn announce(shared: &Shared) {
     }
 }
 
-/// Whether the pasteboard still holds what this session wrote of the
-/// guest's offer. The pasteboard's lock is taken without the state's, which
-/// a provider called under it takes.
+/// Takes the pasteboard lock after releasing `state`, because a pasteboard provider called under
+/// it acquires `state`.
 fn holds_own(shared: &Shared) -> bool {
     let written = {
         let state = shared.state();
@@ -867,8 +792,6 @@ fn holds_own(shared: &Shared) -> bool {
     written == Some(platform::pasteboard::change_count())
 }
 
-/// Offers each change of the pasteboard that is not the session's own, and
-/// the pasteboard as each focus asks, until the session goes.
 fn watch(shared: &Weak<Shared>, focused: &mpsc::Receiver<()>) {
     let mut seen = platform::pasteboard::change_count();
     loop {

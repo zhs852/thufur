@@ -33,13 +33,10 @@ pub(super) struct Lockstep {
     native: Option<usize>,
 }
 
-/// A wave operation over the lanes of a SIMD group, which lockstep is for.
 fn over_lanes(op: Opcode) -> bool {
     op.wave() && !crate::dx::wave::quad(op) && op != Opcode::WaveIsHelper
 }
 
-/// Whether a fragment program needs lockstep: a wave operation over its lanes
-/// and control flow it could sit in or follow.
 pub(super) fn applies(p: &Program, code: &[Instruction]) -> bool {
     use Opcode::*;
     p.stage == Stage::Fragment
@@ -61,9 +58,6 @@ impl Lockstep {
         }
     }
 
-    /// Whether the instruction at `n` keeps its own control flow: it starts or
-    /// lies in a construct with no wave operation over lanes and no break,
-    /// continue or return out of it.
     pub(super) fn native(&mut self, code: &[Instruction], n: usize) -> bool {
         if let Some(end) = self.native {
             if n == end {
@@ -82,9 +76,6 @@ impl Lockstep {
         false
     }
 
-    /// What keeps a lane on that the innermost construct started with, each
-    /// term after ` && `: no return, no break out of the innermost loop or
-    /// switch, no continue of the innermost loop.
     fn alive(&self) -> String {
         let mut alive = String::new();
         if self.returning {
@@ -113,8 +104,7 @@ impl Lockstep {
         })
     }
 
-    /// Emits a control-flow instruction; `condition` is its test, if it has
-    /// one. False for an instruction this leaves to the caller.
+    /// Returns false for instructions left to the caller.
     pub(super) fn control(
         &mut self,
         code: &[Instruction],
@@ -291,8 +281,6 @@ fn closed(code: &[Instruction], start: usize) -> Option<usize> {
     None
 }
 
-/// The values of the cases of the switch at `start`, not those of a switch
-/// nested in it.
 fn cases(code: &[Instruction], start: usize) -> Vec<u32> {
     let mut depth = 0u32;
     let mut values = Vec::new();

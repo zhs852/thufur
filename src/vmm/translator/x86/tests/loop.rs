@@ -1,5 +1,3 @@
-//! A loop on one page can patch its exits. A loop across pages must hit
-//! the jump cache to keep dispatcher lookups low.
 mod common;
 
 use iced_x86::code_asm::*;
@@ -105,13 +103,9 @@ fn cross_page_loop_hits_the_jump_cache() {
     let (state, _, lookups) =
         common::run(&mut ram, X86::default(), 1 << 20, |state| state.rip = CODE);
     assert_eq!(state.regs[1], 0);
-    // Each pass crosses pages twice, which only the first passes look up.
     assert!(lookups < 10, "{}", lookups);
 }
 
-/// Code that outgrows the code cache many times over runs on as its oldest
-/// regions go: every block returns through a hub translated before it,
-/// whose eviction must unlink the exits patched into it.
 #[test]
 fn code_beyond_the_cache_takes_its_oldest_regions_back() {
     const BLOCKS: u64 = 4000;

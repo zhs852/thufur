@@ -1,12 +1,7 @@
-//! The adapter's lock, which guest register accesses take ahead of the
-//! device thread. The library serves both under one lock, and the device
-//! thread takes it again as soon as a decoding slice ends, so a vCPU could
-//! wait through slice after slice, holding up the other interrupts and DPCs
-//! on its processor, audio's among them. So the device thread starts a slice
-//! only once no access waits and none ended within a short grace: an access
-//! waits at most for the slice under way, and a driver's run of accesses,
-//! such as a submission and its result, for one slice in all. The interrupt
-//! path's registers do not take this lock at all.
+//! Prioritizes guest register accesses over the device thread's decoding slices
+//! so a vCPU is not starved across consecutive slices (which stalls interrupts
+//! and DPCs such as audio). The device thread starts a slice only when no guest
+//! access is waiting and none finished within `GRACE`.
 use std::{
     hint,
     ops::{Deref, DerefMut},
@@ -27,7 +22,6 @@ const DEFER: Duration = Duration::from_millis(1);
 
 pub struct Lock<T> {
     inner: Mutex<T>,
-    /// Guest accesses waiting for or holding the lock.
     guests: AtomicUsize,
     /// When the grace after the last guest access ends, in nanoseconds
     /// since `epoch`.
@@ -53,8 +47,6 @@ impl<T> Lock<T> {
         }
     }
 
-    /// The lock for the device thread's next slice, once the guest's
-    /// accesses have had their turn.
     pub fn slice(&self) -> MutexGuard<'_, T> {
         self.slice_within(DEFER)
     }
@@ -67,7 +59,6 @@ impl<T> Lock<T> {
         self.inner.lock().unwrap()
     }
 
-    /// The lock for the host's other work.
     pub fn lock(&self) -> MutexGuard<'_, T> {
         self.inner.lock().unwrap()
     }

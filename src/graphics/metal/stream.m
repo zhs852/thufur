@@ -115,8 +115,7 @@ static void release_buffer(MetalContext *r, void *handle, BOOL spare)
     [last.versions addObject:buffer];
 }
 
-/* Makes `buffer` the version its resident reads from here on and retires
- * `old`, whose reference this consumes. */
+/* Consumes the caller's reference to `old`. */
 static int adopt_version(MetalContext *r, MetalStreamBuffer *old,
                          MetalStreamBuffer *buffer)
 {

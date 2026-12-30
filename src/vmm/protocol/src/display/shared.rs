@@ -1,5 +1,3 @@
-//! Messages for displays backed by shared memory.
-
 pub const FRAME_MESSAGE: u32 = 0x4452_5046;
 pub const HEAD_REMOVED: u32 = 0x4452_5052;
 pub const POINTER_MESSAGE: u32 = 0x4452_5043;
@@ -43,7 +41,6 @@ impl Message {
         bytes
     }
 
-    /// The message in `bytes`, or `None` for a malformed one.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() != Self::SIZE {
             return None;

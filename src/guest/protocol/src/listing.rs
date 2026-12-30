@@ -1,5 +1,3 @@
-//! A side's own files as a tree: the listing a drag offers, read from the
-//! file system once and served file by file as the other side fetches.
 use crate::tree::{self, Entry, Kind, MAX_ENTRIES, MAX_PATH};
 use std::{
     collections::HashSet,
@@ -10,8 +8,6 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-/// What one side drags to the other: the tree's entries and the files
-/// behind them, by place.
 #[derive(Default)]
 pub struct Listing {
     pub entries: Vec<Entry>,
@@ -19,8 +15,7 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// Lists `paths` and what their folders hold. Links, devices and names
-    /// the model cannot carry stay behind.
+    /// Skips symlinks, special files, and names the protocol cannot represent.
     pub fn walk(paths: &[PathBuf]) -> io::Result<Self> {
         let mut listing = Self::default();
         let mut tops = HashSet::new();
@@ -91,7 +86,6 @@ impl Listing {
     }
 }
 
-/// Whether `name` is one path component the model carries.
 fn component(name: &str) -> bool {
     !matches!(name, "" | "." | "..")
         && !name

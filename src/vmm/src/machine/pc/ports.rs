@@ -1,7 +1,3 @@
-//! The PC's small system ports: port 0x61's PIT gate and refresh toggle,
-//! the A20 gate and reset behind the keyboard controller and port 0x92,
-//! port 0xf0's FERR# clear, the firmware's debug console, and the power-off
-//! that the sleep states end in.
 use super::interrupts::Irqs;
 use crate::{
     bus::Device,
@@ -20,7 +16,6 @@ use std::{
     },
 };
 
-/// The firmware's debug port and its read-back.
 pub(super) const DEBUG: u64 = 0x402;
 const DEBUG_MAGIC: u8 = 0xe9;
 
@@ -42,14 +37,12 @@ impl Device for SystemControl {
     }
 }
 
-/// What the A20 gate and reset lines reach, and port 0x92's latch of them.
 pub(super) struct Gates<V> {
     vm: Arc<V>,
     a20: AtomicBool,
 }
 
 impl<V> Gates<V> {
-    /// The gates as they leave reset, with A20 enabled.
     pub(super) fn new(vm: Arc<V>) -> Arc<Self> {
         Arc::new(Self {
             vm,
@@ -112,7 +105,6 @@ impl Device for Debug {
     }
 }
 
-/// Where the sleep states' soft-off leads.
 pub(super) struct PowerOff<V>(pub(super) Arc<V>);
 
 impl<V: X86Vm> Sleep for PowerOff<V> {

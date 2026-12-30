@@ -1,5 +1,3 @@
-//! An LLVM 3.7 module, as far as DXIL uses it: types, values and metadata, and
-//! functions as blocks of instructions over value numbers.
 use crate::bitstream::{self, Block, Item, Record};
 use crate::{Error, Result};
 use std::collections::HashMap;
@@ -36,15 +34,10 @@ pub enum Constant {
     Undef,
     Null,
     Int(i64),
-    /// A floating value's bits, in its own width.
     Float(u64),
     Aggregate(Vec<ValueId>),
-    /// An array's elements, each in its own width.
     Data(Vec<u64>),
-    /// A getelementptr of a global: its base and indices.
     Gep(ValueId, Vec<ValueId>),
-    /// A cast of another constant, such as a global's pointer into another
-    /// address space.
     Cast(CastOp, ValueId),
 }
 
@@ -226,11 +219,7 @@ pub struct Function {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Metadata {
     String(String),
-    Value {
-        ty: TypeId,
-        value: ValueId,
-    },
-    /// Operands, each a metadata number.
+    Value { ty: TypeId, value: ValueId },
     Node(Vec<Option<u32>>),
     Other,
 }
@@ -242,7 +231,6 @@ pub struct Module {
     pub functions: Vec<Function>,
     pub metadata: Vec<Metadata>,
     pub named: HashMap<String, Vec<u32>>,
-    /// The value table as each defined function saw it.
     pub function_values: HashMap<usize, Vec<Value>>,
 }
 
@@ -615,7 +603,6 @@ impl Module {
         }
     }
 
-    /// The element a getelementptr or extractvalue index reaches.
     pub fn element(&self, of: TypeId, index: Option<u64>) -> Result<TypeId> {
         match self.ty(of)? {
             Type::Array { element, .. } | Type::Vector { element, .. } => Ok(*element),
@@ -682,7 +669,6 @@ impl Module {
         let function = &mut self.functions[index];
         function.blocks = blocks;
         function.arguments = arguments;
-        // A function's values stay readable through what `values` keeps for it.
         let kept = self.values.clone();
         self.function_values.insert(index, kept);
         Ok(())

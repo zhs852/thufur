@@ -1,20 +1,3 @@
-//! The user network: the guest reaches the host's network through host
-//! sockets, on a /24 (.2 is the host, .3 the name server, and a DHCP lease
-//! for the guest) with port forwards from the host's loopback. TCP
-//! terminates in smoltcp: a guest connection is accepted only once the host
-//! connection it asks for succeeds, and each side's data waits for the
-//! other's buffer space. UDP uses a socket connected to
-//! each destination, sharing a host port where possible, so that a
-//! refusal or an unreachable host comes back to the guest as ICMP. Name
-//! queries go to the host's resolver, which also answers the guest's LLMNR
-//! and NetBIOS lookups of single-label names, though no broadcast or
-//! multicast leaves the network; DHCP and ARP are answered here. The
-//! network's own addresses answer ICMP echo, and echo to the outside goes
-//! through the host. IPv6 has the prefix
-//! fec0::/64 with the host at ::2 and DNS at ::3: the router at fe80::2
-//! advertises it with its name server for stateless configuration, answers
-//! neighbor discovery for its addresses, and carries TCP, UDP and echo as
-//! for IPv4.
 use super::{
     Adapter, Backend, dns,
     names::{self, Outcome, Request, Search},
@@ -46,30 +29,18 @@ use std::{
 };
 
 const WAKER: Token = Token(0);
-/// UDP flows close after this long without traffic.
 const UDP_IDLE: Duration = Duration::from_secs(120);
-/// The name lookups the guest broadcasts that wait for the host's resolver at
-/// once, and how long each waits, within the guest's own wait.
 const LOOKUPS: usize = 16;
 const LOOKUP_WAIT: Duration = Duration::from_secs(2);
 const LEASE: u32 = 24 * 60 * 60;
-/// Local ports for connections the host forwards to the guest.
 const EPHEMERAL: u16 = 49152;
-/// How long an echo request waits for its replies.
 const ECHO_WAIT: Duration = Duration::from_secs(30);
-/// Router advertisements repeat this often once the guest has asked for
-/// one, well within the router's lifetime.
 const ADVERTISEMENT: Duration = Duration::from_secs(600);
-/// The bytes of the guest's frames that wait for the network's thread; an
-/// adapter sends without waiting, so further frames are lost, as on a
-/// congested link.
+/// Max queued guest frame bytes; excess frames are dropped without blocking the
+/// adapter.
 const QUEUED: usize = 8 << 20;
-/// The entries the network holds at once, nearly each a host socket: a
-/// connection, a UDP flow or one of its peers, a name query. A busy guest
-/// keeps a few hundred; this stays far below the descriptor limit the app
-/// gives the worker, which its disks, saved state and screenshots share.
-/// Past it the least recently used UDP flow gives way, as a NAT's oldest
-/// mapping does, and else a new connection is refused and a query dropped.
+/// Cap on concurrent sockets, well below the worker's fd limit shared with
+/// disks and state. Past this, the LRU UDP flow is evicted.
 const ENTRIES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,7 +49,6 @@ pub enum Protocol {
     Udp,
 }
 
-/// A host loopback port that reaches a guest port.
 #[derive(Clone, Copy, Debug)]
 pub struct Forward {
     pub protocol: Protocol,
@@ -88,11 +58,8 @@ pub struct Forward {
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// The /24 network.
     pub network: Ipv4Addr,
-    /// The address the guest leases.
     pub guest: Ipv4Addr,
-    /// The /64 IPv6 prefix the guest configures its address in.
     pub prefix: Ipv6Addr,
     pub forwards: Vec<Forward>,
 }
@@ -141,7 +108,6 @@ impl Config {
         Ipv6Addr::new(a, b, c, d, 0, 0, 0, 3)
     }
 
-    /// The router's link-local address, which advertises the prefix.
     fn router(&self) -> Ipv6Addr {
         Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2)
     }
@@ -155,8 +121,6 @@ impl Config {
                 .contains(&address)
     }
 
-    /// Whether `address` stays on the guest's link instead of leading
-    /// through the host.
     fn local(&self, address: IpAddr) -> bool {
         match address {
             IpAddr::V4(address) => {
@@ -173,14 +137,12 @@ impl Config {
         }
     }
 
-    /// The network's own hardware address, derived from the host address.
     fn mac(&self) -> [u8; 6] {
         let [a, b, c, d] = self.host().octets();
         [0x52, 0x55, a, b, c, d]
     }
 }
 
-/// The running network; dropping it stops its thread.
 pub struct User {
     inbox: Sender<Vec<u8>>,
     queued: Arc<AtomicUsize>,
@@ -190,7 +152,6 @@ pub struct User {
 }
 
 impl User {
-    /// Starts the network for `adapter`, binding the forwarded host ports.
     pub fn start(config: Config, adapter: Weak<dyn Adapter>) -> io::Result<Arc<Self>> {
         let poll = Poll::new()?;
         let waker = Arc::new(Waker::new(poll.registry(), WAKER)?);
@@ -283,7 +244,6 @@ impl Device for Queue {
     }
 }
 
-/// A guest connection waiting for its host connection.
 struct Pending {
     stream: TcpStream,
     /// The guest's SYN, replayed into smoltcp once the host accepts.
@@ -296,28 +256,24 @@ struct Pending {
 struct Flow {
     stream: TcpStream,
     socket: SocketHandle,
-    /// Guest data the host has not taken yet.
     outgoing: Vec<u8>,
     readable: bool,
     shut: bool,
     tuple: (SocketAddr, SocketAddr),
 }
 
-/// A guest port's flow to hosts of one IP version. This
-/// socket takes what comes from hosts the guest has not sent to.
+/// Unconnected socket for replies from hosts the guest has not sent to directly.
 struct Udp {
     socket: UdpSocket,
     guest: SocketAddr,
     v6: bool,
     /// Host addresses standing in for network addresses, and those.
     aliases: HashMap<SocketAddr, SocketAddr>,
-    /// The socket connected to each host address the guest sends to.
     peers: HashMap<SocketAddr, Token>,
     last: std::time::Instant,
 }
 
-/// A flow's socket connected to one host address, which takes
-/// that host's datagrams and the errors sending to it brings.
+/// Connected per-destination socket so send errors return as ICMP.
 struct Peer {
     socket: UdpSocket,
     flow: Token,
@@ -327,8 +283,6 @@ struct Peer {
     sent: Vec<u8>,
 }
 
-/// A broadcast lookup under way in the host's resolver, whose sockets are
-/// the [`Entry::Watch`] entries after its own token.
 struct Searching {
     search: Search,
     guest: SocketAddr,
@@ -337,7 +291,6 @@ struct Searching {
     started: std::time::Instant,
 }
 
-/// A guest's name query under way in the host's resolver.
 struct Name {
     query: dns::Query,
     guest: SocketAddr,
@@ -351,16 +304,12 @@ enum Entry {
     Peer(Peer),
     Name(Name),
     Searching(Searching),
-    /// One of a search's resolver sockets, by the search and its number.
     Watch(Token, usize),
     TcpListener(TcpListener, u16),
     UdpListener(UdpSocket, u16),
     Echo(Echo),
 }
 
-/// The host's ICMP or ICMPv6 datagram socket and the guest's echo requests
-/// through it, by destination and the tag replies keep, with when each was
-/// sent, the guest address it came from and its identifier.
 struct Echo {
     socket: echo::Socket,
     v6: bool,
@@ -370,23 +319,17 @@ struct Echo {
 struct Stack {
     config: Config,
     poll: Poll,
-    /// The guest's frames, and their bytes.
     frames: (Receiver<Vec<u8>>, Arc<AtomicUsize>),
     adapter: Weak<dyn Adapter>,
     interface: Interface,
     sockets: SocketSet<'static>,
     queue: Queue,
-    /// Frames built here rather than by smoltcp.
     replies: Vec<Vec<u8>>,
     entries: HashMap<Token, Entry>,
     tuples: HashMap<(SocketAddr, SocketAddr), Token>,
-    /// UDP flows by guest port and whether they reach IPv6 hosts.
     udp: HashMap<(SocketAddr, bool), Token>,
-    /// Network ports that stand for host clients of forwarded UDP ports.
     returns: HashMap<u16, (Token, SocketAddr)>,
-    /// The echo sockets for IPv4 and IPv6.
     echo: [Option<Token>; 2],
-    /// When the router last advertised, once the guest has solicited.
     advertised: Option<std::time::Instant>,
     guest_mac: [u8; 6],
     next_token: usize,
@@ -469,8 +412,6 @@ impl Stack {
         Ok(stack)
     }
 
-    /// Whether one more entry fits under [`ENTRIES`], once the least
-    /// recently used UDP flow made room if need be.
     fn room(&mut self) -> bool {
         if self.entries.len() < ENTRIES {
             return true;
@@ -538,8 +479,6 @@ impl Stack {
         }
     }
 
-    /// Moves data through smoltcp and the host connections, then hands the
-    /// frames for the guest to the adapter.
     fn pump(&mut self) {
         self.interface
             .poll(Instant::now(), &mut self.queue, &mut self.sockets);
@@ -715,7 +654,6 @@ impl Stack {
         }
     }
 
-    /// Where a guest destination leads on the host, if anywhere.
     fn target(&self, destination: SocketAddr) -> Option<SocketAddr> {
         let (address, port) = (destination.ip(), destination.port());
         if address == IpAddr::from(self.config.host()) {
@@ -846,7 +784,6 @@ fn loopback(address: IpAddr) -> bool {
     address.is_loopback() || address.is_unspecified()
 }
 
-/// Why sending a datagram failed, if the guest should hear of it.
 fn reason(error: &io::Error) -> Option<Unreachable> {
     match error.kind() {
         io::ErrorKind::ConnectionRefused | io::ErrorKind::ConnectionReset => {

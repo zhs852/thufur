@@ -1,11 +1,5 @@
-//! D3D12 address spaces. A space's windows are sparse buffers whose pages
-//! bind its segment's memory, which shaders reach by device address
-//! through the window table. Views and samplers fill descriptor arrays that
-//! a D3D12 pipeline binds at `dx::HEAP_SETS`: a root block names the two
-//! sets by their handles in `views` and `samplers`, and the view and
-//! sampler parameters and the window table by device address; 64-bit
-//! atomics are Vulkan's, so the block names no lock words. Each array starts
-//! with a null descriptor for each image type it holds.
+//! Each view array starts with one null descriptor per image type; 64-bit
+//! atomics are native in Vulkan, so root blocks leave lock words unset.
 use super::{Vulkan, commands::Staging, formats, images::block};
 use crate::backend::*;
 use crate::report::{self, Severity};
@@ -68,7 +62,6 @@ const _: () = assert!(size_of::<SamplerParams>() == 64);
 
 struct Window {
     buffer: vk::Buffer,
-    /// The native buffer the device names it by.
     handle: Handle,
 }
 
@@ -99,7 +92,6 @@ struct Space {
     sets: [vk::DescriptorSet; 2],
     views: HashMap<u32, Viewed>,
     samplers: HashMap<u32, vk::Sampler>,
-    /// Stream-output targets by their address and their counter's.
     targets: HashMap<(u64, u64), Handle>,
 }
 
@@ -136,18 +128,13 @@ const IMAGE_TYPES: &[vk::DescriptorType] = &[
     vk::DescriptorType::STORAGE_IMAGE,
 ];
 
-/// The spaces, by the handles the device holds: numbers from one.
 #[derive(Default)]
 pub struct Held {
     held: HashMap<usize, Space>,
     last: usize,
-    /// The window bits, once probed.
     bits: Option<u32>,
-    /// The views a table grows to at most, which the device's descriptor
-    /// limits allow.
     views: u32,
     layout: Views,
-    /// The layouts of the views' and the samplers' sets.
     layouts: Option<[vk::DescriptorSetLayout; 2]>,
 }
 
@@ -185,8 +172,6 @@ impl Space {
     }
 }
 
-/// What a view reads once D3D12's mapping picks from its channels: three
-/// bits a channel, 0 to 3 picking `base`'s, 4 zero and 5 one.
 fn mapped(base: vk::ComponentMapping, mapping: u32) -> vk::ComponentMapping {
     use vk::ComponentSwizzle as S;
     let own = |swizzle, channel| {
@@ -220,8 +205,6 @@ impl Vulkan {
         unsafe { self.device().get_buffer_device_address(&info) }
     }
 
-    /// Several sparse windows must fit, binding 64 KiB pages, and the
-    /// heap's descriptor sets go past the stages' own.
     fn probe_window_bits(&self) -> Result<u32, String> {
         let context = &self.context;
         let limits = &context.limits;
@@ -332,8 +315,8 @@ impl Vulkan {
         unsafe { self.device().create_buffer(&info, None) }
     }
 
-    /// Whether a window's page bound to a segment's reads and writes the
-    /// segment's memory, as lavapipe's does only for memory it allocated.
+    /// Probes whether sparse pages alias segment memory (lavapipe only aliases
+    /// memory it allocated).
     fn aliases(&self, bits: u32) -> bool {
         const MARK: u32 = 0x5448_5546;
         let Some(segment) = self.segment(TILE) else {
@@ -578,7 +561,6 @@ impl Vulkan {
         })
     }
 
-    /// The window at `index` of a space, made on first use.
     fn space_window(&self, space: Handle, index: u32) -> Option<(vk::Buffer, Handle)> {
         let mut spaces = self.spaces.borrow_mut();
         let held = spaces.held.get_mut(&(space as usize))?;
@@ -603,13 +585,10 @@ impl Vulkan {
         Some((buffer, handle))
     }
 
-    /// The memory a space's segment pages are, and its type.
     pub(super) fn space_memory(&self, space: Handle) -> Option<(vk::DeviceMemory, u32)> {
         Some(self.spaces.borrow().held.get(&(space as usize))?.memory)
     }
 
-    /// A window's buffer and the offset in it of `bytes` from `va`, which
-    /// must lie in one window.
     pub(super) fn space_range(
         &self,
         space: Handle,
@@ -625,7 +604,6 @@ impl Vulkan {
         Some((buffer, va & ((1 << bits) - 1)))
     }
 
-    /// Binds a window's pages to segment memory, or to none.
     fn bind_pages(
         &self,
         buffer: vk::Buffer,
@@ -657,7 +635,6 @@ impl Vulkan {
             .map_err(|_| c"sparse binding failed")
     }
 
-    /// Grows a space's view table to hold `index`, keeping its entries.
     fn reserve_views(&self, space: Handle, index: u32) -> R {
         let capacity = {
             let spaces = self.spaces.borrow();
@@ -749,8 +726,6 @@ impl Vulkan {
         unsafe { self.device().update_descriptor_sets(&write, &[]) };
     }
 
-    /// The sampled, storage and R64_UINT views of a surface `view`
-    /// describes, with its parameters.
     fn space_views(&self, view: &ThufurSpaceView) -> R<(Viewed, ViewParams)> {
         use vk::ComponentSwizzle as S;
         let images = self.images.borrow();
@@ -914,8 +889,6 @@ impl Vulkan {
         ))
     }
 
-    /// A copy of a draw's or dispatch's root block that the GPU reads, its
-    /// address, and the heap's sets it names, which the copy outlives.
     pub(super) fn root_copy(
         &self,
         block: &ThufurRootBlock,
@@ -1102,8 +1075,6 @@ impl Spaces for Vulkan {
             .map(|(_, handle)| handle)
     }
 
-    /// A target reaches to the end of its window, its counter being where
-    /// the guest keeps it.
     fn stream_target(&self, space: Handle, va: u64, filled: u64) -> Option<Handle> {
         if !self.context.features.transform_feedback {
             return super::unsupported("D3D12 stream output", None);

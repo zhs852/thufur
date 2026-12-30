@@ -1,8 +1,5 @@
-//! The in-kernel GICv3's state as KVM's device attributes give it: the
-//! distributor's and each redistributor's registers, each CPU interface's,
-//! and the levels of the level-triggered SPIs, in the order a restore
-//! writes them. A fresh GIC holds nothing enabled, pending or active, so a
-//! restore writes the set registers alone.
+//! A fresh GIC holds nothing enabled, pending, or active, so restore writes
+//! only the set registers in restore order.
 use super::{INTIDS, failed};
 use crate::{Error, Result};
 use kvm_bindings::{
@@ -53,8 +50,6 @@ fn mpidr(index: u32) -> u64 {
     affinity << 32
 }
 
-/// The attributes in restore order, the CPU interfaces' active-priority
-/// registers as many as `priority_bits` needs.
 fn attributes(cpus: u32, priority_bits: u64) -> Vec<(u32, u64)> {
     let dist = KVM_DEV_ARM_VGIC_GRP_DIST_REGS;
     let redist = KVM_DEV_ARM_VGIC_GRP_REDIST_REGS;
@@ -109,9 +104,8 @@ fn attributes(cpus: u32, priority_bits: u64) -> Vec<(u32, u64)> {
     list
 }
 
-/// Reads or writes one attribute. KVM only tries every vCPU's mutex for a
-/// redistributor's or CPU interface's, so a vCPU thread's own ioctl makes
-/// it busy for a moment.
+/// KVM only tries every vCPU's mutex for redistributor and CPU interface
+/// attributes, so a concurrent vCPU ioctl can transiently return EBUSY.
 fn access(gic: &DeviceFd, group: u32, attr: u64, value: &mut u64, write: bool) -> Result<()> {
     let attribute = kvm_device_attr {
         flags: 0,
@@ -145,7 +139,7 @@ fn access(gic: &DeviceFd, group: u32, attr: u64, value: &mut u64, write: bool) -
 }
 
 impl GicState {
-    /// Reads the GIC of a VM with `cpus` vCPUs, none of them running.
+    /// Requires all vCPUs to be stopped.
     pub fn save(gic: &DeviceFd, cpus: u32) -> Result<Self> {
         let mut control = 0;
         access(

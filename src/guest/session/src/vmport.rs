@@ -19,27 +19,18 @@ use thufur_vmm_protocol::Relay;
 const DAEMON: &str = "toolbox";
 const USER_SERVICE: &str = "toolbox-dnd";
 const UNKNOWN: &[u8] = b"0 Unknown command";
-/// The setting by which a host turns on vmwgfx's virtual vblank.
 const VBLANK: &str = "guestinfo.vmwgfx.vkms_enable";
 
-/// What VMware Tools in the guest says of itself and its guest.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct GuestTools {
-    /// The tools' own description, as `open-vm-tools 12.4.0 build 23259341`.
     pub tools: Option<String>,
-    /// The operating system's full name.
     pub system: Option<String>,
     pub host_name: Option<String>,
-    /// The guest's primary IP address.
     pub address: Option<String>,
-    /// Whether the tools set the guest's displays to sizes the host gives.
     pub resolution: bool,
 }
 
-/// Who sets the guest's displays, as the tools register it: the program
-/// serving resolutions, whether it sets one and whether it lays out
-/// several displays; and the heads' sizes last asked for, which a server
-/// that registers later still gets.
+/// Retains the last requested `heads` so a resolution server that registers later still receives them.
 #[derive(Default)]
 struct Resolution {
     server: Option<String>,
@@ -49,15 +40,11 @@ struct Resolution {
 }
 
 pub(crate) enum Event {
-    /// What the guest says of itself changed, or the daemon went away.
     Tools(GuestTools),
-    /// The guest's clipboard, which it gave as the host asked, and whether
-    /// it changed since it last gave it.
+    /// Second field is whether the clipboard changed since the last query.
     Clipboard(Clip, bool),
 }
 
-/// A guest program's TCLO channel: whether the host reset it, and the name
-/// it gave.
 #[derive(Default)]
 struct Program {
     reset: bool,
@@ -75,8 +62,6 @@ pub(crate) struct Rpc {
 }
 
 impl Rpc {
-    /// Starts over with a new connection to the port, whose open channels
-    /// it announces.
     pub fn restart(&mut self) {
         let had = self.tools != GuestTools::default();
         let heads = std::mem::take(&mut self.resolution.heads);
@@ -127,16 +112,11 @@ impl Rpc {
         }
     }
 
-    /// Asks the daemon to shut the guest down or restart it, as its power
-    /// button would; false when no daemon listens.
     pub fn power(&mut self, restart: bool) -> bool {
         let command = if restart { "OS_Reboot" } else { "OS_Halt" };
         self.command_to(DAEMON, command)
     }
 
-    /// Has the resolution server set the guest's displays to `heads`, as
-    /// widths and heights laid out left to right, now or once one
-    /// registers; false when none serves yet.
     pub fn topology(&mut self, heads: &[(u32, u32)]) -> bool {
         self.resolution.heads = heads.to_vec();
         self.send_topology()
@@ -230,7 +210,6 @@ impl Rpc {
         }
     }
 
-    /// The reply to an RPCI request.
     fn request(&mut self, text: &[u8]) -> Vec<u8> {
         let text = match text.iter().position(|&byte| byte == b' ') {
             Some(_) => text,
@@ -399,9 +378,6 @@ mod tests {
         }
     }
 
-    /// The daemon's first poll is answered with a reset, its name with its
-    /// registration and options; what it says of the guest is kept, and a
-    /// power operation reaches it.
     #[test]
     fn the_daemon_registers_and_takes_power_operations() {
         let mut rpc = Rpc::default();
@@ -457,8 +433,6 @@ mod tests {
         assert_eq!(tools.address.as_deref(), Some("10.0.2.15"));
         assert!(rpc.power(true));
         assert_eq!(commands(&mut rpc), ["OS_Reboot"]);
-        // The daemon registers as the resolution server and lays out the
-        // host's displays, the size asked for before it registered first.
         assert!(!rpc.topology(&[(1280, 800)]));
         for capability in [
             "tools.capability.resolution_server toolbox 1",

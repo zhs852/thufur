@@ -148,8 +148,6 @@ static BOOL tessellation_indexed(const MetalDraw *s)
            !s->domain->viewportOutput && !s->domain->cullDistances;
 }
 
-/* GS storage for a list of `indices` vertices, or UINT64_MAX if it cannot fit.
- */
 static uint64_t tessellation_expansion(const MetalDraw *s, uint64_t indices,
                                        uint32_t width)
 {
@@ -212,8 +210,6 @@ typedef struct MetalTessellation {
 #define RUN(shader, name, count)                                               \
     RUN_GRID(shader, name, MTLSizeMake(count, 1, 1))
 
-/* Chooses the mode and sizes, keeps or reserves storage, and finds the
- * pipelines the GPU-resident modes run. */
 static int tessellation_storage(MetalTessellation *t)
 {
     MetalDraw *s = t->s;
@@ -363,8 +359,6 @@ static int tessellation_storage(MetalTessellation *t)
     return 0;
 }
 
-/* Encodes the vertex stage, the hull's phases and the tessellator, up to the
- * patches' point and index counts. */
 static int tessellation_control(MetalTessellation *t,
                                 id<MTLCommandBuffer> command)
 {
@@ -472,8 +466,6 @@ static int tessellation_control(MetalTessellation *t,
     return 0;
 }
 
-/* Runs the domain stage from counts the GPU keeps, into the draw's indexed
- * or listed vertices, a geometry shader's input or captured output. */
 static int tessellation_resident(MetalTessellation *t,
                                  id<MTLCommandBuffer> command)
 {
@@ -593,9 +585,6 @@ static int tessellation_resident(MetalTessellation *t,
     return 0;
 }
 
-/* Waits for the tessellator's counts, then runs the domain stage into storage
- * of exactly that size, for raster emulation or what the transient bound
- * cannot hold at its worst. */
 static int tessellation_waited(MetalTessellation *t,
                                id<MTLCommandBuffer> command, BOOL legacy)
 {

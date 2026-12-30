@@ -1,5 +1,3 @@
-//! The host input: an audio queue on the default input device, which
-//! converts whatever the device records to 48 kHz stereo float.
 use super::{StreamDescription, check};
 use crate::{
     Result,
@@ -47,7 +45,6 @@ unsafe extern "C" {
     fn AudioQueueDispose(queue: *mut c_void, immediate: u8) -> i32;
 }
 
-/// Buffers of 10 ms each, three in flight.
 const BUFFER_FRAMES: u32 = RATE / 100;
 const BUFFERS: usize = 3;
 
@@ -77,7 +74,6 @@ extern "C" fn recorded(
     unsafe { AudioQueueEnqueueBuffer(queue, buffer, 0, ptr::null()) };
 }
 
-/// Records the default input device into a ring until dropped.
 pub struct Input {
     queue: *mut c_void,
     /// The callback's context, which the shared ring keeps at one address.

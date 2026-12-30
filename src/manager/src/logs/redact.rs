@@ -1,11 +1,6 @@
-//! The copy of a log the user shares: the home directory reads `~`, a
-//! volume's name `…`, and a failed request keeps only its name, so what
-//! failed, from where and when stays, without the files and settings it
-//! named.
 use serde_json::{Map, Value};
 
-/// The log `text` as shared: each record redacted, and lines that are not
-/// records, which could hold anything, left out.
+/// Drops non-record lines since they could contain unredacted data.
 pub(super) fn redact(text: &str, home: Option<&str>) -> String {
     let mut shared = String::new();
     for line in text.lines() {
@@ -46,7 +41,6 @@ fn redact_strings(value: &mut Value, home: Option<&str>) {
     }
 }
 
-/// `text` with `home` as `~` and each volume's name under `/Volumes` as `…`.
 fn paths(text: &str, home: Option<&str>) -> String {
     let mut text = text.to_owned();
     if let Some(home) = home.filter(|home| !home.is_empty()) {

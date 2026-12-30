@@ -10,8 +10,6 @@ struct TransferIndicator: View {
   }
 }
 
-/// What covers a machine's preview while its package is copied or moved, with the way to stop
-/// it. A copy the volume clones is over before the card would show.
 struct TransferNotice: View {
   @ObservedObject var model: AppModel
   let id: String

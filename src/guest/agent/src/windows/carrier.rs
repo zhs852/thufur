@@ -54,7 +54,6 @@ unsafe impl Send for Carrier {}
 // SAFETY: The read and write pipes have separate events for overlapped I/O.
 unsafe impl Sync for Carrier {}
 
-/// The device path of the carrier's interface, if it is present.
 fn path() -> Option<Vec<u16>> {
     // SAFETY: The class is a valid GUID and the set is destroyed below.
     let set = unsafe {
@@ -116,7 +115,6 @@ fn event() -> io::Result<OwnedHandle> {
 }
 
 impl Carrier {
-    /// Opens the carrier, if it is present and no other process holds it.
     pub fn open() -> Option<Self> {
         let path = path()?;
         // SAFETY: A terminated device path, opened anew; WinUSB needs
@@ -177,7 +175,6 @@ impl Carrier {
         Ok(moved as usize)
     }
 
-    /// Reads what the session sent; an error means the device left.
     pub fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.closed() {
             return Err(io::ErrorKind::NotConnected.into());

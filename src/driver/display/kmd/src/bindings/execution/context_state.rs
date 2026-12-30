@@ -212,7 +212,6 @@ impl Owner {
         result
     }
 
-    /// Defines or destroys the traditional context beside a DX context.
     pub(in crate::bindings) fn traditional_context(
         &self,
         id: u32,

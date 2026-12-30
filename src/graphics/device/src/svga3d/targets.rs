@@ -1,9 +1,3 @@
-//! Screen targets shown without the CPU: a GPU pass copies a screen's whole
-//! bound image into a host lease, behind the rendering before it, and the
-//! host shows the lease once the pass completes. Updates meanwhile coalesce
-//! into one pass that follows, so the guest never waits for the display. The
-//! screen's pixels catch up from the newest lease only when something reads
-//! or changes them.
 use crate::{
     base::*,
     pass::{Progress, Signal, pass_done},
@@ -16,9 +10,6 @@ pub struct TargetPass {
 }
 
 impl State {
-    /// Shows a screen's image, by its guest ID, through a GPU pass: true once
-    /// a pass started or waits for the one in flight, false when the CPU must
-    /// copy the image, as without a free lease.
     pub(super) fn target_present(&mut self, view: &ScreenView, image: u32) -> bool {
         if !self.screen_objects || !self.screens[view.id as usize].gpu_shown() {
             return false;
@@ -34,8 +25,6 @@ impl State {
         self.target_start(view.id, image)
     }
 
-    /// Starts a pass from a screen's image, by its guest ID, which must
-    /// match the screen.
     fn target_start(&mut self, id: u32, image: u32) -> bool {
         let screen = &self.screens[id as usize];
         let (width, height) = (screen.definition.width, screen.definition.height);
@@ -67,8 +56,6 @@ impl State {
         true
     }
 
-    /// Shows a screen's image again through a new pass, unless one is in
-    /// flight, which shows it anyway.
     pub(crate) fn target_redisplay(&mut self, id: u32) {
         let screen = &self.screens[id as usize];
         if !self.screen_objects || !screen.gpu_shown() || screen.pass.is_some() {
@@ -79,7 +66,6 @@ impl State {
         }
     }
 
-    /// The display workspace and the timer that publishes passes.
     fn targets_prepare(&mut self) -> bool {
         if self.target_timer.is_some() {
             return true;
@@ -91,8 +77,6 @@ impl State {
         true
     }
 
-    /// Publishes the passes the GPU completed, then starts the waiting ones
-    /// where it may.
     fn targets_poll(&mut self) {
         for id in 0..THUFUR_SCREENS {
             let pass = self.screens[id as usize].pass.as_ref();
@@ -105,14 +89,12 @@ impl State {
         }
     }
 
-    /// Whether a pass may start: while a command runs, or no buffer waits
-    /// to, so no draw is encoding behind the decoder.
+    /// Ensures no draw is encoding behind the decoder before starting a
+    /// scanout pass.
     fn targets_may_encode(&self) -> bool {
         self.command_active || self.commands.is_none() || !self.command_buffer_busy()
     }
 
-    /// Starts the waiting passes of screens with none in flight, where the
-    /// backend may encode.
     pub fn targets_pending(&mut self) {
         for id in 0..THUFUR_SCREENS {
             let screen = &mut self.screens[id as usize];
@@ -125,7 +107,6 @@ impl State {
         }
     }
 
-    /// Ends a screen's completed pass, showing its lease when `show`.
     fn target_finish(&mut self, id: u32, show: bool) {
         let Some(pass) = self.screens[id as usize].pass.take() else {
             return;
@@ -142,7 +123,6 @@ impl State {
         self.lease_release(id, pass.lease);
     }
 
-    /// Waits for every screen's pass and publishes it.
     pub fn targets_drain(&mut self) {
         if self.screens.iter().any(|screen| screen.pass.is_some()) {
             self.residency().scanout_wait();
@@ -150,10 +130,8 @@ impl State {
         }
     }
 
-    /// Brings a screen's pixels up to what its newest lease shows, before
-    /// they are read or changed, so that CPU changes land on top. A waiting
-    /// pass runs first where the backend may encode; elsewhere its update
-    /// is lost to the CPU's.
+    /// Flushes the newest GPU lease into CPU pixels before a CPU read or
+    /// write; drops a pending pass if encoding is unsafe.
     pub fn target_sync(&mut self, id: u32) {
         if self.screens[id as usize].pass.is_some() {
             self.targets_drain();
@@ -179,13 +157,11 @@ impl State {
         }
     }
 
-    /// Whether a screen shows or will show a lease rather than its pixels.
     pub fn target_leased(&self, id: u32) -> bool {
         let screen = &self.screens[id as usize];
         screen.pass.is_some() || screen.pending.is_some() || screen.shown.is_some()
     }
 
-    /// Drops a screen's lease and any pass, which the GPU finishes first.
     pub fn target_release(&mut self, id: u32) {
         if self.screens[id as usize].pass.is_some() {
             self.residency().scanout_wait();

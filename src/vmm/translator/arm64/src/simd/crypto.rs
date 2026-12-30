@@ -1,5 +1,5 @@
-//! Cryptographic instructions. A translated guest keeps the same extensions when
-//! resumed on a host without matching instructions.
+//! Software implementations so a translated guest resumes on hosts without
+//! matching crypto instructions.
 use super::*;
 use thufur_translator::{
     codegen::native_crypto,

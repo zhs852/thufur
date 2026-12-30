@@ -1,5 +1,3 @@
-//! The integration page, whose settings Thufur Tools carry out in the
-//! guest.
 use super::{
     Editing, Editor, Message,
     rows::{Row, hook, notice},

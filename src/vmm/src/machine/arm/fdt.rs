@@ -1,7 +1,5 @@
-//! The device tree firmware reads: the board's CPUs, timer, PMU, GIC, clock
-//! and PCI host bridge, and each system-bus device's own node. Guests boot
-//! with ACPI instead, so the tree may list the PL011 for the firmware's log
-//! without guests seeing it.
+//! Device tree for firmware only; guests boot with ACPI, so the tree can
+//! expose the PL011 for firmware logs without guests seeing it.
 use super::{
     DISTRIBUTOR, ECAM, ECAM_SIZE, HIGH_MMIO_SIZE, MMIO, MMIO_SIZE, PCI_SPI, PIO, PIO_SIZE,
     PMU_INTERRUPT, RAM, REDISTRIBUTORS, UART, high_mmio,
@@ -15,7 +13,6 @@ use vm_fdt::FdtWriter;
 
 const GIC_PHANDLE: u32 = 1;
 const CLOCK_PHANDLE: u32 = 2;
-/// Interrupt specifier types and flags.
 const SPI: u32 = 0;
 const PPI: u32 = 1;
 const LEVEL_HIGH: u32 = 4;
@@ -145,7 +142,6 @@ fn write(
         ranges.extend([(size >> 32) as u32, size as u32]);
     }
     fdt.property_array_u32("ranges", &ranges)?;
-    // INTx of slot s and pin p reach SPI PCI_SPI + (s + p - 1) % 4.
     let mut map = Vec::new();
     for slot in 0..4 {
         for pin in 1..=4 {

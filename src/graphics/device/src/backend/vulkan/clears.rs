@@ -1,5 +1,3 @@
-//! Clears of color targets and a depth-stencil attachment, by rectangles,
-//! inside a render pass over them.
 use super::{Vulkan, images::Image, unsupported};
 use crate::backend::*;
 use ash::vk;
@@ -12,12 +10,10 @@ const STENCIL: u32 = 4;
 const ALPHA8: u32 = 32;
 
 impl Vulkan {
-    /// A 2D view of one face's level, kept until the commands using it ran.
     pub(super) fn view(&self, image: &Image, face: u32, level: u32) -> Option<vk::ImageView> {
         self.view_as(image, face, level, image.format)
     }
 
-    /// `view`, in `format`, which the image's own must be compatible with.
     pub(super) fn view_as(
         &self,
         image: &Image,
@@ -64,7 +60,6 @@ pub(super) fn sample_format(format: vk::Format, unit: usize) -> Option<vk::Forma
 }
 
 impl Vulkan {
-    /// Whether images of `format` with `usage` may have `samples`.
     pub(super) fn supports_samples(
         &self,
         format: vk::Format,
@@ -75,10 +70,8 @@ impl Vulkan {
             .is_some_and(|counts| counts.contains(samples))
     }
 
-    /// Copies `pixel` over the rectangles of `count` layers from `first` of
-    /// a multisample image, which copies from buffers cannot write: through
-    /// a matching view, a clear writes every sample
-    /// exactly the pixel's bits.
+    /// Vulkan cannot copy buffers into multisample images, so clear through a
+    /// bit-compatible view instead.
     pub(super) fn clear_samples(
         &self,
         image: &Image,
@@ -183,8 +176,6 @@ impl Vulkan {
         true
     }
 
-    /// Clears each bound color target, the first with the depth and
-    /// stencil, or the depth and stencil alone when none is bound.
     pub(super) fn clear_targets(&self, group: &ThufurTargetClear) -> bool {
         let views = &group.colors;
         if !thufur_svga::targets::valid(views)

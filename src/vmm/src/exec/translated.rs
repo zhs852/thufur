@@ -1,5 +1,3 @@
-//! The translator as an execution backend. Both boards share memory mappings,
-//! the machine buses and how the runtime stops the vCPU threads.
 pub mod arm;
 
 use super::{
@@ -69,7 +67,6 @@ pub struct Translated<P: Platform = Pc> {
     memory: Mutex<Vec<Memory>>,
     signals: Arc<[OnceLock<Arc<Signals>>]>,
     stopper: Stopper,
-    /// What a device asked the vCPUs to stop for.
     stop: Mutex<Option<Stop>>,
     clock: Arc<Clock>,
     platform: P,
@@ -114,7 +111,6 @@ impl<P: Platform> Translated<P> {
 }
 
 impl gdb::Target for Translated {
-    /// Asks every vCPU to stop at its next block, for a debugger.
     fn interrupt(&self) {
         for signals in self.signals.iter().filter_map(OnceLock::get) {
             signals.stop();
@@ -353,7 +349,6 @@ impl<P: Platform> Vm for Translated<P> {
     }
 }
 
-/// The machine's buses as the translator's devices.
 struct Machine<'a>(&'a mut Io);
 
 impl Devices for Machine<'_> {
@@ -417,8 +412,6 @@ impl TranslatedVcpu<'_> {
         self.vm.stopped()
     }
 
-    /// Parks the vCPU while a debugger asks it to stay, returning the stop
-    /// that ends the run if one came meanwhile.
     fn debug(&mut self) -> Option<Stop> {
         let vm = self.vm;
         let Some(debugger) = &vm.platform.debugger else {
@@ -625,7 +618,6 @@ fn saved_timers_follow_the_restoring_counter() {
     let (clock, state, extended) = restored(snapshot::encode(&state).unwrap());
     assert_eq!((clock, state.tsc_offset, extended.v3), (101, 10, false));
 
-    // A reset builds the machine again.
     let (old, reset) = (Translated::for_test(), Translated::for_test());
     let mut vcpu = old.vcpu(0).unwrap();
     vcpu.restore(&(state, hz, extended)).unwrap();

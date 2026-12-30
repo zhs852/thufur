@@ -1,11 +1,4 @@
-//! Segmentation: segment registers with the hidden part their descriptor
-//! loads, the GDT and the LDT, the checks that load them and the faults
-//! those raise. Real and virtual-8086 mode load a base from the selector;
-//! real mode keeps the hidden limit, so a limit set in protected mode
-//! survives there. Each register caches the offsets it allows to read and
-//! write, which an access compares; an unusable segment, a read of an
-//! execute-only one and a write to a read-only one find none. 64-bit mode
-//! adds only FS's and GS's bases and checks nothing.
+//! Real mode preserves hidden segment limits set in protected mode (unreal mode).
 use crate::{
     State,
     system::{CR0_PE, Raise, Raised, VM, fault, general, read_at, write_at},
@@ -14,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::ops::{Index, IndexMut};
 use thufur_translator::Memory;
 
-/// The segment registers in encoding order.
 pub const ES: usize = 0;
 pub const CS: usize = 1;
 pub const SS: usize = 2;
@@ -26,39 +18,27 @@ pub const INVALID_TSS: u64 = 10;
 pub const NOT_PRESENT: u64 = 11;
 pub const STACK_FAULT: u64 = 12;
 
-/// Attribute bits: a descriptor's bits 40 to 55.
 pub(crate) const ACCESSED: u64 = 1;
-/// Writable for data, readable for code.
 const WRITABLE: u64 = 1 << 1;
-/// Conforming for code, expanding down for data.
 const CONFORMING: u64 = 1 << 2;
 const CODE: u64 = 1 << 3;
-/// A code or data segment, not a system one.
 pub(crate) const SEGMENT: u64 = 1 << 4;
 pub(crate) const PRESENT: u64 = 1 << 7;
 pub(crate) const LONG: u64 = 1 << 13;
-/// A code segment's 32-bit default and a stack's 32-bit pointer.
 pub(crate) const BIG: u64 = 1 << 14;
 const GRANULAR: u64 = 1 << 15;
 
 /// The offset no access reaches: a signed comparison finds any above it.
 const NOTHING: u64 = u64::MAX;
 
-/// A flat 64-bit code segment at DPL 0 and a flat data segment, both
-/// accessed.
 const FLAT_CODE: u64 = 0x00af_9b00_0000_ffff;
 const FLAT_DATA: u64 = 0x00cf_9300_0000_ffff;
-/// A flat 32-bit code segment at DPL 0.
 const FLAT_CODE32: u64 = 0x00cf_9b00_0000_ffff;
 
-/// The hidden attributes of real mode's data and code segments and of
-/// virtual-8086 mode's.
 const REAL_DATA: u64 = 0x93;
 const REAL_CODE: u64 = 0x9b;
 const VIRTUAL: u64 = 0xf3;
 
-/// A segment register: its selector, the hidden part its descriptor loaded
-/// and the offsets that part allows.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Segment {
@@ -66,21 +46,17 @@ pub struct Segment {
     pub base: u64,
     pub limit: u64,
     pub attributes: u64,
-    /// The lowest offset any access reaches, and the highest a read and a
-    /// write reach, signed.
     pub low: u64,
     pub read: u64,
     pub write: u64,
 }
 
-/// The fields of a [`Segment`] by index, for generated code.
 pub(crate) const BASE: usize = 1;
 pub(crate) const LOW: usize = 4;
 pub(crate) const READ: usize = 5;
 pub(crate) const WRITE: usize = 6;
 
 impl Segment {
-    /// The segment register `descriptor` loads with `selector`.
     pub fn new(selector: u64, descriptor: u64) -> Self {
         let limit = (descriptor & 0xffff) | (descriptor >> 32 & 0xf_0000);
         let attributes = descriptor >> 40 & 0xf0ff;
@@ -98,7 +74,6 @@ impl Segment {
         segment
     }
 
-    /// A 64-KiB segment of `attributes` at `base`, as reset leaves one.
     fn reset(selector: u64, base: u64, attributes: u64) -> Self {
         let mut segment = Self {
             selector,
@@ -112,8 +87,6 @@ impl Segment {
         segment
     }
 
-    /// Allows reads and writes up to the limit, as real mode checks no
-    /// segment's type.
     pub(crate) fn open(&mut self) {
         (self.read, self.write) = (self.limit, self.limit);
     }
@@ -144,13 +117,10 @@ impl Segment {
         self.attributes & bits == bits
     }
 
-    /// Whether code runs, or a stack moves, with 32-bit defaults.
     pub(crate) fn big(&self) -> bool {
         self.is(BIG)
     }
 
-    /// A data segment or a code segment that is not conforming, whose DPL
-    /// bounds the privilege that may use it.
     pub(crate) fn bounded(&self) -> bool {
         !self.is(CODE) || !self.is(CONFORMING)
     }
@@ -159,25 +129,19 @@ impl Segment {
         self.is(SEGMENT | CODE)
     }
 
-    /// Whether the descriptor is a system one, of `kind`.
     pub(crate) fn system(&self) -> Option<u64> {
         (!self.is(SEGMENT)).then_some(self.attributes & 0xf)
     }
 
-    /// The selector without its RPL, which a fault reports.
     pub(crate) fn code(&self) -> u64 {
         self.selector & !3
     }
 
-    /// Whether every offset of a 32-bit address reads and writes at base
-    /// zero.
     pub(crate) fn flat(&self) -> bool {
         self.base == 0 && self.low == 0 && self.read == 0xffff_ffff && self.write == self.read
     }
 }
 
-/// ES, CS, SS, DS, FS and GS; reset leaves real mode's, with CS at the top
-/// of the address space.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Segments(pub [Segment; 6]);
@@ -203,8 +167,6 @@ impl IndexMut<usize> for Segments {
     }
 }
 
-/// The segment registers of flat 64-bit code at CPL 0, with null data
-/// segments.
 pub(crate) fn long_segments() -> Segments {
     let mut segments = [Segment::default(); 6];
     for segment in &mut segments {
@@ -214,15 +176,11 @@ pub(crate) fn long_segments() -> Segments {
     Segments(segments)
 }
 
-/// The flat 64-bit code or data segment at `dpl` that SYSCALL and SYSRET
-/// load with `selector`.
 pub(crate) fn flat(selector: u64, code: bool, dpl: u64) -> Segment {
     let descriptor = if code { FLAT_CODE } else { FLAT_DATA };
     Segment::new(selector, descriptor | dpl << 45)
 }
 
-/// The flat 32-bit code segment at `dpl` that SYSENTER, SYSEXIT and SYSRET
-/// load with `selector`.
 pub(crate) fn flat32(selector: u64, dpl: u64) -> Segment {
     Segment::new(selector, FLAT_CODE32 | dpl << 45)
 }
@@ -231,7 +189,6 @@ pub fn cpl(state: &State) -> u64 {
     state.cpl
 }
 
-/// Whether segment selectors index descriptor tables.
 pub(crate) fn protected(state: &State) -> bool {
     state.cr0 & CR0_PE != 0 && state.rflags & VM == 0
 }
@@ -252,8 +209,6 @@ pub(crate) fn invalid_tss(code: u64) -> Raised {
     Raised::Fault(fault(INVALID_TSS, code), 0)
 }
 
-/// The linear address of `size` bytes at `offset` in segment `register`,
-/// or the fault of an access the segment does not allow.
 pub(crate) fn linear(
     state: &State,
     register: usize,
@@ -279,8 +234,6 @@ pub(crate) fn linear(
     Ok(segment.base.wrapping_add(offset) & 0xffff_ffff)
 }
 
-/// The descriptor of non-null `selector` as a segment register, and its
-/// linear address, with the fault one beyond its table raises.
 pub(crate) fn descriptor(
     state: &State,
     memory: &Memory,
@@ -309,8 +262,6 @@ pub(crate) fn access(state: &State, memory: &Memory, segment: &mut Segment, at: 
     Ok(())
 }
 
-/// Loads data-segment register `register` or SS with `selector`, as MOV
-/// does at the state's CPL.
 pub(crate) fn load(
     state: &mut State,
     memory: &Memory,
@@ -336,15 +287,12 @@ pub(crate) fn load(
     Ok(())
 }
 
-/// What a bad descriptor raises: as a load does, or as a task switch does.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Fault {
     Load,
     Task,
 }
 
-/// `segment`, the descriptor at `at`, once it passes the checks of data
-/// register `register` or SS at privilege `cpl`.
 pub(crate) fn checked(
     state: &State,
     memory: &Memory,
@@ -381,7 +329,6 @@ pub(crate) fn checked(
     Ok(segment)
 }
 
-/// Loads `register` with `selector` as real and virtual-8086 mode do.
 pub(crate) fn load_real(state: &mut State, register: usize, selector: u64) {
     let virtual8086 = state.rflags & VM != 0;
     let segment = &mut state.segments[register];
@@ -396,8 +343,6 @@ pub(crate) fn load_real(state: &mut State, register: usize, selector: u64) {
     segment.open();
 }
 
-/// The present code segment non-null `selector` names, which a gate or a
-/// return enters, with its accessed bit set.
 pub(crate) fn code(state: &State, memory: &Memory, selector: u64) -> Raise<Segment> {
     if selector & !3 == 0 {
         return Err(general(0));
@@ -413,9 +358,6 @@ pub(crate) fn code(state: &State, memory: &Memory, selector: u64) -> Raise<Segme
     Ok(segment)
 }
 
-/// The SS that a stack switch or a return to privilege `rpl` loads from
-/// `selector`, with `denied` for what its checks refuse; a null one only
-/// serves 64-bit code.
 pub(crate) fn stack(
     state: &State,
     memory: &Memory,
@@ -447,8 +389,6 @@ pub(crate) fn stack(
     Ok(segment)
 }
 
-/// The privilege a return from `cpl` enters code segment `segment` at, if
-/// it may enter it.
 pub(crate) fn returns(segment: &Segment, cpl: u64) -> Raise<u64> {
     let rpl = segment.selector & 3;
     let dpl = segment.dpl();
@@ -462,8 +402,6 @@ pub(crate) fn returns(segment: &Segment, cpl: u64) -> Raise<u64> {
     Ok(rpl)
 }
 
-/// Clears the data-segment registers a return to privilege `rpl` may not
-/// use, keeping their bases.
 pub(crate) fn drop_outer(state: &mut State, rpl: u64) {
     for register in [ES, DS, FS, GS] {
         let segment = &mut state.segments[register];
@@ -474,8 +412,6 @@ pub(crate) fn drop_outer(state: &mut State, rpl: u64) {
     }
 }
 
-/// Loads CS with `segment` at privilege `cpl`, its selector taking that RPL,
-/// and sets the offset in it.
 pub(crate) fn enter_code(state: &mut State, mut segment: Segment, cpl: u64, offset: u64) {
     segment.selector = segment.selector & !3 | cpl;
     state.segments[CS] = segment;
@@ -483,8 +419,6 @@ pub(crate) fn enter_code(state: &mut State, mut segment: Segment, cpl: u64, offs
     set_offset(state, offset);
 }
 
-/// Sets the instruction pointer, the offset in CS, as the state's linear
-/// `rip`.
 pub(crate) fn set_offset(state: &mut State, offset: u64) {
     state.rip = match long(state) {
         true => offset,
@@ -499,15 +433,12 @@ pub(crate) fn offset_of(state: &State, rip: u64) -> u64 {
     }
 }
 
-/// A stack as an operation pushes and pops it before it commits: the SS and
-/// the pointer it moves at the width SS gives, and the level it writes at.
 pub(crate) struct Stack {
     pub segment: Segment,
     pub pointer: u64,
     mask: u64,
     long: bool,
     user: bool,
-    /// The error code of a limit fault.
     code: u64,
 }
 
@@ -522,7 +453,6 @@ impl Stack {
         )
     }
 
-    /// The stack in `segment` at `pointer`, written at CPL 3 where `user`.
     pub(crate) fn new(segment: Segment, pointer: u64, long: bool, user: bool, code: u64) -> Self {
         let mask = match (long, segment.big()) {
             (true, _) => u64::MAX,
@@ -576,14 +506,12 @@ impl Stack {
         Ok(value)
     }
 
-    /// Skips `bytes`, as RET with an immediate does.
     pub(crate) fn skip(&mut self, bytes: u64) {
         self.pointer = self.pointer.wrapping_add(bytes) & self.mask;
     }
 
-    /// Sets the state's stack pointer. SP keeps RSP's upper bits, and ESP
-    /// clears them as every 32-bit register write does, so code that enters
-    /// 64-bit mode from a 32-bit stack, as WOW64 does, finds RSP = ESP.
+    /// 32-bit ESP writes zero the upper 32 bits of RSP so WOW64 transitions
+    /// into 64-bit mode see RSP == ESP.
     pub(crate) fn commit(&self, state: &mut State) {
         let kept = match self.mask {
             0xffff => state.regs[4] & !0xffff,

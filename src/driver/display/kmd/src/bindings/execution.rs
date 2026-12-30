@@ -1,5 +1,3 @@
-//! The execution owner: packet submission and interrupt/timer-backed
-//! retirement on each node.
 use super::{
     TAG,
     adapter::{Adapter, ChannelPort, Memory, SegmentMapping, command_status},
@@ -258,7 +256,6 @@ impl Owner {
         &self.runtime().adapter
     }
 
-    /// The aperture's page table (A3).
     pub(in crate::bindings) fn aperture(&self) -> crate::aperture::Table<'_> {
         self.runtime().aperture.get()
     }
@@ -581,15 +578,13 @@ impl Runtime {
 }
 
 impl Owner {
-    /// The legacy framebuffer mode a POST display hand-off of `target`
-    /// leaves (D7a).
     pub(in crate::bindings) fn post_display(&self, target: u32) -> Result<(u32, u32), NTSTATUS> {
         // SAFETY: PnP serializes this PASSIVE call with every display DDI.
         unsafe { self.runtime().system_display().post(target) }
     }
 
-    /// Stops the device as dropping it does, then leaves the legacy
-    /// framebuffer scanning out `mode` for Basic Display (D7a).
+    /// Stops the device and leaves the legacy framebuffer scanning out `mode`
+    /// for Basic Display.
     pub(in crate::bindings) fn hand_off(self, (width, height): (u32, u32)) {
         let framebuffer = self.adapter().framebuffer_port();
         self.release();
@@ -598,8 +593,7 @@ impl Owner {
         unsafe { framebuffer.post(width, height) };
     }
 
-    /// Cancels future ticks and drains callbacks, then powers the adapter
-    /// down and releases it. Repeating it does nothing more.
+    /// Idempotent: called from both `hand_off` and `Drop`.
     fn release(&self) {
         // SAFETY: The caller has synchronously detached the IRQ entry before
         // releasing an attached owner. All DMA references retire before

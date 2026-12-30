@@ -1,4 +1,3 @@
-//! The console's commands, and the panels under those at the end.
 use super::{
     Console, Message, devices, folders,
     now_playing::{self, NowPlaying},
@@ -138,8 +137,7 @@ impl Console {
             .tooltip(tr("MoreOptions"))
     }
 
-    /// The commands at the end of the bar, each keyed so that its flyout
-    /// stays open as others come and go.
+    /// Keyed so an open flyout stays open when neighboring buttons appear or disappear.
     pub(super) fn end(&self, context: &ViewContext<Self>) -> StackPanel {
         let view = self.view.as_ref();
         let mut end: Vec<(&str, View)> = Vec::new();
@@ -207,8 +205,7 @@ fn agent(view: Option<&MachineView>, context: &ViewContext<Console>) -> Option<V
     )
 }
 
-/// A panel under its button, on desktop acrylic: the flyout's own cannot
-/// sample the canvas below it and comes out plain.
+/// Uses desktop acrylic because a flyout's own backdrop cannot sample the canvas below it.
 fn flyout(panel: impl Into<View>) -> Flyout {
     let acrylic = SystemBackdropElement::new()
         .system_backdrop(SystemBackdrop::Acrylic)

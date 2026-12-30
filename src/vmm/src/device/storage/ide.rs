@@ -1,10 +1,3 @@
-//! The PIIX3 IDE function: two channels at the legacy ports on IRQ 14 and
-//! 15, with its fixed identity, and bus-master DMA through BAR 4. Drives are
-//! the [ATA layer](crate::device::storage::ata)'s: a PIO command runs there
-//! at once against a buffer that the data port then drains or that fills
-//! first, and a DMA command runs on the channel's
-//! [I/O thread](crate::device::storage::worker) once the guest starts the
-//! bus master.
 use crate::device::{
     pci::{self, Bar, Context, Dma, Identity, PciDevice, Vendor},
     reply,
@@ -53,7 +46,6 @@ const BM_INTERRUPT: u8 = 1 << 2;
 /// The drive-capable bits the guest keeps.
 const BM_KEPT: u8 = 0x60;
 
-/// The ATAPI interrupt reason: command, to host.
 const REASON_COMMAND: u8 = 1;
 const REASON_IO: u8 = 2;
 
@@ -62,17 +54,20 @@ const HEADS: u64 = 16;
 const SECTORS: u64 = 63;
 const MAX_MULTIPLE: u16 = 16;
 
-/// A PIO transfer in progress.
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 enum Pio {
     #[default]
     None,
-    /// The guest reads the buffer, interrupted each `block` bytes.
-    Read { block: usize },
-    /// The guest fills the buffer for `registers`, at each `block` bytes.
-    Write { block: usize, registers: Registers },
-    /// The guest writes an ATAPI packet.
-    Packet { dma: bool },
+    Read {
+        block: usize,
+    },
+    Write {
+        block: usize,
+        registers: Registers,
+    },
+    Packet {
+        dma: bool,
+    },
     /// ATAPI data, in DRQ blocks of at most `limit` bytes, which the buffer
     /// holds from the current block's start, and the READ for what it does
     /// not hold yet.
@@ -98,7 +93,6 @@ struct Channel {
     buffer: Vec<u8>,
     position: usize,
     pio: Pio,
-    /// The DMA command waiting for the bus master, with any ATAPI packet.
     dma: Option<(Registers, [u8; 16])>,
     interrupt: bool,
     bm_command: u8,
@@ -130,16 +124,12 @@ pub struct Ide {
     state: Mutex<State>,
 }
 
-/// A buffer standing in for guest memory, which takes no more once it
-/// holds `room` bytes.
 struct Buffer<'a> {
     data: &'a mut Vec<u8>,
     position: usize,
     room: usize,
 }
 
-/// Runs a PIO command on `drive` against `data`, which it reads from the
-/// start and appends to.
 fn execute(
     drive: &Drive,
     registers: &Registers,
@@ -154,9 +144,6 @@ fn execute(
     drive.execute(registers, packet, &mut buffer)
 }
 
-/// Runs ATAPI `packet` for PIO, appending its data to `data`: of a READ only
-/// its first [`PACKET_PART`] bytes, with the READ for the rest and the
-/// rest's length.
 fn packet_part(
     drive: &Drive,
     packet: &[u8; 16],
@@ -208,17 +195,13 @@ impl Transfer for Buffer<'_> {
     }
 }
 
-/// The physical region descriptor table as one guest buffer.
 struct Table<'a> {
     memory: &'a Dma,
-    /// The next descriptor's address, or none past the last.
     next: Option<u64>,
-    /// The current region's address and bytes left.
     region: (u64, usize),
 }
 
 impl Table<'_> {
-    /// Moves to the next region with bytes left; false past the last.
     fn advance(&mut self) -> bool {
         while self.region.1 == 0 {
             let Some(next) = self.next else {
@@ -299,7 +282,6 @@ impl Channel {
         ])
     }
 
-    /// The 28-bit address the task file names, by LBA or CHS.
     fn lba28(&self) -> u64 {
         let high = u64::from(self.select & 0xf);
         let cylinder = u64::from(self.cylinder_high[0]) << 8 | u64::from(self.cylinder_low[0]);
@@ -310,7 +292,6 @@ impl Channel {
         }
     }
 
-    /// The registers of a DMA-class command `command` for the ATA layer.
     fn registers(&self, command: u8, wide: bool) -> Registers {
         if wide {
             Registers {
@@ -360,8 +341,6 @@ impl Ide {
         self.update(index, channel);
     }
 
-    /// Runs `registers` through the ATA layer into the buffer, which the
-    /// guest then reads in blocks of `block` bytes.
     fn start_read(&self, index: usize, channel: &mut Channel, registers: Registers, block: usize) {
         let Some(drive) = self.drive(index, channel) else {
             return channel.fail();
@@ -511,7 +490,6 @@ impl Ide {
         }
     }
 
-    /// Answers a whole packet: its data through PIO or the bus master.
     fn packet(&self, index: usize, channel: &mut Channel, dma: bool) {
         let mut packet = [0u8; 16];
         packet[..12].copy_from_slice(&channel.buffer[..12]);
@@ -558,7 +536,6 @@ impl Ide {
         self.raise(index, channel);
     }
 
-    /// Starts the command the bus master waits for, if it runs.
     fn run_dma(&self, index: usize, channel: &mut Channel) {
         if channel.bm_command & BM_START == 0 || channel.dma.is_none() || channel.running {
             return;
@@ -609,7 +586,6 @@ impl Ide {
         self.finish(index, channel, completion);
     }
 
-    /// The end of a block the guest read or wrote through the data port.
     fn block_done(&self, index: usize, channel: &mut Channel) {
         match channel.pio {
             Pio::Read { block } => {
@@ -721,8 +697,6 @@ impl Ide {
         }
     }
 
-    /// Finishes commands running on the channels' threads and makes every
-    /// disk's written data durable.
     pub fn flush(&self) -> std::io::Result<()> {
         self.workers.iter().for_each(Worker::drain);
         self.drives
@@ -753,7 +727,6 @@ impl Ide {
     }
 }
 
-/// One channel's command block.
 pub struct Ports(pub Arc<Ide>, pub usize);
 
 impl Device for Ports {
@@ -802,7 +775,6 @@ impl Device for Ports {
     }
 }
 
-/// One channel's control block: alternate status and device control.
 pub struct ControlPort(pub Arc<Ide>, pub usize);
 
 impl Device for ControlPort {
@@ -825,7 +797,6 @@ impl Device for ControlPort {
     }
 }
 
-/// The bus master registers: eight bytes for each channel.
 struct BusMaster(Arc<Ide>);
 
 impl Device for BusMaster {
@@ -891,7 +862,6 @@ impl PciDevice for Ide {
         vendor: 0x8086,
         device: 0x7010,
         revision: 0,
-        // Mass storage, IDE, bus master, compatibility mode.
         class: 0x01_0180,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,
@@ -982,7 +952,6 @@ mod tests {
         fn set(&self, _: bool) {}
     }
 
-    /// A disc whose every byte is its 2048-byte block's number.
     struct Disc(u64);
 
     impl Block for Disc {
@@ -1043,8 +1012,6 @@ mod tests {
         check(0x02);
     }
 
-    /// A PIO READ (12) larger than the channel holds at once reaches the
-    /// guest whole, in DRQ blocks that cut across the drive's blocks.
     #[test]
     fn a_pio_read_streams_through_the_data_port() {
         const BLOCKS: u32 = 300;

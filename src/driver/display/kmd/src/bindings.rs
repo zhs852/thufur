@@ -186,8 +186,8 @@ unsafe extern "C" fn stop_device(context: *mut c_void) -> NTSTATUS {
     unsafe { release_execution(context.cast(), None).map_or_else(|e| e, |()| THUFUR_SUCCESS) }
 }
 
-/// Stops the device as StopDevice does, leaving the legacy framebuffer to
-/// Basic Display (D7a). On failure Dxgkrnl calls StopDevice instead.
+/// Stops the device and leaves the legacy framebuffer for Basic Display; on
+/// failure Dxgkrnl falls back to StopDevice.
 unsafe extern "C" fn release_post_display(
     context: *mut c_void,
     target: D3DDDI_VIDEO_PRESENT_TARGET_ID,
@@ -260,8 +260,7 @@ unsafe fn release_execution(
         Ok(())
     }
 }
-// DxgkInitialize validates these PnP/interrupt entries before StartDevice.
-// The adapter deliberately never starts, so no hardware path is advertised.
+// DxgkInitialize requires these legacy entries even when unused.
 unsafe extern "C" fn dispatch_io(
     _context: IN_CONST_PVOID,
     _source: IN_ULONG,

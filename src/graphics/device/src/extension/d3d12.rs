@@ -1,6 +1,3 @@
-//! D3D12's address spaces: VA windows over the segment, the view and sampler
-//! tables its descriptors index, surfaces placed by VA, and the root block each
-//! draw carries. Everything else a D3D12 queue does is the DX pipeline's.
 use crate::{
     backend::{Handle, Spaces},
     base::*,
@@ -36,15 +33,12 @@ mod state;
 const GRAPHICS: usize = 0;
 const COMPUTE: usize = 1;
 
-/// A surface placed at a VA, which a mapping change moves.
 #[derive(Clone, Copy)]
 struct Placed {
     va: u64,
     bytes: u64,
-    /// The segment offset its textures sit at.
     offset: u64,
     words: [u32; 7],
-    /// A reserved texture: its tiles follow the mappings of its VA range.
     tiling: Option<Tiling>,
 }
 
@@ -60,13 +54,11 @@ pub struct Space {
 #[derive(Default)]
 pub struct D3d12 {
     spaces: BTreeMap<u32, Space>,
-    /// Each context's graphics and compute root blocks.
     roots: BTreeMap<u32, Box<[ThufurRootBlock; 2]>>,
     predicated: std::collections::BTreeSet<u32>,
     streams: BTreeMap<u32, Streams>,
 }
 
-/// Stream-output targets, whose fill counters live in guest memory.
 #[derive(Clone, Copy)]
 struct Streams {
     /// Each target's address, bytes and fill counter's address.
@@ -75,7 +67,6 @@ struct Streams {
     buffers: [Handle; 4],
 }
 
-/// A placed surface's volume kind, as its definition's words carry it.
 const VOLUME_KIND: u32 = thufur_svga::mips::TextureKind::Volume as u32;
 
 /// A placed surface's extents; its bytes have no layout the device can read.
@@ -118,15 +109,12 @@ fn set_heaps(root: &mut ThufurRootBlock, heaps: [u64; 2]) -> R {
 }
 
 impl State {
-    /// The running submission's context and its address space.
     fn d3d12_context(&self) -> Option<(u32, u32)> {
         let context = self.command_context()?;
         let space = self.ext().contexts.get(context as usize)?.space;
         Some((context, space))
     }
 
-    /// A space's tables, created at its first D3D12 command with the mappings
-    /// it already has.
     fn d3d12_space(&mut self, space: u32) -> R<Handle> {
         if let Some(handle) = self.ext().d3d12.spaces.get(&space).and_then(|s| s.handle) {
             return Ok(handle);
@@ -150,8 +138,6 @@ impl State {
         Ok(handle)
     }
 
-    /// Follows a page table update in a space D3D12 uses: the windows, and the
-    /// surfaces placed in the range.
     pub fn d3d12_mappings(&mut self, space: u32, va: u64, bytes: u64, offsets: &[u64]) -> R {
         let Some(handle) = self.ext().d3d12.spaces.get(&space).and_then(|s| s.handle) else {
             return Ok(());
@@ -205,7 +191,6 @@ impl State {
         Ok(())
     }
 
-    /// What a texture takes in the segment; zero if it cannot be placed.
     pub fn d3d12_placed_bytes(&self, query: u64) -> u64 {
         let p = thufur_driver_protocol::dx12::Placement::decode(query);
         if p.tiling {
@@ -224,7 +209,6 @@ impl State {
         self.spaces().window_bits()
     }
 
-    /// Where a VA run sits in the segment, if it is one run.
     fn d3d12_segment_offset(&self, space: u32, va: u64, bytes: u64) -> Option<u64> {
         let mappings = &self.ext().mappings;
         let within = va % ext::PAGE_BYTES;
@@ -245,8 +229,8 @@ impl State {
         Some(first.offset + within)
     }
 
-    /// A page of a VA range's window with nothing mapped, outside the range,
-    /// from the top down since VidMm fills from the bottom; `u64::MAX` if none.
+    /// Searches from the top down since VidMm fills from the bottom; returns
+    /// `u64::MAX` if none.
     fn d3d12_spare_page(&self, space: u32, start: u64, end: u64) -> u64 {
         let window = 1u64 << self.d3d12_window_bits();
         let base = start & !(window - 1);
@@ -263,7 +247,6 @@ impl State {
             .unwrap_or(u64::MAX)
     }
 
-    /// Brings a reserved texture's tiles in a VA range up to its mappings.
     fn d3d12_tiles(&mut self, space: u32, id: u32, placed: Placed, va: u64, bytes: u64) -> R {
         let Some(tiling) = placed.tiling else {
             return Ok(());
@@ -366,7 +349,6 @@ impl State {
         Ok(())
     }
 
-    /// A surface placed at a VA in the running context's space.
     fn d3d12_surface(&mut self, w: &[u32]) -> R {
         let &[
             id,
@@ -473,7 +455,6 @@ impl State {
         }
     }
 
-    /// Names a surface at a slot and places its textures.
     fn d3d12_surface_make(
         &mut self,
         space: u32,
@@ -509,8 +490,6 @@ impl State {
         self.d3d12_place(space, id, placed, offset)
     }
 
-    /// Forgets a placed surface; descriptors naming it read as unbound once
-    /// the guest stops using them.
     fn d3d12_surface_destroy(&mut self, id: u32) -> R {
         let (_, space) = self.d3d12_context().ok_or(c"D3D12 needs a context")?;
         let slot = self
@@ -537,8 +516,6 @@ impl State {
         Ok(())
     }
 
-    /// The surface standing for the window holding `va`, and the VA's offset
-    /// in it.
     fn d3d12_window(&mut self, space: u32, va: u64) -> R<(u32, u32)> {
         let handle = self.d3d12_space(space)?;
         let bits = self.d3d12_window_bits();
@@ -557,7 +534,6 @@ impl State {
         Ok((id, offset))
     }
 
-    /// Names a surface at a slot for a whole window.
     fn d3d12_window_make(&mut self, handle: Handle, space: u32, index: u32, slot: u32) -> R {
         let bits = self.d3d12_window_bits();
         let id = WINDOW_IDS | space << 16 | index;
@@ -601,7 +577,6 @@ impl State {
         Ok(())
     }
 
-    /// A context's root block for `which`, with its space's tables.
     fn d3d12_root(&mut self, context: u32, space: u32, which: usize) -> R<&mut ThufurRootBlock> {
         let handle = self.d3d12_space(space)?;
         let backend = self.shared_backend();
@@ -617,7 +592,6 @@ impl State {
         Ok(root)
     }
 
-    /// The root block a draw or dispatch of a context binds, if it has one.
     pub fn d3d12_block(&self, context: u32, compute: bool) -> *const ThufurRootBlock {
         self.extension.as_ref().map_or(std::ptr::null(), |e| {
             e.d3d12
@@ -629,8 +603,6 @@ impl State {
         })
     }
 
-    /// The render target array and viewport offsets of the view a context's
-    /// view-instanced draw draws, from the view words of its graphics root.
     pub fn d3d12_view_offsets(&self, context: u32) -> (u32, u32) {
         let root = self.d3d12_block(context, false);
         // SAFETY: A block of this device's own map, which nothing changes
@@ -728,7 +700,6 @@ impl State {
         Ok(())
     }
 
-    /// Defines descriptor `index` of the space's heap as a view of a surface.
     fn d3d12_view(&mut self, space: u32, w: &[u32]) -> R {
         let &[
             index,
@@ -785,10 +756,7 @@ impl State {
         Ok(())
     }
 
-    /// Defines sampler descriptor `index` of the space's heap.
     fn d3d12_sampler(&mut self, space: u32, w: &[u32]) -> R {
-        // The index, the words of a DX sampler definition, then D3D12's
-        // sampler flags where the driver sends them.
         let (w, flags) = match w {
             [head @ .., flags] if head.len() == 11 => (head, *flags),
             _ => (w, 0),
@@ -852,7 +820,6 @@ impl State {
         Ok(())
     }
 
-    /// Copies between a surface's image and a GPU virtual address range.
     fn d3d12_copy_image(&mut self, space: u32, w: &[u32]) -> R {
         let &[
             sid,
@@ -895,7 +862,6 @@ impl State {
         )
     }
 
-    /// A D3D12 command of a user submission.
     pub fn d3d12_command(&mut self, command: u32, w: &[u32]) -> R {
         let (context, space) = self.d3d12_context().ok_or(c"D3D12 needs a context")?;
         match command {
@@ -1059,7 +1025,6 @@ impl State {
         }
     }
 
-    /// The targets for runs; each appends where its counter says.
     fn d3d12_streams(&mut self, space: u32, runs: [[u64; 3]; 4]) -> R<Streams> {
         let handle = self.d3d12_space(space)?;
         let mut targets = ThufurStreamTargets::zeroed();
@@ -1094,9 +1059,7 @@ impl State {
             .is_some_and(|e| e.d3d12.predicated.contains(&context))
     }
 
-    /// Writes finished queries' results into a buffer, in order with the work
-    /// around them: `[kind, va low, va high, ids...]`, a kind of 1 reducing a
-    /// count to whether it is zero.
+    /// `kind == 1` reduces a count to a boolean (nonzero).
     fn d3d12_resolve(&mut self, context: u32, space: u32, w: &[u32]) -> R {
         let &[kind, low, high, ref ids @ ..] = w else {
             return Err(c"invalid D3D12 query resolve");
@@ -1145,8 +1108,6 @@ impl State {
         Ok(())
     }
 
-    /// What a surface table entry would hold for a placed surface, which any
-    /// shader may use as a UAV.
     pub fn d3d12_surface_head(&self, id: u32) -> Option<[u8; 64]> {
         use thufur_driver_protocol::allocation::resource::{BIND_UAV, VOLUME};
         let (_, space) = self.d3d12_context()?;
@@ -1200,11 +1161,8 @@ impl State {
         Ok(())
     }
 
-    /// Runs an indirect command from iteration `from`, returning the one that
-    /// waits, or 0 once done. A plain dispatch signature leaves its arguments
-    /// and count on the GPU. Draws, and signatures that change state, read what
-    /// earlier work wrote once that work is done: an indirect draw waits for
-    /// the GPU to admit it, so one wait for them all beats one each.
+    /// Plain dispatches stay on the GPU; draws and state-changing signatures
+    /// wait once up front for earlier GPU writes rather than per-iteration.
     fn d3d12_indirect_from(&mut self, space: u32, w: &[u32], from: u32) -> R<u32> {
         use thufur_driver_protocol::dx12::indirect;
         let &[
@@ -1303,8 +1261,6 @@ impl State {
         Ok(0)
     }
 
-    /// Releases what a destroyed context held, with its space once no context
-    /// uses it.
     pub fn d3d12_context_destroyed(&mut self, context: u32, space: u32) {
         let Some(e) = self.extension.as_deref_mut() else {
             return;
@@ -1320,9 +1276,8 @@ impl State {
         }
     }
 
-    /// Releases every address space, as when its last context goes. The
-    /// surfaces a space placed are its own: the device neither charged them
-    /// nor holds their storage, so they go before it releases the others.
+    /// Placed surfaces are neither charged to the device nor own storage, so
+    /// clear them before releasing device surfaces.
     pub fn d3d12_clear(&mut self) {
         let Some(e) = self.extension.as_deref_mut() else {
             return;

@@ -1,5 +1,3 @@
-//! Linux: the helper reads the app's settings where the XDG base
-//! directories put them, and starts the app installed beside it.
 use std::{
     os::unix::process::CommandExt,
     process::{Command, ExitCode, Stdio},

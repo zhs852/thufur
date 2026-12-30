@@ -1,4 +1,3 @@
-//! Shader routine boundaries and bounded, acyclic call traversal.
 use crate::bytecode::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;

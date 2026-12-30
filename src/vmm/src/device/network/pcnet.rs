@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 AND MIT
-//! The AMD PCnet-PCI II (Am79C970A) that BlackBerry 10 drives. The driver
-//! reaches control and status registers (CSRs) and bus configuration
-//! registers (BCRs) through an address port and data ports, as 16-bit words
-//! until a 32-bit write to the data port switches the chip to dword I/O. An
-//! initialization block in guest memory sets the station address, filters
-//! and the receive and transmit descriptor rings, whose counters count down
-//! from the ring length as on the chip; descriptors come in the 16-bit and
-//! both 32-bit software styles. The machine calls [`Pcnet::poll`] in place
-//! of the chip's transmit polling timer. The chip has no link change
-//! interrupt: a pulled cable shows in the LED registers its driver polls.
+//! AMD PCnet-PCI II (Am79C970A). Starts in 16-bit word I/O until a 32-bit write
+//! to the data port switches to dword I/O. Ring counters count down from the
+//! ring length as on hardware, and [`Pcnet::poll`] stands in for the transmit
+//! polling timer. The chip has no link-change interrupt; a pulled cable shows
+//! in the LED registers the driver polls.
 //!
 //! The register behavior follows QEMU's pcnet.c:
 //!
@@ -51,20 +46,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// The I/O and memory BARs, which both hold the ports.
 const SIZE: u64 = 0x20;
 
-/// BCR numbers.
 const MISC_CONFIG: usize = 2;
 const LINK_STATUS: usize = 4;
 const BURST: usize = 18;
 const STYLE: usize = 20;
-/// BCR18's dword I/O bit.
 const DWORD_IO: u16 = 0x0080;
-/// The LED registers' link status enable.
 const LINK_UP: u16 = 0x40;
 
-/// CSR0 bits.
 const INIT: u16 = 0x0001;
 const START: u16 = 0x0002;
 const STOP: u16 = 0x0004;
@@ -78,7 +68,6 @@ const TX_INTERRUPT: u16 = 0x0200;
 const RX_INTERRUPT: u16 = 0x0400;
 const MISSED: u16 = 0x1000;
 
-/// Descriptor status bits.
 const OWN: u16 = 0x8000;
 const ERROR: u16 = 0x4000;
 const OVERFLOW: u16 = 0x1000;
@@ -88,10 +77,8 @@ const END_OF_PACKET: u16 = 0x0100;
 const PHYSICAL_MATCH: u16 = 0x0040;
 const FILTER_MATCH: u16 = 0x0020;
 const BROADCAST_MATCH: u16 = 0x0010;
-/// Transmit status: append the FCS, and interrupt on this descriptor.
 const ADD_FCS: u16 = 0x2000;
 const LATE_INTERRUPT: u16 = 0x1000;
-/// Transmit miscellany: underflow and buffer errors.
 const UNDERFLOW: u32 = 0x4000_0000;
 const BUFFER: u32 = 0x8000_0000;
 
@@ -99,7 +86,6 @@ const BUFFER: u32 = 0x8000_0000;
 /// for the FCS.
 const FRAME: usize = 4092;
 
-/// A descriptor as the 32-bit styles hold it, for either ring.
 #[derive(Clone, Copy, Debug, Default)]
 struct Descriptor {
     address: u32,
@@ -257,7 +243,6 @@ impl State {
         self.rdra + (length - index) as u32 * self.descriptor_size()
     }
 
-    /// Updates CSR0's interrupt summary; the line's level.
     fn update(&mut self) -> bool {
         let (csr0, csr3, csr4, csr5) = (self.csr[0], self.csr[3], self.csr[4], self.csr[5]);
         self.csr[0] &= !INTERRUPT;
@@ -323,7 +308,6 @@ impl State {
         self.bcr[register] = value;
     }
 
-    /// A BCR, its LEDs lit by the link while `plugged`.
     fn read_bcr(&self, register: u16, plugged: bool) -> u16 {
         let register = usize::from(register & 127);
         match register {
@@ -345,7 +329,6 @@ pub struct Pcnet {
     memory: Dma,
     link: Arc<Link>,
     backend: OnceLock<Arc<dyn Backend>>,
-    /// The cable is in; the host's network, not the guest, sets it.
     plugged: AtomicBool,
     state: Mutex<State>,
 }
@@ -417,8 +400,7 @@ impl Pcnet {
         }
     }
 
-    /// Stores a transmit or, with `receive`, a receive descriptor; a 16-bit
-    /// receive descriptor keeps its message count in the last word.
+    /// In 16-bit style, a receive descriptor keeps its message count in the last word.
     fn store(&self, state: &State, address: u64, descriptor: &Descriptor, receive: bool) {
         if !state.wide() {
             let base =
@@ -495,7 +477,6 @@ impl Pcnet {
         state.csr[0] = state.csr[0] & !STOP | INIT_DONE | INIT;
     }
 
-    /// Refreshes the current and next receive descriptor registers.
     fn poll_receive(&self, state: &mut State) {
         state.set_csr32(28, 0);
         if state.rdra != 0 {
@@ -535,8 +516,6 @@ impl Pcnet {
         }
     }
 
-    /// Refreshes the current transmit descriptor registers; whether the
-    /// driver owns it to the chip.
     fn poll_transmit(&self, state: &mut State) -> bool {
         state.set_csr32(34, 0);
         if state.tdra != 0 {
@@ -635,7 +614,6 @@ impl Pcnet {
         }
     }
 
-    /// Sends a frame, or in loopback receives it with its FCS.
     fn send(&self, state: &mut State, data: Vec<u8>, add_fcs: bool) {
         if state.csr[15] & 0x0004 != 0 {
             let mut data = data;
@@ -672,7 +650,6 @@ impl Pcnet {
         }
         self.poll_receive(state);
         if state.csr[41] & OWN == 0 && state.rdra != 0 {
-            // Look ahead for the next descriptor the driver owns to the chip.
             let mut counter = i32::from(state.csr[72]) - 1;
             for _ in 1..state.csr[76] {
                 if counter <= 1 {
@@ -816,7 +793,6 @@ impl Pcnet {
         }
     }
 
-    /// A port access past the address PROM: `dword` for 32-bit accesses.
     fn port(&self, state: &mut State, offset: u64, dword: bool, write: Option<u32>) -> u32 {
         let dword_io = state.dword_io();
         if dword != dword_io {
@@ -855,7 +831,6 @@ impl Pcnet {
         let offset = offset % SIZE;
         let dword_io = state.dword_io();
         let result = if offset < 0x10 {
-            // The address PROM, in the access sizes the I/O mode allows.
             let allowed = match len {
                 1 => !dword_io,
                 2 => !dword_io && offset.is_multiple_of(2),
@@ -931,15 +906,12 @@ impl Device for Pcnet {
     }
 }
 
-/// The station address and whether dword I/O survives a software reset;
-/// the ports in the I/O and memory BARs.
 impl PciDevice for Pcnet {
     type Options = [u8; 6];
     const IDENTITY: Identity = Identity {
         vendor: 0x1022,
         device: 0x2000,
         revision: 0x10,
-        // Ethernet controller.
         class: 0x02_00_00,
         subsystem_vendor: 0,
         subsystem: 0,

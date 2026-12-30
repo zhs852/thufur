@@ -1,4 +1,3 @@
-//! `dx.op` calls that compute, or that read and write a stage's interface.
 use crate::entry::{Class, Element};
 use crate::lower::{Arguments, Location, Lower, temp_read, temp_write};
 use crate::module::{Constant, Definition, Type, ValueId};
@@ -6,7 +5,6 @@ use crate::tokens::{Components, Index, Operand, kind, op};
 use crate::{Error, Result};
 
 impl Lower<'_> {
-    /// A call: every one in DXIL is `dx.op`, with its number first.
     pub fn call(
         &mut self,
         result: Option<ValueId>,
@@ -42,7 +40,6 @@ impl Lower<'_> {
         if matches!(number, 30..=34 | 37..=40 | 48 | 49) && self.is_wide(args.at(1)?)? {
             return self.wide_operation(number, out()?, args);
         }
-        // The ones that map to a single instruction, over scalars.
         let single = match number {
             21 => Some((op::EXP, 1)),
             22 => Some((op::FRC, 1)),
@@ -129,7 +126,6 @@ impl Lower<'_> {
             87..=89 => self.evaluate(number, out()?, args),
             80 => self.barrier(args.at(1)?),
             110..=123 | 135 | 136 | 165..=167 | 221 => self.wave(number, result, args),
-            // A handle's properties restate what the resource's metadata says.
             216 => self.annotate_handle(out()?, args),
             217 => self.handle_from_binding(out()?, args),
             218 => {
@@ -301,7 +297,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Operations that return a pair, as their first field and then their second.
     fn two_results(&mut self, number: u32, result: ValueId, a: ValueId, b: ValueId) -> Result<()> {
         let (a, b) = (self.source(a)?, self.source(b)?);
         let (first, second) = (self.lane(), self.lane());
@@ -340,8 +335,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `dot4add_i8packed` and `dot4add_u8packed`: the accumulator plus the
-    /// products of the four bytes packed in each word, wrapping.
     fn packed_dot(
         &mut self,
         signed: bool,
@@ -386,8 +379,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `createHandleFromBinding`: a resource named by its class, space and
-    /// first register, as shader model 6.6 names every bound one.
     fn handle_from_binding(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let bind = args.at(1)?;
         let [lower, _, space, class] = match self.constant(bind) {
@@ -427,9 +418,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `annotateHandle`: a bound resource's handle as it is, or a heap's
-    /// descriptor typed by the properties, as a register of the heap range of
-    /// that type. Kinds the device has no view for are refused.
     fn annotate_handle(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let handle = args.at(1)?;
         let (index, sampler) = match self.locations.get(&handle) {
@@ -519,7 +507,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `unpack_u8u32` and `unpack_s8s32`: a word's four bytes, extended.
     fn unpack(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let signed = self
             .constant_int(args.at(1)?)
@@ -542,8 +529,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// `pack_u8`, `pack_clamp_u8` and `pack_clamp_s8`: four values' low
-    /// bytes in one word, truncated or clamped first.
     fn pack(&mut self, result: ValueId, args: Arguments<'_>) -> Result<()> {
         let mode = self
             .constant_int(args.at(1)?)
@@ -598,8 +583,6 @@ impl Lower<'_> {
             .ok_or(Error::Malformed("signature element"))
     }
 
-    /// Which register and lane of an element a call names; a row from a
-    /// value indexes within the element's declared range.
     fn place(&mut self, element: &Element, row: ValueId, column: ValueId) -> Result<(Index, u32)> {
         let column = self
             .constant_int(column)
@@ -618,8 +601,7 @@ impl Lower<'_> {
         Ok((self.index(row, element.start_row)?, lane))
     }
 
-    /// A value read from an interface register: one indexed by a value is
-    /// copied, since the lane holding its index may change later.
+    /// Copies dynamically indexed interface reads because the index lane may change later.
     fn read_interface(&mut self, result: ValueId, source: Operand) -> Result<()> {
         if source
             .indices

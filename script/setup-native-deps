@@ -1,6 +1,5 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Build the pinned native dependencies in a repository-local prefix.
 set -eu
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -106,7 +105,6 @@ build_libtpms() {
     touch .installed
 }
 
-# The notices of the libraries the app links, for script/generate-licenses.
 install_license() {
     mkdir -p "${prefix}/share/licenses/$1"
     cp "${sources}/$1/$2" "${prefix}/share/licenses/$1/"

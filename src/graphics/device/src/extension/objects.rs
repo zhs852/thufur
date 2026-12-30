@@ -1,10 +1,7 @@
-//! Which process owns each memory object and surface, and the access it
-//! grants other processes.
 use crate::base::*;
 use std::{cell::Cell, collections::BTreeMap};
 use thufur_driver_protocol::registers as ext;
 
-/// What a process may do with an object it does not own.
 #[derive(Clone, Copy)]
 pub struct Grant {
     pub process: u32,
@@ -24,20 +21,17 @@ impl Object {
     }
 }
 
-/// The table of an object kind: memory objects, then surfaces.
 fn table(kind: u32) -> usize {
     (kind - ext::OBJECT_MOB) as usize
 }
 
-/// How many answers the tables remember.
 const ANSWERS: usize = 256;
 
 /// What a process may do with an object: the table and ID with a mark that
 /// the answer is set, the process, and its access.
 type Answer = (u64, u32, u32);
 
-/// The owners of memory objects and of surfaces, by ID, and the last answers
-/// they gave: every surface a draw uses asks who may use it.
+/// Caches recent ownership answers since every surface a draw uses checks access.
 pub struct Objects {
     tables: [BTreeMap<u32, Object>; 2],
     answers: [Cell<Answer>; ANSWERS],
@@ -57,13 +51,11 @@ impl Objects {
         &self.tables[table]
     }
 
-    /// A table to change, which forgets the answers.
     pub fn table_mut(&mut self, table: usize) -> &mut BTreeMap<u32, Object> {
         self.answers = std::array::from_fn(|_| Cell::default());
         &mut self.tables[table]
     }
 
-    /// The access a process has to an object, an owner's being all of it.
     fn access(&self, table: usize, id: u32, process: u32) -> Option<u32> {
         let key = 1 << 33 | (table as u64) << 32 | u64::from(id);
         let answer = &self.answers[(id as usize ^ table << 7) % ANSWERS];
@@ -85,8 +77,6 @@ impl Objects {
 }
 
 impl State {
-    /// Whether the running submission's process holds `required` access
-    /// to an object; the kernel holds every access.
     fn object_access(&self, kind: u32, id: u32, required: u32) -> bool {
         let Some(process) = self.command_process() else {
             return true;
@@ -101,8 +91,6 @@ impl State {
         self.object_access(kind, id, ext::ACCESS_READ)
     }
 
-    /// Whether the running submission may write an object; a refusal faults
-    /// it.
     pub fn extension_write_access(&mut self, kind: u32, id: u32) -> bool {
         let allowed = self.object_access(kind, id, ext::ACCESS_READ_WRITE);
         if !allowed {
@@ -134,8 +122,6 @@ impl State {
         }
     }
 
-    /// OBJECT_OWNER or OBJECT_GRANT from a kernel submission: a fault, or
-    /// zero.
     pub fn extension_object_command(&mut self, cmd: u32, data: &[u8]) -> u32 {
         if data.len() != if cmd == ext::OBJECT_OWNER { 12 } else { 16 } {
             return ext::FAULT_COMMAND;

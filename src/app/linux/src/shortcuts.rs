@@ -44,7 +44,6 @@ pub fn window() -> gtk::ShortcutsWindow {
     window
 }
 
-/// Runs `action` on `trigger` anywhere in `window`.
 pub fn add(window: &impl IsA<gtk::Widget>, trigger: &str, action: impl Fn() + 'static) {
     let keys = gtk::ShortcutController::new();
     keys.set_scope(gtk::ShortcutScope::Managed);

@@ -1,13 +1,9 @@
-//! What the boards' ACPI tables share: the table header and the table-loader
-//! script that has the firmware place them and patch their pointers and
-//! checksums.
 pub const TABLES: &str = "etc/acpi/tables";
 pub const RSDP: &str = "etc/acpi/rsdp";
 pub const LOADER: &str = "etc/table-loader";
 pub const OEM: &[u8; 6] = b"THUFUR";
 const OEM_TABLE: &[u8; 8] = b"THUFURVM";
 
-/// Anywhere in RAM, and the BIOS's F segment.
 pub const ZONE_HIGH: u8 = 1;
 pub const ZONE_FSEG: u8 = 2;
 
@@ -25,7 +21,6 @@ pub fn table(signature: &[u8; 4], revision: u8, body: &[u8]) -> Vec<u8> {
     data
 }
 
-/// Table-loader commands, 128 bytes each.
 pub struct Loader(pub Vec<u8>);
 
 impl Loader {

@@ -18,9 +18,6 @@ pub const DESTINATION_VIRTUAL: u32 = 2;
 const BAND_SHIFT: u32 = 24;
 const BANDS: u32 = 255;
 
-/// Write a Present's rectangles from `progress` as prefixed frames, as many
-/// as fit, each listing the system pages its rectangles touch. The bytes
-/// written, and the progress to resume from when some remain.
 pub fn frames(
     p: Blt,
     kinds: u32,
@@ -95,7 +92,6 @@ pub fn frames(
             rects[n] = r;
             n += 1;
         }
-        // Fewer rectangles touch fewer system pages.
         while n > 1 && frame(&rects[..n]).is_none_or(|bytes| bytes > available) {
             n /= 2;
         }
@@ -108,11 +104,8 @@ pub fn frames(
     Ok((used, (next < count).then_some(next | band << BAND_SHIFT)))
 }
 
-/// How preparation resolves one image's GPU virtual address.
 pub trait Resolve {
-    /// The segment offset of a contiguous local allocation.
     fn local(&mut self, va: u64, bytes: u64, write: bool) -> Result<u64, Error>;
-    /// The guest pages behind `count` VA pages from `first` (A2's system images).
     fn system(
         &mut self,
         first: u64,
@@ -196,7 +189,6 @@ pub fn compile(
 mod tests {
     use super::*;
 
-    /// Local images at offset zero; system pages numbered from 0x1000_0000.
     #[derive(Default)]
     struct Fake {
         calls: [Option<(u64, u64, bool)>; 2],
@@ -361,7 +353,6 @@ mod tests {
             output[88..104],
             [0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0x10, 0, 0x10, 0, 0, 0, 0]
         );
-        // Without its virtual address, a system image is refused.
         data[..4].copy_from_slice(&0u32.to_le_bytes());
         assert_eq!(
             compile(&data[..n], 131072, &mut output, &mut Fake::default()),

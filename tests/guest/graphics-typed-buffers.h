@@ -1,4 +1,3 @@
-// Typed buffer loads and range updates through the real D3D11 runtime.
 static void typed_buffer_case(ID3D11Device *device,
                               ID3D11DeviceContext *context,
                               ID3D11Texture2D *output,

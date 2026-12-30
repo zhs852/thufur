@@ -1,4 +1,3 @@
-//! Input-transition notifications; native consumers enforce read-after-write order.
 use super::{
     device,
     raw::*,

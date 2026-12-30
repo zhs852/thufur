@@ -1,9 +1,7 @@
-//! The adapter's general and offload attributes, and its OID requests.
 use super::{Adapter, adapter, filter, header, raw::*, status_ok};
 use crate::device::{self, Device};
 use core::{mem::zeroed, ptr, sync::atomic::Ordering};
 
-/// Every OID the miniport answers or takes.
 static SUPPORTED: [NDIS_OID; 13] = [
     OID_GEN_CURRENT_PACKET_FILTER,
     OID_GEN_CURRENT_LOOKAHEAD,
@@ -31,9 +29,7 @@ const PACKET_FILTERS: u32 = NDIS_PACKET_TYPE_DIRECTED
 /// The largest segmentation offload, inside one bounce buffer.
 const LARGE_SEND: u32 = 61440;
 
-/// Checksum offload on transmit and LSOv2, for IPv4 and IPv6 without
-/// extension headers; nothing on receive, which the device leaves
-/// unverified.
+/// TX checksum and LSOv2 only; the device does not verify RX checksums.
 fn offload() -> NDIS_OFFLOAD {
     // SAFETY: NDIS_OFFLOAD is plain data, valid when zeroed.
     let mut offload: NDIS_OFFLOAD = unsafe { zeroed() };
@@ -77,8 +73,6 @@ fn offload() -> NDIS_OFFLOAD {
     offload
 }
 
-/// Tells NDIS the link as the device now reports it.
-///
 /// # Safety
 /// `adapter` is started, and the caller runs at or below dispatch level.
 pub unsafe fn indicate_link(adapter: &Adapter) {
@@ -122,8 +116,6 @@ fn connect_state(up: bool) -> NET_IF_MEDIA_CONNECT_STATE {
     }
 }
 
-/// Sets the general and offload attributes once the device is up.
-///
 /// # Safety
 /// `adapter` is initializing, and NDIS reads the attributes during the call.
 pub unsafe fn attributes(adapter: &mut Adapter) -> NDIS_STATUS {
@@ -188,8 +180,6 @@ pub unsafe fn attributes(adapter: &mut Adapter) -> NDIS_STATUS {
     }
 }
 
-/// Copies `value` into a query's buffer, or says how much it needs.
-///
 /// # Safety
 /// `query` is the request's query data, with a buffer of its stated length.
 unsafe fn answer(query: &mut _NDIS_OID_REQUEST__REQUEST_DATA__QUERY, value: &[u8]) -> NDIS_STATUS {
@@ -257,7 +247,6 @@ unsafe fn query(
     }
 }
 
-/// A value's bytes, for plain-data answers.
 fn bytes<T>(value: &T) -> &[u8] {
     // SAFETY: Callers pass zero-initialized C structures without padding
     // they did not zero.

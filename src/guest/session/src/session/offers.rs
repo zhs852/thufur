@@ -1,5 +1,3 @@
-//! The clipboard's and drags' offers both ways, through the agent or VMware's
-//! copy and paste, and the fetches of their content.
 use super::{Clipboard, ClipboardFetch, ClipboardRead, MAX_READ, RPC_OFFERS, Session, send};
 use crate::{
     Desktop, Drag, Sink,
@@ -43,9 +41,6 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// The guest's clipboard as VMware's copy and paste gave it, which the
-    /// host's clipboard then offers when it changed, and outside clients
-    /// waiting for it take.
     fn rpc_clipboard(&mut self, clip: Clip, changed: bool) {
         let crosses = self.copy_paste() && self.policy.clipboard_to_host;
         if changed && crosses && !clip.is_empty() {
@@ -87,8 +82,6 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// Serves a fetch of the clipboard VMware's copy and paste gave, which
-    /// the session already holds.
     fn fetch_rpc(&mut self, offer: u32, item: Item, mut sink: Sink) -> Option<StreamId> {
         let (_, clip) = self.rpc_offer.as_ref().filter(|(id, _)| *id == offer)?;
         let bytes = match item {
@@ -112,15 +105,11 @@ impl<D: Desktop> Session<D> {
         Some(stream)
     }
 
-    /// Offers the host's clipboard to the guest, if the policy and focus let
-    /// it cross. A new offer replaces the previous one.
     pub fn announce(&mut self, representations: Vec<Representation>) -> Result<Option<u32>, Error> {
         self.offer(Purpose::Clipboard, representations, None)
     }
 
-    /// Offers content for `purpose`, with a file tree, if the policy lets
-    /// it cross: the clipboard with focus, a drag while drags are allowed.
-    /// It replaces the host's previous offer of that purpose.
+    /// Clipboard requires focus; drag requires drag policy. Replaces any previous host offer for `purpose`.
     pub fn offer(
         &mut self,
         purpose: Purpose,
@@ -244,8 +233,6 @@ impl<D: Desktop> Session<D> {
         Ok(id)
     }
 
-    /// Whether the guest may fetch from a held offer of `purpose`, which
-    /// holds text an outside client wrote when `written`.
     pub(super) fn serves(&self, purpose: Purpose, written: bool) -> bool {
         if written {
             self.allows(Feature::CLIPBOARD) && self.policy.clipboard_to_guest
@@ -274,9 +261,6 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// Moves the host's drag of its drag offer over the guest: entering,
-    /// moving, dropping or leaving. Nothing is sent while drags are not
-    /// allowed or the offer is not the current one.
     pub fn drag(&mut self, event: Drag) {
         let current = |offer| self.host_offers.is_current(Purpose::Drag, offer);
         let message = match event {
@@ -291,9 +275,6 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// Asks whether the guest is dragging: the host's pointer left the
-    /// guest's head at `position` with a button held. A guest drag answers
-    /// with an offer and [`Desktop::guest_drag`]'s Enter.
     pub fn drag_query(&mut self, position: Position) {
         if self.allows(Feature::DRAG) {
             send(Message::DragQuery(position), &mut self.output);

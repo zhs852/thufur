@@ -6,8 +6,7 @@ use std::time::Duration;
 /// text from outrunning that queue, which drops what does not fit.
 pub const TYPING_PACE: Duration = Duration::from_millis(15);
 
-/// The USB HID keyboard usage of an Apple physical key code, for the
-/// in-house VMM's keyboard.
+/// Maps an Apple physical key code to its USB HID keyboard usage.
 pub fn usage(code: u16) -> Option<u8> {
     Some(match code {
         0 => 0x04,

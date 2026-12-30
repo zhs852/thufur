@@ -1,4 +1,3 @@
-//! Cold pipeline leases outlive normal host-cache eviction.
 use super::super::raw::*;
 use super::{Execution, Kernel};
 use crate::protocol::{
@@ -9,7 +8,6 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
-    /// Each stage's bytecode allocation, or zero.
     shaders: [u32; super::super::stage::COUNT],
     targets: [[u32; 4]; 9],
     states: [u32; 3],
@@ -36,12 +34,10 @@ pub(super) struct Pipelines {
     states: [u32; 3],
     topology: u32,
     viewport: [bool; 2],
-    /// The slot that holds each prepared key.
     slots: HashMap<Key, u32>,
     /// When each slot last drew, or zero once its key is gone.
     used: Vec<u64>,
     clock: u64,
-    /// The clock when the pending batch began.
     batch: u64,
     /// The pending batch holds a command that ends the device's scan.
     stopped: bool,
@@ -90,16 +86,14 @@ impl Pipelines {
         (self.batch, self.stopped) = (self.clock, false);
     }
 
-    /// Forgets the keys that name a released object. The others keep their
-    /// slots: a game releases shaders and states as it plays, and preparing a
-    /// pipeline again waits for the GPU.
+    /// Keep unrelated slots: games release shaders and states during play, and
+    /// re-preparing pipelines stalls the GPU.
     pub(super) fn release(&mut self, kind: usize, id: u32) {
         self.forget(|key| key.names(kind, id));
     }
 
-    /// Forgets the keys that name a destroyed shader. The kernel gives a
-    /// freed allocation's handle out again, and the shader that got it would
-    /// draw with the pipeline prepared for this one.
+    /// The kernel reuses freed allocation handles, so a new shader would
+    /// otherwise draw with the pipeline prepared for this one.
     pub(super) fn release_shader(&mut self, allocation: u32) {
         self.forget(|key| key.shaders.contains(&allocation));
     }
@@ -120,12 +114,9 @@ impl Pipelines {
 }
 
 impl Execution {
-    /// Sends a PIPELINE_SCAN payload ahead of the work that draws with it and
-    /// waits in this thread until the device has built its pipelines, as a
-    /// native driver compiles in the thread that creates a pipeline. A batch
-    /// waiting for a build at the head of the render node would hold every
-    /// packet behind it until Windows reset the engine. `building` asks the
-    /// device how many builds are left.
+    /// Waits in this thread for PIPELINE_SCAN builds to finish so a batch
+    /// blocked at the head of the render node does not stall every packet
+    /// behind it until Windows resets the engine.
     ///
     /// # Safety
     /// The runtime retains this context's objects through the call.
@@ -164,8 +155,7 @@ impl Execution {
             self.finish(kernel)?;
         }
         let began = std::time::Instant::now();
-        // A build that never ends leaves the batch to wait at the head, as
-        // it did before scans were sent.
+        // Cap the wait so a stuck build falls back to blocking at the batch head.
         while building()? != 0 && began.elapsed() < std::time::Duration::from_secs(120) {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -238,8 +228,6 @@ impl Execution {
             let slot = if let Some(&slot) = self.pipelines.slots.get(&key) {
                 slot
             } else {
-                // A slot whose key is gone goes first, then the one that drew
-                // longest ago.
                 let slot = if self.pipelines.used.len() < PIPELINE_SLOTS as usize {
                     self.pipelines
                         .used

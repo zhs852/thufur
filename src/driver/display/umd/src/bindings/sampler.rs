@@ -1,4 +1,3 @@
-//! SDK sampler descriptors encoded into the existing native sampler cotable.
 use super::{device, raw::*};
 use core::mem::size_of;
 struct Sampler {

@@ -1,4 +1,3 @@
-// FL11 format support, BPTC images, resource limits and pipeline admission.
 /// Optional in practice: the runtimes accept a GPU of at most four.
 static bool eight_samples(ID3D11Device *device)
 {

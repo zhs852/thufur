@@ -1,6 +1,3 @@
-//! The device's state: registers, displays, memory regions, the SVGA3D
-//! contexts and surfaces, and what the guest-backed and extension parts
-//! keep.
 use crate::{
     abi::*,
     backend::{Handle, Status},
@@ -34,11 +31,9 @@ pub const VMSVGA_OTABLE_SCREEN: u32 = 4;
 pub const VMSVGA_OTABLE_SHADER: u32 = 3;
 pub const VMSVGA_OTABLE_SURFACE: u32 = 1;
 
-/// The command set that drives a context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromZeros)]
 #[repr(u32)]
 pub enum ContextKind {
-    /// The traditional SVGA3D commands.
     Legacy = 0,
     Dx = 1,
 }
@@ -55,8 +50,6 @@ pub enum Readback {
 
 #[derive(Clone, Default)]
 pub struct Gmr {
-    /// The guest memory the region maps, shared by its copies; none while
-    /// it is undefined.
     pub ranges: Option<std::sync::Arc<Vec<memory::Range>>>,
     pub length: u64,
     pub cursor: memory::Cursor,
@@ -100,19 +93,19 @@ pub struct Surface {
     pub mip_layout: mips::Layout,
 }
 
-/// The bytes a buffer surface holds.
 #[derive(Default)]
 pub enum Buffer {
-    /// Not a buffer, or a buffer whose bytes are not resident.
     #[default]
     None,
-    /// The device's own copy.
     Cpu(Box<[u8]>),
     /// A native buffer of the backend's, with the CPU mapping the backend
     /// gave of the buffer's bytes: the backend's memory, or the guest's
     /// segment under a placed buffer. Both stay valid until the device
     /// releases the handle, and the surface forgets them together.
-    Native { handle: Handle, data: NonNull<u8> },
+    Native {
+        handle: Handle,
+        data: NonNull<u8>,
+    },
     /// A VA window's native buffer, which the CPU cannot read.
     Window(Handle),
 }
@@ -122,7 +115,6 @@ impl Buffer {
         !matches!(self, Self::None)
     }
 
-    /// The native buffer that holds the bytes once they are shared.
     pub fn handle(&self) -> Option<Handle> {
         match *self {
             Self::Native { handle, .. } | Self::Window(handle) => Some(handle),
@@ -130,14 +122,11 @@ impl Buffer {
         }
     }
 
-    /// The native buffer as the backend's records name it: null for none.
     pub fn native(&self) -> Handle {
         self.handle().unwrap_or(std::ptr::null_mut())
     }
 }
 
-/// What a surface slot holds beside the surface: a buffer's bytes, or the
-/// CPU copy of an image's mips.
 #[derive(Default)]
 pub struct Storage {
     pub buffer: Buffer,
@@ -328,7 +317,6 @@ impl Contexts {
         self.0.len()
     }
 
-    /// The context in `slot`, if the device has such a slot.
     pub fn get(&self, slot: usize) -> Option<&Context> {
         self.0.get(slot).map(|c| &**c.as_ref().expect(Self::OUT))
     }
@@ -370,8 +358,6 @@ impl std::ops::IndexMut<usize> for Contexts {
     }
 }
 
-/// The host shader slots and what holds them, zero or none while empty;
-/// the large tables live on the heap.
 pub struct ShaderSlots {
     /// The slot each legacy context's shader IDs hold, plus one, by stage.
     /// It stays outside `Context`, which a DX draw rebuilds whole.
@@ -404,10 +390,8 @@ impl ShaderSlots {
 pub struct Screen {
     pub definition: screen::Definition,
     pub bytes: u32,
-    /// The device's copy of the screen's pixels.
     pub pixels: Option<Box<[u8]>>,
     pub bound: bool,
-    /// The GPU pass filling a lease from its screen target's image.
     pub pass: Option<crate::svga3d::TargetPass>,
     /// The image, by its guest ID, of an update awaiting the next pass.
     pub pending: Option<u32>,
@@ -433,7 +417,6 @@ pub struct Mode {
     pub width: u32,
     pub height: u32,
     pub stride: u32,
-    /// The committed framebuffer's pixels.
     pub pixels: Option<Box<[u8]>>,
 }
 
@@ -482,9 +465,7 @@ pub struct FifoPage(pub [u32; 1024]);
 pub struct State {
     pub host: crate::host::HostLink,
     pub mode: Mode,
-    /// The whole display is to be shown again.
     pub invalidated: bool,
-    /// The ENABLE and CONFIG_DONE registers.
     pub enable: bool,
     pub config: bool,
     pub cursor: CursorState,
@@ -515,12 +496,10 @@ pub struct State {
     pub command_dx_context: u32,
     pub command_active: bool,
     pub command_waiting: bool,
-    /// A batch that has not started waits for its shaders' translations.
     pub shaders_translating: bool,
     pub readback_active: bool,
     pub draw_pending: bool,
     pub shader_pending: u32,
-    /// What the backend made of the draw a worker took.
     pub draw_result: Status,
     pub draw_count: u32,
     pub draw_ranges: u32,
@@ -531,9 +510,7 @@ pub struct State {
     pub command_serial: u64,
     pub extension: Option<Box<crate::extension::Extension>>,
     pub command_timer: Option<crate::TimerHandle>,
-    /// Wakes the command decoder from the backend's threads.
     pub command_waker: Option<Box<crate::Waker>>,
-    /// Publishes screen-target passes as the GPU completes them.
     pub target_timer: Option<crate::TimerHandle>,
     pub fence_goal: u32,
     /// What the BUSY register reports: commands or GPU work are
@@ -549,7 +526,6 @@ pub struct State {
     pub stat_errors: u64,
     pub diagnostic_next: u32,
     pub diagnostic_count: u32,
-    /// Why the command last decoded was rejected, empty while it was not.
     pub diagnostic_reason: String,
     pub diagnostic_seen_count: u32,
     pub diagnostic_seen: [u64; 64],
@@ -575,7 +551,6 @@ pub struct State {
     /// The spare context a DX draw builds its state in before it takes the
     /// slot's place.
     pub draw_context: Option<Box<Context>>,
-    /// The scan of the render batch about to start, if it marks pipelines.
     pub ahead: Option<Box<crate::guest::dx::Ahead>>,
     pub dx_view_slots: [u64; 512],
     pub residency_active: bool,
@@ -584,10 +559,8 @@ pub struct State {
     pub cpu_replacing: bool,
     pub residency_epoch: u64,
     pub surfaces: Vec<Slot>,
-    /// The slots of surfaces by guest name.
     pub surface_ids: crate::base::IdMap<u32>,
     pub fifo_poll_timer: Option<crate::TimerHandle>,
-    /// Runs the decoder when the watcher finds it due.
     pub fifo_watch_timer: Option<crate::TimerHandle>,
     pub watch: Option<std::sync::Arc<crate::svga::watch::Watch>>,
     /// The extension's interrupt path, which the host answers unlocked.
@@ -595,8 +568,6 @@ pub struct State {
     pub gmr_id: u32,
     pub gmrs: [Gmr; 64],
     pub gb: Option<Box<crate::guest::GuestBacked>>,
-    /// The device's FIFO, whose words `fifo_ptr` or the staging's pointer
-    /// holds.
     pub fifo_storage: Option<Box<[FifoPage]>>,
     /// The FIFO the decoder reads and its bytes: the device's, or the
     /// staging while that is in its place.

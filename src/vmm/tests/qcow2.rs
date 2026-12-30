@@ -1,4 +1,3 @@
-//! A sparse model tracks expected data through qcow2 changes and reopenings.
 #[path = "../protocol/tests/support/random.rs"]
 mod random;
 use random::XorShift;
@@ -10,7 +9,6 @@ use thufur_vmm::block::{
 
 const CHUNK: u64 = 64 << 10;
 
-/// Expected contents by 64 KiB chunk; every other chunk reads as zero.
 #[derive(Clone, Default)]
 struct Model(BTreeMap<u64, Vec<u8>>);
 
@@ -29,7 +27,6 @@ impl Model {
         }
     }
 
-    /// Discards whole chunks, which then read as zero.
     fn discard(&mut self, image: &dyn Block, chunk: u64, count: u64) {
         image.discard(chunk * CHUNK, count * CHUNK).unwrap();
         for chunk in chunk..chunk + count {
@@ -49,7 +46,6 @@ impl Model {
 }
 
 impl XorShift {
-    /// Each base gets one unaligned write of up to three chunks.
     fn scribble(&mut self, model: &mut Model, image: &dyn Block, bases: &[u64], span: u64) {
         for (round, &base) in bases.iter().enumerate() {
             let offset = base + self.next() % span;

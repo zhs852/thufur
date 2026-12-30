@@ -1,14 +1,5 @@
-//! The differential corpus. A seeded generator keeps the random encodings
-//! whose result does not depend on the machine: integer, flag, x87, MMX and
-//! SSE instructions on random registers, flags and memory, in real,
-//! virtual-8086, compatibility and 64-bit mode. Protected mode's 16- and
-//! 32-bit code translates as real mode's and compatibility mode's does.
-//! Programs of [`Level::V3`] add the instructions of x86-64-v3, AES-NI and
-//! PCLMULQDQ in the last two.
-//! Each image enters its mode from real mode, runs its sequences and writes
-//! the registers, flags, memory and FXSAVE image after each to the debug
-//! port. Their digests, without what the manuals leave undefined, are the
-//! expected results in `corpus.txt`, `V3`'s from Bochs.
+//! Differential corpus against expected digests in `corpus.txt` (`V3` from
+//! Bochs), masking architecturally undefined bits.
 #[path = "../../../protocol/tests/support/random.rs"]
 mod random;
 use iced_x86::{
@@ -28,16 +19,12 @@ const PML4: u64 = 0x4000;
 const PDPT: u64 = 0x5000;
 const BODY: u64 = 0x6000;
 const DATA: u64 = 0x80000;
-/// Offsets in the data segment: random memory, what the pointer registers
-/// hold, the results and the stack.
 const RANDOM: u64 = 0x60;
 const POINTERS: [(u8, u64); 3] = [(3, 0x00), (6, 0x20), (7, 0x30)];
 const REGISTERS: u64 = 0xc0;
 const FLAGS: u64 = 0x140;
 const FX: u64 = 0x160;
 const END: u64 = 0x360;
-/// The upper halves of YMM0 to YMM7, which programs of [`Level::V3`] write
-/// after the others' results.
 const UPPER: u64 = 0x80;
 const STACK: u64 = 0x500;
 const TESTS: usize = 64;
@@ -50,11 +37,9 @@ const V3_SEEDS: std::ops::RangeInclusive<u64> = 1..=16;
 /// with every exception masked, where its arithmetic is lowered: rounding a
 /// tie the wrong way changes their results.
 const DOUBLE: [u64; 2] = [40, 63];
-/// The x87 registers each test loads.
 const LOADED: i32 = 6;
 const CONSOLE: u16 = 0xe9;
 const EXIT: u8 = 0xf4;
-/// The arithmetic flags and DF in RFLAGS's layout.
 const COMPARED: u64 = 0xcd5 | 1 << 10;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,7 +76,6 @@ impl Mode {
         }
     }
 
-    /// An offset in the data segment as the mode's code names it.
     fn at(self, offset: u64) -> u64 {
         match self.bits() {
             16 => offset,
@@ -115,7 +99,6 @@ impl XorShift {
         (self.next().wrapping_mul(0x2545_f491_4f6c_dd1d) >> 56) as u8
     }
 
-    /// Makes random `bytes` more likely an instruction of [`Level::V3`].
     fn extend(&mut self, bytes: &mut [u8; 15], bits: u32) {
         let odds = self.mixed();
         // No first source, as conversions and moves need.
@@ -149,13 +132,11 @@ impl XorShift {
             }
         };
         if odds & 0x60 == 0 {
-            // At one of the pointers.
             let pointer = [3, 6, 7][usize::from(self.mixed() % 3)];
             bytes[operands] = bytes[operands] & 0x38 | pointer;
         }
     }
 
-    /// A value with the edges flags turn on as likely as the middle.
     fn value(&mut self) -> u64 {
         match self.below(6) {
             0 => 0,
@@ -167,17 +148,12 @@ impl XorShift {
     }
 }
 
-/// The filter the generator applies to a random encoding.
 struct Filter {
     mode: Mode,
     level: Level,
     info: InstructionInfoFactory,
-    /// The flags the sequence so far left undefined.
     undefined: u32,
-    /// Whether a string instruction moved the pointers it uses.
     moved: bool,
-    /// How many x87 registers hold values, and whether MMX took them over:
-    /// stack faults and exponents of MMX writes are left out.
     depth: i32,
     mmx: bool,
 }
@@ -330,8 +306,6 @@ fn is_string(instruction: &Instruction) -> bool {
 }
 
 impl Filter {
-    /// Whether the instruction keeps the x87 stack free of faults, updating
-    /// the stack's depth if so.
     fn stack_fits(&mut self, instruction: &Instruction) -> bool {
         let registers = (0..instruction.op_count())
             .filter(|&operand| instruction.op_kind(operand) == OpKind::Register)
@@ -419,8 +393,6 @@ impl Filter {
             && instruction.memory_segment() != Register::CS
     }
 
-    /// Whether the instruction may join the sequence, updating the
-    /// undefined flags if so.
     fn accepts(&mut self, instruction: &Instruction) -> bool {
         let mnemonic = instruction.mnemonic();
         if instruction.is_invalid()
@@ -442,7 +414,6 @@ impl Filter {
             return false;
         }
         if matches!(mnemonic, Mnemonic::Aam | Mnemonic::Aad) && instruction.immediate8() >= 0x80 {
-            // Left out: a base of 0x80 and above.
             return false;
         }
         if mnemonic == Mnemonic::Bswap && instruction.op0_register().size() == 2 {
@@ -563,7 +534,6 @@ impl Filter {
     }
 }
 
-/// RFLAGS's bits of iced's flags.
 fn flag_mask(flags: u32) -> u64 {
     [
         (RflagsBits::CF, 1 << 0),
@@ -579,7 +549,6 @@ fn flag_mask(flags: u32) -> u64 {
     .fold(0, |mask, (_, bit)| mask | bit)
 }
 
-/// A generated sequence: its code and the flags it leaves undefined.
 struct Sequence {
     code: Vec<u8>,
     undefined: u64,
@@ -624,7 +593,6 @@ fn sequence(rng: &mut XorShift, mode: Mode, level: Level) -> Sequence {
         let mut decoder = Decoder::with_ip(bits, &bytes, 0, DecoderOptions::NONE);
         let instruction = decoder.decode();
         let left_out = match instruction.mnemonic() {
-            // Behind prefixes.
             Mnemonic::Cmpxchg8b => bytes[0] != 0x0f,
             // W, which 32-bit code ignores, is invalid in Bochs.
             Mnemonic::Vcvtsi2ss
@@ -660,11 +628,9 @@ fn sequence(rng: &mut XorShift, mode: Mode, level: Level) -> Sequence {
     }
 }
 
-/// Writes machine code at the mode's width.
 struct Emitter {
     code: Vec<u8>,
     bits: u32,
-    /// Whether the tests run the x87 at double precision.
     double: bool,
 }
 
@@ -673,14 +639,12 @@ impl Emitter {
         self.code.extend_from_slice(bytes);
     }
 
-    /// The prefix of a 32-bit operand.
     fn wide(&mut self) {
         if self.bits == 16 {
             self.code.push(0x66);
         }
     }
 
-    /// A ModRM byte of an absolute address, and the address.
     fn absolute(&mut self, register: u8, address: u64) {
         match self.bits {
             16 => {
@@ -812,15 +776,12 @@ impl Emitter {
     }
 }
 
-/// The far JMP of real-mode code to `selector`:`offset`, with a 32-bit
-/// offset.
 fn far_jump(code: &mut Vec<u8>, selector: u16, offset: u32) {
     code.extend_from_slice(&[0x66, 0xea]);
     code.extend_from_slice(&offset.to_le_bytes());
     code.extend_from_slice(&selector.to_le_bytes());
 }
 
-/// Real-mode code at the image's start that enters the mode's body.
 fn entry(mode: Mode, level: Level) -> Vec<u8> {
     let mut code = vec![
         0xfa, // CLI
@@ -883,7 +844,6 @@ fn entry(mode: Mode, level: Level) -> Vec<u8> {
     code
 }
 
-/// 32-bit code that enters virtual-8086 mode at the body.
 fn virtual_entry() -> Vec<u8> {
     let mut code = vec![
         0x66, 0xb8, 0x10, 0, // MOV AX, 0x10
@@ -912,7 +872,6 @@ fn virtual_entry() -> Vec<u8> {
     code
 }
 
-/// The start of a body: the data segments.
 fn body_start(mode: Mode, emitter: &mut Emitter) {
     let selector = match mode {
         Mode::Real | Mode::Virtual => return,
@@ -936,7 +895,6 @@ fn place(image: &mut Vec<u8>, at: u64, bytes: &[u8]) {
     image[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
-/// The image of `seed` in `mode`, with the sequences it runs.
 fn program(mode: Mode, level: Level, seed: u64) -> (Vec<u8>, Vec<Sequence>) {
     let mut rng = XorShift(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut image = Vec::new();
@@ -989,7 +947,6 @@ fn program(mode: Mode, level: Level, seed: u64) -> (Vec<u8>, Vec<Sequence>) {
     (image, sequences)
 }
 
-/// The debug port's bytes.
 #[derive(Default)]
 struct Console(Vec<u8>);
 
@@ -1014,7 +971,6 @@ fn translated(image: &[u8]) -> Vec<u8> {
     let mut vcpu = translator.vcpu();
     vcpu.state.start_at(IMAGE);
     let mut console = Console::default();
-    // A run that hangs stops here.
     let signals = std::sync::Arc::clone(vcpu.signals());
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(30));

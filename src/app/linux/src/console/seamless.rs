@@ -1,14 +1,7 @@
-//! Seamless mode: each of the guest's windows in a window of the host's own,
-//! while the console shows the guest's launcher.
-//!
-//! On Wayland no client learns or chooses where its windows are, so the
-//! host's windows go where the desktop puts them and the guest's stay where
-//! the guest has them: a point in a host's window is that point of the
-//! guest's window, wherever either is. What follows from the difference is
-//! handled here. A guest window's title bar drags the host's window, not the
-//! guest's; a press reaches a window that another covers in the guest once
-//! the guest brought it to the front; and the guest's menus are popovers at
-//! their place in the window they belong to.
+//! On Wayland clients cannot query or set window positions, so host and guest
+//! windows keep independent coordinates and points map relative to each window.
+//! Title-bar drags are handed off to the host window, presses on occluded guest
+//! windows wait until raised, and guest menus show as anchored popovers.
 mod launcher;
 mod pane;
 mod pointer;
@@ -43,10 +36,7 @@ use uuid::Uuid;
 /// How long a window the user resizes keeps the size they gave it before it
 /// takes the guest's, which may have kept another.
 const SETTLE: Duration = Duration::from_millis(400);
-/// How often the guest is told of a size that keeps changing.
 const PACE: Duration = Duration::from_millis(40);
-/// How long the guest has to bring a pressed window to the front, and the
-/// desktop to show a new one.
 const RAISE: Duration = Duration::from_secs(1);
 
 pub struct Seamless {
@@ -55,7 +45,6 @@ pub struct Seamless {
     send: Rc<dyn Fn(Request)>,
     console: glib::WeakRef<adw::ApplicationWindow>,
     pub launcher: Rc<Launcher>,
-    /// Whether the guest's display follows the host's monitor.
     resizes: bool,
     smallest: [u32; 2],
     on: Cell<bool>,
@@ -63,14 +52,12 @@ pub struct Seamless {
     /// did.
     listed: RefCell<Option<Vec<Window>>>,
     heads: RefCell<HashMap<u32, Head>>,
-    /// The displays' desktop: its corner and its size.
     desktop: Cell<[i64; 4]>,
     windows: RefCell<HashMap<u64, Rc<Shown>>>,
     pointing: Rc<Pointing>,
     cursor: Cell<PointerShape>,
     press: RefCell<Option<Press>>,
     waiting: RefCell<Option<Waiting>>,
-    /// The window the guest was asked to focus, until its list says so.
     asked: Cell<Option<(u64, Instant)>>,
     focused: Cell<Option<u64>>,
     /// The window the desktop is about to show. The next one waits for it,
@@ -94,19 +81,14 @@ enum Shell {
     Popover(gtk::Popover),
 }
 
-/// A guest window on the host.
 struct Shown {
     shell: Shell,
     pane: Pane,
     guest: RefCell<Window>,
-    /// The points a guest's pixel takes.
     scale: Cell<f64>,
-    /// The size the window has for the guest's, or the user gave it.
     size: Cell<(i32, i32)>,
-    /// When the user last resized it.
     resized: Cell<Option<Instant>>,
     telling: Cell<bool>,
-    /// Whether the held buttons were pressed here.
     pressed: Cell<bool>,
 }
 
@@ -135,7 +117,6 @@ impl Shown {
         }
     }
 
-    /// The point of the guest's display under the pane's point (`x`, `y`).
     fn guest_point(&self, x: f64, y: f64) -> Option<[f64; 2]> {
         let [x, y] = self.pane.pixel(x, y)?;
         let inner = inner(&self.guest.borrow());
@@ -143,8 +124,7 @@ impl Shown {
     }
 }
 
-/// The part of a guest window the host shows. Windows outlines a rounded
-/// window with a pixel of its own, which the host's outline takes over.
+/// Strips Windows' 1px rounded-window outline so the host's outline replaces it.
 fn inner(window: &Window) -> Rect {
     let rim = rim(window);
     let frame = window.frame;
@@ -167,7 +147,6 @@ fn holds(frame: Rect, [x, y]: [f64; 2]) -> bool {
     within(x, frame.x, frame.width) && within(y, frame.y, frame.height)
 }
 
-/// All of a display of `size`.
 fn whole([width, height]: [u32; 2]) -> Rect {
     Rect {
         width,
@@ -268,7 +247,6 @@ impl Seamless {
         self.has_focus.set(false);
     }
 
-    /// Offers the guest's display a size, in its pixels.
     fn offer(&self, size: [f64; 2], refresh: u32) {
         if !self.resizes {
             return;
@@ -281,7 +259,6 @@ impl Seamless {
         }
     }
 
-    /// The guest's first display and its size.
     fn display(&self) -> Option<(u32, [u32; 2])> {
         let heads = self.heads.borrow();
         let displays = heads.iter().filter(|(_, head)| head.display);
@@ -298,7 +275,6 @@ impl Seamless {
         });
     }
 
-    /// Moves the guest's window to `frame`, kept on a display of `size`.
     fn move_to(&self, window: u64, frame: Rect, size: [u32; 2]) {
         let Rect {
             x,
@@ -317,7 +293,6 @@ impl Seamless {
         );
     }
 
-    /// Follows the machine's pointer hold, and its icons and applications.
     pub fn follow(&self, manager: &Manager, view: &MachineView) {
         if !self.on() {
             return;
@@ -341,7 +316,6 @@ impl Seamless {
         self.show_icons(manager);
     }
 
-    /// The windows' icons, where the desktop shows a window's own.
     fn show_icons(&self, manager: &Manager) {
         for icon in manager.window_icons(self.id) {
             let shown = self.windows.borrow().get(&icon.window).cloned();
@@ -394,9 +368,8 @@ impl Seamless {
         self.place();
     }
 
-    /// Follows the guest's windows and pointer, and returns whether the
-    /// guest lists its windows; at a secure desktop it does not, and the
-    /// console shows it whole.
+    /// Returns `false` when the guest stops listing windows (e.g. secure
+    /// desktop) so the console falls back to full view.
     pub fn follow_desktop(self: &Rc<Self>, manager: &Manager) -> bool {
         let Some(desktop) = manager.desktop(self.id).filter(|_| self.on()) else {
             return true;
@@ -437,8 +410,6 @@ impl Seamless {
         self.windows.borrow().values().cloned().collect()
     }
 
-    /// Shows the guest's windows as it lists them now, those it has a
-    /// picture of.
     fn place(self: &Rc<Self>) {
         let Some(listed) = self.listed.borrow().clone() else {
             return;
@@ -542,7 +513,6 @@ impl Seamless {
         }
     }
 
-    /// The desktop shows the window `id`, so the next one may open.
     fn opened(self: &Rc<Self>, id: u64) {
         if self.opening.get() != Some(id) {
             return;
@@ -551,8 +521,6 @@ impl Seamless {
         self.place();
     }
 
-    /// Gives a window the guest's size, unless the desktop decides it or the
-    /// user is resizing it.
     fn size(&self, shown: &Shown, window: &gtk::Window, size: (i32, i32)) {
         let theirs = window.is_maximized()
             || window.is_fullscreen()
@@ -563,8 +531,6 @@ impl Seamless {
         }
     }
 
-    /// Whether the window fills its display with no edges of its own, as a
-    /// program in full screen does.
     fn fills(&self, guest: &Window) -> bool {
         let heads = self.heads.borrow();
         !guest.maximized
@@ -572,8 +538,6 @@ impl Seamless {
             && (heads.get(&guest.head)).is_some_and(|head| guest.frame == whole(head.size))
     }
 
-    /// A window's picture, and the part of it that shows: its own, or else
-    /// what its display shows there.
     fn picture(&self, guest: &Window) -> Option<(gdk::Texture, graphene::Rect)> {
         let heads = self.heads.borrow();
         let rim = rim(guest) as f32;
@@ -598,8 +562,6 @@ impl Seamless {
         Some((head.texture.clone(), part))
     }
 
-    /// The points a guest's pixel takes in `shown`: one of the monitor's, but
-    /// fewer where the guest's display does not fit the monitor.
     fn scale(&self, shown: &Shown) -> f64 {
         let app = self.app.upgrade();
         let monitor = app.and_then(|app| {
@@ -678,8 +640,6 @@ impl Seamless {
         Some(shown)
     }
 
-    /// Closes the windows that `gone` picks, and the menus on them, which
-    /// come back on another window if the guest still has them.
     fn close(&self, gone: impl Fn(&Shown) -> bool) {
         let mut windows = self.windows.borrow_mut();
         let picked: Vec<_> = (windows.extract_if(|_, shown| gone(shown)))
@@ -713,7 +673,6 @@ impl Seamless {
         }
     }
 
-    /// The window `id` is, or that it belongs to, on the host.
     fn root(&self, mut id: u64) -> Option<Rc<Shown>> {
         // A guest that has owners go round in a ring is left at that.
         for _ in 0..8 {
@@ -726,8 +685,6 @@ impl Seamless {
         None
     }
 
-    /// Where a menu goes: the widget it shows on, and the point of the
-    /// guest's display at that widget's corner.
     fn anchor(&self, guest: &Window) -> Option<(gtk::Widget, [i32; 2])> {
         if let Some(menu) = self.tray.borrow().as_ref()
             && menu.window == Some(guest.id)
@@ -840,7 +797,6 @@ impl Seamless {
         }
     }
 
-    /// The user went to the window `id`.
     fn focus(&self, id: u64) {
         if !self.has_focus.replace(true) {
             (self.send)(Request::Focus {
@@ -886,7 +842,6 @@ impl Seamless {
             .map(|(&id, _)| id)
     }
 
-    /// Releases what the guest's keyboard and buttons hold.
     fn let_go(&self) {
         self.pointing.buttons.set(0);
         self.press.take();
@@ -894,8 +849,6 @@ impl Seamless {
         (self.send)(Request::Release { id: self.id });
     }
 
-    /// Follows the focus from one of the guest's windows to another, as when
-    /// a program brings one forward, while the user is in the guest.
     fn follow_focus(&self) {
         let focused = (self.listed.borrow().iter().flatten())
             .find(|window| window.focused && window.kind == WindowKind::Normal)
@@ -914,8 +867,6 @@ impl Seamless {
         }
     }
 
-    /// GTK laid the window's picture out at `size`: the guest's, or one the
-    /// user or the desktop gave it, which the guest's window then takes.
     fn resized(self: &Rc<Self>, shown: &Rc<Shown>, size: (i32, i32)) {
         let Some(window) = shown.window() else {
             return;
@@ -990,8 +941,6 @@ impl Seamless {
     }
 }
 
-/// Whether the guest's window shows as a popover: a menu, or the window a
-/// notification-area icon opened for one.
 fn transient(window: &Window, tray: Option<u64>) -> bool {
     matches!(
         window.kind,
@@ -999,7 +948,6 @@ fn transient(window: &Window, tray: Option<u64>) -> bool {
     ) || tray == Some(window.id)
 }
 
-/// Rounds a widget as the guest rounds its window.
 fn round(widget: &impl IsA<gtk::Widget>, radius: u16, scale: f64) {
     let points = f64::from(radius) * scale;
     for (class, rounded) in [("round", points >= 6.0), ("rounded", points > 0.0)] {

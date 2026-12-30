@@ -6,14 +6,12 @@ pub struct State {
     percent: u32,
 }
 
-/// [`State`]'s flags.
 const PRESENT: u32 = 1;
 const ONLINE: u32 = 2;
 const CHARGING: u32 = 4;
 const CRITICAL: u32 = 8;
 
 impl State {
-    /// A host on AC power without a battery.
     pub fn ac() -> Self {
         Self {
             flags: ONLINE,
@@ -31,7 +29,6 @@ impl State {
         }
     }
 
-    /// A present battery at `percent` of its capacity.
     pub fn battery(percent: u32, online: bool, charging: bool, critical: bool) -> Self {
         Self {
             flags: PRESENT
@@ -43,7 +40,6 @@ impl State {
     }
 }
 
-/// The host's internal battery, none without one.
 pub fn read() -> Result<Option<State>, String> {
     super::os::battery()
 }

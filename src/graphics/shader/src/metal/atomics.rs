@@ -95,8 +95,6 @@ pub(super) fn operation(
     Ok(format!("as_type<float4>(uint4(as_type<uint>({result})))"))
 }
 
-/// The operation a 64-bit atomic applies to its words, by its private
-/// opcode's operation number.
 pub(super) const OP64: &str = "
 ulong thufur_op64(uint operation, ulong a, ulong b, ulong compare) {
     switch (operation) {
@@ -120,7 +118,6 @@ pub(super) fn wide_atomics(p: &Program) -> bool {
         .any(|i| matches!(i.op, Opcode::WideAtomic | Opcode::WideAtomicCompareExchange))
 }
 
-/// Locks each threadgroup holds for its 64-bit groupshared atomics.
 pub(super) const GROUP_LOCKS: u32 = 32;
 
 pub(super) fn wide_shared(p: &Program) -> bool {

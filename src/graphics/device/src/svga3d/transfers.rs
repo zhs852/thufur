@@ -1,6 +1,3 @@
-//! Surface DMA and image I/O: guest memory, memory objects and buffers
-//! copied to and from surface images, staged only once every guest row is
-//! validated.
 use crate::{
     backend::{MipStorage, Workspace},
     base::*,
@@ -18,7 +15,6 @@ use thufur_svga::{
     transfer::{self, CopyStorage, Layout, Plan, Rect, Stretch},
 };
 
-/// What a transfer moves bytes to or from besides the surface.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Peer {
     Gmr,
@@ -35,7 +31,6 @@ impl Peer {
 }
 
 enum Staging {
-    /// A readback the backend lends for the command.
     Lent(NonNull<u8>, usize),
     Workspace(Workspace),
     Owned(Vec<u8>),
@@ -65,8 +60,6 @@ impl DerefMut for Staging {
     }
 }
 
-/// Each row of a transfer in command order: its plan, rectangle, slice and
-/// row.
 fn rows(plans: &[Plan], count: usize) -> impl Iterator<Item = (&Plan, &Rect, u64, u64)> {
     plans.iter().flat_map(move |plan| {
         plan.rects[..count].iter().flat_map(move |rect| {
@@ -80,7 +73,6 @@ fn peer_offset(plan: &Plan, rect: &Rect, z: u64, row: u64) -> u64 {
     rect.peer_offset + row * u64::from(plan.peer_stride) + z * plan.peer_slice
 }
 
-/// Host time spent on a transfer's phases, when traced.
 struct Timing {
     profile: bool,
     phase: i64,
@@ -101,10 +93,8 @@ impl Timing {
     }
 }
 
-/// Bytes of a guest peer that a transfer reads, or writes.
 struct Span {
     peer: Peer,
-    /// The peer's GMR, memory object or buffer surface.
     id: u32,
     offset: u64,
     bytes: u32,
@@ -112,7 +102,6 @@ struct Span {
 }
 
 impl Slot {
-    /// The CPU bytes of a buffer, or of one face's mip from where it starts.
     fn cpu_image(&mut self, face: u32, level: u32) -> Option<&mut [u8]> {
         if self.storage.mips.is_none() {
             return self.buffer_bytes_mut();
@@ -121,7 +110,6 @@ impl Slot {
         self.storage.mips.as_deref_mut()?.get_mut(start..)
     }
 
-    /// Whether the CPU holds a face's mip, or a buffer's bytes.
     fn holds_cpu_image(&self, face: u32, level: u32) -> bool {
         match &self.storage.mips {
             Some(mips) => self.surface.mip_layout.image_start(face, level) <= mips.len(),
@@ -130,7 +118,6 @@ impl Slot {
     }
 }
 
-/// Where a face's mip starts in a surface's CPU mips.
 trait ImageStart {
     fn image_start(&self, face: u32, level: u32) -> usize;
 }
@@ -142,7 +129,6 @@ impl ImageStart for mips::Layout {
 }
 
 impl State {
-    /// The first `bytes` CPU bytes of a surface image.
     fn cpu_image(&mut self, slot: u32, face: u32, level: u32, bytes: u64) -> Option<&mut [u8]> {
         let bytes = usize::try_from(bytes).ok()?;
         self.surfaces[slot as usize]
@@ -155,7 +141,6 @@ impl State {
         self.surface_mut(slot).content_generation = self.content_generation;
     }
 
-    /// A transfer from the FIFO with the GMR peer.
     pub fn transfer_command(&mut self, cmd: u32, bytes: u32) {
         let w = self.fifo_words::<{ 10 + 9 * transfer::RECTS }>(bytes / 4);
         let words = bytes as usize / 4;
@@ -168,8 +153,6 @@ impl State {
         self.transfer_words(cmd, &w[..words], Peer::Gmr, true, 0);
     }
 
-    /// Moves a span's bytes between its guest peer and `data`, or without
-    /// `data` only checks that the peer holds the span.
     fn transfer_io(
         &mut self,
         span: Span,
@@ -227,8 +210,6 @@ impl State {
         true
     }
 
-    /// Moves a 16-bit or packed depth image through the backend's 32-bit
-    /// depth words.
     fn depth_transfer(&mut self, slot: u32, pixels: &mut [u8], upload: bool) -> bool {
         let surface = *self.surface(slot);
         let state = self.state();
@@ -308,8 +289,6 @@ impl State {
         })
     }
 
-    /// Reads or writes one face's mip of a surface as tight pixels of its
-    /// layout.
     pub fn image_io(
         &mut self,
         sid: u32,
@@ -394,7 +373,6 @@ impl State {
         true
     }
 
-    /// A stretch between raw images through CPU staging.
     pub fn stretch_raw(&mut self, blit: &Stretch, source: &Layout, target: &Layout) -> R {
         let (Some(mut input), Some(mut output)) = (
             zeroed_bytes(format::image_bytes(source)),
@@ -431,7 +409,7 @@ impl State {
         }
     }
 
-    /// Runs a transfer's words; `true` while its readback is pending.
+    /// Returns `true` while an async readback is pending.
     pub fn transfer_words(
         &mut self,
         cmd: u32,
@@ -526,8 +504,6 @@ impl State {
             && layout.image_depth == 1
             && matches!(surface.format, 1 | 2 | 68)
             && kind != mips::TextureKind::Volume;
-        // Every transfer moves only its regions: a CPU image's rows, a color
-        // image's through the mip interface, anything else's raw.
         let raw_regions = !storage && !color_regions;
         let staged_bytes = total;
         if staged_bytes > TRANSIENT_BYTES {
@@ -566,10 +542,8 @@ impl State {
                 break 'transferred;
             }
             if storage && !write {
-                // Every guest row was validated above, so the rows go
-                // straight to the image, in command order. Its bytes leave
-                // their slot meanwhile, so that they and the device borrow
-                // apart.
+                // Move storage out of `self` so it can be mutated while
+                // `transfer_io` borrows `self`.
                 let mut held = Slot {
                     surface,
                     storage: mem::take(self.storage_mut(sid)),
@@ -776,7 +750,6 @@ impl State {
         Ok(false)
     }
 
-    /// Fills a color region upload's staging with the guest's rows.
     fn fill_upload(
         &mut self,
         peer: Peer,
@@ -809,7 +782,6 @@ impl State {
         true
     }
 
-    /// Moves each plane's regions between staging and the backend's image.
     #[allow(clippy::too_many_arguments)]
     fn raw_regions(
         &self,

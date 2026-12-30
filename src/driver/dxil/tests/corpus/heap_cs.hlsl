@@ -1,4 +1,3 @@
-// Shader model 6.6's dynamic resources, as d3d12-workload's heap case.
 RWByteAddressBuffer words : register(u0);
 cbuffer C : register(b0) { uint base; };
 struct Data { uint4 v; };

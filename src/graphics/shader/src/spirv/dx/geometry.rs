@@ -1,10 +1,3 @@
-//! Geometry shaders run as Vulkan's own. The vertex shader writes each
-//! output register at its location, and the inputs are copied into an
-//! array by vertex and register, which relative reads index. An emitted
-//! vertex writes, on the raster stream, its outputs by the linkage to the
-//! pixel shader, and on every stream that stream's captured components.
-//! A shader that declares streams emits on Vulkan's, numbered by
-//! `vertex_stream`.
 use super::points::Points;
 use super::{
     Captured, Emitted, Interface, capture_variables, output_variables, store_captures,
@@ -57,7 +50,6 @@ pub(super) fn declare(
     Ok(())
 }
 
-/// Copies each input register's vertices from its location.
 pub(super) fn inputs(e: &mut Emitter) -> Result<(), Error> {
     let inputs = e.dx.geometry.inputs;
     let registers = e.p.inputs.keys().map(|&r| u32::from(r));
@@ -98,13 +90,11 @@ pub(super) fn entry(
 }
 
 impl Emitter<'_> {
-    /// Input register `index % 32` of vertex `index / 32`.
     pub(in crate::spirv) fn geometry_input(&mut self, index: usize) -> Result<Word, Error> {
         let inputs = self.dx.geometry.inputs;
         inputs.read(self, index)
     }
 
-    /// `GeometryInputLoad`: the input at a relative vertex and register.
     pub(in crate::spirv) fn geometry_input_load(
         &mut self,
         sources: &[Option<Word>; 5],
@@ -125,7 +115,6 @@ impl Emitter<'_> {
         self.splat(self.t.vec4, value)
     }
 
-    /// The input variable of the primitive's or the invocation's ID.
     pub(in crate::spirv) fn stage_id(&mut self, index: usize) -> Result<Word, Error> {
         if let Some(variable) = *self.dx.ids.get(index).ok_or_else(failure)? {
             return Ok(variable);
@@ -140,7 +129,6 @@ impl Emitter<'_> {
         Ok(variable)
     }
 
-    /// `Emit` or `Cut` on `stream`.
     pub(in crate::spirv) fn geometry_emit(&mut self, i: &Instruction) -> Result<(), Error> {
         let stream = i.operands[0].token;
         let State {

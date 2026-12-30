@@ -1,5 +1,3 @@
-//! Traditional contexts and their shaders: definitions, bindings, constants
-//! and the host shader slots they hold.
 use crate::{base::*, report};
 use std::ffi::c_void;
 use thufur_shader::traditional;
@@ -10,7 +8,6 @@ const SHADER_SLOTS: u32 = VMSVGA3D_SHADER_SLOTS;
 const ONE: u32 = 0x3f80_0000;
 
 impl Context {
-    /// Starts a newly defined context with D3D's defaults.
     pub fn reset(&mut self, cid: u32) {
         *self = Context::zeroed();
         (self.defined, self.guest_id) = (true, cid);
@@ -102,15 +99,12 @@ impl State {
         );
     }
 
-    /// Defines a host shader slot from tokens, on a worker of the backend's
-    /// while commands decode.
     pub fn shader_define(&mut self, slot: u32, stage: u32, tokens: &[u8]) -> Status {
         self.shader_define_parsed(slot, stage, tokens, None)
     }
 
-    /// Defines a DX shader whose bindings were parsed, with its pixel
-    /// profile: traditional contexts' texture units and vertex inputs do not
-    /// apply, so the device thread parses its bytecode once.
+    /// Uses the pre-parsed `pixel_profile` since traditional texture and
+    /// vertex-input rules do not apply to DX shaders.
     pub fn shader_define_dx(
         &mut self,
         slot: u32,
@@ -195,7 +189,6 @@ impl State {
         Status::Done
     }
 
-    /// Reports a rejected shader once per stage and bytecode.
     fn report_rejected_shader(&mut self, slot: u32, stage: u32, tokens: &[u8], reason: &str) {
         let hash = crc32c(0, tokens);
         let stage_index = stage as usize;
@@ -228,7 +221,6 @@ impl State {
         status
     }
 
-    /// Claims a resident host slot for its single owner while restoring.
     pub fn shader_claim(&mut self, stage: u32, slot: u32) -> bool {
         stage < 3
             && slot < SHADER_SLOTS
@@ -241,8 +233,6 @@ impl State {
             )
     }
 
-    /// The slot of a guest's context of `kind`, or the slot a definition
-    /// would take, which prefers the slot the guest ID names.
     pub fn context_slot(&self, guest_id: u32, kind: ContextKind, create: bool) -> Option<u32> {
         if guest_id == u32::MAX {
             return None;
@@ -267,7 +257,6 @@ impl State {
             .map(|slot| slot as u32)
     }
 
-    /// Destroys the host shader a context's ID holds.
     fn shader_release(&mut self, cslot: u32, id: u32, stage: u32) -> i32 {
         let (s, i) = (stage as usize, id as usize);
         let slot = u32::from(self.shader.ids[cslot as usize][s][i]) - 1;
@@ -285,7 +274,6 @@ impl State {
         status
     }
 
-    /// A shader or context command from the FIFO.
     pub fn shader_command(&mut self, cmd: u32, bytes: u32) {
         let limit = if cmd == SVGA_3D_CMD_SHADER_DEFINE {
             12 + VMSVGA3D_SHADER_BYTES
@@ -308,7 +296,6 @@ impl State {
         self.reject(cmd, bytes, reason);
     }
 
-    /// Runs a shader or context command's words for contexts of `kind`.
     pub fn shader_words(&mut self, cmd: u32, w: &[u32], kind: ContextKind) {
         if let Err(reason) = self.shader_or_context(cmd, w, kind) {
             self.reject(cmd, w.len() as u32 * 4, reason);
@@ -462,7 +449,6 @@ impl State {
         Ok(())
     }
 
-    /// Destroys a context with every host shader it holds.
     fn context_destroy(&mut self, cslot: u32, cid: u32, kind: ContextKind) -> R {
         let ci = cslot as usize;
         let mut released = 0;
@@ -515,7 +501,6 @@ impl State {
         Ok(())
     }
 
-    /// Forgets every context and host shader slot.
     pub fn contexts_clear(&mut self) {
         self.contexts
             .iter_mut()

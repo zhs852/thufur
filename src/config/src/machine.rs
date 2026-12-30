@@ -1,4 +1,3 @@
-//! The machine description the VMM runs for a configuration.
 use crate::{Architecture, Chipset, Config, Guest, Medium, NetworkConfig, Protocol, host::battery};
 use std::path::{Path, PathBuf};
 use thufur_vmm_protocol as protocol;
@@ -21,34 +20,25 @@ impl NetworkConfig {
     }
 }
 
-/// The files and services a machine description names.
 pub struct Files<'a> {
-    /// The bundle, which relative kernel paths are in.
     pub bundle: &'a Path,
     pub disks: &'a [PathBuf],
-    /// The removable disk, after the hard disks, with its image or empty.
+    /// `Some(None)` attaches an empty removable drive; `None` omits the drive.
     pub removable: Option<Option<&'a Path>>,
     pub optical: Option<&'a Path>,
     pub floppy: Option<protocol::Floppy>,
     pub firmware: &'a Path,
     pub variables: PathBuf,
     pub tpm: Option<PathBuf>,
-    /// The Thufur Tools session's socket, for a machine that carries them.
     pub tools: Option<PathBuf>,
-    /// The socket of the session serving the backdoor port's guest RPC.
     pub vmport: Option<PathBuf>,
-    /// The socket of the session serving the shared folder's device.
     pub shared_folder: Option<PathBuf>,
-    /// The render backend the device library loads.
     pub backend: &'a Path,
     /// The display receiver's service; a front end that shows the display
     /// itself has none.
     pub service: Option<&'a str>,
 }
 
-/// The machine `config` describes with a display adapter of
-/// `graphics_memory` MiB, or none, the adapter's `identity`, the host's
-/// `battery` and the network `backend`, on the files given.
 pub fn machine(
     config: &Config,
     graphics_memory: Option<u32>,
@@ -154,9 +144,6 @@ pub fn machine(
     }
 }
 
-/// The boot devices in the storage list's order: each disk in its place and
-/// each drive in its first image's, the optical drive last while it has
-/// none.
 fn boot(config: &Config) -> Vec<protocol::Boot> {
     let mut disks = 0..;
     let mut boot: Vec<_> = config

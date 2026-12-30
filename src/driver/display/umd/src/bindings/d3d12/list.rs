@@ -1,5 +1,3 @@
-//! A command list records framed device commands a queue later appends. Root
-//! arguments, descriptor heaps and pipelines are state the list resolves here.
 use super::super::{draw, format, raw::*};
 use super::descriptors;
 use super::device::{Target, UAV, device};
@@ -29,33 +27,26 @@ pub(super) struct List {
     pub commands: Vec<u32>,
     device: *const super::device::Device,
     heaps: [u64; 2],
-    /// Stream-output targets' addresses, bytes and fill counters.
     stream_runs: [[u64; 3]; 4],
     /// Where the last barrier ended in `commands`; none at first, since an
     /// earlier list of the same submission may have written what this one's
     /// first barrier guards.
     ordered_at: Option<usize>,
     roots: [*const RootSignature; 2],
-    /// The pipeline's blend and depth state, sent with their dynamic parts.
     blend: u32,
     sample_mask: u32,
     factor: [f32; 4],
     depth: u32,
     stencil: u32,
-    /// What D12_DYNAMIC sends: the back face's stencil reference and masks,
-    /// the float depth bias, clamp and slope, and whether strips are cut.
     back_stencil: u32,
     back_masks: u32,
     bias: [f32; 3],
     strip_cut: u32,
-    /// The graphics pipeline's view instancing, the mask that selects its
-    /// views, and the view words last sent, if any yet.
     views: Views,
     view_mask: u32,
     view_words: Option<[u32; 3]>,
 }
 
-/// The runtime's handle of the command list table, which each list selects.
 pub(super) static TABLE: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(core::ptr::null_mut());
 
 const GRAPHICS: usize = 0;
@@ -89,9 +80,6 @@ impl List {
         }
     }
 
-    /// Records a draw, `draw`, once for each view the pipeline's view
-    /// instancing draws, with that view's words in the graphics root block;
-    /// a pipeline without it draws once with them zero.
     fn draw_views(&mut self, draw: impl Fn(&mut Self)) {
         let views = self.views;
         if views.count == 0 {
@@ -133,8 +121,6 @@ impl List {
         );
     }
 
-    /// Sends what DDI 0102 sets apart from the state objects; a list of an
-    /// earlier DDI has none of it.
     fn send_dynamic(&mut self) {
         // SAFETY: A list lives within its device.
         if !unsafe { (*self.device).vulkan } {
@@ -153,7 +139,6 @@ impl List {
         );
     }
 
-    /// Writes root words of one bind point.
     fn root_words(&mut self, which: usize, parameter: u32, offset: u32, words: &[u32]) {
         // SAFETY: The runtime sets a root signature, retained, before arguments.
         let Some(root) = (unsafe { self.roots[which].as_ref() }) else {
@@ -179,8 +164,6 @@ impl List {
     }
 }
 
-/// The list a handle names.
-///
 /// # Safety
 ///
 /// `list` is a live list the runtime handed over, and nothing else borrows
@@ -191,8 +174,6 @@ pub(super) unsafe fn list<'a>(list: D3D12DDI_HCOMMANDLIST) -> &'a mut List {
 }
 
 impl List {
-    /// Orders what follows after what came before, unless nothing did since
-    /// the last barrier.
     fn order(&mut self) {
         if self.ordered_at != Some(self.commands.len()) {
             self.add(ext::D12_BARRIER, &[]);
@@ -780,7 +761,6 @@ unsafe fn orders(barrier: &D3D12DDIARG_RESOURCE_BARRIER_0022) -> bool {
     }
 }
 
-/// An enhanced barrier, whichever DDI's array held it.
 enum Barrier<'a> {
     Global(&'a D3D12DDI_GLOBAL_BARRIER_0088),
     Texture(&'a D3D12DDI_TEXTURE_BARRIER_0088),
@@ -804,7 +784,6 @@ macro_rules! barrier {
     }};
 }
 
-/// Enhanced barriers before DDI 0094.
 pub(super) unsafe extern "system" fn enhanced_barrier(
     target: D3D12DDI_HCOMMANDLIST,
     count: u32,
@@ -818,7 +797,6 @@ pub(super) unsafe extern "system" fn enhanced_barrier(
     }
 }
 
-/// Enhanced barriers of DDI 0094.
 pub(super) unsafe extern "system" fn enhanced_barrier_0094(
     target: D3D12DDI_HCOMMANDLIST,
     count: u32,
@@ -876,7 +854,6 @@ fn resource_of(placement: &D3D12DDIARG_BUFFER_PLACEMENT) -> (&Resource, u64) {
     }
 }
 
-/// A bundle's commands run in place.
 pub(super) unsafe extern "system" fn execute_bundle(
     t: D3D12DDI_HCOMMANDLIST,
     bundle: D3D12DDI_HCOMMANDLIST,
@@ -988,7 +965,6 @@ unsafe fn clear_unordered(
                 l.clear_rects(if floating { 7 } else { 6 }, id, values, rectangles);
             }
         } else {
-            // Buffers clear in guest memory, by whole elements.
             let (unit, pattern) = if record.kind & 255 == descriptor::UAV_TYPED {
                 (
                     record.stride,
@@ -1062,7 +1038,6 @@ pub(super) extern "system" fn discard(
 ) {
 }
 
-/// A stream's statistics query, and its offset from stream 0's kind.
 fn stream_of(kind: D3D12DDI_QUERY_TYPE) -> u32 {
     (kind as u32)
         .saturating_sub(D3D12DDI_QUERY_TYPE_D3D12DDI_QUERY_TYPE_SO_STATISTICS_STREAM0 as u32)
@@ -1122,7 +1097,6 @@ pub(super) unsafe extern "system" fn resolve_query(
             &*buffer.pDrvPrivate.cast::<Resource>(),
         )
     };
-    // How the device shapes each element's bytes.
     let shape = match kind {
         D3D12DDI_QUERY_TYPE_D3D12DDI_QUERY_TYPE_BINARY_OCCLUSION => 1,
         D3D12DDI_QUERY_TYPE_D3D12DDI_QUERY_TYPE_PIPELINE_STATISTICS => 3,
@@ -1132,7 +1106,6 @@ pub(super) unsafe extern "system" fn resolve_query(
         | D3D12DDI_QUERY_TYPE_D3D12DDI_QUERY_TYPE_SO_STATISTICS_STREAM3 => 4,
         _ => 0,
     };
-    // What the device writes per element.
     let stride: u64 = match shape {
         3 => 88,
         4 => 16,
@@ -1172,7 +1145,6 @@ pub(super) unsafe extern "system" fn set_predication(
     unsafe { list(t) }.add(ext::D12_PREDICATE, &[low, high, u32::from(skip_if_zero)]);
 }
 
-/// Binds stream-output buffers, which a draw then writes through.
 pub(super) unsafe extern "system" fn set_stream_targets(
     t: D3D12DDI_HCOMMANDLIST,
     first: u32,

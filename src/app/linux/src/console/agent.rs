@@ -1,5 +1,3 @@
-//! The header bar's button for the agent that uses the machine, which names
-//! it and lets the user disconnect it.
 use crate::{agents::quoted, app::App, i18n::gettext};
 use gtk::prelude::*;
 use std::{
@@ -71,8 +69,6 @@ impl AgentButton {
         this
     }
 
-    /// Follows the agent, and returns whether another one uses the machine
-    /// since.
     pub fn follow(&self, app: &App) -> bool {
         let agent = app.agent(self.machine);
         let now = agent.as_ref().map(|agent| agent.id);

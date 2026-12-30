@@ -1,5 +1,3 @@
-//! Registers: their variables, the uniform block, operand reads with
-//! relative addressing and modifiers, and masked, predicated writes.
 use super::{Emitter, failure};
 use crate::bytecode::{
     COMPUTE_INPUT, CONTROL_POINT_INPUT, CONTROL_POINT_OUTPUT, COVERAGE_INPUT, COVERAGE_OUTPUT,
@@ -9,7 +7,6 @@ use crate::bytecode::{
 use rspirv::spirv::{self, Decoration, StorageClass, Word};
 use std::collections::BTreeMap;
 
-/// The guest's input registers and its relatively addressed constants.
 const INPUTS: u32 = 16;
 const CONSTANTS: i32 = 256;
 
@@ -18,7 +15,6 @@ const BLOCK_CONTROL: u32 = 1;
 const BLOCK_INTEGERS: u32 = 2;
 const BLOCK_CONSTANTS: u32 = 3;
 
-/// A register's destination saturate modifier.
 const SATURATE: u32 = 0x0010_0000;
 
 #[derive(Default)]
@@ -39,15 +35,12 @@ pub(super) struct Registers {
     pub samplers: BTreeMap<u8, (Word, Word, u8)>,
     coord: Option<Word>,
     front: Option<Word>,
-    /// Indexable temporaries by first register: the array and its length.
     pub indexables: BTreeMap<usize, (Word, u32)>,
-    /// The sample coverage a pixel shader reads and writes.
     pub coverage_in: Option<Word>,
     pub coverage: Word,
 }
 
 impl Emitter<'_> {
-    /// Declares every register the program may touch, and its bindings.
     pub(super) fn declare(&mut self) -> Result<(), Error> {
         let p = self.p;
         let zero = self.vec4([0.; 4]);
@@ -133,7 +126,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// The input registers, zero until the entry fills them.
     pub(super) fn declare_inputs(&mut self, count: u32) {
         let zero = self.vec4([0.; 4]);
         let length = self.uint(count);
@@ -145,7 +137,6 @@ impl Emitter<'_> {
         self.r.input_count = count;
     }
 
-    /// The stage's uniform block, laid out as `super::BLOCK_*` say.
     pub(super) fn declare_block(&mut self) {
         // DX uses the space of both the legacy integer registers and
         // the fixed-function state for resource bindings.
@@ -203,7 +194,6 @@ impl Emitter<'_> {
         self.load(self.t.vec4, pointer)
     }
 
-    /// One of the block's fixed-function vectors.
     pub(super) fn fixed(&mut self, index: usize) -> Result<Word, Error> {
         let bits = self.integer_register(16 + index)?;
         self.b
@@ -211,7 +201,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// One of the block's control words.
     pub(super) fn control(&mut self, word: u32) -> Result<Word, Error> {
         let member = self.uint(BLOCK_CONTROL);
         let lane = self.uint(word);
@@ -224,7 +213,6 @@ impl Emitter<'_> {
         self.load(self.t.uint, pointer)
     }
 
-    /// Whether any of `bits` is set in a control word.
     pub(super) fn control_bits(&mut self, word: u32, bits: u32) -> Result<Word, Error> {
         let value = self.control(word)?;
         self.bits_set(value, bits)
@@ -242,8 +230,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// A compute thread's ID in the dispatch, its group's, its ID in the
-    /// group, or that flattened, by `COMPUTE_INPUT` index, as unsigned bits.
     fn compute_input(&mut self, index: usize) -> Result<Word, Error> {
         use spirv::BuiltIn::*;
         let (builtin, flat) = match index {
@@ -283,7 +269,6 @@ impl Emitter<'_> {
         self.b.type_vector(self.t.uint, 3)
     }
 
-    /// Word `word` of the integer registers' bits.
     pub(super) fn integer_bits(&mut self, word: u32) -> Result<Word, Error> {
         let (vector, lane) = (self.uint(word / 4), self.uint(word % 4));
         self.integer_lane(vector, lane)
@@ -429,7 +414,6 @@ impl Emitter<'_> {
         self.load(self.t.ivec4, pointer)
     }
 
-    /// A boolean or predicate lane that steers flow.
     pub(super) fn condition(&mut self, a: Register) -> Result<Word, Error> {
         let value = if a.kind() == 14 {
             self.boolean_register(a.index())?
@@ -446,7 +430,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// The lanes of the destination a predicated instruction writes.
     pub(super) fn guard(&mut self, i: &Instruction) -> Result<Option<Word>, Error> {
         let Some(a) = i.predicate.filter(|_| i.op != Opcode::Nop) else {
             return Ok(None);
@@ -463,7 +446,6 @@ impl Emitter<'_> {
         Ok(Some(self.restrict(guard, i.predicate_mask())?))
     }
 
-    /// `lanes` with those outside `mask` false.
     fn restrict(&mut self, lanes: Word, mask: u8) -> Result<Word, Error> {
         if mask == 15 {
             return Ok(lanes);
@@ -476,8 +458,6 @@ impl Emitter<'_> {
         self.shuffle(self.t.bvec4, lanes, none, &pick)
     }
 
-    /// The relative address a token names: aL or a lane of a0, or in DX
-    /// the first lane of the register it names.
     pub(super) fn address(&mut self, token: u32) -> Result<Word, Error> {
         if self.p.dx.is_some() {
             let value = self.source(Register::from(token))?;
@@ -491,7 +471,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// `base + address` within `0..count`, with whether it was inside.
     fn indexed(&mut self, base: usize, token: u32, count: i32) -> Result<(Word, Word), Error> {
         let address = self.address(token)?;
         let base = self.int(base as i32);
@@ -516,7 +495,6 @@ impl Emitter<'_> {
         Ok((clamped, inside))
     }
 
-    /// A relatively addressed read, zero outside its file.
     fn relative_read(
         &mut self,
         class: StorageClass,
@@ -539,13 +517,10 @@ impl Emitter<'_> {
         self.select(self.t.vec4, inside, value, zero)
     }
 
-    /// An operand's value: its register, swizzled, then modified.
     pub(super) fn source(&mut self, a: Register) -> Result<Word, Error> {
         self.operand(a, false)
     }
 
-    /// An operand's value, its negation two's complement when `integer`
-    /// says the instruction reads it as a signed integer.
     pub(super) fn operand(&mut self, a: Register, integer: bool) -> Result<Word, Error> {
         let index = a.index();
         let base = match a.kind() {
@@ -691,8 +666,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// A DX constant read at a register's offset into its buffer, whose
-    /// vectors take consecutive bank slots; zero outside the buffer.
     fn relative_constant(&mut self, index: usize, token: u32) -> Result<Word, Error> {
         let bindings = &self.p.dx.as_ref().ok_or_else(failure)?.constants;
         let [buffer, vector] = bindings.get(index).copied().flatten().ok_or_else(failure)?;
@@ -731,8 +704,6 @@ impl Emitter<'_> {
         self.select(self.t.vec4, inside, value, zero)
     }
 
-    /// The array and element of an indexable temporary, with whether the
-    /// element lies in the array.
     fn indexable_element(&mut self, a: Register) -> Result<(Word, Word, Word), Error> {
         let (array, count, offset) = if a.kind() == IMMEDIATE_BUFFER {
             let (array, count) = self.dx.immediate.ok_or_else(failure)?;
@@ -761,7 +732,6 @@ impl Emitter<'_> {
         self.select(self.t.vec4, inside, value, zero)
     }
 
-    /// The coverage of the fragment's samples.
     fn coverage_mask(&mut self) -> Result<Word, Error> {
         if let Some(forced) = self.dx.forced {
             return self.load(self.t.uint, forced);
@@ -781,7 +751,6 @@ impl Emitter<'_> {
         self.load(self.t.uint, pointer)
     }
 
-    /// The fragment's window position.
     pub(super) fn coord(&mut self) -> Result<Word, Error> {
         let coord = match self.r.coord {
             Some(coord) => coord,
@@ -795,7 +764,6 @@ impl Emitter<'_> {
         self.load(self.t.vec4, coord)
     }
 
-    /// Stores the lanes of `value` that `mask` and `guard` select.
     pub(super) fn masked_store(
         &mut self,
         ty: Word,
@@ -820,7 +788,6 @@ impl Emitter<'_> {
         self.store(pointer, merged)
     }
 
-    /// Writes an instruction's result to its destination.
     pub(super) fn write(
         &mut self,
         i: &Instruction,
@@ -886,7 +853,6 @@ impl Emitter<'_> {
         self.masked_store(self.t.vec4, pointer, value, mask, guard)
     }
 
-    /// Records that color 0 was written, in the lanes that ran.
     fn mark_colored(&mut self, mask: u8, guard: Option<Word>) -> Result<(), Error> {
         let written = if let Some(guard) = guard {
             let lanes = self.restrict(guard, mask)?;

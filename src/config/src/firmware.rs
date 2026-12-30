@@ -1,8 +1,6 @@
 use crate::Architecture;
 use std::{fs, path::Path};
 
-/// Copies a firmware image to `destination`, padding an ARM64 image to its
-/// flash bank.
 pub fn copy(architecture: Architecture, source: &Path, destination: &Path) -> Result<(), String> {
     let mut input = fs::File::open(source).map_err(|e| e.to_string())?;
     let mut output = fs::OpenOptions::new()

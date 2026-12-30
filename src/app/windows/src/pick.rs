@@ -1,4 +1,3 @@
-//! Windows' dialogs that choose files and folders.
 use crate::i18n::tr;
 use std::{ffi::c_void, path::PathBuf};
 use windows::{
@@ -27,8 +26,6 @@ pub fn any_files(owner: *mut c_void, title: &str) -> Vec<PathBuf> {
     pick(owner, title, options, None)
 }
 
-/// Files with one of the `filter`'s suffixes, under the name it gives them,
-/// or any file.
 pub fn files(
     owner: *mut c_void,
     title: &str,
@@ -64,7 +61,6 @@ pub fn save(owner: *mut c_void, title: &str, kind: (&str, &str)) -> Option<PathB
     saved().ok()
 }
 
-/// Nothing when the user cancels.
 fn pick(
     owner: *mut c_void,
     title: &str,

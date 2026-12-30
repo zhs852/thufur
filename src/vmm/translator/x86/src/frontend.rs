@@ -1,6 +1,3 @@
-//! The x86 side of the translator's [`Frontend`]: the mode key, page walks,
-//! exception and interrupt delivery, the dispatcher's system operations and
-//! the translation of a block.
 use crate::{
     AVX, BASE_SHIFT, CHANGE_MXCSR, CHANGE_TRAP, CODE32, CPUID, CR0_EM, CR0_MP, CR0_TS, CR4_OSFXSR,
     CR4_PCE, CR4_TSD, DECIMAL, ELEMENTS, EMULATION, ENTER, EXCHANGE16, EXTENDED_CONTROL, FAR,
@@ -24,9 +21,6 @@ use thufur_translator::{
 };
 
 impl X86 {
-    /// Runs system `operation`, which leaves RIP at the instruction's
-    /// boundary where it faults; returns whether address translation
-    /// changed.
     fn operate(&self, state: &mut State, memory: &Memory, operation: u64) -> Result<bool, Raised> {
         let offset = segment::offset_of(state, state.rip);
         let wrapped = (offset + (operation >> 8 & 0xff)) & self::code_mask(state);
@@ -163,7 +157,6 @@ impl X86 {
     }
 }
 
-/// The bits of the instruction pointer in the state's code segment.
 fn code_mask(state: &State) -> u64 {
     if segment::long(state) {
         u64::MAX
@@ -231,7 +224,6 @@ impl Frontend for X86 {
         cpl(state) | (state.rflags >> 12 & 3) << 2 | flags | base << BASE_SHIFT
     }
 
-    /// R8 to R15, which only 64-bit code reaches.
     fn unused(mode: u64) -> u64 {
         if mode & LONG_MODE == 0 { 0xff000 } else { 0 }
     }

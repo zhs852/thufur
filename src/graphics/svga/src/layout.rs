@@ -1,16 +1,12 @@
-//! The layouts of the records the C headers declare by hand, taken from
-//! their Rust definitions, and the C checks that hold the headers to them.
 use std::fmt::Write;
 
 pub use crate::ffi::RECORDS;
 
-/// One record as Rust lays it out, by its C name and header.
 pub struct Record {
     pub header: &'static str,
     pub name: &'static str,
     pub size: usize,
     pub align: usize,
-    /// Each field's C name and offset.
     pub fields: &'static [(&'static str, usize)],
 }
 
@@ -38,8 +34,6 @@ macro_rules! c_records {
     (@field $field:ident $c:ident) => { stringify!($c) };
 }
 
-/// A C file that includes each record's header and fails to compile unless
-/// every record matches its Rust layout.
 pub fn c_checks(tables: &[&[Record]]) -> String {
     let records = || tables.iter().copied().flatten();
     let mut headers: Vec<_> = records().map(|record| record.header).collect();

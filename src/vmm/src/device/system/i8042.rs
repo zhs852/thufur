@@ -1,7 +1,3 @@
-//! The i8042 keyboard controller at ports 0x60 and 0x64, with a PS/2
-//! keyboard on IRQ 1 and a PS/2 mouse on IRQ 12. Host keys arrive as USB HID
-//! usages and leave as scan set 2, translated to set 1 where the controller
-//! or the guest asks. Its output port carries the A20 gate and the CPU reset.
 use crate::{
     Result,
     bus::Device,
@@ -36,10 +32,8 @@ const OUTPUT_RESET: u8 = 1 << 0;
 const OUTPUT_A20: u8 = 1 << 1;
 
 const ACK: u8 = 0xfa;
-/// The most bytes either device queues.
 const QUEUE: usize = 256;
 
-/// What the output port reaches.
 pub trait Outputs: Send + Sync {
     fn a20(&self, enabled: bool);
     fn reset(&self);
@@ -61,7 +55,6 @@ const TRANSLATE: [u8; 128] = [
 const F7: u8 = 0x83;
 const EXTENDED: u16 = 0x100;
 
-/// The set 2 code of HID usage `usage`, extended ones with [`EXTENDED`].
 fn scan_code(usage: u8) -> Option<u16> {
     const LETTERS: [u8; 26] = [
         0x1c, 0x32, 0x21, 0x23, 0x24, 0x2b, 0x34, 0x33, 0x43, 0x3b, 0x42, 0x4b, 0x3a, 0x31, 0x44,
@@ -133,15 +126,12 @@ pub struct State {
     mode: u8,
     status: u8,
     output: u8,
-    /// The controller command waiting for its data byte.
     pending: Option<u8>,
     keyboard: VecDeque<u8>,
     mouse: VecDeque<u8>,
-    /// The keyboard command waiting for its argument.
     keyboard_command: Option<u8>,
     keyboard_on: bool,
     scan_set: u8,
-    /// The mouse command waiting for its argument.
     mouse_command: Option<u8>,
     mouse_on: bool,
     mouse_rate: u8,
@@ -183,7 +173,6 @@ impl I8042 {
         })
     }
 
-    /// Moves the next byte into the output buffer and drives the lines.
     fn update(&self, state: &mut State) {
         if state.status & STATUS_OBF == 0 {
             if !state.keyboard.is_empty() && state.mode & MODE_DISABLE_KBD == 0 {
@@ -215,11 +204,8 @@ impl I8042 {
         self.update(state);
     }
 
-    /// Moves the mouse by `dx` and `dy`, `dy` growing downward, and its
-    /// wheel by `wheel` detents away from the user, with `buttons` held
-    /// (left, right and middle from bit 0), while the guest has it report:
-    /// in as many packets as the motion takes, each moving at most 255 and
-    /// the wheel at most 7.
+    /// `dy` grows downward, `wheel` is detents away from the user, and
+    /// `buttons` has left, right, and middle from bit 0.
     pub fn mouse(&self, dx: i32, dy: i32, wheel: i32, buttons: u8) {
         let mut state = self.state.lock().unwrap();
         if !state.mouse_on {
@@ -468,8 +454,6 @@ impl I8042 {
     }
 }
 
-/// The data and status ports, as offsets from port 0x60: one device serves
-/// both windows.
 impl Device for I8042 {
     fn read(&self, offset: u64, data: &mut [u8]) {
         let mut state = self.state.lock().unwrap();

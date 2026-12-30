@@ -70,7 +70,6 @@ final class NativeSessionTests: NativeAppTestCase {
           importedModel.machines.count == 1 && !importedModel.busy
         }
         let imported = try XCTUnwrap(importedModel.machines.first)
-        // Another library opens the package where it is, under its identity.
         XCTAssertEqual(imported.id, id)
         XCTAssertEqual(imported.config.hardware.architecture, architecture)
         XCTAssertTrue(imported.config.boot.secureBoot)
@@ -153,7 +152,6 @@ final class NativeSessionTests: NativeAppTestCase {
         try await wait("\(window.title) presents") {
           self.display(in: host)?.displayedFrame != nil
         }
-        // The console shows the lease itself, in a layer fitted to the view.
         let display = try XCTUnwrap(self.display(in: host))
         XCTAssertGreaterThan(display.presentedSequence, 0)
         let picture = try XCTUnwrap(display.layer?.sublayers?.first)

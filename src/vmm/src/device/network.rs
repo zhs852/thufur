@@ -1,5 +1,3 @@
-//! Network adapters, which exchange only Ethernet frames with a host network
-//! backend.
 pub mod pcnet;
 pub mod rtl8139;
 pub mod vmxnet3;
@@ -14,7 +12,6 @@ use crate::{
 use std::sync::{Arc, MutexGuard};
 use thufur_vmm_protocol::png::crc32;
 
-/// A network adapter, which a board connects to its network once it exists.
 pub trait NetworkAdapter: Adapter {
     fn connect(&self, backend: Arc<dyn Backend>);
     /// Plugs its cable in or pulls it out: the adapter reports the link as

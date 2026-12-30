@@ -1,4 +1,3 @@
-//! Non-owning ports selected by physical execution node.
 use super::*;
 
 /// A queue owns this non-cloneable view; the pinned Runtime owns its adapter.
@@ -8,7 +7,6 @@ pub(in crate::bindings) struct ChannelPort {
     node: Node,
 }
 
-/// The status of a device command the queue sent and the device refused.
 pub(in crate::bindings) fn command_status(error: crate::scheduler::Error) -> NTSTATUS {
     match error {
         crate::scheduler::Error::Full => THUFUR_BUSY,

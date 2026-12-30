@@ -1,7 +1,5 @@
-//! Snapshots of a stopped bundle: `thufur_config::snapshot` keeps their
-//! records, and their disks' internal snapshots are taken here. A disk
-//! snapshot without a record, as version 0.2 took them, can still be applied
-//! and deleted by its name.
+//! Legacy disk-only snapshots without a record can still be applied and
+//! deleted by name.
 use clap::Subcommand;
 use std::{
     collections::BTreeSet,
@@ -46,10 +44,8 @@ pub enum Command {
     Recover { bundle: PathBuf },
 }
 
-/// What a command names.
 enum Target {
     Snapshot(Uuid),
-    /// A snapshot of the disks alone.
     Disks(String),
 }
 
@@ -86,22 +82,18 @@ pub fn run(command: Command) -> Result<(), String> {
     }
 }
 
-/// Locks the bundle, with nothing left of an interrupted operation.
 fn open(bundle: &Path) -> Result<DirectoryLock, String> {
     let lock = bundle::lock(bundle)?;
     recover(bundle)?;
     Ok(lock)
 }
 
-/// Takes the snapshot `name` of the stopped bundle.
 pub fn create(bundle: &Path, name: &str) -> Result<Uuid, String> {
     let _lock = open(bundle)?;
     snapshot::check_stopped(bundle)?;
     take(bundle, name)
 }
 
-/// Returns the stopped bundle to the snapshot whose ID or name `snapshot`
-/// is.
 pub fn restore(bundle: &Path, snapshot: &str) -> Result<(), String> {
     let _lock = open(bundle)?;
     snapshot::check_stopped(bundle)?;
@@ -124,7 +116,7 @@ pub fn restore(bundle: &Path, snapshot: &str) -> Result<(), String> {
     }
 }
 
-/// Completes what a crash interrupted. The caller holds the bundle's lock.
+/// Caller must hold the bundle's lock.
 pub fn recover(bundle: &Path) -> Result<(), String> {
     if let Some(id) = snapshot::restoring(bundle)? {
         finish(bundle, id)
@@ -168,8 +160,6 @@ fn delete(bundle: &Path, id: Uuid) -> Result<(), String> {
     snapshot::forget(bundle, id)
 }
 
-/// Runs `operation` on each disk that has the snapshot `name`, which with
-/// `every` all of them must.
 fn each(
     disks: &[PathBuf],
     name: &str,
@@ -213,7 +203,6 @@ fn target(bundle: &Path, text: &str) -> Result<Target, String> {
     }
 }
 
-/// The names of the snapshots every disk has without a record.
 fn bare(bundle: &Path) -> Result<BTreeSet<String>, String> {
     let shared = (all_disks(bundle)?.iter())
         .map(|disk| names(disk))
@@ -226,7 +215,6 @@ fn bare(bundle: &Path) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
-/// The bundle's snapshots a line each: ID, time and name.
 pub fn list(bundle: &Path) -> Result<String, String> {
     let recorded = snapshot::list(bundle)?;
     let recorded = (recorded.iter())
@@ -237,7 +225,6 @@ pub fn list(bundle: &Path) -> Result<String, String> {
         .collect())
 }
 
-/// `milliseconds` since the Unix epoch in UTC, as RFC 3339 to the second.
 fn time(milliseconds: u64) -> String {
     let seconds = milliseconds / 1000;
     let (year, month, day) = rtc::date((seconds / 86_400) as i64);
@@ -282,7 +269,6 @@ mod tests {
             all_disks(&self.0).unwrap().remove(0)
         }
 
-        /// Marks the disk, the variables, the TPM and the memory size.
         fn set(&self, mark: u8) {
             let disk = Qcow2::open(&self.disk(), false).unwrap();
             disk.write(0, &[mark; 512]).unwrap();
@@ -296,7 +282,6 @@ mod tests {
             bundle::write_config(&self.0, &config).unwrap();
         }
 
-        /// The marks, and the name, which no restore changes.
         fn marks(&self) -> ([u8; 4], String) {
             let mut sector = [0; 512];
             let disk = Qcow2::open(&self.disk(), true).unwrap();
@@ -329,7 +314,7 @@ mod tests {
         assert!(restore(bundle, "Before").is_err());
         assert_eq!(names(&machine.disk()).unwrap().len(), 1);
 
-        // Version 0.2 took snapshots of the disks alone.
+        // Legacy disk-only snapshot without a record.
         let disk = Qcow2::open(&machine.disk(), false).unwrap();
         disk.create_snapshot("old").unwrap();
         drop(disk);
@@ -337,7 +322,6 @@ mod tests {
         restore(bundle, "old").unwrap();
         assert_eq!(machine.marks().0, [2, 3, 3, 3]);
 
-        // A saved state goes with the disks as they are.
         fs::create_dir_all(bundle.join(bundle::STATE)).unwrap();
         fs::write(bundle.join(bundle::SAVED_STATE), []).unwrap();
         assert!(restore(bundle, "After").is_err());
@@ -350,7 +334,6 @@ mod tests {
         let id = create(&machine.0, "Before").unwrap();
         machine.set(2);
 
-        // The disks had returned, and nothing else.
         snapshot::begin_restore(&machine.0, id).unwrap();
         let disk = Qcow2::open(&machine.disk(), false).unwrap();
         disk.apply_snapshot(&id.to_string()).unwrap();
@@ -359,7 +342,6 @@ mod tests {
         recover(&machine.0).unwrap();
         assert_eq!(machine.marks().0, [1; 4]);
 
-        // A snapshot whose disk was done and whose record was not.
         let staged = snapshot::begin(&machine.0, "Lost").unwrap();
         let disk = Qcow2::open(&machine.disk(), false).unwrap();
         disk.create_snapshot(&staged.snapshot.id.to_string())

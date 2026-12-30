@@ -1,6 +1,3 @@
-//! What a guest drags out of the machine's view, written where the host's
-//! destination asks: it appears there only once all of it arrived, marked
-//! as the host marks what it receives.
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -19,8 +16,6 @@ use thufur_guest::{
     },
 };
 
-/// A file a fetch fills, counting what it wrote, which fails past the size
-/// the listing gave it and so abandons the fetch.
 struct Counted {
     file: File,
     written: Arc<AtomicU64>,
@@ -43,15 +38,10 @@ impl Write for Counted {
     }
 }
 
-/// Fetches a file of the guest's tree by its place into a sink, returning
-/// how the fetch ended.
 pub type Fetch<'a> = dyn FnMut(u32, Box<dyn Write + Send>) -> Outcome + 'a;
 
-/// Writes the top-level entry `top` of a guest's tree, with what it holds,
-/// to `destination`. It is written beside `destination` under a hidden name
-/// and moved there only once every file arrived, so a failed or cancelled
-/// transfer leaves nothing. Every file carries the host's mark for what
-/// arrives from elsewhere, such as macOS's quarantine.
+/// Stages `top` under a hidden sibling name and renames to `destination` only once complete,
+/// so failed or cancelled transfers leave nothing behind.
 pub fn receive(
     entries: &[Entry],
     top: usize,
@@ -120,7 +110,6 @@ fn write(
     Ok(())
 }
 
-/// Gives a received file or folder its time and the host's mark.
 fn finish(path: &Path, modified: Option<SystemTime>) -> io::Result<()> {
     crate::platform::received(path)?;
     match modified {
@@ -179,7 +168,6 @@ mod tests {
         let mut cancel = |_, _| Outcome::Cancelled;
         let cancelled = root.join("cancelled");
         assert!(receive(&listing.entries, 0, &cancelled, &written, &mut cancel).is_err());
-        // A file that grows past its listed size fails the fetch.
         let mut grow = |_, mut sink: Box<dyn Write + Send>| match sink.write_all(&[0; 6]) {
             Ok(()) => Outcome::Complete,
             Err(_) => Outcome::Failed,

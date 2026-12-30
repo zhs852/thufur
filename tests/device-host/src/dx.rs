@@ -1,17 +1,12 @@
-//! A minimal DX pipeline: a context with its tables, an 8x8 float render
-//! target, a full-screen triangle and a solid-colour pixel shader.
 use crate::{
     guest::{Guest, H, W, bytes},
     sm4,
 };
 
 pub const INVALID: u32 = u32::MAX;
-/// The context's tables, by kind.
 const TABLES: [u32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10];
 /// R32G32B32A32_FLOAT.
 const TARGET_FORMAT: u32 = 25;
-/// A vertex shader whose vertex IDs, in `$vertex`, make a triangle over the
-/// whole target, with more declarations and instructions of its own.
 #[macro_export]
 macro_rules! fullscreen {
     ($vertex:literal, $declarations:literal, $instructions:literal) => {
@@ -38,7 +33,6 @@ macro_rules! fullscreen {
     };
 }
 const FULLSCREEN: &str = fullscreen!("v0", "", "");
-/// Passes the vertex buffer's element to the pixel stage.
 pub const FETCHED: &str = fullscreen!(
     "v1",
     "dcl_input v0.xyzw
@@ -57,7 +51,6 @@ pub fn floats(values: &[f32]) -> Vec<u32> {
     values.iter().map(|value| value.to_bits()).collect()
 }
 
-/// A pixel shader writing `rgba`.
 pub fn solid(rgba: [f32; 4]) -> String {
     let [r, g, b, a] = rgba;
     format!("ps_4_0\ndcl_output o0.xyzw\nmov o0.xyzw, l({r:?}, {g:?}, {b:?}, {a:?})\nret")
@@ -84,12 +77,10 @@ impl<'a> Pipeline<'a> {
         }
     }
 
-    /// The MOB holding shader code.
     pub fn shaders(&self) -> u32 {
         self.mob + 11
     }
 
-    /// The MOB holding query results.
     pub fn results(&self) -> u32 {
         self.mob + 12
     }
@@ -102,8 +93,6 @@ impl<'a> Pipeline<'a> {
         self.guest.rejects(command, words, Some(self.cid));
     }
 
-    /// Defines the context, its target and the full-screen draw writing
-    /// `pixel`.
     pub fn setup(&self, pixel: [f32; 4]) {
         let (g, c, m, p) = (self.guest, self.cid, self.mob, self.page as u32);
         g.send(1093, &[m, 3, p, 8192]);
@@ -131,8 +120,6 @@ impl<'a> Pipeline<'a> {
         self.viewport(0, 0, W, H);
     }
 
-    /// Defines shader `sid` of `stage` from `source` in code slot `slot` and
-    /// binds it.
     pub fn shader(&self, sid: u32, stage: u32, source: &str, slot: u32) {
         let offset = self.define_shader(sid, stage, &sm4::assemble(source), slot);
         self.guest
@@ -140,8 +127,6 @@ impl<'a> Pipeline<'a> {
         self.send(1150, &[sid, stage]);
     }
 
-    /// Defines shader `sid` from `words` in code slot `slot`, unbound, and
-    /// returns the code's offset.
     pub fn define_shader(&self, sid: u32, stage: u32, words: &[u32], slot: u32) -> u32 {
         let offset = slot * 1024;
         let code = bytes(words);
@@ -174,7 +159,6 @@ impl<'a> Pipeline<'a> {
         self.send(1176, &words);
     }
 
-    /// The target's pixels.
     pub fn read(&self) -> Vec<[f32; 4]> {
         self.guest
             .dma(self.target, W, H, 16, None)
@@ -188,7 +172,6 @@ impl<'a> Pipeline<'a> {
             .collect()
     }
 
-    /// Asserts that every pixel is `rgba`.
     #[track_caller]
     pub fn filled(&self, rgba: [f32; 4]) {
         for (i, pixel) in self.read().into_iter().enumerate() {
@@ -196,7 +179,6 @@ impl<'a> Pipeline<'a> {
         }
     }
 
-    /// Bytes of the results MOB.
     pub fn result(&self, offset: u64, size: usize) -> Vec<u8> {
         self.guest.read((self.page + 14) * 4096 + offset, size)
     }

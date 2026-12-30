@@ -1,5 +1,3 @@
-//! A BlackBerry 10 machine's sensors and orientation, set in a window beside
-//! the console as the macOS console's Sensors popover sets them.
 use crate::{
     app::App,
     i18n::{gettext, pgettext},

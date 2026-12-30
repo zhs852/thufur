@@ -1,10 +1,3 @@
-//! The MMX instructions. MM0 to MM7 are the low halves of the x87's physical
-//! registers; an instruction works on copies in two scratch registers, so
-//! the SSE lowerings serve it through their low halves, and writes the
-//! result back with the exponent all ones. Every MMX instruction leaves the
-//! tags valid and TOP zero, and EMMS empties the tags. What differs at half
-//! the width gathers both operands in one register first: the packs, the
-//! horizontal operations, the high unpacks and PALIGNR.
 use crate::{
     Gpr, Lower, State,
     fpu::{SCRATCH, scratch},
@@ -14,10 +7,8 @@ use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use std::mem::offset_of;
 use thufur_translator::ir::{Binary, Lanes, Type, Unary, Value, Vector};
 
-/// TOP in the x87 status word.
 const TOP: u64 = 7 << 11;
 
-/// The scratch register that holds operand `operand`.
 pub(crate) const fn slot(operand: u32) -> u32 {
     scratch(3 + if operand == 0 { 0 } else { 1 })
 }
@@ -43,8 +34,6 @@ impl Lower<'_> {
         })
     }
 
-    /// Leaves the source operand in its slot: from memory, or an XMM
-    /// register's low half.
     fn load_source(&mut self, instruction: &Instruction) -> Option<()> {
         let value = match instruction.op1_kind() {
             OpKind::Memory => {
@@ -63,8 +52,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The instruction as one on MM0 and MM1, whose slots hold its operands,
-    /// with immediate `imm`.
     fn on_slots(instruction: &Instruction, imm: Option<u8>) -> Instruction {
         let mut copy = *instruction;
         copy.set_op1_kind(OpKind::Register);
@@ -75,7 +62,6 @@ impl Lower<'_> {
         copy
     }
 
-    /// Gathers both operands in the first slot, destination low.
     fn gather(&mut self, first: u32, second: u32) {
         let (low, high) = (
             self.block.get(Type::I64, first),
@@ -255,8 +241,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// MASKMOVQ and MASKMOVDQU: the bytes of the first register whose mask
-    /// byte in the second has its top bit, to DS:DI at the address size.
     pub(crate) fn mask_move(&mut self, instruction: &Instruction, wide: bool) -> Option<()> {
         self.store_flags();
         let (data, mask) = (self.xmm(instruction, 1)?, self.xmm(instruction, 2)?);

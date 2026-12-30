@@ -69,18 +69,14 @@ impl Write for Bytes {
 
 /// Bytes a receiver consumes before it returns their credit in one message.
 const CREDIT_BATCH: u32 = INITIAL_CREDIT / 2;
-/// The most credit a receiver may extend on one stream.
 const MAX_CREDIT: u32 = 64 << 20;
 
-/// A stream on which this side sends an item.
 struct Outgoing {
     source: Box<dyn Read + Send>,
     credit: u32,
 }
 
-/// A stream on which the other side sends an item. A stream this side gave up
-/// keeps its outcome and discards what is still in flight until the sender
-/// closes it.
+/// An abandoned stream keeps its outcome and discards in-flight data until the sender closes it.
 struct Incoming {
     sink: Option<Sink>,
     abandoned: Option<Outcome>,
@@ -101,8 +97,7 @@ fn control(message: Message, out: &mut Vec<u8>) {
 }
 
 impl Transfers {
-    /// Handles stream data and unknown messages in either direction. Only
-    /// known control messages need the receiver's handshake and policy.
+    /// Handles stream data and unknown control messages directly; returns known control messages for the caller.
     pub fn frame<F: From<crate::Error>>(
         &mut self,
         frame: frame::Frame,
@@ -136,8 +131,7 @@ impl Transfers {
         self.outgoing.insert(stream, Outgoing { source, credit });
     }
 
-    /// Adds credit to an outgoing stream. Credit for a stream that already
-    /// closed raced with its Close and is dropped.
+    /// Ignores credit for an already-closed stream, which raced with its Close.
     pub fn credit(&mut self, stream: StreamId, bytes: u32) -> Result<(), &'static str> {
         let Some(outgoing) = self.outgoing.get_mut(&stream) else {
             return Ok(());
@@ -149,7 +143,6 @@ impl Transfers {
         }
     }
 
-    /// Ends an outgoing stream its receiver cancelled.
     pub fn cancel(&mut self, stream: StreamId, out: &mut Vec<u8>) {
         if self.outgoing.remove(&stream).is_some() {
             let outcome = Outcome::Cancelled;
@@ -157,10 +150,7 @@ impl Transfers {
         }
     }
 
-    /// Returns credit for what incoming streams consumed, in batches; the
-    /// credit counts only once it leaves. Then sends outgoing streams' bytes
-    /// within their credit, up to `budget` bytes, and closes the streams
-    /// whose sources end.
+    /// Emits batched credit (accounting it only once sent) and writes up to `budget` bytes of outgoing streams.
     pub fn pump(&mut self, out: &mut Vec<u8>, mut budget: usize) {
         for (&stream, incoming) in &mut self.incoming {
             if incoming.sink.is_some() && incoming.consumed >= CREDIT_BATCH {
@@ -209,8 +199,7 @@ impl Transfers {
         self.incoming.insert(stream, incoming);
     }
 
-    /// Takes a data frame of an incoming stream.
-    /// A sink that fails abandons the stream.
+    /// A failing sink abandons the stream rather than returning a protocol error.
     pub fn data(
         &mut self,
         stream: StreamId,
@@ -250,7 +239,6 @@ impl Transfers {
         }
     }
 
-    /// Ends an incoming stream its sender closed, with the outcome to report.
     pub fn close(&mut self, stream: StreamId, outcome: Outcome) -> Result<Outcome, &'static str> {
         let mut incoming = self
             .incoming

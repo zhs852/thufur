@@ -1,5 +1,3 @@
-//! The pixel stage: its inputs, its body, and an entry point for each layout
-//! of targets a draw may give it.
 use super::instructions::{body, subroutines};
 use super::textures::{load_only, scalar};
 use super::{failure, relative_inputs, scalar_varying, varying};
@@ -413,7 +411,7 @@ pub(super) fn translate(p: &Program, text: &mut String) -> Result<(), Error> {
     // Passes record each set's coverage per pixel, then the call of the pixel's
     // first covered sample shades it and every other call leaves at once. Calls
     // of one pixel share a SIMD group, so none waits on another's order or runs
-    // the body demoted beside it: either hung wave operations there.
+    // the body demoted beside it: either hangs wave operations there.
     let split_bound = uav_bound.replace(
         &format!("uint {coverage} [[sample_mask]]"),
         "uint thufur_split_covered [[sample_mask]]",

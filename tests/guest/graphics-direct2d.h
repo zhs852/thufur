@@ -1,4 +1,3 @@
-// Real Direct2D, DirectWrite and composition through the D3D11 runtime.
 #include <d2d1_1.h>
 #include <dcomp.h>
 #include <dwrite.h>

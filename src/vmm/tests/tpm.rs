@@ -1,6 +1,3 @@
-//! A driver takes locality 0 of the TIS interface and runs TPM2_Startup and
-//! TPM2_GetRandom through the FIFO; the manufactured TPM's permanent state
-//! lands in its file, from which a restarted engine starts.
 use std::{fs, sync::Arc};
 use thufur_vmm::{
     bus::Bus,
@@ -23,7 +20,6 @@ impl Driver {
         u32::from_le_bytes(data)
     }
 
-    /// Sends `command` and returns the response, as a polling driver does.
     fn execute(&self, command: &[u8]) -> Vec<u8> {
         self.write(0x18, &[0x40]);
         assert_eq!(self.read(0x18, 4) & 0x40, 0x40);
@@ -79,7 +75,6 @@ fn startup_and_random_persist() {
     mmio.remove(BASE).unwrap();
     drop(device);
     assert!(fs::metadata(&state).unwrap().len() > 0);
-    // A restarted TPM starts from that state.
     let engine = Engine::start(state.clone()).unwrap();
     let response = engine.execute(0, &startup);
     assert_eq!(response, [0x80, 0x01, 0, 0, 0, 10, 0, 0, 0, 0]);

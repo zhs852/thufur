@@ -1,17 +1,3 @@
-//! Compiles a block's IR in one pass through the host backend. A value gets
-//! a register when it is defined and gives it up after its last use,
-//! spilling the value used furthest ahead when none is free; constants stay
-//! immediates until a pattern needs them in a register. The CPU-state fields
-//! a frontend names stay in the backend's pinned registers while generated
-//! code runs, so reading one costs nothing and writing one is a move: a
-//! value read from a field moves to a register of its own only if it is
-//! still needed when the field changes, and a value only stored to a field
-//! is defined in its register. A block first leaves if the vCPU's signals
-//! ask it to, reaches guest memory through the TLB inline and through a
-//! slow path out of line on a miss, and ends with exits that return to the
-//! dispatcher until it patches them into direct branches. Vector
-//! operations work on their state fields in the backend's own registers,
-//! which hold nothing between them.
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
 #[cfg(target_arch = "x86_64")]
@@ -40,7 +26,6 @@ enum Operand {
     Imm(u64),
 }
 
-/// A helper's argument: a register, a constant or a context slot.
 #[derive(Clone, Copy)]
 enum Arg {
     Reg(Reg),
@@ -48,14 +33,10 @@ enum Arg {
     Slot(u32),
 }
 
-/// Registers with the context slots that hold them across a slow path.
 type Slots<'a> = &'a [(Reg, u32)];
 
-/// Where a fault's path finds a value it puts in a pinned register.
 type Fix = Arg;
 
-/// A guest access that missed the TLB: a load into a register from an
-/// address, or a store to an address.
 #[derive(Clone, Copy)]
 enum Access {
     Load(Type, Reg, Reg),
@@ -66,21 +47,14 @@ enum Access {
     Atomic(Atomic, Type, Reg, Reg, Reg),
 }
 
-/// What a block returns to the dispatcher: look the next block up, or
-/// return for the vCPU's signals; a stop exit returns its reason instead.
 pub const LOOKUP: u64 = 0;
 pub const REQUESTED: u64 = 1;
-/// A slow path raised a fault, which the context holds, at the guest
-/// instruction whose address the state holds; or a block left for the
-/// frontend's system operation there. A frontend's own stop reasons start
-/// at [`STOPS`].
 pub const FAULT: u64 = 2;
 pub const SYSTEM: u64 = 3;
 pub const BREAK: u64 = 4;
+/// Frontend-specific stop reasons start here.
 pub const STOPS: u64 = 5;
 
-/// A vCPU's TLBs, one per access mode a frontend names, and the entries of
-/// each.
 pub const TLBS: usize = 2;
 pub const TLB_ENTRIES: usize = 4096;
 // Generated code finds a row by shifting the page's index.
@@ -89,9 +63,8 @@ pub const PAGE_BITS: u32 = 12;
 /// Spill slots in the context; the first ones keep the temporaries across
 /// a slow path.
 pub const SPILLS: usize = 64;
-/// The jump cache's sets, by the low bits of a guest address's page above
-/// the folded low bits of the address, so a page's sets are one range; each
-/// has two ways.
+/// Page bits sit above folded address bits so a page's sets form a contiguous
+/// range.
 pub const JUMP_PAGE_BITS: u32 = 7;
 pub const JUMP_ADDRESS_BITS: u32 = 6;
 pub const JUMP_SETS: usize = 1 << (JUMP_PAGE_BITS + JUMP_ADDRESS_BITS);
@@ -102,28 +75,19 @@ pub fn jump_set(pc: u64) -> usize {
     (page << JUMP_ADDRESS_BITS | low) as usize
 }
 
-/// The jump-cache sets that may hold addresses in `page`.
 pub fn jump_page(page: u64) -> std::ops::Range<usize> {
     let start = ((page & ((1 << JUMP_PAGE_BITS) - 1)) << JUMP_ADDRESS_BITS) as usize;
     start..start + (1 << JUMP_ADDRESS_BITS)
 }
 
-/// Where the frontend's state and the translator's tables are in a vCPU's
-/// context.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub state: usize,
-    /// The state's size, which no array of its fields passes.
     pub state_len: usize,
     pub tlb: usize,
     pub jumps: usize,
 }
 
-/// The translator's helpers: the slow path's load of `size` bytes returning
-/// them, store of `size` bytes, compare-and-swap and atomic
-/// read-modify-write (address, operand, size and [`ir::Atomic`]'s
-/// discriminant), which raise faults in the context, [`ir::Inst::Flush`],
-/// and a jump-cache miss's search.
 pub struct Helpers {
     pub load: extern "C" fn(*mut Head, u64, u64) -> u64,
     pub store: extern "C" fn(*mut Head, u64, u64, u64),
@@ -136,15 +100,12 @@ pub struct Helpers {
 }
 
 pub struct Codegen {
-    /// Where the frontend's state and its guest address are in the context.
     state: u32,
     state_len: u32,
     pc: u32,
     tlb: u32,
     jumps: u32,
-    /// Each pinned field's context offset and register.
     pinned: Vec<(u32, Reg)>,
-    /// The pinned fields in registers calls clobber.
     clobbered: Vec<(u32, Reg)>,
     routines: Routines,
     scratch: Scratch,
@@ -168,9 +129,7 @@ struct Scratch {
 }
 
 impl Codegen {
-    /// A code generator for a context laid out as `layout`, with the state's
-    /// guest address and pinned fields at offsets in it. Guest loads acquire
-    /// and stores release, keeping the x86 memory model.
+    /// Guest loads acquire and stores release to preserve the x86 memory model.
     pub fn new(layout: Layout, pc: u32, pinned: &[u32]) -> Result<Self, Error> {
         host::probe().map_err(Error)?;
         // The TLBs interleave, a page's entries side by side, and an entry's
@@ -203,7 +162,6 @@ impl Codegen {
         })
     }
 
-    /// A generator of the same code for another thread.
     pub fn fork(&self) -> Self {
         Self {
             pinned: self.pinned.clone(),
@@ -213,8 +171,6 @@ impl Codegen {
         }
     }
 
-    /// Starts a span at `base`, returning the code of its routines, which
-    /// the blocks compiled from now on use.
     pub fn routines(&mut self, base: u64, helpers: &Helpers) -> Vec<u8> {
         let mut asm = Asm::new(base, self.tlb, self.jumps, 0, Routines::default());
         let last = offset_of!(Head, last) as u32;
@@ -233,8 +189,6 @@ impl Codegen {
         asm.finish()
     }
 
-    /// The routine the dispatcher calls in the host's convention with the
-    /// context and a block, returning what the chain of blocks returns.
     pub fn enter(&self) -> Vec<u8> {
         let mut asm = Asm::new(0, self.tlb, self.jumps, 0, Routines::default());
         asm.enter(&self.pinned);
@@ -254,11 +208,6 @@ impl Codegen {
         host::unlinked(site)
     }
 
-    /// Compiles `block`, which starts at guest address `pc` in mode key
-    /// `mode` and reaches memory through TLB `tlb`, into code that will run
-    /// at `base`; the pinned fields in `unused`, by index, are the mode's
-    /// [`unused`](crate::Frontend::unused) ones, whose registers hold its
-    /// values.
     pub fn translate(
         &mut self,
         block: &ir::Block,
@@ -287,10 +236,8 @@ impl Codegen {
             mut slow,
             mut raises,
         } = std::mem::take(&mut self.scratch);
-        // Backward: each value's last use, and which values nothing needs. A
-        // set of a state field is not needed where a later one replaces it
-        // before anything can see the field: no read of it, helper, access
-        // that may fault, or check between them.
+        // Dead-store elimination: a field set is shadowed if overwritten
+        // before any read, helper, faulting access, or check.
         last.clear();
         last.extend(0..len as u32);
         used.clear();
@@ -634,7 +581,6 @@ impl Codegen {
     }
 }
 
-/// Whether nothing but its value comes of the instruction.
 fn pure(inst: Inst) -> bool {
     matches!(
         inst,
@@ -655,8 +601,6 @@ fn pure(inst: Inst) -> bool {
     )
 }
 
-/// Whether the instruction's pattern writes its value to a register it is
-/// given.
 fn defines(inst: Inst) -> bool {
     matches!(
         inst,
@@ -733,13 +677,10 @@ enum Loc {
     Spill(u32),
 }
 
-/// The most pinned fields [`Inst::Keep`] names at once.
 const KEPT: usize = 4;
 
-/// What a fault's path puts in the pinned registers kept for it.
 type Fixes = ([(Reg, Fix); KEPT], usize);
 
-/// A check's raise of a fault at a guest instruction, out of line.
 struct Raise {
     label: Label,
     fault: u64,
@@ -757,10 +698,8 @@ impl Raise {
 struct Slow {
     labels: (Label, Label),
     access: Access,
-    /// The temporaries it keeps, by index, and those only a fault reads.
     saves: u32,
     held: u32,
-    /// The guest instruction a fault reports.
     pc: u64,
     fixes: Fixes,
 }
@@ -771,46 +710,28 @@ impl Slow {
     }
 }
 
-/// What a temporary holding a constant for one instruction holds.
 const SCRATCH: u32 = u32::MAX;
 
 struct Lower<'a> {
     codegen: &'a Codegen,
-    /// The registers values take: the temporaries, then those of the
-    /// pinned fields the mode leaves unused, which are set in `unused`.
     regs: [Reg; MAX_TEMPS],
     count: usize,
     unused: u64,
     block: &'a ir::Block,
     helpers: &'a Helpers,
-    /// The block's guest address, and each instruction's.
     pc: u64,
     pcs: Vec<u64>,
     asm: Asm,
     loc: Vec<Loc>,
-    /// Each value's last use, by instruction; the exit's index for the
-    /// branch condition.
     last: Vec<u32>,
-    /// The instructions that need code.
     used: Vec<bool>,
-    /// The amount of each left shift an addition takes as its shifted
-    /// register, which needs no code of its own.
     scaled: Vec<u8>,
-    /// The pinned field each value is defined in, where a set of it comes
-    /// straight after.
     target: Vec<Option<usize>>,
-    /// The comparison the exit branches on with its flags, and its
-    /// condition once compared.
     fused: Option<usize>,
     flags: Option<ir::Condition>,
-    /// The values a fault finds in pinned fields, by field.
     kept: [Option<(usize, u32)>; KEPT],
-    /// The value each register in `regs` holds.
     temps: [Option<u32>; MAX_TEMPS],
-    /// The values read from each pinned field since it last changed, which
-    /// are in its register while they live.
     aliases: Vec<Vec<u32>>,
-    /// Free spill slots, and the values in the others.
     free: Vec<u32>,
     spilled: Vec<u32>,
     slow: Vec<Slow>,
@@ -822,7 +743,6 @@ fn slot(slot: u32) -> u32 {
     (offset_of!(Head, spill) + 8 * slot as usize) as u32
 }
 
-/// The most registers values take: the temporaries and every pinned one.
 const MAX_TEMPS: usize = TEMPS.len() + host::PINNED.len();
 
 fn undefined() -> Error {
@@ -845,8 +765,6 @@ impl Lower<'_> {
         value != SCRATCH && self.last[value as usize] > self.now
     }
 
-    /// The pinned field a state access of `ty` at `offset` is, if any; a
-    /// pinned field is reached only from its start.
     fn pinned(&self, offset: u32, ty: Type) -> Result<Option<usize>, Error> {
         let at = self.codegen.state + offset;
         for (field, &(start, _)) in self.codegen.pinned.iter().enumerate() {
@@ -863,8 +781,6 @@ impl Lower<'_> {
         Ok(None)
     }
 
-    /// Checks that `array`'s accesses of `ty` stay within the state, clear of
-    /// every pinned field, and within the stride.
     fn array(&self, array: Array, ty: Type) -> Result<(), Error> {
         let start = self.codegen.state + array.offset;
         let end = start + array.extent(ty);
@@ -882,8 +798,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// The pinned field `reg` holds, unless the mode leaves it unused and
-    /// the register holds values.
     fn pinned_reg(&self, reg: Reg) -> Option<usize> {
         self.codegen
             .pinned
@@ -904,8 +818,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A free temporary outside `locked`, spilling the value used furthest
-    /// ahead if none is.
     fn take(&mut self, locked: &[Reg]) -> Result<Reg, Error> {
         let regs = self.regs;
         let open = |index: usize| !locked.contains(&regs[index]);
@@ -921,7 +833,6 @@ impl Lower<'_> {
         Ok(regs[victim])
     }
 
-    /// `value` in a register outside `locked`'s, unless it is in one.
     fn reg(&mut self, value: Value, locked: &[Reg]) -> Result<Reg, Error> {
         let index = value.0 as usize;
         Ok(match self.loc[index] {
@@ -952,8 +863,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A register for the value instruction `index` defines, outside its
-    /// operands'; operands used for the last time give theirs up first.
     fn define<const N: usize>(
         &mut self,
         index: usize,
@@ -974,7 +883,6 @@ impl Lower<'_> {
         Ok(reg)
     }
 
-    /// Frees what the values dead after this instruction hold.
     fn release(&mut self) {
         for index in 0..self.count {
             if self.temps[index].is_some_and(|value| !self.live(value)) {
@@ -995,8 +903,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Moves the values still needed out of pinned field `field`'s register
-    /// before it changes, into registers outside `locked`.
     fn evict(&mut self, field: usize, locked: &[Reg]) -> Result<(), Error> {
         let pinned = self.codegen.pinned[field].1;
         for index in 0..self.aliases[field].len() {
@@ -1298,8 +1204,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A guest access `emit` makes inline, with its slow path out of line;
-    /// `rd` is the register it defines, if any.
     fn access(
         &mut self,
         index: usize,
@@ -1320,7 +1224,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Forgets what a fault would find in pinned field `field`, now set.
     fn kept_set(&mut self, field: usize) {
         if let Some(at) = self
             .kept
@@ -1332,8 +1235,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Whether the value is the one `define` put in pinned field `field`,
-    /// or a view of it.
     fn defined_in(&self, field: usize, value: u32) -> bool {
         let root = match self.block.insts[value as usize].1 {
             Inst::Widen(inner) => inner.0 as usize,
@@ -1366,8 +1267,6 @@ impl Lower<'_> {
         Ok(((fixes, count), held))
     }
 
-    /// The temporaries live after this instruction but for `except`, by
-    /// index, for a slow path to keep.
     fn saves(&self, except: Option<Reg>) -> u32 {
         (0..self.count)
             .filter(|&i| self.temps[i].is_some_and(|value| self.live(value)))
@@ -1402,11 +1301,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A helper called with the context at `offset`, which may read and
-    /// change the CPU state: values still needed leave the registers it
-    /// clobbers and the pinned ones, which go to the state before it and
-    /// come back after. With a `condition`, the call and the pinned
-    /// registers' trip are skipped where it is zero.
     fn call(
         &mut self,
         index: usize,

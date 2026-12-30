@@ -237,8 +237,6 @@ impl Request {
                 .all(|(&count, present)| count <= 256 && (count == 0 || present != 0))
     }
 }
-/// A request with its arrays borrowed: every state a draw carries, and the
-/// point state, primitive kinds and point coordinates only some draws have.
 pub(crate) struct Input<'a> {
     pub request: &'a Request,
     pub slots: &'a [u32],
@@ -356,8 +354,6 @@ pub(crate) fn plan(input: Input<'_>) -> Option<Plan> {
 mod tests {
     use super::Sampler;
 
-    /// An anisotropic MIN over a MAXANISOTROPY of zero, which a guest may
-    /// leave set while it is inert, draws with one sample.
     #[test]
     fn zero_anisotropy_draws_with_one_sample() {
         let state = Sampler {

@@ -39,14 +39,11 @@ const REGISTERS_SIZE: u64 = 0x2000;
 const EXTENSION_SIZE: u64 = 0x1000;
 const PORTS_SIZE: u64 = 0x10;
 
-/// Images and buffers the device may hold.
 const CAPACITY: u32 = 32768;
 
 const SAVE_WAIT: Duration = Duration::from_secs(5);
 
-/// The adapter's saved state: the library's stream, its FIFO
-/// and the size of its segment, if negotiated. The VRAM and the segment's
-/// contents are written beside it.
+/// VRAM and segment contents are saved beside this state.
 #[derive(Deserialize, Serialize)]
 pub struct State<Bytes = Vec<u8>> {
     stream: Bytes,
@@ -136,8 +133,6 @@ impl PciDevice for Svga {
         self.clone()
     }
 
-    /// Gives the adapter its function, whose BAR addresses it reports, and
-    /// resets it.
     fn attached(self: &Arc<Self>, endpoint: &Arc<Endpoint>) {
         let _ = self.core.host.endpoint.set(Arc::downgrade(endpoint));
         self.reset();
@@ -458,8 +453,6 @@ impl Device for Ports {
     }
 }
 
-/// The device thread: runs timers as they fall due and refreshes the
-/// display, each under the device lock, until the adapter stops the timers.
 fn run(timers: &Timers, core: &Core) {
     let mut refresh = Instant::now();
     let mut native = false;

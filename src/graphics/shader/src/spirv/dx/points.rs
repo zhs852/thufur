@@ -1,5 +1,3 @@
-//! A stage's vertices or control points as a private array by point, then
-//! register, which direct and relative reads index.
 use crate::bytecode::Error;
 use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{Decoration, GlslStd450Op, StorageClass, Word};
@@ -12,7 +10,6 @@ pub(super) struct Points {
 }
 
 impl Points {
-    /// `count` points of `registers` registers, all zero.
     pub fn new(e: &mut Emitter, count: u32, registers: u32) -> Self {
         let zero = e.vec4([0.; 4]);
         let length = e.uint(registers);
@@ -29,8 +26,6 @@ impl Points {
         }
     }
 
-    /// Copies each of `registers` from the input at its location, an
-    /// array of `length` points.
     pub fn fill(
         self,
         e: &mut Emitter,
@@ -66,8 +61,6 @@ impl Points {
         e.store(pointer, value)
     }
 
-    /// Register `register` of the point a signed `point` names, clamped to
-    /// the last.
     pub fn at(self, e: &mut Emitter, point: Word, register: u32) -> Result<Word, Error> {
         if register >= self.registers {
             return Ok(e.vec4([0.; 4]));
@@ -84,7 +77,6 @@ impl Points {
         e.load(e.t.vec4, pointer)
     }
 
-    /// Register `index % 32` of point `index / 32`, zero past the points.
     pub fn read(self, e: &mut Emitter, index: usize) -> Result<Word, Error> {
         let (point, register) = ((index / 32) as u32, (index % 32) as u32);
         if point >= self.count || register >= self.registers {

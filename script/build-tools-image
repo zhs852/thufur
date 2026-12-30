@@ -35,8 +35,6 @@ for arch in aarch64 x86_64; do
     mkdir -p "$image/linux/$arch"
     cp "target/$arch-unknown-linux-musl/agent/thufur-agent" "$image/linux/$arch/"
 done
-# install.sh says its messages in the agent's languages, from the agent's
-# strings: each becomes a case of its say function.
 strings=src/guest/agent/Localizable.xcstrings
 messages=$image/messages
 : >"$messages"

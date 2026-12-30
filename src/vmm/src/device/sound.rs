@@ -1,5 +1,3 @@
-//! Sound cards. Each moves DMA at its streams' nominal rate on the virtual
-//! clock into host audio rings, paced by the machine's sound thread.
 pub mod ac97;
 pub mod es1371;
 pub mod hda;
@@ -8,7 +6,6 @@ use super::{Paced, Wake};
 use crate::host::audio::Ring;
 use std::sync::Arc;
 
-/// A sound card: paced by the sound thread, playing into its rings.
 pub trait SoundCard: Paced {
     fn outputs(&self) -> Vec<Arc<Ring>>;
 }

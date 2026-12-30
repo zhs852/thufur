@@ -1,6 +1,4 @@
-//! The transfer and depth kernels over initialized buffers. The kernels also
-//! fill uninitialized staging, but never write an uninitialized byte, so an
-//! initialized buffer may stand in for their output.
+//! Safe wrappers over the uninitialized-staging kernels, which only ever write initialized bytes.
 use crate::{
     memory::{self, Range},
     mips::DIMENSION,
@@ -22,7 +20,6 @@ fn input(bytes: &[u8]) -> &[MaybeUninit<u8>] {
     unsafe { &*(std::ptr::from_ref(bytes) as *const [MaybeUninit<u8>]) }
 }
 
-/// Copies a plan's rows between a peer and a surface's storage.
 pub fn copy_rows(
     source: &[u8],
     target: &mut [u8],
@@ -34,7 +31,6 @@ pub fn copy_rows(
     transfer::copy_rows(input(source), output(target), plan, count, storage, opaque)
 }
 
-/// Blits a screen plan's crop of a BGRA image to a screen's pixels.
 pub fn screen_blit(
     source: &[u8],
     target: &mut [u8],
@@ -62,7 +58,6 @@ fn extent(width: u32, height: u32) -> bool {
     (1..=DIMENSION).contains(&width) && (1..=DIMENSION).contains(&height)
 }
 
-/// Tight 16-bit depth rows as the backend's 32-bit depth words.
 pub fn depth16_unpack(pixels: &[u8], width: u32, height: u32) -> Option<Vec<u32>> {
     let (width, height) = (width as usize, height as usize);
     let texels = width * height;
@@ -83,7 +78,6 @@ pub fn depth16_unpack(pixels: &[u8], width: u32, height: u32) -> Option<Vec<u32>
     Some(words)
 }
 
-/// The backend's 32-bit depth words as tight 16-bit depth rows.
 pub fn depth16_pack(words: &[u32], pixels: &mut [u8], width: u32, height: u32) -> bool {
     let (width, height) = (width as usize, height as usize);
     let (Some(words), Some(pixels)) = (
@@ -96,8 +90,6 @@ pub fn depth16_pack(words: &[u32], pixels: &mut [u8], width: u32, height: u32) -
         && pixels::depth_pack(words, output(pixels), width, width * 2, 16)
 }
 
-/// Bytes of an image and of its next mip, if its format, filter and extent
-/// are ones mips are generated for.
 pub(crate) fn mip_extent(size: [u32; 3], format: u32, filter: u32) -> Option<(usize, usize)> {
     let compressed = pixels::compressed::unit(format);
     let unit = compressed.unwrap_or_else(|| pixels::color_unit(format));
@@ -114,7 +106,6 @@ pub(crate) fn mip_extent(size: [u32; 3], format: u32, filter: u32) -> Option<(us
     valid.then(|| (bytes(size), bytes(size.map(|v| (v / 2).max(1)))))
 }
 
-/// The next mip of an image, filtered linearly or by point.
 pub fn texel_mip(source: &[u8], mip: &mut [u8], size: [u32; 3], format: u32, filter: u32) -> bool {
     let Some((input, bytes)) = mip_extent(size, format, filter) else {
         return false;
@@ -132,7 +123,6 @@ pub fn texel_mip(source: &[u8], mip: &mut [u8], size: [u32; 3], format: u32, fil
     .is_ok()
 }
 
-/// Converts a COPY's boxes between images of different formats.
 pub fn copy_convert(
     words: &[u32],
     source: &[u8],
@@ -149,7 +139,6 @@ fn vectors(data: &mut [[f32; 4]]) -> &mut [MaybeUninit<[f32; 4]>] {
     unsafe { &mut *(std::ptr::from_mut(data) as *mut [MaybeUninit<[f32; 4]>]) }
 }
 
-/// Expands a draw's vertices into attribute vectors and point coordinates.
 pub fn expand_vertices(
     batch: &Batch<'_>,
     attributes: &mut [[f32; 4]],
@@ -159,8 +148,6 @@ pub fn expand_vertices(
     vertex::expand(batch, vectors(attributes), vectors(points), report)
 }
 
-/// The ranges a GMR descriptor chain starting at page `base` maps, with
-/// their bytes, reading the descriptors through `read`.
 pub fn gmr_ranges(
     base: u32,
     capacity: usize,
@@ -173,7 +160,6 @@ pub fn gmr_ranges(
     Ok((ranges, bytes))
 }
 
-/// The ranges of a memory object's page table, `capacity` at most.
 pub fn mob_ranges(
     base: u64,
     bytes: u32,
@@ -195,7 +181,6 @@ pub fn mob_ranges(
     Some(ranges)
 }
 
-/// The pages a GMR2 remap's page numbers name, one range per page.
 pub fn remap_ranges(
     words: &[u32],
     stride: usize,
@@ -217,8 +202,6 @@ pub fn remap_ranges(
     Some(ranges)
 }
 
-/// Converts a row between a GMR framebuffer's format and BGRA pixels:
-/// readback writes the guest's format.
 pub fn gmrfb_pixels(source: &[u8], target: &mut [u8], format: u32, readback: bool) -> bool {
     let unit = match format {
         0x1820 => 4,

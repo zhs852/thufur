@@ -1,6 +1,3 @@
-//! Traditional and DX draws: the command validated against the context,
-//! its vertices expanded or fetched, its shaders and samplers made ready and
-//! the draw submitted.
 use super::{submit::Submission, vertices::Expansion};
 use crate::base::*;
 use std::ptr;
@@ -8,11 +5,8 @@ use thufur_driver_protocol::allocation::resource::nv12_plane;
 use thufur_shader::legacy;
 use thufur_svga::{draw, format, lighting, state};
 
-/// Output gamma that marks sRGB output.
 const SRGB_GAMMA: u32 = 0x400c_cccd;
 
-/// What a draw writes: its color views, the first of them in use with its
-/// surface, and whether the views go to the backend as a group.
 #[derive(Clone, Copy)]
 struct Targets<'a> {
     colors: &'a [ThufurColorTarget; 8],
@@ -22,7 +16,6 @@ struct Targets<'a> {
 }
 
 impl State {
-    /// The major shader model of a context's bound stage, or zero.
     fn shader_major(&self, c: &Context, stage: u32) -> u32 {
         let bound = c.bound[stage as usize];
         let tokens = (bound != 0)
@@ -41,7 +34,6 @@ impl State {
         }
     }
 
-    /// What a draw command may know of a surface in `slot`.
     fn draw_surface(&mut self, slot: u32) -> draw::Surface {
         if !self.surface_resident(slot) {
             return draw::Surface {
@@ -61,7 +53,6 @@ impl State {
         }
     }
 
-    /// The context state a draw command is validated against.
     fn draw_state(
         &mut self,
         c: &Context,
@@ -128,8 +119,6 @@ impl State {
         state
     }
 
-    /// Validates and submits a draw on a context, writing to `sid`; `first`
-    /// is the first instance, and `fetch` lets the GPU read the vertices.
     pub fn draw_execute(
         &mut self,
         c: &mut Context,
@@ -194,9 +183,6 @@ impl State {
         Ok(())
     }
 
-    /// A draw not yet submitted: its vertex count, ranges and status, or
-    /// `None` while a worker defines its shaders or builds its pipelines.
-    /// `started` is when a timed draw began.
     fn draw_new(
         &mut self,
         c: &mut Context,
@@ -376,7 +362,6 @@ impl State {
         }
         let validated = if profile { self.now() } else { 0 };
         let inputs = plan.input_count;
-        // Native input metadata replaces the CPU-expanded attributes.
         let mut attributes = Vec::new();
         let mut reused = 0;
         if fetch.is_none() {
@@ -546,8 +531,6 @@ impl State {
         Ok(Some((count, ranges as u32, status)))
     }
 
-    /// Checks a draw's sampled textures against what it writes and makes
-    /// their sampling storage current.
     fn sampling_ready(&mut self, c: &Context, colors: &[ThufurColorTarget; 8], textures: u32) -> R {
         for unit in (0..THUFUR_SAMPLERS as usize).filter(|&unit| textures & 1 << unit != 0) {
             let texture = c.texture[unit];
@@ -579,7 +562,6 @@ impl State {
         Ok(())
     }
 
-    /// Marks what a submitted draw writes.
     fn draws_written(&mut self, c: &Context, colors: &[ThufurColorTarget; 8]) {
         for view in colors.iter().filter(|view| view.surface != u32::MAX) {
             if !view.buffer.is_null() {

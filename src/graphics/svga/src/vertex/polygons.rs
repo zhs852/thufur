@@ -1,4 +1,3 @@
-//! Polygon point fill after homogeneous and user clipping, before rasterization.
 use super::{PointLayout, clipping, point_quad};
 use crate::guest::PointState;
 use std::mem::MaybeUninit;

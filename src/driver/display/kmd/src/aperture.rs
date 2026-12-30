@@ -12,11 +12,10 @@ pub const KIND: u32 = 0x80000004;
 const HEADER: usize = 32;
 /// A shadow or staging image of the largest mode a source commits.
 const IMAGE_BYTES: u64 = MAX_MODE_SIDE as u64 * MAX_MODE_SIDE as u64 * 4;
-/// What DMA and paging buffers had before images lived here.
+/// Aperture share reserved for DMA and paging buffers.
 const BUFFER_BYTES: u64 = 256 << 20;
 
-/// The aperture of an adapter with `sources` display sources: a shadow and
-/// a staging image of the largest mode for each, and the buffers' share.
+/// Shadow and staging image per display source, plus the buffer share.
 pub const fn bytes(sources: u32) -> u64 {
     sources as u64 * 2 * IMAGE_BYTES + BUFFER_BYTES
 }
@@ -32,7 +31,6 @@ const _: () = assert!(MAX_BYTES / 4096 <= u32::MAX as u64);
 pub struct Table<'a>(&'a [AtomicU64]);
 
 impl<'a> Table<'a> {
-    /// A table over zeroed entries, one per page of the aperture.
     pub fn new(entries: &'a [AtomicU64]) -> Self {
         assert!(entries.len() as u64 * 4096 <= MAX_BYTES);
         Self(entries)
@@ -42,7 +40,6 @@ impl<'a> Table<'a> {
         self.0.len() as u64 * 4096
     }
 
-    /// Whether pages `first..first + count` lie in this aperture.
     pub fn range(self, first: u64, count: u64) -> Result<(), Error> {
         range(first, count)?;
         if first + count > self.0.len() as u64 {
@@ -51,7 +48,6 @@ impl<'a> Table<'a> {
         Ok(())
     }
 
-    /// Whether `bytes` from page-aligned `offset` lie in this aperture.
     pub fn holds(self, offset: u64, bytes: u64) -> bool {
         offset.is_multiple_of(4096)
             && offset
@@ -98,7 +94,6 @@ impl<'a> Table<'a> {
     }
 }
 
-/// Whether pages `first..first + count` lie in the largest aperture.
 fn range(first: u64, count: u64) -> Result<(), Error> {
     if count == 0
         || first

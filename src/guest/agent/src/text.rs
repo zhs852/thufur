@@ -1,8 +1,3 @@
-//! The strings the user sees, in the app's languages, English, Simplified
-//! and Traditional Chinese and Japanese: `Localizable.xcstrings` holds them,
-//! and the build turns it into [`Text`]. The language is the first of the
-//! user's that the agent speaks, as each system lists them, and English
-//! otherwise.
 use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/text.rs"));
@@ -17,19 +12,15 @@ pub enum Language {
 }
 
 impl Text {
-    /// The string in the user's language.
     pub fn get(self) -> &'static str {
         self.strings()[language() as usize]
     }
 
-    /// The string with `arguments` in place of its `%@`, in order, and of
-    /// its `%1$@` and so on, by number.
     pub fn with(self, arguments: &[&str]) -> String {
         format(self.get(), arguments)
     }
 }
 
-/// `template` with `arguments` in place of its format specifiers.
 fn format(template: &str, arguments: &[&str]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut next = 0;
@@ -62,9 +53,6 @@ fn format(template: &str, arguments: &[&str]) -> String {
     out
 }
 
-/// The first of `preferred`, as BCP 47 tags or POSIX locales, that the agent
-/// speaks, or English. Chinese for Taiwan, Hong Kong or Macao, or in the
-/// Traditional script, takes Traditional Chinese.
 pub fn choose<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Language {
     for tag in preferred {
         let tag = tag.split(['.', '@']).next().unwrap_or_default();
@@ -91,13 +79,11 @@ fn language() -> Language {
     })
 }
 
-/// The installing user's display languages, most preferred first.
 #[cfg(windows)]
 fn preferred() -> Vec<String> {
     crate::windows::languages()
 }
 
-/// The locale for messages, as `LC_ALL`, `LC_MESSAGES` and `LANG` decide.
 #[cfg(not(windows))]
 fn preferred() -> Vec<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"]

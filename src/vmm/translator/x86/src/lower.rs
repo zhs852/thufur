@@ -1,6 +1,3 @@
-//! Lowering a block: the general registers, operands and addresses, the lazy
-//! flags and conditions the instruction modules share, and the dispatch that
-//! sends each instruction to its module.
 use crate::{
     CF, CPUID, CR0_TS, DECIMAL, FETCH, FLAT, HALT, Kind, LOAD_SEGMENT, LONG_MODE, OF, PF, RDPMC,
     READ_MSR, RETRY, SF, SIMD_TRAPS, SYSCALL, SYSENTER, SYSEXIT, SYSRET, State, TIME_STAMP_DISABLE,
@@ -24,10 +21,7 @@ pub(crate) struct Lazy {
     a: Value,
     b: Value,
     result: Value,
-    /// An ADC's or SBB's carry in, or the one an INC or DEC keeps, an `I8`.
     pub(crate) carry: Option<Value>,
-    /// Where an INC or DEC found no carry to keep, the bits of the stored
-    /// kind that say where it is, an `I64`.
     pub(crate) kept: Option<Value>,
 }
 
@@ -35,7 +29,6 @@ pub(crate) struct Lower<'a> {
     pub(crate) block: &'a mut Block,
     pub(crate) flags: Option<Lazy>,
     pub(crate) flags_dirty: bool,
-    /// A fault would find them.
     pub(crate) flags_kept: bool,
     /// Whether the next instruction is in STI's shadow, and whether this one
     /// is, which ends the block after it through the dispatcher.
@@ -43,22 +36,16 @@ pub(crate) struct Lower<'a> {
     pub(crate) shielded: bool,
     pub(crate) code: &'a [u8],
     pub(crate) start: u64,
-    /// Whether the instruction is atomic, and the value of its memory
-    /// operand once loaded, which its store must still find there.
     pub(crate) atomic: bool,
     pub(crate) loaded: Option<Value>,
     pub(crate) mode: u64,
     pub(crate) cpl: u32,
     pub(crate) iopl: u32,
-    /// CS's base, and the bits of an instruction pointer.
     pub(crate) base: u64,
     pub(crate) wrap: u64,
-    /// The stack pointer a POP to memory's address sees.
     pub(crate) moved_stack: Option<Value>,
     pub(crate) info: InstructionInfoFactory,
-    /// Whether x87 operations all run the helper.
     pub(crate) exact_x87: bool,
-    /// A bit for each YMM register whose upper half the block has cleared.
     pub(crate) cleared: u16,
     pub(crate) ends: bool,
 }
@@ -73,8 +60,6 @@ pub(crate) fn width(bytes: usize) -> Option<Type> {
     }
 }
 
-/// A general register as an operand: RAX to R15 by index, at a width, or
-/// AH, CH, DH or BH.
 #[derive(Clone, Copy)]
 pub(crate) struct Gpr {
     pub(crate) index: usize,
@@ -116,8 +101,6 @@ impl Lower<'_> {
         self.block.trunc(gpr.ty, value)
     }
 
-    /// Writes a general register at its width: a 32-bit write clears the
-    /// upper half, and an 8- or 16-bit one keeps the other bits.
     pub(crate) fn put(&mut self, gpr: Gpr, value: Value) {
         let value = self.block.trunc(gpr.ty, value);
         if matches!(gpr.ty, Type::I32 | Type::I64) {
@@ -129,7 +112,6 @@ impl Lower<'_> {
         self.write(gpr.index, merged);
     }
 
-    /// The state field of a control register this frontend models.
     fn control(register: Register) -> Option<u32> {
         Some(match register {
             Register::CR0 => offset_of!(State, cr0),
@@ -141,8 +123,7 @@ impl Lower<'_> {
         } as u32)
     }
 
-    /// The field of debug register `register`, if it is one: DR4 and DR5
-    /// are DR6 and DR7.
+    /// DR4 and DR5 alias DR6 and DR7.
     fn debug_register(register: Register) -> Option<u32> {
         let index = (register as usize).checked_sub(Register::DR0 as usize)?;
         let index = match index {
@@ -153,7 +134,6 @@ impl Lower<'_> {
         Some((offset_of!(State, dr) + 8 * index) as u32)
     }
 
-    /// MOV to or from a debug register, which keeps its value.
     fn debug_move(&mut self, instruction: &Instruction) -> Option<()> {
         let (to, from) = (instruction.op0_register(), instruction.op1_register());
         if let Some(field) = Self::debug_register(from) {
@@ -170,8 +150,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// MOV to or from a control register. A write to CR2 stores it, one to
-    /// CR8 may let a held request in, and the others are system operations.
     fn control_move(&mut self, instruction: &Instruction) -> Option<()> {
         let (to, from) = (instruction.op0_register(), instruction.op1_register());
         let tpr = offset_of!(State, apic.tpr) as u32;
@@ -221,8 +199,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Raises #GP(0) at the instruction if the CPL is above `level`, ending
-    /// the block; returns whether it did.
     pub(crate) fn privileged(&mut self, instruction: &Instruction, level: u32) -> bool {
         if self.cpl > level {
             let fault = system::fault(system::GENERAL_PROTECTION, 0);
@@ -232,8 +208,6 @@ impl Lower<'_> {
         self.cpl > level
     }
 
-    /// Ends the block with system `operation` of the instruction, with
-    /// `operand` for it.
     pub(crate) fn system(
         &mut self,
         instruction: &Instruction,
@@ -248,7 +222,6 @@ impl Lower<'_> {
         self.finish(Exit::System(operation, at));
     }
 
-    /// MOV to a segment register, a system operation, or from one.
     fn segment_move(&mut self, instruction: &Instruction) -> Option<()> {
         let segment = |register: Register| {
             register
@@ -286,7 +259,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The linear address of a guest offset of the code segment.
     pub(crate) fn pc(&self, offset: u64) -> u64 {
         match self.mode & LONG_MODE {
             0 => self.base.wrapping_add(offset & self.wrap) & 0xffff_ffff,
@@ -294,7 +266,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The instruction's linear address, and the next one's.
     pub(crate) fn ip(&self, instruction: &Instruction) -> u64 {
         self.pc(instruction.ip())
     }
@@ -303,7 +274,6 @@ impl Lower<'_> {
         self.pc(instruction.next_ip())
     }
 
-    /// RDTSC: the TSC in EDX:EAX.
     fn time_stamp(&mut self) {
         let counter = self.block.counter();
         let clock = offset_of!(State, clock_offset) as u32;
@@ -328,7 +298,6 @@ impl Lower<'_> {
         self.write(2, edx);
     }
 
-    /// SWAPGS: exchanges GS's base with the kernel's.
     fn swap_gs(&mut self) {
         let base = segment_offset(GS, 1);
         let kernel = offset_of!(State, kernel_gs_base) as u32;
@@ -345,14 +314,11 @@ impl Lower<'_> {
         self.block.trunc(ty, value)
     }
 
-    /// Writes a register; a 32-bit write clears the upper half.
     pub(crate) fn write(&mut self, index: usize, value: Value) {
         let value = self.block.zext(Type::I64, value);
         self.block.set(reg_offset(index), value);
     }
 
-    /// The offset of the memory operand within its segment, an `I64` that
-    /// holds no more than the address size.
     pub(crate) fn effective(&mut self, instruction: &Instruction) -> Option<Value> {
         Some(match Self::address_bytes(instruction) {
             2 => {
@@ -381,9 +347,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The memory operand's base, scaled index and displacement summed at
-    /// `ty`, an `I32` or `I64`, wrapping there: the offset's low bits, which
-    /// a 32-bit address or a narrower LEA keeps.
     pub(crate) fn offset(&mut self, instruction: &Instruction, ty: Type) -> Option<Value> {
         if instruction.is_ip_rel_memory_operand() {
             let target = instruction.ip_rel_memory_address();
@@ -423,8 +386,6 @@ impl Lower<'_> {
         address
     }
 
-    /// The linear address of the memory operand, after the checks of its
-    /// segment.
     pub(crate) fn address(&mut self, instruction: &Instruction) -> Option<Value> {
         let offset = self.effective(instruction)?;
         let register = self.segment_of(instruction);
@@ -437,8 +398,6 @@ impl Lower<'_> {
         Some(self.linear(register, offset, size, write))
     }
 
-    /// Whether the instruction writes the memory it names, as opposed to
-    /// the stack it may also use.
     fn writes_memory(&mut self, instruction: &Instruction) -> bool {
         let info = self.info.info(instruction);
         (0..instruction.op_count()).any(|operand| {
@@ -453,8 +412,6 @@ impl Lower<'_> {
         })
     }
 
-    /// The linear address of `offset` in segment `register`, an `I64`,
-    /// raising #GP or #SS unless the segment lets `size` bytes through.
     pub(crate) fn linear(
         &mut self,
         register: usize,
@@ -506,8 +463,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The operation's width: its first register operand's, else its
-    /// memory operand's.
     pub(crate) fn operand_type(&self, instruction: &Instruction) -> Option<Type> {
         for operand in 0..instruction.op_count() {
             if instruction.op_kind(operand) == OpKind::Register {
@@ -564,9 +519,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Stores `value` at `address`; an atomic instruction's store runs the
-    /// instruction again, before it has changed anything, if its operand no
-    /// longer holds what it loaded.
     pub(crate) fn commit(&mut self, address: Value, value: Value) {
         match self.loaded.take() {
             Some(expected) => {
@@ -592,10 +544,8 @@ impl Lower<'_> {
         self.flags_kept = false;
     }
 
-    /// The arithmetic flags in RFLAGS's layout, an `I64`, for an
-    /// instruction that changes only some of them. Where nothing reads the
-    /// flags it makes of them, as after a rotate in a hash's round, the
-    /// helper is never called.
+    /// Uses `block.read` so DCE eliminates the helper call when the flags are
+    /// dead (e.g. rotates in hash loops).
     pub(crate) fn materialized(&mut self) -> Value {
         if let Some(Lazy {
             kind: Kind::Raw, a, ..
@@ -608,13 +558,10 @@ impl Lower<'_> {
         self.block.read(arithmetic_flags, unused, unused)
     }
 
-    /// Sets the arithmetic flags to `flags`, an `I64` in RFLAGS's layout,
-    /// which conditions then test directly; lazily, like any others.
     pub(crate) fn set_raw(&mut self, flags: Value) {
         self.set_flags(Kind::Raw, Type::I64, flags, flags, flags);
     }
 
-    /// Condition `cc` of raw flags `flags` where one flag or two decide it.
     fn raw_condition(&mut self, flags: Value, cc: ConditionCode) -> Option<Value> {
         use ConditionCode as C;
         let (bits, set) = match cc {
@@ -683,8 +630,6 @@ impl Lower<'_> {
         self.flags_dirty = false;
     }
 
-    /// Condition `cc` as an `I8`, compared directly from the lazy flags
-    /// where they give it, else through the helper.
     pub(crate) fn condition(&mut self, cc: ConditionCode) -> Value {
         use ConditionCode as C;
         if let Some(flags) = self.flags.filter(|flags| flags.kind == Kind::Raw)
@@ -746,8 +691,6 @@ impl Lower<'_> {
         self.block.trunc(Type::I8, value)
     }
 
-    /// Stores the lazy flags and ends the block; in STI's shadow, through
-    /// the dispatcher.
     pub(crate) fn finish(&mut self, exit: Exit) {
         self.store_flags();
         let at = |block: &mut Block, target| block.constant(Type::I64, target);
@@ -765,8 +708,6 @@ impl Lower<'_> {
         self.block.exit(exit);
     }
 
-    /// Whether LOCK may prefix the instruction: it must change a memory
-    /// operand, atomically.
     fn lockable(instruction: &Instruction) -> bool {
         instruction.op0_kind() == OpKind::Memory
             && matches!(
@@ -793,7 +734,6 @@ impl Lower<'_> {
             )
     }
 
-    /// Lowers one instruction; `None` if the frontend lacks it.
     pub(crate) fn instruction(&mut self, instruction: &Instruction) -> Option<()> {
         let vex = match instruction.encoding() {
             EncodingKind::Legacy => false,
@@ -1016,8 +956,6 @@ impl Lower<'_> {
 }
 
 impl Lower<'_> {
-    /// In the mode that traps SIMD exceptions, keeps the register an
-    /// instruction is about to write and ends the block, for the dispatcher.
     pub(crate) fn guard_simd(&mut self, instruction: &Instruction) {
         if self.mode & SIMD_TRAPS == 0 || instruction.op0_kind() != OpKind::Register {
             return;
@@ -1043,10 +981,9 @@ impl Lower<'_> {
         self.ends = true;
     }
 
-    /// Ends the block at linear `at`, where the instruction reaches past the
-    /// code at hand, which ends at the page boundary `end`: the block that
-    /// starts there, or else a fetch from the next page, which another vCPU
-    /// may have mapped since, raises its fault or runs the instruction again.
+    /// Emits a transient `FETCH` when an instruction crosses a page boundary so
+    /// a fault on the next page is raised cleanly (or re-fetched if another vCPU
+    /// mapped it).
     pub(crate) fn fetch_beyond(&mut self, at: u64, end: u64) {
         if self.block.guest_instructions != 0 {
             self.finish(Exit::Jump(at));

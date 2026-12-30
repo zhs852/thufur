@@ -1,4 +1,3 @@
-//! The Thufur Tools session on the host's side and what its agent reports.
 use super::{Action, Commands, Desktop, SessionState, paces_desktop, state};
 use crate::api::{GuestApplication, GuestTrayIcon, GuestWindowIcon};
 use crate::config::Config;
@@ -32,10 +31,8 @@ pub(super) struct Reported {
     pacer: Pacer,
 }
 
-/// Wakes the frontend for the guest's reports at most once each [`PACE`],
-/// since each wake has the app read the whole library again and refetch
-/// what the report changed: a report after a quiet spell wakes it at once,
-/// and those within the spell together as it ends.
+/// Coalesces frontend wakes to at most once per [`PACE`] because each wake
+/// triggers a full library reload.
 #[derive(Default)]
 struct Pacer(Arc<Mutex<Paced>>);
 
@@ -221,8 +218,6 @@ impl Reported {
     }
 }
 
-/// The agent that connected, or `None` once it left: what it offers, with
-/// the desktop it followed cleared.
 fn connected(state: &SessionState, agent: Option<Agent>) {
     let offers = |feature| {
         agent
@@ -251,10 +246,6 @@ fn connected(state: &SessionState, agent: Option<Agent>) {
     state.update_desktop(|desktop| *desktop = Desktop::default());
 }
 
-/// Starts the Thufur Tools session in `runtime` for a machine that carries
-/// them or the backdoor port, whose guest RPC the same session serves; it
-/// shares the machine's items as the shared folder, and logs the faults that
-/// end its connections in `log`.
 pub(super) fn start(
     config: &Config,
     runtime: &Path,

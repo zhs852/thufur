@@ -1,8 +1,3 @@
-//! The ACPI tables guests boot with, handed to the firmware through fw_cfg
-//! with a table-loader script that places them and patches their pointers
-//! and checksums: a hardware-reduced FADT with PSCI over HVC, the MADT, the
-//! GTDT, the MCFG and a DSDT with the processors, the PCIe host bridge and
-//! each system-bus device's own fragment.
 use super::super::acpi::{LOADER, Loader, OEM, RSDP, TABLES, ZONE_HIGH, table};
 use super::{
     DISTRIBUTOR, ECAM, ECAM_SIZE, HIGH_MMIO_SIZE, MMIO, MMIO_SIZE, PCI_SPI, PIO, PIO_SIZE,
@@ -20,9 +15,7 @@ use acpi_tables::{
     },
 };
 
-/// FADT flags: hardware-reduced ACPI.
 const HW_REDUCED: u32 = 1 << 20;
-/// FADT ARM boot flags: PSCI compliant, and over HVC.
 const PSCI: u16 = 0b01;
 const PSCI_HVC: u16 = 0b11;
 /// The GIC's maintenance interrupt, for a guest's own hypervisor.
@@ -170,7 +163,6 @@ fn mcfg() -> Vec<u8> {
     table(b"MCFG", 1, &body)
 }
 
-/// The TPM 2.0 table for a TIS interface without an event log.
 fn tpm2() -> Vec<u8> {
     let mut body = Vec::new();
     // Client platform, no control area, the MMIO (TIS) start method and its
@@ -184,9 +176,6 @@ fn tpm2() -> Vec<u8> {
     table(b"TPM2", 4, &body)
 }
 
-/// The serial port console redirection table for the PL011 at `base` on
-/// global system interrupt `interrupt`, which makes it the console of an
-/// OS that was told of no other.
 fn spcr(base: u64, interrupt: u32) -> Vec<u8> {
     // An ARM PL011, then its registers as a generic address in memory, 32
     // bits wide and accessed as dwords.
@@ -212,7 +201,6 @@ fn place(table: Vec<u8>, blob: &mut Vec<u8>) -> usize {
     offset
 }
 
-/// The fw_cfg files: the RSDP, the tables and the loader script.
 pub fn files(
     cpus: u32,
     el2: bool,

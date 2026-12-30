@@ -1,11 +1,3 @@
-//! PCI configuration access, the type-0 endpoint and the catalog's PCI
-//! devices. Every host bridge, ECAM on ARM64 and the port mechanisms of the
-//! x86 chipsets, reaches functions through [`Function`]; an [`Endpoint`]
-//! decodes its BARs onto the machine's buses and gives its device a [`Link`]
-//! for INTx, or MSI-X where the board delivers messages, and a [`Dma`]
-//! handle that refuses guest memory without bus mastering. A [`PciDevice`]
-//! builds itself from that [`Context`], and a board's [`PciBus`] places it at
-//! a slot of bus 0 with its saved state.
 pub mod msix;
 
 use super::reply;
@@ -31,7 +23,6 @@ const COMMAND_MASTER: u16 = 1 << 2;
 const COMMAND_INTX_DISABLE: u16 = 1 << 10;
 const STATUS_INTERRUPT: u16 = 1 << 3;
 const STATUS_CAPABILITIES: u16 = 1 << 4;
-/// Where the first capability, MSI-X where a function has it, sits.
 const CAPABILITIES: u16 = 0x40;
 const BARS: usize = 6;
 
@@ -49,7 +40,6 @@ pub trait Vendor: Send + Sync {
     fn write_vendor(&self, offset: u16, value: u32, mask: u32);
 }
 
-/// The functions of bus 0 by device and function number.
 #[derive(Clone)]
 pub struct Slots(Vec<Option<Arc<dyn Function>>>);
 
@@ -79,7 +69,6 @@ impl Slots {
     }
 }
 
-/// PCIe enhanced configuration access: one 4 KiB page per function.
 pub struct Ecam(pub Slots);
 
 impl Device for Ecam {
@@ -98,15 +87,14 @@ impl Device for Ecam {
     }
 }
 
-/// The PC's configuration mechanism: an address at port 0xcf8 and a data
-/// window at 0xcfc; a byte access to 0xcf9 is the chipset's reset control.
+/// Ports 0xcf8/0xcfc configuration access; a byte access to 0xcf9 is the
+/// chipset's reset control.
 pub struct ConfigPorts {
     slots: Slots,
     address: Mutex<u32>,
     reset: Box<dyn Fn() + Send + Sync>,
 }
 
-/// The ports' base and size, and the reset control's request.
 pub const CONFIG_PORTS: u64 = 0xcf8;
 pub const CONFIG_PORTS_SIZE: u64 = 8;
 const RESET_CONTROL: u64 = 1;
@@ -114,8 +102,6 @@ const RESET_REQUEST: u8 = 1 << 2;
 const ENABLE: u32 = 1 << 31;
 
 impl ConfigPorts {
-    /// The function and register the address selects with an access at
-    /// `offset` of the data window.
     fn selected(&self, offset: u64) -> Option<(&dyn Function, u16)> {
         let address = *self.address.lock().unwrap();
         if address & ENABLE == 0 {
@@ -167,7 +153,6 @@ impl Function for HostBridge {
     fn read_config(&self, offset: u16, data: &mut [u8]) {
         let dword: u32 = match offset & !3 {
             0x00 => 0x0008_1b36,
-            // Bridge, host bridge.
             0x08 => 0x0600_0000,
             0x2c => 0x1100_1af4,
             _ => 0,
@@ -196,10 +181,8 @@ impl Device for PortWindow {
 #[derive(Clone, Copy, Debug)]
 pub enum Bar {
     Memory32(u64),
-    /// Prefetchable memory below 4 GiB.
     Prefetch32(u64),
     Memory64(u64),
-    /// Prefetchable 64-bit memory.
     Prefetch64(u64),
     Io(u64),
 }
@@ -230,8 +213,6 @@ impl Bar {
     }
 }
 
-/// What a BAR decodes: registers the bus traps, or memory the guest maps
-/// directly, whose unmapped parts the bus may trap.
 #[derive(Clone)]
 pub enum Window {
     Registers(Arc<dyn Device>),
@@ -249,8 +230,6 @@ pub(super) fn register_bars<const N: usize>(entries: [(usize, Bar, Arc<dyn Devic
     bars
 }
 
-/// Memory a BAR maps into the guest, placed at the BAR's address while it
-/// decodes and removed otherwise.
 pub trait Placed: Send + Sync {
     /// Maps the window at `address`, or removes it; an address another
     /// region holds fails.
@@ -263,7 +242,6 @@ pub trait Placed: Send + Sync {
     }
 }
 
-/// VMware's PCI vendor.
 pub const VMWARE: u16 = 0x15ad;
 
 #[derive(Clone, Copy)]
@@ -271,18 +249,15 @@ pub struct Identity {
     pub vendor: u16,
     pub device: u16,
     pub revision: u8,
-    /// Class, subclass and programming interface.
     pub class: u32,
     pub subsystem_vendor: u16,
     pub subsystem: u16,
 }
 
-/// What a device behind an [`Endpoint`] sees of its bus.
 pub struct Link {
     line: Box<dyn Line>,
     vectors: Option<Arc<msix::Vectors>>,
     state: Mutex<LinkState>,
-    /// The command register's bus master enable, which DMA reads.
     master: AtomicBool,
 }
 
@@ -293,8 +268,6 @@ struct LinkState {
 }
 
 impl Link {
-    /// A link driving `line`, the function's INTx, or the MSI-X `vectors`
-    /// of a function that has them while the guest has enabled them.
     pub fn new(line: Box<dyn Line>, vectors: Option<Arc<msix::Vectors>>) -> Arc<Self> {
         Arc::new(Self {
             line,
@@ -304,13 +277,10 @@ impl Link {
         })
     }
 
-    /// Whether the function may master the bus, as DMA requires.
     pub fn master(&self) -> bool {
         self.master.load(Ordering::Acquire)
     }
 
-    /// Whether the guest has enabled MSI-X, so that the device signals
-    /// each of its interrupts with [`Link::message`] instead of INTx.
     pub fn messages(&self) -> bool {
         self.vectors
             .as_ref()
@@ -343,7 +313,6 @@ impl Link {
         self.drive(&state);
     }
 
-    /// Drives INTx again after MSI-X was turned on or off.
     fn refresh(&self) {
         self.drive(&self.state.lock().unwrap());
     }
@@ -356,12 +325,10 @@ pub struct State {
     line: u8,
     cache_line: u8,
     latency: u8,
-    /// The expansion ROM's register: its address and enable bit.
     rom: u32,
     vectors: Option<msix::State>,
 }
 
-/// A type-0 function with memory and I/O BARs and INTA.
 pub struct Endpoint {
     identity: Identity,
     bars: Bars,
@@ -373,15 +340,12 @@ pub struct Endpoint {
     state: Mutex<EndpointState>,
 }
 
-/// What sets a function apart beyond its identity and BARs.
 #[derive(Clone)]
 pub struct Extra {
     /// INTA to INTD as 1 to 4, or 0 for none.
     pub pin: u8,
-    /// Whether the slot holds further functions.
     pub multifunction: bool,
     pub vendor: Option<Arc<dyn Vendor>>,
-    /// Whether the vendor area holds a capability list from 0x40.
     pub capabilities: bool,
     pub rom: Option<Arc<Rom>>,
 }
@@ -418,14 +382,11 @@ impl Default for Extra {
 
 struct EndpointState {
     saved: State,
-    /// Windows on the buses, by BAR.
     mapped: [Option<(bool, u64)>; BARS],
-    /// Where the expansion ROM decodes.
     rom: Option<u64>,
 }
 
 impl Endpoint {
-    /// The device behind the endpoint holds `link`.
     pub fn new(
         identity: Identity,
         bars: Bars,
@@ -687,11 +648,9 @@ impl Snapshot for Endpoint {
 pub struct Dma {
     memory: Memory,
     link: Arc<Link>,
-    /// Told of each write, for a backend that must notice them.
     watch: Option<Watch>,
 }
 
-/// What a machine's backend hears of device writes to guest memory.
 pub type Watch = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
 impl Dma {
@@ -752,9 +711,6 @@ impl Dma {
     }
 }
 
-/// What a PCI device builds itself from: its DMA address space, its link
-/// and the virtual clock, and guest RAM itself only for a device that maps
-/// RAM ([`PciDevice::MAPS_RAM`]).
 pub struct Context {
     pub dma: Dma,
     pub link: Arc<Link>,
@@ -762,8 +718,6 @@ pub struct Context {
     pub ram: Option<Memory>,
 }
 
-/// A PCI catalog entry: a type-0 function a board places at a slot of its
-/// PCI bus, whichever board that is.
 pub trait PciDevice: Send + Sync + Sized + 'static {
     type Options;
     const IDENTITY: Identity;
@@ -773,10 +727,7 @@ pub trait PciDevice: Send + Sync + Sized + 'static {
     const MAPS_RAM: bool = false;
     /// Its interrupt pin, INTA to INTD as 1 to 4, or 0 for none.
     const PIN: u8 = 1;
-    /// Whether it is function 0 of a slot with further functions.
     const MULTIFUNCTION: bool = false;
-    /// Its MSI-X structures, which it offers on a board that delivers
-    /// messages.
     const MSIX: Option<msix::Layout> = None;
     /// Whether its [`PciDevice::vendor`] area starts a capability list at
     /// 0x40, which MSI-X's would take.
@@ -840,12 +791,8 @@ impl Section for FunctionSection {
     }
 }
 
-/// A function's INTx line by its slot and pin.
 type Intx<'a> = Box<dyn Fn(u8, u8) -> Result<Box<dyn Line>> + 'a>;
 
-/// A board's PCI bus 0 while it is populated: the slots, the buses BARs
-/// decode onto, guest RAM, and how each slot's INTA reaches the interrupt
-/// controller.
 pub struct PciBus<'a> {
     pub path: String,
     slots: Slots,
@@ -953,7 +900,6 @@ impl<'a> PciBus<'a> {
             rom: device.rom(),
         };
         let mut bars = device.bars();
-        // The table and pending bits answer in their BAR.
         if let Some(vectors) = vectors {
             let bar = &mut bars[usize::from(vectors.layout().bar)];
             if let Some((_, window)) = bar {
@@ -973,13 +919,10 @@ impl<'a> PciBus<'a> {
         Ok(device)
     }
 
-    /// The configuration space of every function, for the host bridge.
     pub fn finish(self) -> Ecam {
         Ecam(self.slots)
     }
 
-    /// The PC's configuration ports over every function; `reset` runs when
-    /// the guest asks through the reset control.
     pub fn finish_ports(self, reset: impl Fn() + Send + Sync + 'static) -> ConfigPorts {
         ConfigPorts {
             slots: self.slots,
@@ -988,7 +931,6 @@ impl<'a> PciBus<'a> {
         }
     }
 
-    /// The enhanced configuration window, beside the ports.
     pub fn ecam(&self) -> Ecam {
         Ecam(self.slots.clone())
     }

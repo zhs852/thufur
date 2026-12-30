@@ -1,4 +1,3 @@
-//! Clears, copies and presentation.
 use super::super::{execution::MappingAccess, raw::*};
 use super::device::Device;
 use super::resource::{self, Resource};
@@ -9,13 +8,10 @@ use crate::protocol::svga3d::{
 };
 
 const SCISSOR_TEST: u32 = 55;
-/// SVGA clear flags.
 const COLOR: u32 = 1;
 const DEPTH: u32 = 2;
-/// D3DDDI_BLTFLAGS: linear filtering.
 const LINEAR: u32 = 1 << 1;
 
-/// A RECT as an SVGA rectangle, or nothing if empty.
 fn rectangle(r: &RECT) -> Option<[u32; 4]> {
     let (left, top) = (r.left.max(0), r.top.max(0));
     (r.right > left && r.bottom > top).then(|| {
@@ -28,7 +24,6 @@ fn rectangle(r: &RECT) -> Option<[u32; 4]> {
     })
 }
 
-/// Bound targets and depth, which a clear or draw writes.
 fn targets(d: &Device) -> Vec<*const Resource> {
     let b = &d.bound;
     b.targets
@@ -78,9 +73,6 @@ pub(super) unsafe extern "system" fn clear(
     }
 }
 
-/// Clears `rect` of one subresource with the target bound alone, then puts
-/// the bound state back.
-///
 /// # Safety
 /// The runtime retains the device, the resource and the bound objects.
 unsafe fn fill(
@@ -179,13 +171,10 @@ pub(super) unsafe extern "system" fn depth_fill(
     }
 }
 
-/// An SVGA box of a rectangle at depth zero.
 fn image_box([x, y, w, h]: [u32; 4]) -> [u32; 6] {
     [x, y, 0, w, h, 1]
 }
 
-/// Copies one rectangle between same-format subresources on the GPU.
-///
 /// # Safety
 /// The device retains both resources.
 unsafe fn copy_image(
@@ -353,7 +342,6 @@ pub(super) unsafe extern "system" fn display_mode(
     }
 }
 
-/// Present with a source list, which the runtime calls from Windows 8.1 on.
 pub(super) unsafe extern "system" fn present1(
     device: HANDLE,
     args: *mut D3DDDIARG_PRESENT1,
@@ -367,7 +355,6 @@ pub(super) unsafe extern "system" fn present1(
             return THUFUR_NOTIMPL;
         }
         let source = *a.phSrcResources;
-        // One allocation backs each back buffer.
         (*args).BackBufferMultiplicity = 1;
         let single = D3DDDIARG_PRESENT {
             hSrcResource: source.hResource,

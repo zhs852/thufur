@@ -1,4 +1,3 @@
-//! D3D12: the adapter's entry point and what the runtime negotiates.
 use super::raw::*;
 use crate::protocol::registers::{
     D3D12_ATOMIC64_TYPED, D3D12_COMPUTE_DERIVATIVES, D3D12_LANES_SHIFT, D3D12_MIN_MAX_FILTERING,
@@ -20,7 +19,6 @@ struct Adapter {
     binding_tier: u32,
     features: u64,
     formats: [u8; crate::protocol::D3D12_FORMATS],
-    /// Whether relaxed format casting is reported; see [`runtime_sdk`].
     casting: bool,
     /// Whether DDI 0102 is the version offered, with the Vulkan-compatibility
     /// features of 0095 to 0102 that come with it.
@@ -208,7 +206,6 @@ unsafe extern "system" fn caps(
                 o.MaxViewDescriptorHeapSize = crate::protocol::dx12::VIEW_HEAP_SIZE;
             }
             1077 => {
-                // A view takes any color format of its texture's size.
                 (*a.pData.cast::<D3D12DDI_OPTIONS_DATA_0090>()).RelaxedFormatCastingSupported =
                     adapter.casting.into();
             }
@@ -270,7 +267,6 @@ unsafe extern "system" fn caps(
                     1;
             }
             1003 => {
-                // Row-major copies follow D3D12's pitch and placement rules.
                 let c = &mut *a.pData.cast::<D3D12DDI_ROW_MAJOR_LAYOUT_CAPS>();
                 c.SubCaps.fill(D3D12DDI_ROW_MAJOR_LAYOUT_SUB_CAPS {
                     MaxElementSize: 16,

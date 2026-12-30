@@ -1,5 +1,3 @@
-//! Pictures this PC's GPU copies from the VM's leases itself, into textures
-//! the canvas draws.
 use std::{
     collections::HashMap, ffi::c_void, mem::ManuallyDrop, os::windows::io::AsRawHandle, sync::Arc,
 };
@@ -19,28 +17,23 @@ use windows::{
 };
 use windows_canvas::DrawContext;
 
-/// The canvas's device, and one beside it that takes the leases' memory.
 pub struct Uploads {
     canvas: ID3D11Device5,
     immediate: ID3D11DeviceContext4,
     device: ID3D12Device3,
     queue: ID3D12CommandQueue,
-    /// What orders the two devices' work, as each names it.
     fence: ID3D12Fence,
     canvas_fence: ID3D11Fence,
     step: u64,
     heads: HashMap<u32, Picture>,
 }
 
-/// A head's picture on the GPU.
 struct Picture {
     texture: ID3D12Resource,
     bitmap: ID2D1Bitmap1,
     allocator: ID3D12CommandAllocator,
     commands: ID3D12GraphicsCommandList,
-    /// The leases' memory, newest first.
     leases: Vec<(u128, ID3D12Resource)>,
-    /// The frame copied, and the step that ends its copy.
     frame: Arc<Frame>,
     fence: ID3D12Fence,
     step: u64,
@@ -63,7 +56,6 @@ impl Drop for Picture {
     }
 }
 
-/// `T` as these bindings name an object of the canvas's.
 fn borrow<T: Interface>(object: &impl canvas_core::Interface) -> Result<T> {
     let raw = object.as_raw();
     // SAFETY: Both are the same live COM object.
@@ -126,18 +118,15 @@ impl Uploads {
         }
     }
 
-    /// Whether the canvas still draws with the device these are for.
     pub fn serve(&self, context: &DrawContext<'_>) -> bool {
         borrow::<ID3D11Device5>(context.device().d3d_device())
             .is_ok_and(|device| device == self.canvas)
     }
 
-    /// Lets go of the heads that are not `shown`.
     pub fn keep(&mut self, shown: impl Fn(u32) -> bool) {
         self.heads.retain(|head, _| shown(*head));
     }
 
-    /// Draws `frame` over `target`.
     pub fn draw(
         &mut self,
         context: &DrawContext<'_>,
@@ -191,7 +180,6 @@ impl Uploads {
         Ok(())
     }
 
-    /// An empty picture of `frame`'s size.
     fn picture(&self, context: &ID2D1DeviceContext, frame: &Arc<Frame>) -> Result<Picture> {
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
@@ -257,7 +245,6 @@ impl Uploads {
 }
 
 impl Picture {
-    /// The memory of the frame's lease as a buffer.
     fn lease(&mut self, device: &ID3D12Device3) -> Result<ID3D12Resource> {
         let memory = self
             .frame
@@ -296,7 +283,6 @@ impl Picture {
         Ok(lease)
     }
 
-    /// Records the copy of `lease`, once the last one ran.
     fn record(&self, lease: &ID3D12Resource) -> Result<()> {
         let mut source = D3D12_TEXTURE_COPY_LOCATION {
             pResource: ManuallyDrop::new(Some(lease.clone())),

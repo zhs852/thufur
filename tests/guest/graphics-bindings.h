@@ -1,4 +1,3 @@
-// Every FL10 stage has independent bindings, temporary arrays and constants.
 #include <d3d11shader.h>
 #include <d3d11_1.h>
 enum class BindingWorkload { Bindings, Arrays, Constants };

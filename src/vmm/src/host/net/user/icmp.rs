@@ -1,5 +1,3 @@
-//! ICMP: echo to the network's addresses and out through the host, and
-//! IPv6 router advertisement and neighbor discovery.
 use super::*;
 
 const ECHO_REQUEST: u8 = 8;
@@ -9,8 +7,6 @@ const ROUTER_ADVERTISEMENT: u8 = 134;
 const NEIGHBOR_SOLICITATION: u8 = 135;
 const NEIGHBOR_ADVERTISEMENT: u8 = 136;
 const ROUTER_LIFETIME: u16 = 1800;
-/// The echo requests each socket waits for replies to; past it the oldest
-/// is forgotten, whose reply has come long since unless it never will.
 const ECHOES: usize = 4096;
 
 /// What tells a request's replies from others': its identifier, or its
@@ -23,9 +19,6 @@ fn tag(message: &[u8]) -> u16 {
 }
 
 impl Stack {
-    /// Answers neighbor discovery for the network's own addresses and router
-    /// solicitations, gives smoltcp the guest's neighbor advertisements and
-    /// echo to those addresses, and sends other echo out.
     pub(super) fn icmpv6(&mut self, ip: &Ip) {
         let message = ip.payload();
         let IpAddr::V6(source) = ip.source else {
@@ -49,8 +42,6 @@ impl Stack {
         }
     }
 
-    /// Advertises the router, the prefix for stateless configuration and
-    /// the name server to every node.
     pub(super) fn advertise(&mut self) {
         let mac = self.config.mac();
         // Hop limit 64, no managed or other configuration.
@@ -118,7 +109,6 @@ impl Stack {
         }
     }
 
-    /// Sends a guest's echo request to an outside address from the host.
     pub(super) fn echo_out(&mut self, ip: &Ip) {
         let message = ip.payload();
         let v6 = ip.destination.is_ipv6();
@@ -175,7 +165,6 @@ impl Stack {
         }
     }
 
-    /// Passes echo replies to requests the guest sent on to it.
     pub(super) fn echo_in(&mut self, token: Token) {
         let mut buffer = [0u8; 65536];
         let mut replies = Vec::new();

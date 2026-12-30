@@ -1,16 +1,12 @@
-//! Typed image accesses address the selected mip, layers and depth slices.
 use super::textures::scalar;
 use crate::{bytecode::*, program::Program};
 use std::fmt::Write;
 
-/// Whether a slot is a D3D12 UAV array whose element a register selects.
 fn indexed(p: &Program, slot: usize) -> bool {
     p.dx.as_ref()
         .is_some_and(|b| b.resources[slot].access & crate::dx::RESOURCE_INDEXED != 0)
 }
 
-/// The element of an indexed UAV array an operand selects, written once as a
-/// variable: the argument its slot's members take. Empty for any other slot.
 pub(super) fn element(
     p: &Program,
     operand: Operand,

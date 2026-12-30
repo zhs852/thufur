@@ -1,5 +1,3 @@
-//! Shared memory scanout surfaces, as the Linux VMM lends them: each named by
-//! its `Image`, whose memory the device may replace with the GPU's.
 use super::Ref;
 use std::{ptr, sync::OnceLock};
 use thufur_platform::Mapping;

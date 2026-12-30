@@ -1,6 +1,3 @@
-//! Flat images exercise the translator through the machine runtime.
-//! The second vCPU starts by INIT and startup IPI, so the guest controls
-//! when the two processors begin sharing memory.
 #[path = "common/gdb.rs"]
 mod gdb;
 #[path = "common/log.rs"]
@@ -22,8 +19,7 @@ use thufur_vmm::{
     memory::{Bytes, GuestAddress},
 };
 
-/// The second vCPU's code, whose page a startup IPI names, and what both
-/// share.
+/// Page-aligned for the startup IPI.
 const SECOND: u64 = 0x1f000;
 const IDT: u64 = 0x11000;
 const HANDLER: u64 = 0x12000;
@@ -46,26 +42,20 @@ const RANG: u64 = DATA + 0x60;
 const SECOND_ID: u64 = DATA + 0x68;
 const SECOND_CORES: u64 = DATA + 0x100;
 const APIC: u64 = 0xfee0_0000;
-/// Identity page tables of 1 GiB pages, and the GDT.
 const TABLES: u64 = 0x14000;
 const GDT: u64 = 0x16000;
 const DESCRIPTORS: [u64; 3] = [0, 0x00af_9a00_0000_ffff, 0x00cf_9200_0000_ffff];
-/// LGDT's operand, and how far 64-bit code starts past its real-mode entry.
 const GDTR: u64 = 0xf000;
 const ENTRY: u64 = 0x100;
 const EFER: u32 = 0xc000_0080;
 const VECTOR: u32 = 0x40;
 const ROUNDS: u32 = 20_000;
 const SPLITS: u32 = 500;
-/// The word two vCPUs write and read through the TLB's slow path, what the
-/// reader saw in parts, and the end of the writing.
 const WORD: u64 = DATA + 0x100;
 const TORN: u64 = DATA + 0x108;
 const WRITTEN: u64 = DATA + 0x110;
 const STORES: u32 = 200_000;
 
-/// Real-mode code at `at` that enters 64-bit code `ENTRY` bytes past it,
-/// under the identity tables and the GDT.
 fn entry(at: u64) -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(16)?;
     a.xor(ax, ax)?;
@@ -92,7 +82,6 @@ fn entry(at: u64) -> Result<Vec<u8>, IcedError> {
     Ok(code)
 }
 
-/// The tables and the GDT `entry` needs, in `image`.
 fn long_mode(image: &mut Vec<u8>) {
     let next = TABLES + 0x1000;
     write(image, TABLES, &(next | 3).to_le_bytes());
@@ -116,7 +105,6 @@ fn power_off(a: &mut CodeAssembler) -> Result<(), IcedError> {
     a.jmp(spin)
 }
 
-/// Counts in every atomic way `ROUNDS` times, then sets a bit of `BITS`.
 fn count(a: &mut CodeAssembler, bit: u32) -> Result<(), IcedError> {
     let (mut rounds, mut spin, mut splits, mut retry) = (
         a.create_label(),
@@ -130,14 +118,12 @@ fn count(a: &mut CodeAssembler, bit: u32) -> Result<(), IcedError> {
     a.lock().inc(qword_ptr(rbx))?;
     a.mov(eax, 1)?;
     a.lock().xadd(qword_ptr(rbx + 8), rax)?;
-    // A CMPXCHG loop.
     a.mov(rax, qword_ptr(rbx + 16))?;
     a.set_label(&mut retry)?;
     a.lea(rdx, qword_ptr(rax + 1))?;
     a.lock().cmpxchg(qword_ptr(rbx + 16), rdx)?;
     a.jne(retry)?;
     a.lock().add(dword_ptr(rbx + 0x36), 1)?;
-    // An ordinary increment under a spin lock.
     a.set_label(&mut spin)?;
     a.mov(eax, 1)?;
     a.xchg(qword_ptr(rbx + 0x48), rax)?;
@@ -156,7 +142,7 @@ fn count(a: &mut CodeAssembler, bit: u32) -> Result<(), IcedError> {
     Ok(())
 }
 
-/// Loads the stack segment an interrupt returns to, and the IDT.
+/// Also loads SS for interrupt return.
 fn load_idt(a: &mut CodeAssembler) -> Result<(), IcedError> {
     a.mov(rbx, DATA + 0x70)?;
     a.mov(eax, 0x10)?;
@@ -190,7 +176,6 @@ fn first() -> Result<Vec<u8>, IcedError> {
     a.mov(rax, qword_ptr(SEEN))?;
     a.cmp(rax, 2)?;
     a.jne(seen)?;
-    // A doorbell's interrupt through the IDT.
     load_idt(&mut a)?;
     a.mov(dx, DOORBELL as u32)?;
     a.mov(al, VECTOR)?;
@@ -269,7 +254,6 @@ fn write(image: &mut Vec<u8>, at: u64, bytes: &[u8]) {
     image[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
-/// A scratch file for this test.
 fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
     let path = std::env::temp_dir().join(format!("thufur-flat-{}-{name}", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
@@ -337,8 +321,6 @@ fn two_vcpus_share_memory_and_code() {
     assert_eq!(*log.bytes(), b"k");
 }
 
-/// Starts the second vCPU, then flips `WORD` between all zeros and all ones,
-/// missing the TLB each time.
 fn writer() -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let (mut rounds, mut read) = (a.create_label(), a.create_label());
@@ -366,8 +348,6 @@ fn writer() -> Result<Vec<u8>, IcedError> {
     a.assemble(LOAD + ENTRY)
 }
 
-/// Counts in `TORN` each value of `WORD` that is neither of the writer's,
-/// missing the TLB each time.
 fn reader() -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let (mut rounds, mut whole, mut idle) = (a.create_label(), a.create_label(), a.create_label());
@@ -404,7 +384,6 @@ fn a_tlb_miss_keeps_an_access_whole() {
     assert_eq!(get::<u64>(&machine, TORN), 0);
 }
 
-/// Counts to `limit` at `COUNTED` with interrupts on, then powers off.
 fn counting(limit: u32) -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     let mut rounds = a.create_label();
@@ -461,9 +440,6 @@ fn a_saved_machine_continues_in_a_new_one() {
     std::fs::remove_file(state).unwrap();
 }
 
-/// The format 1 state of [`a_saved_machine_continues_in_a_new_one`], saved
-/// in mid-count from the image beside it, which every later build restores
-/// and goes on counting; that test runs its own count to the end.
 #[test]
 fn a_format_1_machine_continues() {
     const SAVED: u64 = 45_282_686;

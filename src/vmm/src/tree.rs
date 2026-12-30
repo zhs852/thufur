@@ -1,10 +1,3 @@
-//! The machine as a tree of buses. The root holds the system address space
-//! and the port space; every other bus belongs to the device that provides
-//! it, and each device attaches to its parent bus at an address in that bus's
-//! own terms, which names its path. Each device's saved state is one section
-//! under its path, so a new device adds no field to the machine's saved
-//! state, and a restore requires the same tree. Devices on the system bus
-//! also describe themselves to the firmware at their place.
 use crate::{
     Error, Result,
     memory::Memory,
@@ -18,10 +11,8 @@ pub trait Keep {}
 
 impl<T> Keep for T {}
 
-/// One device's saved state.
 pub struct Saved<'a> {
     pub state: Vec<u8>,
-    /// Memory written after RAM, in this order.
     pub memory: Vec<Memory>,
     /// Holds the device until the memory is written.
     pub hold: Option<Box<dyn Keep + 'a>>,
@@ -37,15 +28,11 @@ impl Saved<'_> {
     }
 }
 
-/// A device's section of the machine's saved state.
 pub trait Section: Send + Sync {
     fn save(&self) -> Result<Saved<'_>>;
-    /// Restores the state `save` encoded; `memory` fills the memory it
-    /// saved, in the same order.
     fn restore(&self, state: &[u8], memory: &mut dyn FnMut(&Memory) -> Result<()>) -> Result<()>;
 }
 
-/// The section of a device whose state is its [`Snapshot`].
 pub struct Snap<T>(pub Arc<T>);
 
 impl<T: Snapshot + Send + Sync> Section for Snap<T> {
@@ -58,20 +45,15 @@ impl<T: Snapshot + Send + Sync> Section for Snap<T> {
     }
 }
 
-/// What a board's device tree gives the nodes devices add to it.
 pub struct DeviceTree {
-    /// The phandle of the clock PrimeCells take.
+    /// Clock phandle for PrimeCell devices.
     pub clock: u32,
 }
 
-/// What a board's DSDT gives the devices describing themselves in it.
 pub struct Dsdt {
-    /// The global system interrupt of each interrupt line, by line.
     pub gsi: fn(u32) -> u32,
 }
 
-/// A system-bus device's description at its place: its device-tree node and
-/// its DSDT fragment, inside `\_SB`.
 pub trait Describe: Send + Sync {
     fn device_tree(
         &self,
@@ -93,7 +75,6 @@ pub struct Tree {
     descriptions: Vec<Arc<dyn Describe>>,
 }
 
-/// The saved state of every device, held until written.
 pub struct Saving<'a> {
     pub sections: Vec<(String, Vec<u8>)>,
     pub memory: Vec<Memory>,
@@ -134,7 +115,6 @@ impl Tree {
         Ok(saving)
     }
 
-    /// Restores `sections`, which must name this tree's devices in its order.
     pub fn restore(
         &self,
         sections: Vec<(String, Vec<u8>)>,

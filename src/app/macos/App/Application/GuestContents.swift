@@ -1,7 +1,5 @@
 import AppKit
 
-/// What Thufur Tools reports of each running guest's applications, window and
-/// notification area icons and player, which the launcher and Now Playing show.
 @MainActor
 final class GuestContents: ObservableObject {
   @Published private(set) var applications: [String: [GuestApplication]] = [:]
@@ -10,8 +8,7 @@ final class GuestContents: ObservableObject {
   @Published private(set) var artworks: [String: NSImage] = [:]
   private var positions: [String: (seconds: Double, at: Date)] = [:]
   private weak var model: AppModel?
-  /// The latest fetch of each machine's applications, window icons and artwork: a newer one
-  /// cancels only its own kind's on the same machine, whose answer then no longer applies.
+  /// Keyed per machine and kind so a newer fetch cancels only its own kind.
   private var fetches: [Fetch: Task<Void, Never>] = [:]
   private struct Fetch: Hashable {
     let kind: Operation
@@ -20,7 +17,6 @@ final class GuestContents: ObservableObject {
 
   init(model: AppModel) { self.model = model }
 
-  /// Follows `machine`, whose state was `old` before.
   func update(_ machine: Machine, from old: VMState?) {
     let state = machine.state
     if old?.media != state.media { reportPosition(state.media, id: machine.id) }
@@ -82,7 +78,6 @@ final class GuestContents: ObservableObject {
     positions[id] = ((Double(position[0]) + moved) / 1e6, Date())
   }
 
-  /// The position of machine `id`'s `player` in seconds at `date`, moved on while it plays.
   func elapsed(_ player: GuestPlayer, id: String, at date: Date) -> Double? {
     guard let position = positions[id] else { return nil }
     guard player.playback == .playing else { return position.seconds }

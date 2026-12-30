@@ -248,9 +248,8 @@ impl<'a, R: FnMut(u64, &mut [u8]) -> Result<(), Error>> Tables<'a, R> {
         Ok(first)
     }
 
-    /// List the 4 KiB guest pages behind `count` pages of VA from `first`,
-    /// against the same snapshot, into `output`. A system image (A2) lives
-    /// in the aperture, so every page must resolve to system memory.
+    /// Every page of a system image lives in the aperture and must resolve to
+    /// system memory against the same pending PTE snapshot.
     pub fn system_pages(
         &mut self,
         root: Root,
@@ -321,7 +320,6 @@ impl<'a, R: FnMut(u64, &mut [u8]) -> Result<(), Error>> Tables<'a, R> {
     }
 }
 
-/// A Present's images, resolved against one root and snapshot.
 pub struct Images<'t, 'a, R> {
     pub tables: &'t mut Tables<'a, R>,
     pub root: Root,

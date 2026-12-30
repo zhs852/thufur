@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A toolbar button for an error, whose popover says it. The popover opens by itself the first
-/// time a message shows, and only by a click after that.
 struct SessionErrorButton: View {
   let message: String
   var retry: (() -> Void)? = nil

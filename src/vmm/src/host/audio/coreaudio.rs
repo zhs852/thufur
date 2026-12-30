@@ -1,6 +1,3 @@
-//! macOS: Core Audio. The output is the default output AudioUnit, whose
-//! render callback mixes every ring into interleaved 48 kHz stereo float,
-//! and the [input](input) an audio queue.
 mod input;
 
 use super::{RATE, Ring};
@@ -8,7 +5,6 @@ use crate::{Error, Result};
 pub use input::Input;
 use std::{ffi::c_void, ptr, sync::Arc};
 
-/// Core Audio's description of a stream's format.
 #[repr(C)]
 struct StreamDescription {
     sample_rate: f64,
@@ -23,8 +19,6 @@ struct StreamDescription {
 }
 
 impl StreamDescription {
-    /// The host format the rings hold: linear PCM at [`RATE`], stereo
-    /// float, packed and interleaved.
     const HOST: Self = Self {
         sample_rate: RATE as f64,
         format: u32::from_be_bytes(*b"lpcm"),
@@ -133,10 +127,8 @@ extern "C" fn render(
     0
 }
 
-/// Plays the rings on the default output device until dropped.
 pub struct Output {
     unit: *mut c_void,
-    /// The callback's context: the rings at an address that stays put.
     #[expect(
         clippy::box_collection,
         reason = "the callback holds the vector's address"

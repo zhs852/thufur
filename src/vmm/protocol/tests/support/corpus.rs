@@ -1,10 +1,6 @@
-//! A protocol's bytes as the first release sends them, which its crate's
-//! test holds to a fixture in `tests/formats/1`: one line per message of a
-//! corpus whose fields are each distinguishable, and one per enum that
-//! travels with its variants in their order on the wire. A swapped field, a
-//! reordered variant or a changed integer fails it while every round trip
-//! still passes. A kind or variant added later only adds lines or appends to
-//! one, which `THUFUR_WRITE_FIXTURES` writes; no other line may change.
+//! Locks wire encodings and enum variant order against fixtures in
+//! `tests/formats/1` so field swaps or reordered variants fail even when round
+//! trips pass. Set `THUFUR_WRITE_FIXTURES` only to append new lines/variants.
 use serde::de::DeserializeOwned;
 use std::{fmt::Debug, fs, path::Path};
 
@@ -19,7 +15,6 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// A value's variant, as its `Debug` names it.
 pub fn variant(value: &dyn Debug) -> String {
     let name = format!("{value:?}");
     let end = name
@@ -43,8 +38,6 @@ pub fn variants<T: DeserializeOwned + Debug>() -> Vec<String> {
 
 type Check = Box<dyn Fn(&[u8])>;
 
-/// The fixture's lines, each a key and its bytes or variants, and what each
-/// message's bytes must decode to.
 #[derive(Default)]
 pub struct Corpus {
     lines: Vec<(String, String)>,
@@ -52,8 +45,6 @@ pub struct Corpus {
 }
 
 impl Corpus {
-    /// Adds a message's `bytes` under `label`, or under `label.2` and on
-    /// for a repeat; `check` decodes them and compares.
     pub fn message(&mut self, label: &str, bytes: &[u8], check: impl Fn(&[u8]) + 'static) {
         let mut key = format!("message {label}");
         for repeat in 2.. {
@@ -71,9 +62,6 @@ impl Corpus {
             .push((format!("enum {name}"), variants::<T>().join(" ")));
     }
 
-    /// Holds the corpus to `tests/formats/1/NAME`: each line as written,
-    /// none missing or extra, an enum's variants only appended to, and each
-    /// message's bytes as written decoding to its value.
     pub fn verify(&self, name: &str) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/formats/1")

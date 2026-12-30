@@ -1,6 +1,3 @@
-//! The Thufur Tools service: it keeps one agent running in the
-//! session at the console, starting it again when it exits or the console
-//! moves to another session. Only that agent holds the carrier.
 use super::system::wide;
 use std::{
     ffi::c_void,
@@ -32,13 +29,11 @@ use windows_sys::Win32::{
 };
 
 pub const NAME: &str = "ThufurAgent";
-/// How often the service checks its agent and the console's session.
 const CHECK: Duration = Duration::from_secs(1);
 
 static STOP: AtomicBool = AtomicBool::new(false);
 static STATUS: Mutex<usize> = Mutex::new(0);
 
-/// Hands the process to the service manager until the service stops.
 pub fn run() -> Result<(), String> {
     let mut name = wide(NAME);
     let table = [
@@ -129,7 +124,6 @@ unsafe extern "system" fn main(_: u32, _: *mut windows_sys::core::PWSTR) {
     report(SERVICE_STOPPED);
 }
 
-/// The token of the user signed in to `session`, if any.
 fn user(session: u32) -> Option<OwnedHandle> {
     if session == u32::MAX {
         return None;
@@ -148,7 +142,6 @@ pub fn signed_in(session: u32) -> bool {
     user(session).is_some()
 }
 
-/// Starts the agent as the user of `session`, if someone is signed in.
 fn start(session: u32) -> Option<OwnedHandle> {
     let token = user(session)?;
     let executable = std::env::current_exe().ok()?;

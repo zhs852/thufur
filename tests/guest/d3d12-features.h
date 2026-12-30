@@ -1,8 +1,3 @@
-// Optional features: format casting, forced sample counts, UAVs in every stage,
-// typed loads and min/max filtering.
-/// Relaxed format casting: an RGBA8 texture listing R32_UINT and
-/// R8G8B8A8_UINT, written as each by a UAV and by a render target, reads back
-/// the bytes written through an RGBA8 view.
 static void relaxed_casting()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS12 options = {};
@@ -91,7 +86,6 @@ RWByteAddressBuffer output : register(u1);
         read_buffer(name, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 1);
     };
 
-    // A UAV writes the texel as R32_UINT.
     D3D12_UNORDERED_ACCESS_VIEW_DESC word = {};
     word.Format = DXGI_FORMAT_R32_UINT;
     word.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
@@ -101,7 +95,6 @@ RWByteAddressBuffer output : register(u1);
     run(0);
     read(colors[0], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "cast-uav");
 
-    // A render target writes it as R8G8B8A8_UINT.
     ID3D12RootSignature *plain =
         make_root({0, nullptr, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE});
     auto vs = compile(FULL_VS, "vs_5_1");
@@ -173,11 +166,8 @@ uint4 main(float4 position : SV_Position) : SV_Target {
     staging->Unmap(0, nullptr);
 }
 
-/// Target-independent rasterization: one shading per pixel at the forced
-/// count, its coverage read into a single-sample target. The edge runs through
-/// the pixel read first, so the standard sample positions cover two of four and
-/// three of eight. WARP shades such a pixel with one bit set, so only hardware
-/// checks the edge.
+/// WARP shades partially covered forced-sample pixels with one bit set, so
+/// only hardware checks the edge.
 static void independent_rasterization(bool hardware)
 {
     ID3D12RootSignature *root =
@@ -226,9 +216,6 @@ float4 main(float4 position : SV_Position, uint mask : SV_Coverage) : SV_Target 
     }
 }
 
-/// Sixteen forced samples with no target: each pixel shades once with the whole
-/// mask. An edge runs through one pixel, whose mask the standard positions
-/// give.
 static void forced_sixteen(bool hardware)
 {
     D3D12_ROOT_PARAMETER parameter = {};
@@ -325,8 +312,6 @@ float4 main() : SV_Target { return float4(0.25, 0.5, 0.75, 1); }
                 3);
 }
 
-/// The 18 typed UAV load formats, through buffer and texture views, with a
-/// write read back in the same thread.
 static void typed_loads()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0,
@@ -562,7 +547,6 @@ void put(uint at, SamplerState s) {
     view.Format = image_desc.Format;
     view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
     device->CreateRenderTargetView(image, &view, target);
-    // The top level: 0x20, 0x40 over 0x60, 0x80.
     static const FLOAT reds[4] = {32 / 255.f, 64 / 255.f, 96 / 255.f,
                                   128 / 255.f};
     for (LONG i = 0; i < 4; i++) {

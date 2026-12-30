@@ -1,8 +1,3 @@
-//! The native extension as the Windows kernel driver uses it: fenced
-//! packets on two contexts, a fault that stops only its own context,
-//! paging between the segment and guest pages, segment primaries flipped
-//! at VSync and paced while the host shows no display, a pointer, a window
-//! head, saved state, and a driver releasing and reinstalling its channels.
 mod d3d12;
 
 use thufur_device_host::{
@@ -16,14 +11,12 @@ use thufur_driver_protocol::dx12::{
 
 const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const DRAW: [u32; 4] = [1152, 8, 3, 0];
-/// Display source 0's registers.
 const DISPLAY: u64 = 1024;
 const PENDING: u64 = DISPLAY + 24;
 const SHOWN: u64 = DISPLAY + 32;
 /// 8x8 at 1 Hz, slow enough to see a flip wait for VSync.
 const MODE: u64 = 8 | 8 << 16 | 1000 << 32;
 const PITCH: u64 = 256;
-/// Two primaries in the segment, each one colour.
 const PRIMARIES: [(u64, [u8; 3]); 2] = [
     (0x1_0000, [0x12, 0x34, 0x56]),
     (0x2_0000, [0x78, 0x9a, 0xbc]),
@@ -50,13 +43,11 @@ fn green_pipeline(guest: &Guest) -> Pipeline<'_> {
     p
 }
 
-/// What a primary of `colour` shows: RGB rows.
 fn shown(colour: [u8; 3]) -> Vec<u8> {
     let [b, g, r] = colour;
     [r, g, b].repeat(64)
 }
 
-/// Fills and pages segment memory to guest pages and back.
 fn paged(e: &Extension) {
     let guest = e.guest;
     e.page(&paging(2, 0x1234_abcd, 0, 0, 0x1_0000, &[]));
@@ -72,8 +63,6 @@ fn paged(e: &Extension) {
     assert_eq!(guest.read(SEGMENT, 0x1_0000), vec![0xa6; 0x1_0000]);
 }
 
-/// Places both primaries, sets the mode, flips to the second, and turns the
-/// display off and on again.
 fn display(e: &Extension) {
     for (ident, (offset, colour)) in (201..).zip(PRIMARIES) {
         e.page(&paging(
@@ -98,8 +87,6 @@ fn display(e: &Extension) {
     wait(|| e.get(SHOWN) >> 16 == second >> 16);
     assert_eq!(e.guest.screen(0).2, shown(colour));
     assert_eq!(e.get(PENDING), 0);
-    // A display turned off shows black and says it is off, which a black
-    // picture never does.
     assert!(!e.guest.off(0));
     e.command(14, &[1, 0, 0, 0]);
     assert_eq!(e.guest.screen(0).2, vec![0; 64 * 3]);
@@ -155,7 +142,6 @@ fn pointer(e: &Extension) {
     assert_eq!(e.guest.cursor(), shown);
 }
 
-/// A window head shows a surface apart from the displays, and stops.
 fn window_head(e: &Extension) {
     const WINDOW_SURFACE: u64 = 296;
     const HEAD: u64 = 8 << 32;
@@ -185,7 +171,6 @@ fn channels() {
     p.filled(GREEN);
     q.filled(GREEN);
 
-    // A malformed command stops only its own context, until reset.
     let bad = e.submit(&bytes(&[1137, 0]), 0, 0);
     e.done(e.submit(&bytes(&DRAW), 1, 0));
     let records = e.records();
@@ -211,7 +196,6 @@ fn channels() {
     paced(&e);
     pointer(&e);
     window_head(&e);
-    // A flip pending at the save completes after the restore.
     let (first, colour) = PRIMARIES[0];
     e.set(PENDING, first | 1);
     let (serial, fence) = (e.serial(), e.fence());
@@ -231,13 +215,11 @@ fn channels() {
     q.draw();
     q.filled(GREEN);
 
-    // A driver releasing its channels keeps the serials for its successor.
     let last = e.serial();
     e.set(72, 10);
     assert_eq!(e.get(80), 2, "an active adapter released its channels");
     e.command(9, &[3]);
     e.command(10, &[]);
-    // Its records and interrupt causes go with it.
     let released = [56, 128, 160, 168, 192, 200, 208];
     assert_eq!(released.map(|register| e.get(register)), [0; 7]);
     assert_eq!((e.get(216), e.get(224)), (last, last));
@@ -248,9 +230,6 @@ fn channels() {
     assert_eq!(e.serial(), last + 1);
 }
 
-/// A texture settled in the segment keeps what it drew there across a save,
-/// with no copy to write back or reload, and takes an upload from a buffer
-/// in the segment.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn settled_texture() {
@@ -312,8 +291,6 @@ fn settled_texture() {
     p.send(1179, &[p.target, SURFACE]);
     p.filled(RED);
 
-    // An upload reaches it from a buffer the device reads in the segment: no
-    // staging surface, and only the rows the transfer names.
     const STAGE: u32 = 32;
     const AT: u64 = SEGMENT + 0x8_0000;
     const OFFSET: u32 = 256;
@@ -370,10 +347,6 @@ fn settled_texture() {
         assert_eq!(*pixel, expected, "uploaded pixel {i}");
     }
 
-    // Block-compressed mip chains take their levels the same way: a settled
-    // one, into which the GPU copies them, and one that is not, through the
-    // device's own transfer. Paging the second out gives back its rows, and
-    // again the first's once the first is copied over it.
     const BLOCKS: [(u32, u32, u64); 2] = [(33, 136, 0x9_0000), (34, 102, 0xa_0000)];
     for (id, format, place) in BLOCKS {
         let mut packet = [0; 256];
@@ -433,10 +406,6 @@ fn settled_texture() {
     drop(e);
 }
 
-/// A dynamic constant buffer in the segment is read where the CPU writes it:
-/// a draw sees new bytes that no update copied, after its memory object
-/// moves, and after a save. A default one is read there too, where a copy
-/// into it lands.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn placed_buffer() {
@@ -487,21 +456,17 @@ fn placed_buffer() {
     p.shader(2, 2, CONSTANT, 2);
     p.draw();
     p.filled([0.25, 0.5, 0.75, 1.0]);
-    // No update copies these bytes, and one that comes later changes nothing.
     guest.write(FIRST, &colour([1.0, 0.0, 0.0, 1.0]));
     p.draw();
     p.filled([1.0, 0.0, 0.0, 1.0]);
     p.send(1102, &[BUFFER]);
     p.draw();
     p.filled([1.0, 0.0, 0.0, 1.0]);
-    // Moved, it reads its new place.
     guest.write(MOVED, &colour([0.0, 0.0, 1.0, 1.0]));
     e.page(&paging(6, MOB, 3, MOVED >> 12, 0x1_0000, &[]));
     p.draw();
     p.filled([0.0, 0.0, 1.0, 1.0]);
 
-    // A default buffer lives in its allocation too: a copy into it lands
-    // there, where the draw reads it.
     const DEFAULT: u32 = 32;
     const SECOND: u64 = SEGMENT + 0x8_0000;
     let mut used = 0;
@@ -551,16 +516,6 @@ fn placed_buffer() {
     drop(e);
 }
 
-/// A kernel blit from a surface the GPU holds stays on the GPU. Into another
-/// such surface, the destination's bytes in the segment are untouched until
-/// paging writes its realization back, which then holds the source's
-/// rectangle. Into an allocation without a surface, the rectangle is in the
-/// segment once the blit has retired, scaled when the two sizes differ. From
-/// an allocation without a surface the rows are copied here, scaled alike,
-/// and through scratch when the destination lies in the source. An image in
-/// system pages is read and written there, from the realization of a surface
-/// the GPU wrote without writing it back, and a page outside guest memory
-/// faults.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn present_blt() {
@@ -634,8 +589,6 @@ fn present_blt() {
     e.done(e.submit(&packet[..used], 0, 16 | 2));
     assert_eq!(guest.read(SEGMENT + AT[1], size), before);
 
-    // The destination's realization, a red box in blue, stretched into part
-    // of an allocation that no surface backs.
     const BARE: [(u32, u64); 2] = [(32, 0x6_0000), (33, 0x7_0000)];
     const BARE_PITCH: u32 = 48;
     for (id, at) in BARE {
@@ -743,8 +696,6 @@ fn present_blt() {
         assert_eq!(*pixel, expected, "pixel {x},{y}");
     }
 
-    // An allocation that no surface backs takes its rows from the GPU as
-    // well, at its own pitch, and the source is still not written back.
     let source = guest.read(SEGMENT + AT[0], size);
     let blt = Blt {
         destination: BARE[0].1,
@@ -762,9 +713,6 @@ fn present_blt() {
         assert_eq!(*pixel, expected, "stored pixel {x},{y}");
     }
 
-    // That allocation has no surface to copy from, so its rows are scaled
-    // here: into the other allocation, below what the GPU stored there, and
-    // then into itself, where the destination lies in what it reads.
     let pixel = |pixels: &[[u8; 4]], x: u32, y: u32| pixels[(y * (BARE_PITCH / 4) + x) as usize];
     let rows = Blt {
         source: BARE[0].1,
@@ -839,7 +787,6 @@ fn present_blt() {
     for i in 0..BARE_PITCH as u64 * 16 / 4 {
         guest.write(place(i * 4), &[0x77; 4]);
     }
-    // Lists the system image's pages from the first the part touches.
     let send = |blt: &Blt, part: Rect, table: &[u64]| {
         let mut packet = [0; 256];
         let used = blt.encode(&[part], 1 << 32, &mut packet).unwrap();
@@ -863,7 +810,6 @@ fn present_blt() {
         width: BARE_PITCH / 4,
         height: 16,
     };
-    // From the segment into system pages, pixel for pixel.
     let into = Blt {
         source: BARE[0].1,
         destination: ORIGIN,
@@ -884,7 +830,6 @@ fn present_blt() {
     let old = system();
     e.done(send(&into, part, &SYSTEM));
     check(&|x, y| pixel(&stored, x, y), &old, &system(), &into, part);
-    // From system pages into the segment, scaled.
     let held = system();
     let out = Blt {
         source: ORIGIN,
@@ -915,8 +860,6 @@ fn present_blt() {
         &out,
         part,
     );
-    // A surface the GPU wrote reaches system pages from its realization,
-    // and its own rows in the segment stay as they were.
     let image = Rect {
         x: 0,
         y: 0,
@@ -954,7 +897,6 @@ fn present_blt() {
     e.done(send(&shown, part, &SYSTEM));
     check(&boxed, &old, &system(), &shown, part);
     assert_eq!(guest.read(SEGMENT + AT[0], size), kept);
-    // A page outside guest memory faults before any pixel changes.
     let old = system();
     let bad = send(&into, whole, &[SYSTEM[0], 0x7fff_f000_0000]);
     let mut records = Vec::new();
@@ -969,9 +911,6 @@ fn present_blt() {
     drop((e, p));
 }
 
-/// A pipeline creation burst: one packet defines and binds many shaders.
-/// They translate side by side before it starts, so it decodes in a moment;
-/// a preemption meanwhile returns it whole, and resubmitted it binds them.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn definitions_ahead() {
@@ -1010,10 +949,6 @@ fn definitions_ahead() {
     }
 }
 
-/// A traditional context, defined by the kernel, drawing through its own
-/// user packets: fixed function and a pixel shader into a render target in
-/// the segment, from buffers the CPU wrote there. A user packet reaches no
-/// other context and no global command.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn traditional() {
@@ -1048,8 +983,6 @@ fn traditional() {
     fn command(id: u32, words: &[u32]) -> Vec<u8> {
         bytes(&thufur_device_host::command3d(id, words))
     }
-    /// Runs a packet, and returns the reason of its fault, resetting its
-    /// context.
     fn run(e: &Extension, payload: &[u8], cid: u32, user: bool) -> Option<u32> {
         let serial = if user {
             e.submit_user(payload, cid)
@@ -1067,14 +1000,12 @@ fn traditional() {
         e.records();
         Some(record.words[2])
     }
-    /// The target's pixels, paged out of the segment.
     fn pixels(e: &Extension) -> Vec<[u8; 4]> {
         let pages: Vec<u64> = (0..16).map(|i| 0x200_0000 + i * 4096).collect();
         e.page(&paging(1, 0, 1, AT[0], 0x1_0000, &pages));
         let pixels = e.guest.read(pages[0], (W * H * 4) as usize);
         pixels.as_chunks::<4>().0.to_vec()
     }
-    /// Whether the upper left half shows `upper` and the rest `lower`.
     fn halves(pixels: &[[u8; 4]], upper: [u8; 4], lower: [u8; 4]) {
         for (i, pixel) in pixels.iter().enumerate() {
             let (x, y) = (i as u32 % W, i as u32 / W);
@@ -1141,7 +1072,6 @@ fn traditional() {
     for (id, at) in [TARGET, VERTICES, INDICES].into_iter().zip(AT) {
         e.page(&paging(6, id, 3, (SEGMENT + at) >> 12, 0x1_0000, &[]));
     }
-    // The upper left half, in pixels, with a green diffuse colour.
     let vertices: Vec<u8> = [(0.0, 0.0), (W as f32, 0.0), (0.0, H as f32)]
         .into_iter()
         .flat_map(|(x, y): (f32, f32)| {
@@ -1193,8 +1123,6 @@ fn traditional() {
     }
     halves(&pixels(&e), RED, BLUE);
 
-    // A point stretch from one level of the target into the next, as the
-    // D3D9 runtime generates mips: no snapshot, and the level halves too.
     let (w, h) = (W / 2, H / 2);
     let stretch = command(
         1043,

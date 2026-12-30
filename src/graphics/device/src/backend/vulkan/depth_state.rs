@@ -1,17 +1,12 @@
-//! A depth surface's packed texels and saved words, which the image
-//! holds split into Vulkan's depth and stencil aspects. A D16 or D15S1
-//! level's words are 32 bits each, holding the 16-bit texel.
-//!
-//! D32's words round-trip only to the 24 bits a float depth keeps, and
-//! D15S1's stencil bit has no plane to live in here.
+//! D16 and D15S1 saved words are 32 bits each, holding a 16-bit texel.
+//! D32 round-trips only to 24-bit float precision, and D15S1's stencil bit has
+//! no plane here.
 use super::images::Image;
 use ash::vk;
 use thufur_svga::pixels::depth::planes;
 
-/// A texel's depth, as the device's words or Vulkan's aspect hold it.
 #[derive(Clone, Copy)]
 pub(super) enum Depth {
-    /// A value of so many bits.
     Unorm(u32, u32),
     Float(f32),
 }
@@ -42,7 +37,6 @@ impl Depth {
     }
 }
 
-/// A device texel of `storage` format as its depth and stencil.
 pub(super) fn split(storage: u32, raw: &[u8]) -> (Depth, u8) {
     let word = |at: usize| word(&raw[at..]);
     let half = || u32::from(u16::from_le_bytes([raw[0], raw[1]]));
@@ -57,7 +51,6 @@ pub(super) fn split(storage: u32, raw: &[u8]) -> (Depth, u8) {
     }
 }
 
-/// The inverse of `split`.
 pub(super) fn join(storage: u32, depth: Depth, stencil: u8, raw: &mut [u8]) {
     let mut put = |value: u32| raw[..4].copy_from_slice(&value.to_le_bytes());
     match storage {
@@ -76,7 +69,6 @@ pub(super) fn join(storage: u32, depth: Depth, stencil: u8, raw: &mut [u8]) {
     }
 }
 
-/// How the depth aspect's copies hold a texel.
 #[derive(Clone, Copy, Debug)]
 enum Aspect {
     Unorm16,
@@ -225,8 +217,6 @@ fn texel_count(region: &vk::BufferImageCopy) -> usize {
 mod tests {
     use super::*;
 
-    /// Device words survive a trip through each aspect format they are
-    /// stored in.
     #[test]
     fn words_round_trip() {
         for (storage, format, raw) in [

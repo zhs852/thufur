@@ -1,4 +1,3 @@
-//! What a [`Launch`] runs on and the machines it builds there.
 use super::{Board, Events, Frontend, Launch, Slot};
 use crate::{
     Error, Result,
@@ -18,8 +17,6 @@ use crate::{
 use std::{io::Write, sync::Arc};
 use thufur_vmm_protocol::{self as protocol, Event, Platform};
 
-/// Builds each machine of a session around a log, with the disc the manager
-/// last chose.
 type Build = Box<dyn Fn(Box<dyn Write + Send>, &Slot) -> Result<Box<dyn Board>>>;
 
 enum Execution {
@@ -52,7 +49,6 @@ impl Launch {
         })
     }
 
-    /// The backend a launch would use and why it fell back to translation.
     pub fn backend(&self, translate: bool) -> Result<(&'static str, Option<String>)> {
         let (hypervisor, fallback) = match self.execution(Host::probe(), translate)? {
             Execution::Arm(host, _) if host.translated => {
@@ -124,8 +120,6 @@ pub(super) fn build(
     }
 }
 
-/// Checks that this VMM has the machine and returns what builds its
-/// configuration around a log.
 fn arm_configuration(
     machine: protocol::Machine,
     host: Host,
@@ -176,7 +170,6 @@ fn arm_configuration(
     })
 }
 
-/// The catalog's devices `machine` names, its display one of the front end's adapters.
 fn catalog(machine: &protocol::Machine, events: &Events, front: &Frontend) -> Result<Vec<Pci>> {
     let nic = |network: &protocol::Network| {
         let backend = match &network.backend {
@@ -291,8 +284,6 @@ fn catalog(machine: &protocol::Machine, events: &Events, front: &Frontend) -> Re
     Ok(devices)
 }
 
-/// Checks that this VMM has the PC machine and returns what builds its
-/// configuration around a log.
 fn pc_configuration(
     machine: protocol::Machine,
     events: &Events,

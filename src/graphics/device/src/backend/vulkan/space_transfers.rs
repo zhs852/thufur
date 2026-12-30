@@ -1,6 +1,3 @@
-//! What D3D12 places in an address space's segment and moves through its
-//! windows: surfaces bound to segment memory at an offset, and copies and
-//! fills of guest VAs.
 use super::{
     Vulkan,
     images::{Image, Shape, block},
@@ -10,7 +7,6 @@ use ash::vk;
 use thufur_svga::mips::TextureKind;
 
 impl Vulkan {
-    /// The shape of a placed surface; `None` for words no image takes.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn placed_shape(
         &self,
@@ -72,8 +68,6 @@ impl Vulkan {
         })
     }
 
-    /// Places a slot's surface at `offset` of a segment's memory, keeping
-    /// what it holds.
     pub(super) fn place_image(
         &self,
         slot: u32,
@@ -146,8 +140,6 @@ impl Vulkan {
         Ok(())
     }
 
-    /// Copies a box of a surface's face and level to or from a VA, whose
-    /// rows and images lie `row` and `image` bytes apart.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn space_copy_image(
         &self,
@@ -289,7 +281,6 @@ impl Vulkan {
     }
 }
 
-/// The bytes of a depth texel as copies move it.
 fn depth_unit(format: vk::Format) -> u32 {
     match format {
         vk::Format::D16_UNORM | vk::Format::D16_UNORM_S8_UINT => 2,

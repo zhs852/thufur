@@ -1,9 +1,6 @@
-//! A CFI01 (Intel command set) flash bank, 32 bits wide as two interleaved
-//! 16-bit devices: commands and status repeat in each half. In read-array
-//! mode the bank is mapped read-only into the guest, so reads and execution
-//! run at memory speed and only writes trap; any other mode unmaps it, so
-//! reads reach the device. A writable bank stores every program and erase in
-//! its backing file before reporting success.
+//! CFI01 flash bank (two interleaved 16-bit devices): mapped read-only in
+//! read-array mode so reads execute at memory speed and writes trap; unmapped
+//! in all other modes so reads reach the device.
 use crate::device::{Platform, reply, value};
 use crate::{
     Result,
@@ -19,7 +16,6 @@ use std::{
 };
 use thufur_platform::FileExt;
 
-/// A bank's erase block and its width in bytes.
 #[derive(Clone, Copy)]
 pub struct Geometry {
     pub block: u64,
@@ -35,7 +31,6 @@ pub const PC: Geometry = Geometry {
     block: 0x1000,
     width: 1,
 };
-/// The write buffer, in words.
 const BUFFER_WORDS: usize = 32;
 
 const STATUS_READY: u8 = 1 << 7;
@@ -73,15 +68,12 @@ pub struct Pflash {
     memory: Memory,
     base: u64,
     geometry: Geometry,
-    /// The backing file of a writable bank.
     file: Option<File>,
     romd: Romd,
     state: Mutex<State>,
 }
 
 impl Pflash {
-    /// A bank over `memory`, a single region holding its contents, which
-    /// `romd` maps at once.
     pub fn new(
         memory: Memory,
         base: u64,
@@ -103,7 +95,6 @@ impl Pflash {
         })
     }
 
-    /// Changes mode, mapping the bank exactly while it reads as an array.
     fn enter(&self, state: &mut State, mode: Mode) {
         let mapped = mode == Mode::Array;
         if mapped != (state.mode == Mode::Array) {
@@ -113,7 +104,6 @@ impl Pflash {
         state.mode = mode;
     }
 
-    /// Stores `bytes` at `offset` in the bank and its file.
     fn store(&self, offset: u64, bytes: &[u8]) -> bool {
         let Some(file) = &self.file else {
             return false;
@@ -125,7 +115,6 @@ impl Pflash {
                 .is_ok()
     }
 
-    /// Programs `words`, clearing bits as flash does.
     fn program(&self, words: &[(u64, u32)]) -> u8 {
         let width = self.geometry.width;
         for &(offset, word) in words {
@@ -232,7 +221,6 @@ impl Device for Pflash {
     fn write(&self, offset: u64, data: &[u8]) {
         let mut state = self.state.lock().unwrap();
         let command = data[0];
-        // Data arrives a whole bank-width word at a time.
         let word = (data.len() == self.geometry.width).then(|| value(data) as u32);
         // The placeholder is unmapped like every mode the arms below leave; the
         // last arm puts the mode back before a command changes it.
@@ -313,8 +301,6 @@ impl Snapshot for Pflash {
     }
 }
 
-/// The banks as `(base, size)`, which the device tree lists as one 32-bit
-/// wide CFI flash for the firmware.
 pub struct Description(pub Vec<(u64, u64)>);
 
 impl Describe for Description {
@@ -354,9 +340,6 @@ mod tests {
     use super::*;
     use crate::memory;
 
-    /// OVMF's probe: clear the status, read it as zero, program a byte and
-    /// find no error. A bank failing it leaves OVMF's variables in memory.
-    /// A buffered write after a clear reports ready at once.
     #[test]
     fn ovmf_detects_a_writable_bank() {
         let path = std::env::temp_dir().join(format!("thufur-pflash-{}", std::process::id()));

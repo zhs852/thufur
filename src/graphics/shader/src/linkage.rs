@@ -1,4 +1,3 @@
-//! SM3 interfaces preserve semantic lanes and register packing across stages.
 use crate::{
     bytecode::{Opcode, Stage},
     program::Program,
@@ -162,9 +161,6 @@ impl Interface {
 mod tests {
     use super::Interface;
 
-    /// A vertex shader's layer or viewport index in register 1 links to a
-    /// geometry shader that declares that register a plain input; another
-    /// semantic there, or nothing, does not.
     #[test]
     fn layer_and_viewport_indices_feed_a_plain_input() {
         let with = |lane: u32| {

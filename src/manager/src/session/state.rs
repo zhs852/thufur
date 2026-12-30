@@ -19,32 +19,25 @@ impl Status {
     }
 }
 
-/// The Thufur Tools agent connected to a machine, the system it names and
-/// the guest's names on its network, once it reports them.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ThufurTools {
     pub system: String,
     pub version: String,
     pub host_name: Option<String>,
     pub addresses: Vec<String>,
-    /// Whether the agent sets Windows' resolution to the window's size.
     pub resolution: bool,
-    /// Whether the agent shows the shared items.
     pub folders: bool,
 }
 
-/// VMware Tools in the guest, as it describes itself and its guest.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct VmwareTools {
     pub description: Option<String>,
     pub system: Option<String>,
     pub host_name: Option<String>,
     pub address: Option<String>,
-    /// Whether the tools set the guest's displays to the window's size.
     pub resolution: bool,
 }
 
-/// A USB device of the host's on the machine, by its ID.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct UsbDevice {
     pub id: u64,
@@ -57,8 +50,6 @@ pub struct State {
     pub error: Option<String>,
     pub display_error: Option<String>,
     pub native_display_active: bool,
-    /// Whether the guest put the machine to sleep, which a key press, a click
-    /// or the power button ends.
     pub asleep: bool,
     /// Whether the guest reads the tablet's positions; without, the console
     /// captures the pointer on a click and sends motion.
@@ -70,19 +61,14 @@ pub struct State {
     pub ves_ready: bool,
     pub usb: Vec<UsbDevice>,
     pub tools: Option<ThufurTools>,
-    /// Whether that agent is older than the one the app carries.
     pub tools_outdated: bool,
-    /// What VMware Tools in the guest says of itself and its guest, through
-    /// the backdoor port's guest RPC.
     pub vmware_tools: Option<VmwareTools>,
     /// A guest drag ready to leave the machine's view, by the token
     /// `thufur_desktop_drag_out` takes.
     pub guest_drag: Option<u64>,
-    /// Whether the agent lists the guest's windows, for seamless mode.
     pub seamless: bool,
     pub pointer_held: Option<thufur_guest::protocol::message::Hold>,
-    /// The guest's player, when it was reported, and a number that changes
-    /// with its artwork.
+    /// `artwork` increments when the player's artwork changes.
     pub media: Option<thufur_guest::protocol::message::Player>,
     #[serde(skip)]
     pub media_at: Option<std::time::Instant>,
@@ -99,7 +85,6 @@ pub struct State {
 }
 
 impl State {
-    /// The guest's address on its network, once its Tools tell it.
     pub fn address(&self) -> Option<&String> {
         let thufur = (self.tools.as_ref()).and_then(|tools| tools.addresses.first());
         let vmware = (self.vmware_tools.as_ref()).and_then(|tools| tools.address.as_ref());
@@ -139,15 +124,12 @@ impl Default for State {
     }
 }
 
-/// What seamless mode follows of the guest's desktop. It changes as often as
-/// the guest's windows move, so it reaches the frontend apart from [`State`],
-/// whose every change refreshes the whole library.
+/// Sent to the frontend separately from [`State`] because window moves would
+/// otherwise trigger full library refreshes.
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Desktop {
-    /// The guest's windows while seamless mode is on, front-most first, or
-    /// none while the guest cannot list them.
+    /// Front-most first, or `None` while the guest cannot list windows.
     pub windows: Option<Vec<thufur_guest::protocol::message::Window>>,
-    /// The guest pointer's shape while seamless mode is on.
     pub pointer: thufur_guest::protocol::message::PointerShape,
     /// Where the guest's pointer is while a program holds it, and where it
     /// was let go.
@@ -173,8 +155,6 @@ impl SessionState {
         }
     }
 
-    /// Applies `change` without waking the frontend, which the caller does
-    /// if it returns that something changed.
     pub(super) fn update_unannounced(&self, change: impl FnOnce(&mut State)) -> bool {
         let mut state = self.value.lock().unwrap();
         let previous = state.clone();

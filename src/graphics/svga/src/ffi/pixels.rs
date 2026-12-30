@@ -1,4 +1,3 @@
-//! Borrowed pixel ABI; pointer conversion stays outside the safe kernels.
 use crate::pixels;
 use std::{mem::MaybeUninit, slice};
 

@@ -1,5 +1,3 @@
-//! The engines' decoding turns: a render buffer starts, decodes and seals
-//! its host submission; copy buffers run their paging packets.
 use super::*;
 
 impl State {
@@ -50,8 +48,6 @@ impl State {
         Ok(None)
     }
 
-    /// Whether a render buffer may start: no preemption is under way and the
-    /// extension is powered.
     pub fn render_open(&self) -> bool {
         self.extension
             .as_deref()
@@ -109,8 +105,6 @@ impl State {
         }
     }
 
-    /// Decodes a render buffer for a turn: how it ended, or `None` while it
-    /// waits.
     fn render_step(&mut self, ticket: u64) -> Option<Done> {
         if self.cb(RENDER, ticket).aborted {
             let drawing = self.draw_pending || self.shader_pending != 0;
@@ -230,10 +224,8 @@ impl State {
         Some(Done::default())
     }
 
-    /// Whether a render buffer that has not started still waits for the
-    /// translations of the shaders it binds. They start side by side when it
-    /// is first scanned; until they end, a preemption returns it to its
-    /// driver, as one whose pipelines build.
+    /// Until pre-scanned shader translations finish, a preemption can still
+    /// return this buffer to its driver.
     fn translations_ahead(&mut self, ticket: u64) -> bool {
         self.shaders_translating = false;
         let cb = self.cb(RENDER, ticket);
@@ -271,8 +263,6 @@ impl State {
         self.shaders_translating
     }
 
-    /// Starts decoding a render buffer: its host submission, and its
-    /// commands in the FIFO staging; how it ended if it cannot start.
     fn render_start(&mut self, ticket: u64) -> Option<Done> {
         self.commands_mut().nodes[RENDER].decoding = Some(ticket);
         self.cb_mut(RENDER, ticket).started = true;
@@ -350,8 +340,6 @@ impl State {
         fault
     }
 
-    /// Ends a render buffer's decoding: its status, its host submission
-    /// sealed, and the FIFO staging empty.
     fn render_finish(&mut self, ticket: u64, mut done: Done) {
         self.pipelines_restore();
         if self.shader_pending != 0 {
@@ -405,8 +393,6 @@ impl State {
         self.command_retire(RENDER);
     }
 
-    /// Seals a buffer's host submission into its token, which wakes the
-    /// decoder on completion; a failure fails the buffer.
     fn seal(&mut self, node: usize, ticket: u64, reason: &'static CStr) -> bool {
         let completion = self.commands().nodes[node].completion;
         let data = self.wake_data();
@@ -422,7 +408,6 @@ impl State {
         sealed
     }
 
-    /// Decodes the copy engine's paging buffers.
     pub(super) fn copy_run(&mut self) {
         if !self.extension_enabled() {
             return;
@@ -453,7 +438,6 @@ impl State {
         self.commands_mut().current = None;
     }
 
-    /// Decodes a copy buffer for a turn: whether it is done.
     fn copy_step(&mut self, ticket: u64) -> bool {
         if !self.cb(COPY, ticket).started {
             self.commands_mut().nodes[COPY].decoding = Some(ticket);

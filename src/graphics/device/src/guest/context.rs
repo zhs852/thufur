@@ -1,4 +1,3 @@
-//! Guest-backed traditional contexts and their memory-object snapshots.
 use super::{
     vertices::VertexArray,
     wire::{ContextEntry, ShaderEntry, Wire},
@@ -126,7 +125,6 @@ fn fill_texture(c: &Context, unit: usize, texture: &mut [u32; 31]) {
     texture[25] = c.sampler_gamma[unit];
 }
 
-/// What a snapshot holds that needs no device.
 fn snapshot_of(c: &Context) -> R<Box<snapshot::Context>> {
     if c.raster_error || c.vertex_errors != 0 || c.query_failed {
         return Err(c"context snapshot cannot represent rejected state");
@@ -194,8 +192,6 @@ fn snapshot_of(c: &Context) -> R<Box<snapshot::Context>> {
     Ok(plan)
 }
 
-/// Applies one state command to `c`, with the context ID and, for indexed
-/// state, `id` before the data.
 fn apply(s: &mut State, c: &mut Context, cmd: u32, data: &[u32], id: u32) -> R {
     let indexed = matches!(
         cmd,
@@ -218,7 +214,6 @@ impl State {
         self.gb().is_some_and(|gb| gb.contexts.contains(&id))
     }
 
-    /// A traditional context's destruction ends its guest-backed identity.
     pub fn gb_context_forget(&mut self, id: u32) {
         if let Some(gb) = self.gb_mut() {
             gb.contexts.remove(&id);
@@ -308,7 +303,6 @@ impl State {
         Ok(())
     }
 
-    /// Rebuilds `c`, a context apart from the device's, from a snapshot.
     fn context_import(&mut self, c: &mut Context, data: &[u8]) -> R {
         let plan = Box::new(snapshot::decode(data)?);
         for stage in 0..2 {
@@ -472,7 +466,6 @@ impl State {
         Ok(())
     }
 
-    /// A fresh populated table defines each context and imports its snapshot.
     pub fn gb_context_table(&mut self, data: &[u8]) -> R {
         if !data.len().is_multiple_of(size_of::<ContextEntry>()) {
             return Err(c"imported context table has a partial entry");

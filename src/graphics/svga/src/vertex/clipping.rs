@@ -1,4 +1,3 @@
-//! Homogeneous clipping weights retain the complete packed vertex outputs.
 pub(super) fn polygon(
     positions: [[f64; 4]; 3],
     planes: &[[f32; 4]; 6],

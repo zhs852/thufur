@@ -4,19 +4,16 @@ import IOKit
 import XPC
 
 struct USBAccessory: Identifiable, Encodable, Sendable {
-  /// Its registry ID, which also names it to the manager. A device that
-  /// enumerates again, as after its reset, gets a new one.
+  /// Registry ID; changes if the device re-enumerates (e.g. after reset).
   let id: UInt64
   let name: String
   let vendor: UInt16
   let product: UInt16
   /// `low`, `full`, `high` or `super`.
   let speed: String
-  /// What stays the same when the device enumerates again: its vendor and
-  /// product with its serial number, or with where it is plugged in.
+  /// Stable across re-enumeration (vendor/product plus serial or port location).
   let identity: String
-  /// The accessory's XPC representation, which the virtual machine's
-  /// process opens for itself.
+  /// XPC representation opened by the VM process.
   let representation: [UInt8]
   private enum CodingKeys: String, CodingKey {
     case id, name, vendor, product, speed
@@ -24,33 +21,21 @@ struct USBAccessory: Identifiable, Encodable, Sendable {
   }
 }
 
-/// The USB devices the user gives Thufur with “Use with Thufur” in the menu
-/// bar's Virtual Machine Accessories, on macOS 27 and later. A device given
-/// while a virtual machine's window is in front, or while only one machine
-/// runs, goes to that machine; the USB Devices menu gives the others. A
-/// device returns to the machine it was on when it enumerates again, as
-/// after its reset, and when that machine runs again, as after a restore.
-/// Requests go one after another, so a device leaves a machine before it
-/// returns.
 @MainActor
 final class USBAccessories: ObservableObject {
   @Published private(set) var accessories: [USBAccessory] = [] {
     didSet { share() }
   }
-  /// Why the system did not take the listener, if it refused it.
   @Published private(set) var failure: String?
-  /// Why a device the app gave a machine on its own did not go there, by
-  /// device, until it goes or leaves.
   @Published private(set) var problems: [UInt64: String] = [:]
   private weak var model: AppModel?
   private var listener: AnyObject?
   private var assigned: [String: String] = [:]
-  /// Each machine's process when last seen, to find one that runs again.
+  /// Last seen PID per machine, to detect restarts and re-attach devices.
   private var processes: [String: Int] = [:]
-  /// The last request, which the next one waits for.
+  /// Serializes requests so a detach completes before a re-attach.
   private var requests: Task<Void, Never>?
-  /// The last list sent to the manager, which the next one waits for, so
-  /// an older list never arrives after a newer one.
+  /// Serializes device list updates so an older list cannot overtake a newer one.
   private var sharing: Task<Void, Never>?
 
   nonisolated static var available: Bool {
@@ -88,8 +73,6 @@ final class USBAccessories: ObservableObject {
     attach(accessory, to: id, user: true)
   }
 
-  /// Takes device `device` off machine `id` at the user's request, where it
-  /// stays off.
   func detach(_ device: UInt64, from id: String) {
     if let identity = accessories.first(where: { $0.id == device })?.identity {
       assigned[identity] = nil
@@ -98,8 +81,6 @@ final class USBAccessories: ObservableObject {
       .usbDetach, machine: id, fields: USBDetachRequest(device: device), device: device, user: true)
   }
 
-  /// Follows the machines' devices, and gives a device back to the machine
-  /// it was on once that machine runs again.
   func machinesChanged(_ machines: [Machine]) {
     for machine in machines {
       for device in machine.state.usb {
@@ -123,9 +104,7 @@ final class USBAccessories: ObservableObject {
     request(.usbAttach, machine: id, fields: fields, device: accessory.id, user: user)
   }
 
-  /// Sends a request after the last one. A failure at the user's request
-  /// is the console's error; one the app made on its own stays by the
-  /// device, and the manager logs it.
+  /// User-initiated errors surface on the console; automatic attach errors stay on the device.
   private func request(
     _ operation: Operation, machine id: String, fields: some Encodable & Sendable, device: UInt64,
     user: Bool
@@ -159,8 +138,6 @@ final class USBAccessories: ObservableObject {
     }
   }
 
-  /// Takes a device that left the Mac off its machine, which it returns to
-  /// should it come back.
   private func disconnected(_ device: UInt64) {
     accessories.removeAll { $0.id == device }
     problems[device] = nil
@@ -171,8 +148,6 @@ final class USBAccessories: ObservableObject {
     }
   }
 
-  /// The machine a device just given goes to: the one whose window is in
-  /// front, or the only one running.
   private func target() -> String? {
     guard let model else { return nil }
     let running = model.machines.filter { [.running, .paused].contains($0.state.status) }
@@ -182,7 +157,6 @@ final class USBAccessories: ObservableObject {
     return running.count == 1 ? running[0].id : nil
   }
 
-  /// Tells the manager the devices, for the app's agents.
   private func share() {
     let devices = USBDevicesRequest(devices: accessories)
     let previous = sharing

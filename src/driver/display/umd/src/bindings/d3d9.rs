@@ -1,8 +1,5 @@
-//! The D3D9 DDI over the device's traditional commands ([T1–T6] in the
-//! driver contract): a traditional context beside the device's DX one.
 use super::raw::*;
 
-/// A DDI's HRESULT from its body's result.
 macro_rules! ddi {
     ($body:expr) => {
         $body.err().unwrap_or(THUFUR_OK)
@@ -20,7 +17,6 @@ mod shader;
 mod state;
 mod unsupported;
 
-/// What a D3D9 adapter keeps of the KMD's discovery.
 struct Adapter {
     runtime: HANDLE,
     info: crate::protocol::AdapterInfo,

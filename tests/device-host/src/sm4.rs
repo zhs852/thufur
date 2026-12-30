@@ -1,8 +1,3 @@
-//! A small SM4/SM5 assembler for fxc disassembly syntax: the instructions,
-//! declarations and operands the suites use, and a panic naming anything
-//! else.
-
-/// Instructions by name: opcode and destination count.
 const OPCODES: &[(&str, u32, usize)] = &[
     ("add", 0, 1),
     ("and", 1, 1),
@@ -166,7 +161,6 @@ const SYSTEM: &[(&str, u32, &str)] = &[
     ("vThreadGroupID", 33, "xyz"),
     ("vThreadID", 32, "xyz"),
 ];
-/// An operand with one 32-bit immediate.
 const IMMEDIATE: u32 = 4 << 12;
 const NULL: u32 = 13 << 12;
 const EXTENDED: u32 = 1 << 31;
@@ -206,7 +200,6 @@ fn number(text: &str) -> u32 {
     }
 }
 
-/// One literal value: an integer, or a float with a point or exponent.
 fn literal(text: &str) -> u32 {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix("0x") {
@@ -219,7 +212,6 @@ fn literal(text: &str) -> u32 {
     }
 }
 
-/// The component bits of `components` for `role`.
 fn components(components: &str, role: Role) -> u32 {
     let index = |c: char| {
         "xyzw"
@@ -327,7 +319,6 @@ fn operand(text: &str, role: Role) -> Vec<u32> {
     [vec![token | EXTENDED, 1 | modifier << 6], indices].concat()
 }
 
-/// Splits operands at commas outside parentheses and brackets.
 fn split(text: &str) -> Vec<&str> {
     let (mut parts, mut depth, mut start) = (Vec::new(), 0, 0);
     for (at, c) in text.char_indices() {
@@ -346,8 +337,6 @@ fn split(text: &str) -> Vec<&str> {
     parts
 }
 
-/// SM5.1's range, `u0[2:5], space=1` and what follows it: the operand, ID
-/// and bounds, then the space; `None` for an SM5.0 register.
 fn ranged(text: &str) -> Option<(Vec<u32>, u32)> {
     let (name, range) = text.trim().split_once('[')?;
     let (range, tail) = range.split_once(']').unwrap();
@@ -536,7 +525,6 @@ fn instruction(line: &str) -> Vec<u32> {
     }
     let mut controls = 0;
     let mut name = name.as_str();
-    // `sample_aoffimmi(u,v,w)`: an extended token of immediate texel offsets.
     let mut extended = None;
     if let Some((base, offsets)) = name.split_once("_aoffimmi(") {
         let offsets: Vec<i32> = offsets
@@ -593,7 +581,6 @@ fn instruction(line: &str) -> Vec<u32> {
     words
 }
 
-/// The tokens of one program: version, length and instructions.
 pub fn assemble(source: &str) -> Vec<u32> {
     let mut lines = source
         .lines()

@@ -1,4 +1,3 @@
-//! Links libtpms.
 use std::{env, path::PathBuf};
 
 fn main() {

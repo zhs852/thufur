@@ -1,5 +1,3 @@
-//! The console's Thufur Tools item: the app's image inserted into the
-//! machine's optical drive, to install the Tools or bring them up to date.
 use super::media::Media;
 use crate::{app::App, i18n::gettext};
 use adw::prelude::*;
@@ -11,10 +9,7 @@ pub struct Tools {
     app: Weak<App>,
     window: glib::WeakRef<adw::ApplicationWindow>,
     media: Weak<Media>,
-    /// A section of the console's menu, empty unless the machine takes the
-    /// image now and its Tools are missing or old.
     pub menu: gio::Menu,
-    /// The `tools` actions its items name.
     pub group: gio::SimpleActionGroup,
 }
 

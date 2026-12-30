@@ -1,4 +1,3 @@
-//! D3D9 pipeline state as traditional SVGA state commands.
 use super::super::raw::*;
 use super::caps::COMBINERS;
 use super::device::Device;
@@ -16,7 +15,6 @@ const ONE: u32 = 0x3f80_0000;
 const SRGB_GAMMA: u32 = 0x400c_cccd;
 const FRONT_BACK: u32 = 4;
 
-/// The D3D9 fog states that make up the traditional fog mode.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Fog {
     table: u32,
@@ -36,8 +34,7 @@ impl Fog {
     }
 }
 
-/// The traditional blend factor of a D3D9 one; both-alpha factors are split
-/// by the caller.
+/// Both-alpha factors are split by the caller.
 fn blend(value: u32) -> u32 {
     match value {
         1..=11 => value,
@@ -49,7 +46,6 @@ fn blend(value: u32) -> u32 {
     }
 }
 
-/// A texture argument: its source in the low bits, modifiers above.
 fn argument(value: u32) -> Option<u32> {
     let source = match value & 15 {
         0 => 3, // DIFFUSE
@@ -63,7 +59,6 @@ fn argument(value: u32) -> Option<u32> {
     Some(source | value & 0x30)
 }
 
-/// The traditional render states one D3D9 render state sets.
 fn render(d: &mut Device, state: u32, value: u32) -> Vec<[u32; 2]> {
     let fog = &mut d.bound.fog;
     let single = |id: u32, value: u32| vec![[id, value]];
@@ -176,7 +171,6 @@ fn render(d: &mut Device, state: u32, value: u32) -> Vec<[u32; 2]> {
     }
 }
 
-/// The traditional texture states one D3D9 texture stage state sets.
 fn texture_state(stage: u32, state: u32, value: u32) -> Result<Vec<[u32; 3]>, HRESULT> {
     let single = |id: u32, value: u32| Ok(vec![[stage, id, value]]);
     let combiner = |value: u32| {
@@ -240,7 +234,6 @@ fn texture_state(stage: u32, state: u32, value: u32) -> Result<Vec<[u32; 3]>, HR
     }
 }
 
-/// The traditional sampler a D3D9 sampler or stage names.
 pub(super) fn sampler(stage: u32) -> Option<u32> {
     match stage {
         0..=15 => Some(stage),
@@ -514,8 +507,6 @@ pub(super) unsafe extern "system" fn scissor(device: HANDLE, rect: *const RECT) 
     }
 }
 
-/// Binds `resource`'s subresource as traditional target `kind`.
-///
 /// # Safety
 /// The runtime retains the device and the resource while it is bound.
 pub(super) unsafe fn bind_target(

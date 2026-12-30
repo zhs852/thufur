@@ -1,4 +1,3 @@
-//! DXT and RGTC blocks retain packed bytes and decode to native sampling storage.
 use std::mem::MaybeUninit;
 mod encode;
 pub(crate) use encode::block as encode_block;

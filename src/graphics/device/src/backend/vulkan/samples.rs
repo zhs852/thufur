@@ -1,8 +1,5 @@
-//! A multisample image's samples as the device's state, which copies
-//! between buffers and multisample images cannot move: runs of rows drawn
-//! to and from a single-sample spread image, whose copies can. The state
-//! holds each pixel's samples in turn: a color texel's bits, or a depth
-//! surface's words, as `depth_state` holds a single-sample one's.
+//! Vulkan cannot copy between buffers and multisample images, so sample
+//! state is drawn to and from a single-sample spread image.
 use super::{
     ALLOCATION, INVALID, RENDERER, Vulkan,
     blits::fullscreen,
@@ -25,13 +22,11 @@ const DEPTH_SPREAD: vk::Format = vk::Format::R32G32_UINT;
 struct Key {
     write: bool,
     kind: Samples,
-    /// The color target's format, or the depth attachment's.
     format: vk::Format,
     stencil: vk::Format,
     samples: vk::SampleCountFlags,
 }
 
-/// The layouts, programs and pipelines that draw samples.
 pub struct Resampler {
     layout: PassLayout,
     vertex: vk::ShaderModule,
@@ -119,10 +114,8 @@ impl Resampler {
     }
 }
 
-/// How the state holds an image's samples.
 #[derive(Clone, Copy)]
 enum Held {
-    /// Texels of so many bytes.
     Color(usize),
     /// The device's depth texels of `storage` format, `raw` bytes each,
     /// widened to 32-bit words when `words`.
@@ -152,7 +145,6 @@ impl Held {
         })
     }
 
-    /// The bytes a sample takes in the state.
     fn unit(self) -> usize {
         match self {
             Self::Color(unit) => unit,
@@ -173,7 +165,6 @@ impl Held {
         }
     }
 
-    /// A state sample as the spread's texel.
     fn spread_texel(self, state: &[u8], texel: &mut [u8]) -> bool {
         let Self::Depth {
             storage,
@@ -214,8 +205,6 @@ impl Held {
 }
 
 impl Vulkan {
-    /// Reads or writes `rows` rows from `first` of a layer of a multisample
-    /// image as the device's state.
     pub(super) fn sample_state(
         &self,
         slot: u32,
@@ -380,7 +369,6 @@ impl Vulkan {
         if read { 0 } else { RENDERER }
     }
 
-    /// A view of one layer of an image for shaders to fetch from.
     fn sample_source(
         &self,
         image: &Image,
@@ -407,7 +395,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// Draws a run's samples into the spread, or, `writing`, from it.
     fn draw_samples(
         &self,
         image: &Image,
@@ -650,7 +637,6 @@ impl Vulkan {
     }
 }
 
-/// A run of rows of a layer that one spread holds.
 struct Run {
     layer: u32,
     first: u32,

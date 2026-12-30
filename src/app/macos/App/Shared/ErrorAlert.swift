@@ -9,7 +9,6 @@ extension View {
     }
   }
 
-  /// Asks before `perform` loses something of `item`, while that is set.
   func destructiveAlert<Item>(
     _ item: Binding<Item?>, title: (Item) -> L10n, message: L10n, action: L10n,
     perform: @escaping (Item) -> Void
@@ -27,7 +26,6 @@ extension View {
 }
 
 @MainActor extension Binding {
-  /// Whether the value is set; an alert that closes clears it.
   fileprivate func isPresent<Item>() -> Binding<Bool> where Value == Item? {
     Binding<Bool>(get: { wrappedValue != nil }, set: { if !$0 { wrappedValue = nil } })
   }

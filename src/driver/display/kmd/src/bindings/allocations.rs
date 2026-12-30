@@ -30,7 +30,6 @@ struct Resource {
 pub(super) struct Allocation {
     adapter: *mut AdapterContext,
     description: Description,
-    /// What its placed texture takes, or zero.
     placed_bytes: u64,
     resource: *mut Resource,
     life: UnsafeCell<Lifetime>,
@@ -42,7 +41,6 @@ pub(super) struct Allocation {
 }
 
 impl Allocation {
-    /// What it takes in the segment, which its placed texture can raise.
     fn size(&self, segment: u64) -> Option<u64> {
         let aligned = self
             .placed_bytes
@@ -112,8 +110,6 @@ pub(super) unsafe fn validate_handle(adapter: HANDLE, handle: HANDLE) -> Result<
     }
 }
 
-/// Accepts only a live system allocation (A2) of this adapter.
-///
 /// # Safety
 /// A nonnull handle is OS-retained through the callback.
 pub(super) unsafe fn system(adapter: HANDLE, handle: HANDLE) -> Result<(), NTSTATUS> {
@@ -371,7 +367,7 @@ pub(super) unsafe extern "C" fn create(
                 for (i, p) in pending.items().iter().enumerate() {
                     let out = &mut *args.pAllocationInfo.add(i);
                     let d = (**p).description;
-                    // A2: a system allocation lives only in the aperture.
+                    // System allocations live only in the aperture.
                     let system = d.flags & allocation::SYSTEM != 0;
                     let (id, set) = if system {
                         (crate::aperture::SEGMENT, crate::aperture::SEGMENT_SET)
@@ -398,13 +394,11 @@ pub(super) unsafe extern "C" fn create(
                         .__bindgen_anon_1
                         .__bindgen_anon_1;
                     f.set_CpuVisible(u32::from(d.flags & allocation::CPU_VISIBLE != 0));
-                    // A2/A6: VidMm sends MOB residency notifications only
-                    // for explicitly physically accessed allocations.
+                    // VidMm sends MOB residency notifications only for
+                    // explicitly physically accessed allocations.
                     f.set_AccessedPhysically(u32::from(!system));
                     // Windows requires aperture placement support for cached
-                    // CPU locks, which only system images have. Resources stay
-                    // local under A2; S1 also proved coherence with a
-                    // non-cacheable guest mapping.
+                    // CPU locks, which only system images have.
                     f.set_Cached(u32::from(system));
                     f.set_PermanentSysMem(0);
                     f.set_Protected(0);

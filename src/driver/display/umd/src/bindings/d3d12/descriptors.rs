@@ -11,13 +11,11 @@ pub(super) struct DescriptorHeap {
     cpu: *mut u8,
     va: u64,
     bytes: u64,
-    /// CPU-only descriptors live here.
     host: Vec<u8>,
     allocation: D3DKMT_HANDLE,
     samplers: bool,
 }
 
-/// DXGI's plain unsigned and signed integer view formats.
 fn returns_of(format: DXGI_FORMAT) -> u32 {
     match format {
         DXGI_FORMAT_DXGI_FORMAT_R32G32B32A32_UINT
@@ -47,7 +45,6 @@ fn returns_of(format: DXGI_FORMAT) -> u32 {
     }
 }
 
-/// Whether a view reads a surface's stencil plane.
 fn stencil_plane(format: DXGI_FORMAT) -> u32 {
     u32::from(matches!(
         format,
@@ -179,7 +176,6 @@ pub(super) unsafe extern "system" fn gpu_start(
     }
 }
 
-/// A shader-visible heap's VA, and whether it holds samplers.
 pub(super) fn visible_heap_of(heap: D3D12DDI_HDESCRIPTORHEAP) -> (u64, bool) {
     // SAFETY: The runtime retains the heap.
     unsafe {
@@ -188,14 +184,12 @@ pub(super) fn visible_heap_of(heap: D3D12DDI_HDESCRIPTORHEAP) -> (u64, bool) {
     }
 }
 
-/// The allocation behind a descriptor heap, if the GPU reads it.
 pub(super) unsafe fn allocation_of(heap: *mut core::ffi::c_void) -> Option<D3DKMT_HANDLE> {
     // SAFETY: The runtime retains the heap it names.
     let heap = unsafe { heap.cast::<DescriptorHeap>().as_ref()? };
     (heap.allocation != 0).then_some(heap.allocation)
 }
 
-/// The DX object a render target or depth descriptor holds.
 pub(super) unsafe fn target_id(view: D3D12DDI_CPU_DESCRIPTOR_HANDLE) -> u32 {
     // SAFETY: The caller passes a descriptor the runtime validated.
     unsafe { (view.ptr as *const u32).read() }
@@ -294,7 +288,6 @@ pub(super) unsafe extern "system" fn create_dsv(
     }
 }
 
-/// How a shader decodes elements of a format.
 fn typed_layout(dxgi: DXGI_FORMAT) -> Option<u32> {
     use crate::protocol::dx12::typed::*;
     Some(match dxgi {
@@ -345,7 +338,6 @@ fn typed_layout(dxgi: DXGI_FORMAT) -> Option<u32> {
     })
 }
 
-/// A typed buffer view's descriptor, whose elements a shader decodes itself.
 fn typed_view(
     r: &Resource,
     dxgi: DXGI_FORMAT,
@@ -462,7 +454,6 @@ fn a4b4g4r4(mapping: u32) -> u32 {
     })
 }
 
-/// How a shader reaches a texture view.
 enum Access {
     /// Through its component mapping.
     Read(u32),
@@ -471,7 +462,6 @@ enum Access {
     Write(u32),
 }
 
-/// A texture view's descriptor, its table entries defined if they are new.
 fn image_record(
     d: &Device,
     r: &Resource,
@@ -738,9 +728,8 @@ pub(super) unsafe extern "system" fn create_uav(
     }
 }
 
-/// The words a sampler definition takes, after its index.
-/// A sampler's definition words; `border` holds float or, with D3D12's
-/// integer border flag, integer bits, which the device passes through.
+/// `border` holds float or, with D3D12's integer border flag, integer bits
+/// passed through to the device.
 #[allow(clippy::too_many_arguments)]
 fn sampler_words(
     filter: u32,
@@ -808,8 +797,6 @@ pub(super) unsafe extern "system" fn create_sampler(
     define_sampler(d, words, destination);
 }
 
-/// DDI 0096's sampler, whose flags take an integer border color and
-/// non-normalized coordinates.
 pub(super) unsafe extern "system" fn create_sampler_0096(
     hdevice: D3D12DDI_HDEVICE,
     args: *const D3D12DDIARG_CREATE_SAMPLER_0096,
@@ -840,7 +827,6 @@ pub(super) unsafe extern "system" fn create_sampler_0096(
 const NON_NORMALIZED: u32 =
     D3D12DDI_SAMPLER_FLAGS_0096_D3D12DDI_SAMPLER_FLAG_NON_NORMALIZED_COORDINATES as u32;
 
-/// A static sampler of either root signature form.
 pub(super) struct StaticSampler {
     pub filter: u32,
     pub address: [u32; 3],

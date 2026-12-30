@@ -1,5 +1,5 @@
-//! The hidden counters of append and consume UAVs. They count on the GPU;
-//! the UAV table takes their values only when the guest reads it back.
+//! Append/consume UAV counters live on the GPU and sync to the UAV table only
+//! on guest readback.
 use super::{Sm5, UAV_ENTRY};
 use crate::{
     backend::{Handle, ShaderModel5},
@@ -16,8 +16,6 @@ fn entry(uavs: &mut [u8], id: u32) -> Option<&mut [u8]> {
 }
 
 impl Sm5 {
-    /// A view's counter, made from its table entry on first use; `reset`
-    /// sets it, and the entry, once earlier work has used it.
     fn counter(&mut self, cid: u32, id: u32, reset: Option<u32>) -> Io<Handle> {
         let api: &dyn ShaderModel5 = &*self.backend;
         let context = self.contexts.get_mut(&cid).ok_or(-libc::EINVAL)?;
@@ -61,14 +59,12 @@ impl Sm5 {
         self.counter(cid, id, Some(value)).map(drop)
     }
 
-    /// Copies a view's counter into four bytes of a buffer.
     pub fn copy_counter(&mut self, cid: u32, id: u32, buffer: Handle, offset: u32) -> Io {
         self.counter(cid, id, None)?;
         let counter = &self.contexts[&cid].counters[&id];
         self.api().copy_counter(counter, buffer, offset)
     }
 
-    /// Writes each counter's value into the context's UAV table.
     pub fn read_counters(&mut self, cid: u32) -> Io {
         let api: &dyn ShaderModel5 = &*self.backend;
         let Some(context) = self.contexts.get_mut(&cid) else {

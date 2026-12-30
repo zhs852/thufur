@@ -1,5 +1,3 @@
-//! D3D9 resources: one allocation holding one guest-backed surface, or the
-//! runtime's system memory.
 use super::super::{execution::MappingAccess, raw::*, resource as d3d11};
 use super::device::Device;
 use super::format;
@@ -9,7 +7,6 @@ use crate::protocol::svga3d::{
 };
 use core::{cell::Cell, ffi::c_void, ptr};
 
-/// D3DDDI_RESOURCEFLAGS bits.
 const RENDER_TARGET: u32 = 1;
 const Z_BUFFER: u32 = 1 << 1;
 const DYNAMIC: u32 = 1 << 2;
@@ -20,7 +17,6 @@ const CUBE_MAP: u32 = 1 << 17;
 const VOLUME: u32 = 1 << 18;
 const VERTEX_BUFFER: u32 = 1 << 19;
 const INDEX_BUFFER: u32 = 1 << 20;
-/// D3DDDI_LOCKFLAGS bits.
 const LOCK_NO_OVERWRITE: u32 = 1 << 2;
 const LOCK_DISCARD: u32 = 1 << 3;
 const LOCK_RANGE: u32 = 1 << 4;
@@ -31,7 +27,6 @@ const SYSTEM_MEMORY: u32 = 1;
 const A8R8G8B8: u32 = 21;
 const X8R8G8B8: u32 = 22;
 
-/// One subresource of a system-memory resource.
 #[derive(Clone, Copy)]
 struct Memory {
     data: *mut u8,
@@ -39,39 +34,29 @@ struct Memory {
     slice: u32,
 }
 
-/// A spare allocation a dynamic resource renames to on discard.
 struct Version {
     allocation: u32,
     metadata: metadata::Resource,
     cpu: *mut u8,
 }
 
-/// A dynamic resource keeps up to this many bytes of versions, and at
-/// least three, as D3D11's do.
 const VERSION_BYTES: u64 = 32 << 20;
 
 pub(super) struct Resource {
     runtime: HANDLE,
     pub(super) allocation: u32,
-    /// The allocation the runtime's resource owns.
     original: u32,
     metadata: metadata::Resource,
     flags: u32,
-    /// The runtime's memory per subresource, for system-memory resources.
     memory: Vec<Memory>,
-    /// The allocation's persistent CPU mapping.
     cpu: *mut u8,
-    /// The GPU may have written the surface since the CPU last saw it.
     pub(super) written: Cell<bool>,
-    /// The GPU virtual address presentation reads, and whether it may write.
     presented: u64,
     presented_writable: bool,
-    /// Idle or busy versions a discard may switch to.
     versions: Vec<Version>,
 }
 
 impl Resource {
-    /// A driver allocation no runtime resource owns.
     pub(super) fn internal(allocation: u32, metadata: metadata::Resource) -> Self {
         Self {
             runtime: ptr::null_mut(),
@@ -118,8 +103,6 @@ impl Resource {
     pub(super) fn extent(&self, index: u32) -> Option<[u32; 3]> {
         Some(self.metadata.surface.subresource(index)?.dimensions)
     }
-    /// A subresource's first byte, row and slice pitch in CPU memory.
-    ///
     /// # Safety
     /// For an allocation, `cpu` is its live mapping.
     unsafe fn bytes(&self, index: u32) -> Option<Memory> {
@@ -202,8 +185,6 @@ impl Resource {
         }
     }
 
-    /// Maps the allocation once, for its lifetime.
-    ///
     /// # Safety
     /// The device retains the allocation.
     unsafe fn map(&mut self, d: &Device) -> Result<(), HRESULT> {
@@ -216,9 +197,6 @@ impl Resource {
         Ok(())
     }
 
-    /// Makes the CPU's view current: reads back GPU writes and waits for
-    /// every GPU user unless `overwrite` promises no conflict.
-    ///
     /// # Safety
     /// The device retains the allocation.
     pub(super) unsafe fn settle(
@@ -251,8 +229,6 @@ impl Resource {
         }
     }
 
-    /// Maps the allocation where the KMD's presentation finds it.
-    ///
     /// # Safety
     /// The device retains the allocation; its GPU VA range is its own.
     pub(super) unsafe fn map_presentation(
@@ -289,8 +265,7 @@ impl Resource {
         self.system() || self.metadata.description.flags & allocation::CPU_VISIBLE != 0
     }
 
-    /// A CPU-visible allocation of a GPU-only resource's layout, through
-    /// which CPU copies reach it. The caller frees it.
+    /// The caller must free the returned staging resource.
     ///
     /// # Safety
     /// The runtime retains the device.
@@ -308,8 +283,7 @@ impl Resource {
         Ok(staging)
     }
 
-    /// Frees a driver allocation no runtime resource owns. Windows defers
-    /// its destruction past queued commands that use it.
+    /// Windows defers destruction past queued commands that use the allocation.
     ///
     /// # Safety
     /// The runtime retains the device; nothing else holds the resource.
@@ -332,8 +306,6 @@ impl Resource {
         }
     }
 
-    /// Tells the device the CPU changed the allocation.
-    ///
     /// # Safety
     /// The device retains the allocation.
     pub(super) unsafe fn updated(&self, d: &Device) -> Result<(), HRESULT> {
@@ -349,9 +321,6 @@ impl Resource {
         }
     }
 
-    /// Copies a rectangle of one subresource into another of the same format,
-    /// through CPU memory.
-    ///
     /// # Safety
     /// Both resources are settled for this access.
     pub(super) unsafe fn copy_rows(
@@ -396,8 +365,6 @@ impl Resource {
     }
 }
 
-/// The resource a runtime handle names.
-///
 /// # Safety
 /// The runtime retains the resource through the DDI.
 pub(super) unsafe fn of<'a>(handle: HANDLE) -> Result<&'a mut Resource, HRESULT> {
@@ -405,7 +372,6 @@ pub(super) unsafe fn of<'a>(handle: HANDLE) -> Result<&'a mut Resource, HRESULT>
     unsafe { handle.cast::<Resource>().as_mut().ok_or(THUFUR_INVALIDARG) }
 }
 
-/// The traditional surface for a D3D9 resource.
 fn describe(
     flags: u32,
     d3d: u32,
@@ -476,7 +442,6 @@ fn describe(
     })
 }
 
-/// What CreateResource and CreateResource2 both ask for.
 struct Request<'a> {
     format: u32,
     pool: u32,
@@ -647,8 +612,6 @@ pub(super) unsafe extern "system" fn create2(
     }
 }
 
-/// A resource another device shares: its one allocation's metadata
-/// describes it, as D3D11's opens read it.
 pub(super) unsafe extern "system" fn open(
     device: HANDLE,
     args: *mut D3DDDIARG_OPENRESOURCE,
@@ -884,9 +847,6 @@ pub(super) unsafe extern "system" fn generate_mips(
     }
 }
 
-/// TexBlt with copy flags, which the runtime calls from Windows 8 on.
-/// BufBlt1: a byte range from one buffer into another, through CPU memory as
-/// the CPU Blt goes.
 pub(super) unsafe extern "system" fn buffer_blt1(
     device: HANDLE,
     args: *const D3DDDIARG_BUFFERBLT1,

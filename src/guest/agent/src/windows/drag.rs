@@ -1,9 +1,3 @@
-//! Files dragged between the guest and the host, on a thread of their own
-//! with OLE. The host's drag becomes a drag the agent starts at the host's
-//! position, of virtual files a drop target reads as it fetches them. When
-//! the host's pointer leaves the guest with a button held, a small window
-//! appears under the guest's pointer: a guest drag that enters it becomes
-//! the guest's drag offer, and the host takes the drag from there.
 use super::{
     desktop::{AGENT, DragEvent},
     ole,
@@ -52,19 +46,13 @@ use windows::{
     core::w,
 };
 
-/// The host's drag events wait in the desktop's queue.
 pub(crate) const EVENTS: u32 = WM_APP + 1;
-/// The timer that hides the window when no guest drag enters it.
 const HIDE: usize = 1;
-/// How long the window waits for a guest drag.
 const QUERY: u32 = 1500;
 const SIDE: i32 = 48;
-/// How long the window waits for the press an injected drag holds.
 const PRESS: Duration = Duration::from_millis(300);
-/// How long a drag's listing may take to arrive.
 const LISTING: Duration = Duration::from_secs(10);
 
-/// How the drag the agent injects for the host stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub(crate) enum Injected {
@@ -74,10 +62,7 @@ pub(crate) enum Injected {
     Cancel,
 }
 
-/// The injected drag's state, which the host's events change from the
-/// carrier's thread while the drag's own loop runs on the drags' thread.
 static INJECTED: AtomicU8 = AtomicU8::new(Injected::None as u8);
-/// The drags' thread, whose loop runs the injected drag.
 static THREAD: AtomicU32 = AtomicU32::new(0);
 
 fn set_injected(state: Injected) {
@@ -86,11 +71,8 @@ fn set_injected(state: Injected) {
 
 thread_local! {
     static WINDOW: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
-    /// Where the host asked about a guest drag, until the window hides.
     static ASKED: Cell<Option<Position>> = const { Cell::new(None) };
-    /// Whether a guest drag is over the window as the guest's drag offer.
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
-    /// Whether the window took the left button an injected drag holds.
     static PRESSED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -103,11 +85,9 @@ pub(crate) fn injected() -> Injected {
     }
 }
 
-/// Moves or ends the injected drag as the host's drag does, from the
-/// carrier's thread. The drag's loop gets a message of its own each time,
-/// after which it looks for the target under the pointer and asks the
-/// source whether to go on; the left button stays down until the drop is
-/// done, since targets read it as the drag's.
+/// Wakes the drag loop on the drags thread with a synthetic WM_MOUSEMOVE so it
+/// re-queries the drop target and source; MK_LBUTTON stays set because targets
+/// require it.
 pub(crate) fn host_event(event: Drag) {
     if injected() != Injected::Going {
         return;
@@ -149,7 +129,6 @@ pub(crate) fn guest_dragging() -> bool {
     DRAGGING.get()
 }
 
-/// Starts the drags' thread and waits until its window exists.
 pub fn start() -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     thread::Builder::new()
@@ -246,7 +225,6 @@ unsafe extern "system" fn procedure(
     }
 }
 
-/// Starts the host's drags and answers its questions, in order.
 fn events() {
     let Some((_, guest)) = AGENT.get() else {
         return;
@@ -266,8 +244,6 @@ fn events() {
     }
 }
 
-/// Drags the host's files in the guest from where the host's drag
-/// entered, until the host's drag drops or leaves.
 fn inject(drag: message::Drag) {
     let Some((shared, guest)) = AGENT.get() else {
         return;
@@ -333,8 +309,6 @@ fn inject(drag: message::Drag) {
     set_injected(Injected::None);
 }
 
-/// Shows the window under the guest's pointer where the host's left, for a
-/// guest drag to enter.
 fn ask(position: Position) {
     let Some(point) = screen(position) else {
         return;
@@ -351,7 +325,6 @@ fn ask(position: Position) {
     pointer(point);
 }
 
-/// Shows the window centered on `point`, above every other.
 fn show(point: POINT) {
     // SAFETY: The thread's own window.
     unsafe {
@@ -378,8 +351,6 @@ fn hide() {
     }
 }
 
-/// A guest drag of `paths` entered the window: it becomes the guest's drag
-/// offer, entering the host where the host asked.
 pub(crate) fn guest_entered(paths: Vec<std::path::PathBuf>) -> bool {
     // The agent's own drag passes over the window as it starts.
     if injected() != Injected::None {
@@ -409,8 +380,7 @@ pub(crate) fn guest_entered(paths: Vec<std::path::PathBuf>) -> bool {
     true
 }
 
-/// The guest drag left the window or dropped on it: the host's drag no
-/// longer follows it, though its files stay for the host to fetch.
+/// Leaves `guest_drag` intact so the host can still fetch dropped files.
 pub(crate) fn guest_ended() {
     if DRAGGING.get()
         && let Some((shared, _)) = AGENT.get()
@@ -420,15 +390,12 @@ pub(crate) fn guest_ended() {
     hide();
 }
 
-/// The desktop point of a position on a head.
 fn screen(position: Position) -> Option<POINT> {
     let heads = super::heads::heads();
     let head = heads.iter().find(|head| head.id == position.head)?;
     Some(head.point(position.x, position.y))
 }
 
-/// Sends the mouse input `flags` where the pointer is: a press or release of
-/// the left button, or a move that goes nowhere.
 pub(super) fn mouse(flags: MOUSE_EVENT_FLAGS) {
     let input = INPUT {
         r#type: INPUT_MOUSE,
@@ -443,8 +410,6 @@ pub(super) fn mouse(flags: MOUSE_EVENT_FLAGS) {
     unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
 
-/// Moves the pointer to `point`, which the window under it, or the one
-/// that captured the pointer, sees as a mouse move.
 fn pointer(point: POINT) {
     // SAFETY: Moving the cursor on this session's input desktop.
     let _ = unsafe { SetCursorPos(point.x, point.y) };

@@ -1,12 +1,5 @@
-//! The shared folder on Windows: a Cloud Files sync root in the user's
-//! profile, where the host's items appear as placeholders that list their
-//! folders as Explorer opens them and fill with the host's bytes as
-//! programs read them. A directory watcher sends the guest's new and
-//! changed files to the host, Cloud Files reports deletes and renames,
-//! and the host's change notices update the placeholders.
-//!
-//! A placeholder's identity is the host's time for the version it holds,
-//! which a write sends as its base, so the host finds a conflict.
+//! A placeholder's file identity stores the host's modification time for the
+//! version it holds, which writes send as their base for conflict detection.
 use super::{
     desktop::AGENT,
     ole::{Pipe, PipeWriter},
@@ -80,7 +73,6 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-/// The folder's name in the user's profile.
 const FOLDER: &str = "Thufur";
 /// The agent's icon group, which its build embeds.
 const ICON: u32 = 1;
@@ -94,20 +86,17 @@ const SHARING_VIOLATION: i32 = 32;
 const STATUS_SUCCESS: NTSTATUS = NTSTATUS(0);
 const STATUS_UNSUCCESSFUL: NTSTATUS = NTSTATUS(0xC000_0001_u32 as i32);
 const STATUS_ACCESS_DENIED: NTSTATUS = NTSTATUS(0xC000_0022_u32 as i32);
-/// Bytes of a file's data in one transfer; Cloud Files takes whole 4 KiB
-/// pages but at the file's end.
+/// Transfer chunk size; Cloud Files requires 4 KiB-aligned chunks except at EOF.
 const CHUNK: usize = 1 << 20;
 /// How long a change rests before it is sent, so that a file being written
 /// goes once it is complete.
 const SETTLE: Duration = Duration::from_millis(800);
-/// How long a request waits for the host.
 const ANSWER: Duration = Duration::from_secs(120);
 
 pub(crate) enum Event {
     Share(Vec<Shared>),
     Changed(Vec<String>),
     Disconnected,
-    /// Paths the guest changed, from the directory watcher.
     Local(Vec<String>),
 }
 
@@ -119,7 +108,6 @@ pub(crate) fn event(event: Event) {
     }
 }
 
-/// The connected sync root and what the callbacks need of it.
 struct Root {
     path: PathBuf,
     /// The root's path below its volume, as callbacks name files.
@@ -222,8 +210,6 @@ fn sync_root_id(sid: &str) -> HSTRING {
     HSTRING::from(format!("{FOLDER}!{sid}!{FOLDER}"))
 }
 
-/// Registers `path` as this user's sync root the way OneDrive's is, so
-/// Explorer shows it in its navigation pane with a name and an icon.
 fn register(path: &Path) -> windows::core::Result<()> {
     let sid = system::user_sid().ok_or_else(windows::core::Error::from_thread)?;
     let info = StorageProviderSyncRootInfo::new()?;
@@ -252,8 +238,6 @@ fn retire() {
     let _ = fs::remove_dir(folder());
 }
 
-/// Removes the sync roots Thufur Tools registered, as the tools are
-/// uninstalled.
 pub(super) fn unregister() {
     let prefix = format!("{FOLDER}!");
     let Ok(roots) = StorageProviderSyncRootManager::GetCurrentSyncRoots() else {
@@ -273,8 +257,7 @@ fn folder() -> PathBuf {
     PathBuf::from(profile).join(FOLDER)
 }
 
-/// The host's items at the sync root's top that are none of `items`. What
-/// is no placeholder is the user's own.
+/// Unshared top-level placeholders; non-placeholders belong to the user.
 fn leaving(items: &[Shared]) -> Vec<PathBuf> {
     let Ok(children) = fs::read_dir(folder()) else {
         return Vec::new();
@@ -303,8 +286,6 @@ fn in_item(path: &str) -> bool {
     })
 }
 
-/// Registers the sync root, connects its callbacks and starts the watcher
-/// once.
 fn connect() -> windows::core::Result<CF_CONNECTION_KEY> {
     static WATCHING: AtomicBool = AtomicBool::new(false);
     let path = folder();
@@ -368,7 +349,6 @@ fn callback(
     }
 }
 
-/// The shared folder's path of a file Cloud Files names below its volume.
 fn shared_path(normalized: PCWSTR) -> Option<String> {
     // SAFETY: Cloud Files passes a terminated path.
     let full = unsafe { normalized.to_string() }.ok()?;
@@ -395,7 +375,6 @@ fn read_only(path: &str) -> bool {
     })
 }
 
-/// Takes `path` out of the agent's own changes, returning whether it was.
 fn own(path: &str) -> bool {
     root().as_mut().is_some_and(|root| root.own.remove(path))
 }
@@ -462,7 +441,6 @@ fn list(path: &str) -> Option<Vec<Entry>> {
     tree::decode(&listing.take()).ok()
 }
 
-/// Placeholders for a listing's entries, with the names they point at.
 fn placeholders(
     entries: &[Entry],
     parent: &str,
@@ -573,7 +551,6 @@ unsafe extern "system" fn fetch_data(
     }
 }
 
-/// Answers a delete or rename Cloud Files reports, after the host did it.
 fn acknowledge(info: &CF_CALLBACK_INFO, answer: FolderAnswer, rename: bool) {
     let status = match answer {
         FolderAnswer::Done(_) | FolderAnswer::NotFound => STATUS_SUCCESS,
@@ -648,7 +625,6 @@ unsafe extern "system" fn notify_rename(
     acknowledge(info, answer, true);
 }
 
-/// A local file's attributes and its placeholder state.
 fn state(path: &Path) -> Option<(u32, u32)> {
     let file = OpenOptions::new()
         .access_mode(0x80)
@@ -671,7 +647,6 @@ fn state(path: &Path) -> Option<(u32, u32)> {
     }
 }
 
-/// The host's time a placeholder holds as its identity.
 fn identity(file: &File) -> Option<u64> {
     let mut buffer = [0u8; size_of::<CF_PLACEHOLDER_BASIC_INFO>() + 16];
     // SAFETY: A live handle and a buffer for the basic information with
@@ -697,7 +672,6 @@ fn millis(time: SystemTime) -> Option<u64> {
     Some(time.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
-/// Marks a local file or folder as holding the host's version of `time`.
 fn settle(path: &Path, placeholder: bool, time: Option<u64>) {
     let directory = path.is_dir();
     let mut options = OpenOptions::new();
@@ -736,8 +710,7 @@ fn settle(path: &Path, placeholder: bool, time: Option<u64>) {
     }
 }
 
-/// Sends a guest change at `path` to the host, returning false when it
-/// should be tried again, as for a file still being written.
+/// Returns `false` when the upload should be retried (e.g., file still open for writing).
 fn upload(path: &str) -> bool {
     let Some(local) = host_path(path) else {
         return true;
@@ -756,7 +729,6 @@ fn upload(path: &str) -> bool {
         let answer = change(FolderChange::MakeDirectory(path.into()));
         if matches!(answer, FolderAnswer::Done(_) | FolderAnswer::Exists) {
             settle(&local, placeholder, None);
-            // What the folder already holds goes too.
             if let Ok(children) = fs::read_dir(&local) {
                 let names: Vec<String> = children
                     .filter_map(Result::ok)
@@ -816,9 +788,6 @@ fn upload(path: &str) -> bool {
     true
 }
 
-/// Brings a local directory to the host's listing: new host entries become
-/// placeholders, changed ones take the host's version where the guest's is
-/// in sync, and in-sync ones the host no longer has go.
 fn reconcile(path: &str) {
     let Some(local) = host_path(path) else {
         return;
@@ -886,7 +855,6 @@ fn reconcile(path: &str) {
                     false => fs::remove_file(child),
                 };
             }
-            // A guest file the host lacks goes there.
             None => event(Event::Local(vec![relative])),
             Some(entry) if synced && entry.kind == Kind::File => refresh(child, entry, path),
             Some(_) => {}
@@ -894,8 +862,6 @@ fn reconcile(path: &str) {
     }
 }
 
-/// Gives an in-sync placeholder the host's newer version, dropping the
-/// bytes it held.
 fn refresh(local: &Path, entry: &Entry, parent: &str) {
     let Ok(file) = OpenOptions::new()
         .read(true)
@@ -927,7 +893,6 @@ fn refresh(local: &Path, entry: &Entry, parent: &str) {
     };
 }
 
-/// Reconciles every directory the guest has opened, as after a restore.
 fn reconcile_all() {
     let mut pending = vec![String::new()];
     while let Some(path) = pending.pop() {
@@ -951,7 +916,6 @@ fn reconcile_all() {
     }
 }
 
-/// Sends the guest's changes below `root` to the shared folder's thread.
 fn watch(root: &Path) {
     let Ok(directory) = OpenOptions::new()
         .access_mode(0x1)

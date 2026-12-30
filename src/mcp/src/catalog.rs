@@ -1,8 +1,6 @@
-//! The machine tools' descriptions, which both front ends list.
 use crate::batch::STEPS;
 use serde_json::{Value, json};
 
-/// What a tool does to its machine, which its annotations tell the client.
 #[derive(Clone, Copy)]
 pub enum Kind {
     /// Only looks, so a client may run it without asking.
@@ -14,8 +12,6 @@ pub enum Kind {
     Destructive,
 }
 
-/// A tool's description, with a title for people and the hints the MCP
-/// specification defines. Every tool stays on the host and its machines.
 pub fn tool(
     name: &str,
     title: &str,
@@ -39,8 +35,6 @@ pub fn tool(
     })
 }
 
-/// How to use the machine tools, which each front end's instructions end
-/// with.
 const GUIDANCE: &str = "Every machine tool takes the machine's bundle path, a NAME.thufur \
     directory. Take a screenshot after each action to see its result, or use batch to run several \
     actions, waits and a screenshot in one call, waiting for the display to change or settle \
@@ -59,14 +53,12 @@ pub fn path() -> Value {
     json!({"type": "string"})
 }
 
-/// The `run` option that opens an app machine's window.
 pub fn show() -> Value {
     json!({"type": "boolean", "description": "Open the machine's window in the app, only when \
         the user wants to watch; otherwise it runs in the background and the app notifies the \
         user."})
 }
 
-/// The tools that drive a running machine, which both front ends offer.
 pub fn machine_tools() -> Vec<Value> {
     use Kind::*;
     let path = path();
@@ -320,8 +312,6 @@ pub fn machine_tools() -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    /// Every machine tool has a title, only the ones that look are read-only,
-    /// and none reaches beyond the host.
     #[test]
     fn machine_tools_carry_their_hints() {
         let looking = [

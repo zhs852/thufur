@@ -1,6 +1,3 @@
-//! The pointer lock under Wayland, which GTK does not offer: the compositor
-//! keeps the pointer on the console's surface and reports its motion
-//! relative, as a mouse gives it.
 use gtk::{gdk, glib, prelude::*};
 use std::{cell::RefCell, ffi::c_void, rc::Rc, time::Duration};
 use wayland_client::{
@@ -31,8 +28,6 @@ unsafe extern "C" {
     fn gdk_wayland_device_get_wl_pointer(device: *mut gdk::ffi::GdkDevice) -> *mut c_void;
 }
 
-/// What the lock's events leave for the console: the motion not yet sent,
-/// and whether the compositor ended the lock.
 #[derive(Default)]
 struct Events {
     dx: f64,
@@ -56,8 +51,6 @@ pub struct Lock {
 }
 
 impl Lock {
-    /// The lock on `display`, if it is a Wayland compositor's that offers
-    /// one.
     pub fn new(display: &gdk::Display) -> Option<Rc<Self>> {
         if display.type_().name() != "GdkWaylandDisplay" {
             return None;
@@ -82,9 +75,6 @@ impl Lock {
         }))
     }
 
-    /// Locks the pointer on `widget`'s surface and calls `moved` with its
-    /// motion in whole pixels, and `ended` once the compositor ends the
-    /// lock.
     pub fn hold(
         self: &Rc<Self>,
         widget: &impl IsA<gtk::Widget>,

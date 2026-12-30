@@ -1,5 +1,3 @@
-//! Guest images decoded into the BGRA pixels the backend samples. Each
-//! extent is checked against the device's bounds before a byte is read.
 use crate::{
     memory::RESOURCE_BYTES,
     mips::{DIMENSION, VOLUME_EXTENT},
@@ -14,8 +12,6 @@ fn extent(width: u32, height: u32, depth: u32) -> bool {
         && (depth == 1 || width <= VOLUME_EXTENT && height <= VOLUME_EXTENT)
 }
 
-/// Source bytes and texels of a packed RGB image, if its format and extent
-/// are admitted.
 pub(crate) fn packed_rgb_extent(
     width: u32,
     height: u32,
@@ -34,8 +30,6 @@ pub(crate) fn packed_rgb_extent(
     })
 }
 
-/// Source bytes and texels of a block-compressed image decoded on the CPU,
-/// if its format and extent are admitted.
 pub(crate) fn compressed_extent(
     width: u32,
     height: u32,
@@ -54,8 +48,6 @@ pub(crate) fn compressed_extent(
     Some((input, texels))
 }
 
-/// Source bytes of `texels` texels of a byte format expanded on the CPU, if
-/// the format and count are admitted.
 pub(crate) fn expand_extent(texels: u32, format: u32) -> Option<(Format, usize)> {
     let format = Format::parse(format)?;
     (1..=DIMENSION * DIMENSION)
@@ -63,7 +55,6 @@ pub(crate) fn expand_extent(texels: u32, format: u32) -> Option<(Format, usize)>
         .then(|| (format, texels as usize * format.stride()))
 }
 
-/// `texels` pixels a kernel fills, or `None` when they cannot be allocated.
 fn pixels_of(texels: usize, fill: impl FnOnce(&mut [MaybeUninit<[u8; 4]>])) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     output.try_reserve_exact(texels).ok()?;
@@ -73,7 +64,6 @@ fn pixels_of(texels: usize, fill: impl FnOnce(&mut [MaybeUninit<[u8; 4]>])) -> O
     Some(output.into_flattened())
 }
 
-/// A packed RGB image as BGRA pixels.
 pub fn packed_rgb(
     source: &[u8],
     width: u32,
@@ -92,8 +82,6 @@ pub fn packed_rgb(
     })
 }
 
-/// Decodes a packed RGB image's rows into BGRA pixels in `output`; false
-/// unless the image and its pixels fit.
 pub fn packed_rgb_into(
     source: &[u8],
     width: u32,
@@ -114,7 +102,6 @@ pub fn packed_rgb_into(
     true
 }
 
-/// A block-compressed image as pixels of its sampling format.
 pub fn compressed(
     source: &[u8],
     width: u32,
@@ -129,7 +116,6 @@ pub fn compressed(
     })
 }
 
-/// `texels` texels of a byte format as BGRA pixels.
 pub fn expand(source: &[u8], texels: u32, format: u32) -> Option<Vec<u8>> {
     let (format, input) = expand_extent(texels, format)?;
     let source = source.get(..input)?;

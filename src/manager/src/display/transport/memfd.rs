@@ -1,9 +1,5 @@
-//! Linux: the VM connects to a `SOCK_SEQPACKET` socket at the receiver's
-//! path, and each lease's memory, a memfd or a dma-buf, arrives in its
-//! message's `SCM_RIGHTS`. A frame goes back as its sequence on the same
-//! socket. A head's pool of files comes round again and again, so the
-//! receiver keeps each head's recent mappings and maps a file only the first
-//! time it sees it.
+//! Linux `SOCK_SEQPACKET` display transport. Reused pool fds are cached per
+//! head to avoid remapping every frame.
 use super::{Frame, HEADS, Pointer, Receive, Received, Wake};
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, eventfd, poll},
@@ -27,14 +23,10 @@ use thufur_vmm_protocol::display::{
 pub struct Surface(Arc<Mapping>);
 
 impl Surface {
-    /// Whether the surface holds a `width` by `height` BGRA image in rows
-    /// of `stride` bytes.
     pub(super) fn holds(&self, width: u32, height: u32, stride: u32) -> bool {
         stride >= width * 4 && stride as usize * height as usize <= self.0.bytes()
     }
 
-    /// The image of a surface that [holds](Surface::holds) `height` rows of
-    /// `stride` bytes.
     pub(super) fn image(&self, height: u32, stride: u32) -> &[u8] {
         // SAFETY: The receiver checked that the mapping covers the rows,
         // and the sender does not write them during the lease.
@@ -45,13 +37,11 @@ impl Surface {
         self.0.bytes() as u64
     }
 
-    /// The memory for a GPU to read, if it is one's.
     pub fn dmabuf(&self) -> Option<BorrowedFd<'_>> {
         self.0.dmabuf()
     }
 }
 
-/// Acknowledges a frame's sequence when dropped, unless the VM left.
 pub(super) struct Ack {
     socket: Arc<OwnedFd>,
     sequence: u64,
@@ -72,7 +62,6 @@ pub(in crate::display) struct Receiver {
     listener: OwnedFd,
     wake: Arc<OwnedFd>,
     connection: RefCell<Option<Arc<OwnedFd>>>,
-    /// Each head's recent mappings, newest first.
     mappings: RefCell<Vec<Vec<Arc<Mapping>>>>,
 }
 
@@ -114,7 +103,6 @@ impl Receiver {
         }
     }
 
-    /// The mapping of `file` for `head`, kept with the head's recent ones.
     fn map(&self, head: u32, file: OwnedFd) -> Option<Arc<Mapping>> {
         let identity = Some(Mapping::identity(&file)?);
         let mut mappings = self.mappings.borrow_mut();
@@ -185,7 +173,6 @@ impl Receive for Receiver {
                 },
             };
             if len == 0 {
-                // The VM left; a stopped session closes the receiver.
                 self.closed();
                 continue;
             }

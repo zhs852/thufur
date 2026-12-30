@@ -7,7 +7,6 @@ pub(super) struct Descriptor {
     pub declarations: Vec<u32>,
 }
 
-/// Checks a stream declaration and lays it out for the device.
 pub(super) unsafe fn describe(
     declarations: *const D3D11DDIARG_STREAM_OUTPUT_DECLARATION_ENTRY,
     entries: u32,

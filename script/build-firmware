@@ -1,7 +1,5 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Build pinned UEFI with shared branding and quiet boot, and the notices of
-# what the build used. --keys writes the Secure Boot keys the firmware enrolls.
 set -eu
 firmware_url=https://github.com/tianocore/edk2.git
 firmware_version=edk2-stable202408.01
@@ -30,9 +28,6 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-# The notices of the modules the build reports: every License.txt from a
-# module's folder up to the tree's root, and the license files of each
-# third-party submodule inside a module's folder that the module's INF names.
 notices() {
     python3 - "$@" <<'PY'
 import os
@@ -174,7 +169,6 @@ if "$container"; then
     fi
     head -c "$code" "$arm/QEMU_EFI.fd" >/out/uefi-arm64-code.fd
     cp "$arm/QEMU_VARS.fd" /out/uefi-arm64-vars.fd
-    # The notices name the files they describe, which packaging checks.
     notices /work/report-x64.txt /work/report-arm64.txt >/out/edk2-licenses.txt
     (cd /out && sha256sum uefi-x86_64-code.fd uefi-x86_64-vars.fd uefi-arm64-code.fd uefi-arm64-vars.fd) \
         >/out/edk2-licenses.sha256
@@ -190,7 +184,6 @@ if "$keys"; then
 fi
 output=$project_root/.build/firmware
 source=$project_root/.build/edk2/source
-# The pinned commit and the submodules it records, fetched when missing.
 if [ "$(git -C "$source" rev-parse HEAD 2>/dev/null)" != "$firmware_commit" ]; then
     if [ ! -d "$source/.git" ]; then
         mkdir -p "$source"

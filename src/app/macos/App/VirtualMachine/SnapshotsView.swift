@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A machine's snapshots, in a window of their own beside its console, as its logs are.
 struct SnapshotsView: View {
   @ObservedObject var model: AppModel
   let id: String

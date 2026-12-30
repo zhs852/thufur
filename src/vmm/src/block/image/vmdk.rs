@@ -1,8 +1,3 @@
-//! VMware VMDK images without a parent: a text descriptor lists extents,
-//! which are flat files, zeros or sparse extents. A sparse extent maps
-//! grains through a grain directory of grain tables; a stream-optimized one
-//! stores each grain deflated after a small header and keeps its directory
-//! in a footer. A monolithic image embeds its descriptor in its one extent.
 use super::{Source, invalid, le16, le32, le64, read_up_to, read_vec, split, unsupported};
 use std::{fs::File, io, path::Path, sync::Mutex};
 use thufur_platform::FileExt;
@@ -13,8 +8,7 @@ const SECTOR: u64 = 512;
 /// The grain directory offset of a stream-optimized extent, whose footer
 /// holds the real one.
 const AT_END: u64 = u64::MAX;
-/// Header flags: a grain table entry of 1 reads as zero; grains are
-/// compressed.
+/// A grain table entry of 1 reads as zero.
 const ZEROED_ENTRIES: u32 = 1 << 2;
 const COMPRESSED: u32 = 1 << 16;
 const DEFLATE: u16 = 1;
@@ -22,7 +16,6 @@ const DEFLATE: u16 = 1;
 /// memory.
 const MAX_GRAIN: u64 = 1 << 30;
 
-/// `sectors` in bytes, which a damaged header can make too many to count.
 fn bytes(sectors: u64) -> io::Result<u64> {
     sectors
         .checked_mul(SECTOR)
@@ -31,14 +24,11 @@ fn bytes(sectors: u64) -> io::Result<u64> {
 
 pub struct Vmdk {
     size: u64,
-    /// Each extent with its first byte in the disk.
     extents: Vec<(u64, Extent)>,
     /// One for the whole disk, as a descriptor may name a file many times.
     cache: Mutex<Cache>,
 }
 
-/// The last grain table and compressed grain read, keyed by extent index,
-/// which sequential reads revisit.
 #[derive(Default)]
 struct Cache {
     table: Option<(usize, u64, Vec<u32>)>,
@@ -64,7 +54,6 @@ struct Sparse {
     file: File,
     capacity: u64,
     grain: u64,
-    /// Grain table entries per table.
     entries: u64,
     directory: u64,
     zeroed: bool,
@@ -252,7 +241,6 @@ impl Sparse {
         })
     }
 
-    /// The grain table entry for `grain`, 0 when its table is absent.
     fn entry(&self, extent: usize, cache: &mut Cache, grain: u64) -> io::Result<u32> {
         let index = grain / self.entries;
         let table = match &mut cache.table {

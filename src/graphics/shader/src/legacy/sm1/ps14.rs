@@ -1,4 +1,3 @@
-//! PS1.4 phase lifetimes, addressing and arithmetic in the shared SM2 domain.
 use super::{BUMP_FIRST, HALF, ONE, emit, finish, register, result, source, texture::Textures};
 use crate::bytecode::*;
 

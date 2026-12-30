@@ -1,7 +1,3 @@
-//! The clipboard on Windows: a message-only window listens for clipboard
-//! changes and offers them to the host, and takes the host's offers with
-//! delayed rendering, fetching a representation only when something pastes
-//! it.
 use super::{
     Shared,
     desktop::{AGENT, Guest},
@@ -41,10 +37,8 @@ const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
 pub(crate) const HOST_OFFER: u32 = WM_APP + 1;
 pub(crate) const ANNOUNCE: u32 = WM_APP + 2;
-/// How long a paste waits for the host's bytes.
 const FETCH: Duration = Duration::from_secs(10);
 
-/// A clipboard format the agent knows, and the representation it carries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Format {
     Text,
@@ -58,7 +52,6 @@ impl Format {
     /// Every format, a representation's preferred one first.
     pub const ALL: [Self; 5] = [Self::Text, Self::Html, Self::Rtf, Self::Png, Self::Dib];
 
-    /// The formats that carry a representation of `media_type`.
     pub fn of(media_type: &str) -> impl Iterator<Item = Self> {
         (Self::ALL.into_iter()).filter(move |format| format.media_type() == media_type)
     }
@@ -93,7 +86,6 @@ impl Format {
         }
     }
 
-    /// The clipboard's bytes as the representation.
     pub fn from_clipboard(self, data: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::Text => {
@@ -112,7 +104,6 @@ impl Format {
         }
     }
 
-    /// The representation's bytes as the clipboard holds them.
     fn to_clipboard(self, data: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::Text => Some(
@@ -133,7 +124,6 @@ impl Format {
     }
 }
 
-/// Opens the clipboard, retrying while another program holds it.
 struct Open;
 
 impl Open {
@@ -175,7 +165,6 @@ pub fn read(format: Format) -> Option<Vec<u8>> {
     }
 }
 
-/// Moves `data` into movable global memory for SetClipboardData.
 pub fn global(data: &[u8]) -> Option<*mut c_void> {
     // SAFETY: A fresh allocation of the data's size, written while locked.
     unsafe {
@@ -194,7 +183,6 @@ pub fn global(data: &[u8]) -> Option<*mut c_void> {
     }
 }
 
-/// Starts the window's thread and waits until the window exists.
 pub(crate) fn start(guest: Guest) -> Result<(), String> {
     let (sender, receiver) = std::sync::mpsc::channel();
     thread::Builder::new()
@@ -216,8 +204,6 @@ pub(crate) fn start(guest: Guest) -> Result<(), String> {
 
 pub type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-/// Makes a message-only window of this thread that hears of the clipboard's
-/// changes.
 pub fn create(class: &str, procedure: Procedure) -> Option<HWND> {
     let class = wide(class);
     // SAFETY: A class of this module with a static window procedure, and a
@@ -294,8 +280,6 @@ unsafe extern "system" fn procedure(
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
-/// Offers the guest's clipboard to the host, unless the agent itself put
-/// it there.
 fn announce(window: HWND, shared: &Shared, guest: &Guest) {
     // SAFETY: Reading the clipboard's owner.
     if unsafe { GetClipboardOwner() } == window || !guest.state().clipboard {
@@ -321,8 +305,6 @@ fn announce(window: HWND, shared: &Shared, guest: &Guest) {
     let _ = shared.with(|agent| agent.announce(representations));
 }
 
-/// Puts the host's offer on the clipboard, each representation rendered
-/// only when pasted.
 fn take(window: HWND, guest: &Guest) {
     let Some(offer) = guest.state().host.clone() else {
         return;
@@ -341,8 +323,6 @@ fn take(window: HWND, guest: &Guest) {
     }
 }
 
-/// Has the clipboard hold the formats `ids`, each asked of `window` once
-/// something pastes it.
 pub fn promise(window: HWND, ids: impl Iterator<Item = u32>) -> bool {
     let Some(_open) = Open::new(window) else {
         return false;
@@ -358,8 +338,6 @@ pub fn promise(window: HWND, ids: impl Iterator<Item = u32>) -> bool {
     true
 }
 
-/// Fetches the representation behind `id` and hands it to the paste that
-/// asked for it.
 fn render(shared: &Shared, guest: &Guest, id: u32) {
     let (offer, format, index) = {
         let state = guest.state();
@@ -383,7 +361,6 @@ fn render(shared: &Shared, guest: &Guest, id: u32) {
     render_as(format, &sink.take());
 }
 
-/// Answers WM_RENDERFORMAT for `format` with the representation `data`.
 pub fn render_as(format: Format, data: &[u8]) {
     let Some(handle) = format.to_clipboard(data).as_deref().and_then(global) else {
         return;

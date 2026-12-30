@@ -1,5 +1,3 @@
-//! Guest memory: anonymous host mappings placed at guest-physical addresses
-//! and mapped into the VM by the execution backend.
 #[cfg(windows)]
 pub use crate::host::windows::memory::{Memory, borrowed, new};
 use crate::{Error, Result};
@@ -11,7 +9,6 @@ use vm_memory::{GuestMemoryBackend, GuestMemoryRegion, MemoryRegionAddress};
 
 const CHUNK: usize = 1 << 20;
 
-/// Creates zeroed memory for `(guest address, length)` ranges.
 #[cfg(unix)]
 pub fn new(ranges: &[(u64, usize)]) -> Result<Memory> {
     let ranges: Vec<_> = ranges
@@ -28,7 +25,6 @@ pub(crate) fn same_mapping(a: &Memory, b: &Memory) -> bool {
         .eq(b.iter().map(|r| (r.start_addr(), r.len(), r.as_ptr())))
 }
 
-/// Writes every region in address order.
 pub fn save(memory: &Memory, output: &mut impl Write) -> Result<()> {
     let failed = |e: &dyn std::fmt::Display| Error::State(format!("saving guest memory: {e}"));
     let mut chunk = vec![0u8; CHUNK];
@@ -45,7 +41,6 @@ pub fn save(memory: &Memory, output: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-/// Reads memory written by [`save`] into regions of the same layout.
 pub fn restore(memory: &Memory, input: &mut impl Read) -> Result<()> {
     let failed = |e: &dyn std::fmt::Display| Error::State(format!("restoring guest memory: {e}"));
     let mut chunk = vec![0u8; CHUNK];

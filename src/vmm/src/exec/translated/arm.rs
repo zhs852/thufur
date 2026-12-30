@@ -1,4 +1,3 @@
-//! AArch64 at EL1 with the board's software GIC and PSCI over HVC.
 use super::{Machine, Platform, Translated};
 use crate::{
     Error, Result,

@@ -1,11 +1,5 @@
-//! The guest's player in the Mac's Now Playing. The process has one entry,
-//! which the session whose player most recently began playing holds; it is
-//! claimed only while a guest player can use it, and given up by removing
-//! the command targets and disabling the commands, which returns the media
-//! keys to the Mac's own player. Everything here runs on the main thread,
-//! where MediaPlayer expects its command center to be configured; set up
-//! from a thread of its own without a run loop, Control Center offered no
-//! next or previous track.
+//! MediaPlayer's command center must be configured on the main thread; from a worker thread
+//! without a run loop, Control Center omits next/previous track.
 use crate::media::{Commands, Players, Update, position_us, rate};
 use block2::RcBlock;
 use objc2::{AnyThread, rc::Retained, runtime::AnyObject};
@@ -25,8 +19,6 @@ use std::{
 };
 use thufur_guest::protocol::message::{MediaCommand, Playback, Player, commands};
 
-/// Hands an update to the main thread, which applies the updates in the
-/// order they were sent.
 pub(crate) fn update(update: Update, commands: Commands) {
     let update = Cell::new(Some(update));
     let block = RcBlock::new(move || {
@@ -48,7 +40,6 @@ struct State {
     players: Players,
 }
 
-/// The session that holds Now Playing, with the targets it registered.
 struct Holder {
     number: u32,
     targets: Vec<(Retained<MPRemoteCommand>, Retained<AnyObject>)>,
@@ -82,7 +73,6 @@ impl State {
     }
 }
 
-/// The command center's command for each of the player's commands.
 fn command_for(center: &MPRemoteCommandCenter, bit: u16) -> Retained<MPRemoteCommand> {
     // SAFETY: The shared command center's own commands.
     unsafe {

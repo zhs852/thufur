@@ -1,7 +1,3 @@
-//! The carrier on Linux: the Thufur Tools USB device through usbfs, which
-//! the udev rule opens to the signed-in user. Reads wake each half second
-//! so that a closed carrier ends the epoch; a read that fails means the
-//! device left.
 use nusb::{
     MaybeFuture,
     io::{EndpointRead, EndpointWrite},
@@ -16,15 +12,12 @@ use std::{
     time::Duration,
 };
 
-/// The carrier's identity, as the machine's device declares it. The numbers
-/// are Thufur's own and no registry's, so the name must match as well: a
-/// passed-through device may share them.
+/// Unregistered VID/PID; match `NAME` too so a passed-through device cannot collide.
 pub(super) const VENDOR: u16 = 0x5448;
 pub(super) const PRODUCT: u16 = 0x0001;
 const NAME: &str = "Thufur Tools";
 const BULK_IN: u8 = 0x81;
 const BULK_OUT: u8 = 0x02;
-/// Bytes one transfer moves, as the device's.
 const TRANSFER: usize = 64 * 1024;
 /// How long a read waits before it looks whether the carrier closed.
 const WAKE: Duration = Duration::from_millis(500);
@@ -36,7 +29,6 @@ pub struct Carrier {
 }
 
 impl Carrier {
-    /// The device, when it is plugged in and this user may open it.
     pub fn open() -> Option<Self> {
         let device = nusb::list_devices().wait().ok()?.find(|device| {
             device.vendor_id() == VENDOR

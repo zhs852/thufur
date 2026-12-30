@@ -40,9 +40,8 @@ struct VMDisplay: NSViewRepresentable {
     view.seamless = model.seamlessIDs.contains(machine.id)
   }
 
-  /// Passes a change of hold on after the update that brought it, since a
-  /// hold the guest starts arrives inside `updateNSView`, where SwiftUI drops
-  /// a change to its state.
+  /// Dispatches asynchronously because guest-initiated holds arrive inside `updateNSView`,
+  /// where SwiftUI drops state changes.
   private func holdingChanged(_ holding: Bool) {
     DispatchQueue.main.async { holdingPointer = holding }
   }
@@ -68,9 +67,7 @@ final class DisplayView: NSView {
   private var updates: AnyCancellable?
   private func requestDisplay() {
     if vmID.flatMap({ model?.frame(id: $0) }) == nil { displayedFrame = nil }
-    // A window no one sees, as the console hidden in seamless mode, shows
-    // nothing, so frames wait until it shows again. A frame holds a buffer
-    // of each head the guest draws into, so none is kept.
+    // Drop retained frames while occluded (e.g. seamless mode) so scanout buffers aren't pinned.
     guard window?.occlusionState.contains(.visible) == true else {
       displayedFrame = nil
       return
@@ -126,9 +123,6 @@ final class DisplayView: NSView {
       }
     }
   }
-  /// Where a guest program holds its pointer, as a game does. While the
-  /// display has input, the Mac's pointer then stays put and its motion goes
-  /// to the guest's relative mouse, until Control-Option-R.
   var pointerHold: GuestHold? {
     didSet {
       guard (oldValue == nil) != (pointerHold == nil) else { return }
@@ -136,10 +130,7 @@ final class DisplayView: NSView {
       updateHold()
     }
   }
-  /// Whether the guest reads the tablet's positions. A guest that does not,
-  /// such as DOS or an installer before its USB drivers, has the pointer held
-  /// as a guest program would hold it, from a click inside until
-  /// Control-Option-R.
+  /// Guests without tablet support (e.g. DOS or pre-driver installers) capture the pointer on click.
   var absolutePointer = true {
     didSet {
       guard absolutePointer != oldValue else { return }
@@ -154,16 +145,10 @@ final class DisplayView: NSView {
   }
   private var hovers: Bool { !holding }
   var holdingChanged: ((Bool) -> Void)?
-  /// The guest's pointer as the Mac's, made for its image and the display's
-  /// scale.
   private var guestCursor: (sequence: UInt64, scale: CGFloat, cursor: NSCursor)?
-  /// The cursor the view shows over the guest, while it shows the guest's
-  /// pointer as the Mac's own.
   private var shownCursor: NSCursor?
   private var guestPointerLeftOut = false
   private var macPointerHidden = false
-  /// Whether the machine's windows show seamlessly, which then decides
-  /// the guest's display modes.
   var seamless = false {
     didSet {
       if oldValue && !seamless {
@@ -172,9 +157,7 @@ final class DisplayView: NSView {
       }
     }
   }
-  /// The frame the layers show. Its predecessor stays out of the guest's
-  /// reach for one more frame, since the window server may still be reading
-  /// it when the layers change.
+  /// Retains the previous frame for one cycle since the window server may still be reading it.
   var displayedFrame: DisplayFrame? {
     didSet { if displayedFrame == nil { previousFrame = nil } }
   }
@@ -188,8 +171,7 @@ final class DisplayView: NSView {
   private var keys = GuestKeys()
   private var wheel = GuestWheel()
   private(set) var captured = false
-  /// A click inside an agent-held console, from its press until it takes
-  /// the machine over, which needs the app active and the window key.
+  /// Tracks a click inside an agent-held console until activation completes.
   private var takingOver = false
   private var observers: [NSObjectProtocol] = []
   private var keyUpMonitor: Any?
@@ -431,10 +413,7 @@ final class DisplayView: NSView {
 
   private func publishHostModes() {
     guard acceptsInput, !seamless, !inLiveResize, let vmID, window != nil else { return }
-    // The display waits, blurred, only for a guest known to show another
-    // size: not for a mode it already shows, as one sent again once input
-    // returns after Shut Down or Pause, nor before any frame says what it
-    // shows, as when a console opens on a running machine.
+    // Only blur when the guest is known to be showing a different size, not on unchanged or initial modes.
     let shown = model?.frame(id: vmID)?.heads
     var changed = false
     for (head, mode) in pendingHostModes where hostModes[head] != mode {
@@ -474,9 +453,7 @@ final class DisplayView: NSView {
     needsDisplay = true
   }
 
-  /// Asks again for a mode the guest has not taken, or stops waiting if it
-  /// has but no new frame came to say so. A monitor's mode is new to the guest
-  /// only if it differs, so the request differs in a refresh no one can see.
+  /// Bumps the refresh slightly on retries so the guest treats the mode as new.
   private func repeatHostModes(attempt: Int) {
     guard !inLiveResize, let vmID, let heads = model?.frame(id: vmID)?.heads, !heads.isEmpty else {
       return
@@ -520,8 +497,6 @@ final class DisplayView: NSView {
 
   override var wantsUpdateLayer: Bool { true }
 
-  /// Shows the newest frame: each head's lease becomes its layer's contents,
-  /// which the window server composites without a copy.
   override func updateLayer() {
     // The pointer's image and the display's scale come with each frame.
     defer { updatePointer() }
@@ -609,10 +584,7 @@ final class DisplayView: NSView {
     updatePointer()
   }
 
-  /// Holds the Mac's pointer while the guest holds its own, unless the user
-  /// let it go, and puts it back where the guest's is once the hold ends.
-  /// The pointer changes between the tablet and the mouse only with no button
-  /// held, since a press does not carry over from one to the other.
+  /// Only switches between tablet and relative mouse with no buttons held, since a press cannot carry across.
   private func updateHold() {
     let hold = captured && (pointerHold != nil || !absolutePointer) && !declined
     guard hold != holding, buttons == 0 else { return }
@@ -623,18 +595,9 @@ final class DisplayView: NSView {
     updatePointer()
   }
 
-  /// Shows the guest's pointer as the Mac's own while the guest follows the
-  /// Mac's, so it moves at the Mac's pace and the pictures leave it out. A
-  /// held pointer, or a guest without a pointer of its own, which draws one
-  /// in its pictures, keeps the Mac's hidden over the display. Released, the
-  /// pictures still leave it out: drawn again, it would show for a moment
-  /// where the guest last had it, short of the edge the Mac's pointer left
-  /// by. Only an agent driving the machine has the pictures show it, so
-  /// that its moves can be watched, and only until the user takes the
-  /// pointer, which then shows once, as the Mac's. A hold the user let go
-  /// of leaves a guest that no longer follows, often with its own pointer
-  /// hidden, so the Mac's arrow shows at once rather than once the pointer
-  /// leaves the display.
+  /// Draws the guest cursor via macOS for host-rate motion and omits it from guest frames (even
+  /// after release, to avoid a flash at the exit edge). Leaves it in frames only while an agent
+  /// drives the machine, and shows the Mac arrow immediately if the user declined a hold.
   private func updatePointer() {
     let follows = !holding && !declined
     let image = follows ? displayedFrame?.pointer.flatMap(cursor(for:)) : nil
@@ -657,8 +620,6 @@ final class DisplayView: NSView {
     window?.invalidateCursorRects(for: self)
   }
 
-  /// The Mac cursor for the guest's pointer at the display's scale: blank
-  /// while the guest hides it.
   private func cursor(for pointer: DisplayPointer) -> NSCursor? {
     guard pointer.visible else { return .blank }
     guard let frame = displayedFrame, frame.width > 0 else { return nil }
@@ -680,8 +641,7 @@ final class DisplayView: NSView {
     if let shownCursor { addCursorRect(frameRect, cursor: shownCursor) }
   }
 
-  /// Puts the Mac's pointer where the guest's is after a hold moved it by
-  /// motion, so the tablet takes it up from there.
+  /// Warps the Mac pointer to the guest's position so absolute tablet input resumes seamlessly.
   private func returnPointer() {
     guard let guestPointer = vmID.flatMap({ model?.desktops[$0]?.pointerPosition }),
       let frame = displayedFrame,
@@ -722,8 +682,6 @@ final class DisplayView: NSView {
     )
   }
 
-  /// The guest head under `point` and the position on it in its pixels,
-  /// the nearest head's edge when `point` is outside every head.
   func headPosition(_ point: NSPoint) -> HeadPoint? {
     guard let frame = displayedFrame else { return nil }
     let distance = { (rect: CGRect) -> CGFloat in
@@ -768,15 +726,11 @@ final class DisplayView: NSView {
   private var agentHolds: Bool {
     vmID.flatMap { model?.agents.agent(using: $0) } != nil
   }
-  /// While an agent holds the machine, the click that brings the window
-  /// forward takes it over too: AppKit keeps that click from a view that
-  /// does not accept it, and a click is the only way in.
+  /// Accepts the activating click when an agent holds the machine so a single click can take over.
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     guard let event, agentHolds, !captured else { return false }
     return isInsideDisplay(event)
   }
-  /// Takes an agent-held machine over for the click that asked to, or
-  /// leaves that to the activation the click started.
   private func takeOver() {
     if pointerInsideDisplay { grabMouse() }
     if captured || !pointerInsideDisplay { takingOver = false }
@@ -853,8 +807,7 @@ final class DisplayView: NSView {
 }
 
 extension CALayer {
-  /// Shows `head`'s surface. A surface the layer already shows may hold new pixels, which the
-  /// layer reads only once its contents are set again.
+  /// Re-assigning the same IOSurface forces Core Animation to re-read updated pixels.
   func show(_ head: DisplayHead) {
     if contents != nil && CFEqual(contents as CFTypeRef, head.surface) { contents = nil }
     contents = head.surface

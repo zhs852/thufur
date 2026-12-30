@@ -17,7 +17,6 @@ use core::{
     sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
 };
 
-/// The causes that retire DMA work.
 const DMA: u32 = IRQ_COMPLETION | IRQ_FAULT | IRQ_PREEMPT | IRQ_RESET;
 
 fn sources(node: Node) -> u32 {
@@ -85,13 +84,10 @@ impl State {
         }
     }
 
-    /// Whether the ISR saw DMA causes on `node` since the last call.
     pub fn take_raised(&self, node: Node) -> bool {
         self.raised[node.ordinal() as usize].swap(0, Ordering::AcqRel) != 0
     }
 
-    /// Writes a node's mask when it changes, or always when `force`d.
-    ///
     /// # Safety
     /// The mapping is live, at DIRQL under ISR synchronization.
     unsafe fn set_mask(&self, node: Node, mask: u32, force: bool) {
@@ -102,8 +98,6 @@ impl State {
         }
     }
 
-    /// Every source of every node, or none; written whatever the copy holds.
-    ///
     /// # Safety
     /// As for `set_mask`.
     unsafe fn mask_all(&self, enabled: bool) {

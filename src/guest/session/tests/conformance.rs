@@ -1,6 +1,3 @@
-//! The session's conformance suite against a scripted agent: negotiation,
-//! focus and settings, an outside client's clipboard, power and fuzzed
-//! input. The features run end to end in the agent's suite.
 #[path = "../../../vmm/protocol/tests/support/random.rs"]
 mod random;
 mod support;
@@ -34,7 +31,6 @@ fn clipboard(version: u16) -> Capability {
     }
 }
 
-/// A session with a connected agent that announced the clipboard, focused.
 fn connected(host: Vec<Vec<u8>>) -> (Session<Recorder>, Agent) {
     let desktop = Recorder {
         host,
@@ -75,8 +71,6 @@ fn power_goes_to_an_agent_that_offers_it() {
     exchange(&mut session, &mut agent).unwrap();
     assert_eq!(agent.received.last(), Some(&Message::Power(Power::Restart)));
 
-    // A firmware restart shuts the guest down only where the front end
-    // restarts the machine.
     let off = FirmwareSetting::SecureBoot(false);
     let firmware = Capability {
         feature: Feature::FIRMWARE,
@@ -138,7 +132,6 @@ fn negotiation_meets_at_the_lower_version_and_follows_the_settings() {
     exchange(&mut session, &mut agent).unwrap();
     assert_eq!(agent.received.last(), Some(&Message::Allowed(Vec::new())));
 
-    // An agent of an unknown major connects with nothing allowed.
     session.restart();
     let mut newer = Agent::new();
     newer.send(Message::Hello(thufur_guest::protocol::message::Hello {
@@ -184,7 +177,6 @@ fn nothing_crosses_while_unfocused_or_disabled() {
     assert_eq!(agent.closes(), vec![(stream, Outcome::Unavailable)]);
 }
 
-/// Starts a read of the guest's clipboard, which must fetch.
 fn fetching(session: &mut Session<Recorder>) -> ClipboardFetch {
     match session.read_clipboard() {
         Ok(ClipboardRead::Fetching(fetch)) => fetch,
@@ -206,7 +198,6 @@ fn an_outside_client_uses_the_clipboard_without_focus_or_the_hosts() {
         Ok(Clipboard::Text("guest 文字".into()))
     );
 
-    // Text the client writes comes from the session, not the host's clipboard.
     session.write_clipboard("host 文字").unwrap();
     exchange(&mut session, &mut agent).unwrap();
     let Some(Message::Offer(offer)) = agent.received.last().cloned() else {
@@ -221,7 +212,6 @@ fn an_outside_client_uses_the_clipboard_without_focus_or_the_hosts() {
         Ok(ClipboardRead::Held(Clipboard::Text(text))) if text == "host 文字"
     ));
 
-    // A later copy in the guest is the guest's again, here as an image.
     agent.offer(2, vec![(PNG, vec![0x89, b'P'])]);
     exchange(&mut session, &mut agent).unwrap();
     let fetch = fetching(&mut session);
@@ -229,12 +219,10 @@ fn an_outside_client_uses_the_clipboard_without_focus_or_the_hosts() {
     let outcome = fetch.done.try_recv().unwrap();
     assert_eq!(fetch.finish(outcome), Ok(Clipboard::Png(vec![0x89, b'P'])));
 
-    // What the host's own clipboard offered is not the guest's to give.
     session.set_focus(true);
     session.announce(text(TEXT)).unwrap().unwrap();
     assert!(session.read_clipboard().is_err());
 
-    // The settings still decide each direction.
     let mut policy = session.policy();
     policy.clipboard_to_guest = false;
     session.set_policy(policy);
@@ -303,7 +291,6 @@ fn hostile_input_faults_or_passes_but_never_breaks_the_session() {
         }
         agent.raw(&input);
         let _ = exchange(&mut session, &mut agent);
-        // Whatever happened, a restart and a clean agent recover the channel.
         session.restart();
         let mut fresh = Agent::new();
         fresh.send(hello(vec![clipboard(1)]));
@@ -311,8 +298,6 @@ fn hostile_input_faults_or_passes_but_never_breaks_the_session() {
         assert!(session.agent().is_some(), "case {case}");
     }
 
-    // An agent that sends without reading the answers is cut off before
-    // they pile up in the host.
     let (mut session, _) = connected(Vec::new());
     let mut unknown = Vec::new();
     while unknown.len() < 64 * 1024 {
@@ -321,7 +306,6 @@ fn hostile_input_faults_or_passes_but_never_breaks_the_session() {
     let faulted = (0..1024).any(|_| session.receive(&unknown).is_err());
     assert!(faulted);
 
-    // A second Hello is the next agent's, which ends the connection unlogged.
     let (mut session, mut agent) = connected(Vec::new());
     agent.send(hello(Vec::new()));
     assert_eq!(
@@ -329,7 +313,6 @@ fn hostile_input_faults_or_passes_but_never_breaks_the_session() {
         Err(thufur_guest::Fault::Successor)
     );
 
-    // Changes the guest cannot name do not reach it.
     let folders = Capability {
         feature: Feature::FOLDERS,
         version: 1,
@@ -354,7 +337,6 @@ fn hostile_input_faults_or_passes_but_never_breaks_the_session() {
     );
 }
 
-/// A desktop that panics when the first agent connects.
 #[derive(Default)]
 struct Panicking {
     connections: u32,
@@ -398,7 +380,6 @@ fn a_panic_ends_its_connection_and_the_next_one_is_served() {
         stream.write_all(&said).unwrap();
         stream
     };
-    // The panic closes the connection after the host's Hello.
     let mut first = serve();
     let mut ignored = Vec::new();
     first.read_to_end(&mut ignored).unwrap();

@@ -1,6 +1,3 @@
-//! The NDIS 6.30 boundary: driver and adapter lifetime, the interrupt, the
-//! send and receive paths and OID requests. NDIS-owned pointers and the
-//! callback ABI stay in this module; the adapter's logic is [`device`].
 mod raw {
     #![allow(
         non_camel_case_types,
@@ -28,11 +25,9 @@ use raw::*;
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
 
 const TAG: u32 = u32::from_le_bytes(*b"ThNt");
-/// Transmit bounce buffers, each holding the largest packet.
 const TX_BUFFERS: usize = 16;
 const TX_BUFFER: u32 = device::MAX_PACKET as u32;
-/// Receive buffers: one behind each ring slot, and three times as many
-/// spares to stand in for the ones the stack holds.
+/// 1 per ring slot plus 3x spares while the stack holds indicated buffers.
 const RX_BUFFERS: usize = 4 * device::RING as usize;
 const RX_SIZE: u32 = RX_BUFFERS as u32 * device::RX_BUFFER;
 
@@ -116,9 +111,8 @@ struct Statistics {
     dropped: AtomicU64,
 }
 
-/// The receive buffers, in nonpaged memory of their own, whose zeroed state
-/// is empty. Received frames go up in their buffers, which the stack returns
-/// later; the ring takes a spare in each one's place meanwhile.
+/// Receive buffers in nonpaged memory (valid zeroed). Indicated buffers are
+/// replaced in the ring with spares until the stack returns them.
 struct Buffers {
     /// Each buffer's list, set once at initialization; its first miniport
     /// field holds the buffer's number.
@@ -129,18 +123,13 @@ struct Buffers {
     spare: UnsafeCell<Spare>,
 }
 
-/// Buffers neither the ring nor the stack holds, and the pause the stack's
-/// holds keep waiting.
 struct Spare {
     free: [u16; RX_BUFFERS],
     count: usize,
-    /// Buffers the stack holds, and indications under way.
     held: u32,
-    /// A pause waits for the stack to return everything it holds.
     pausing: bool,
 }
 
-/// What the send path changes, under the adapter's lock.
 struct Sending {
     transmit: Transmit,
     control: Shared,
@@ -211,8 +200,6 @@ impl Adapter {
         }
     }
 
-    /// Ends the holds `returned` counts, which the stack or an indication
-    /// had; the last one completes a waiting pause.
     fn release(&self, returned: impl FnOnce(&mut Spare) -> u32) {
         let finished = self.spare(|spare| {
             spare.held -= returned(spare);
@@ -286,8 +273,6 @@ unsafe fn shared(adapter: &mut Adapter, length: u32) -> Option<Shared> {
     }
 }
 
-/// Releases what [`initialize`] acquired, in reverse.
-///
 /// # Safety
 /// `adapter` came from [`initialize`]; the device and interrupt are stopped.
 unsafe fn release(adapter: *mut Adapter) {
@@ -527,7 +512,6 @@ unsafe fn start(adapter: *mut Adapter, parameters: PNDIS_MINIPORT_INIT_PARAMETER
             (*list).MiniportReserved[0] = number as PVOID;
             buffers.lists[number] = list;
         }
-        // The ring starts on the first buffers; the rest are spares.
         let slots = &mut *buffers.slots.get();
         for (slot, number) in slots.iter_mut().enumerate() {
             *number = slot as u16;
@@ -668,8 +652,6 @@ unsafe extern "C" fn enable(context: NDIS_HANDLE) {
 
 const BATCH: usize = 64;
 
-/// Chains `frames`' buffers for one indication.
-///
 /// # Safety
 /// The lists are the adapter's and NDIS holds none of them.
 unsafe fn chain(adapter: &Adapter, frames: &[(u16, u32)]) -> *mut NET_BUFFER_LIST {
@@ -694,10 +676,8 @@ unsafe fn chain(adapter: &Adapter, frames: &[(u16, u32)]) -> *mut NET_BUFFER_LIS
     head
 }
 
-/// Reaps sends, then indicates received frames in their own buffers, which
-/// the stack returns later, swapping a spare into each one's ring slot. With
-/// no spare left, the rest of a pass goes up with its resources held and its
-/// buffers stay in the ring. Unmasks the interrupt last.
+/// Falls back to `NDIS_RECEIVE_FLAGS_RESOURCES` when no spares remain so ring
+/// buffers stay owned by the miniport.
 unsafe extern "C" fn dpc(context: NDIS_HANDLE, _: PVOID, _: PVOID, _: PVOID) {
     // SAFETY: NDIS runs one DPC per interrupt at a time, which makes it the
     // only user of the receive state and the ring's buffers.
@@ -723,8 +703,6 @@ unsafe extern "C" fn dpc(context: NDIS_HANDLE, _: PVOID, _: PVOID, _: PVOID) {
             if taken == 0 {
                 break;
             }
-            // A spare for each frame while any are left; while pausing, no
-            // frame goes up.
             let mut spares = [0u16; BATCH];
             let lent = adapter.spare(|spare| {
                 if adapter.paused.load(Ordering::SeqCst) {
@@ -738,8 +716,6 @@ unsafe extern "C" fn dpc(context: NDIS_HANDLE, _: PVOID, _: PVOID, _: PVOID) {
                 spare.held += found as u32;
                 lent
             });
-            // Each frame becomes its buffer's number, and a lent buffer's
-            // slot takes its spare.
             let mut bytes = 0;
             for (index, frame) in frames[..found].iter_mut().enumerate() {
                 let slot = &mut slots[usize::from(frame.0)];
@@ -793,8 +769,7 @@ fn offload(list: &NET_BUFFER_LIST, frame: &[u8]) -> Result<(Offload, bool), NDIS
     Ok((Offload::None, false))
 }
 
-/// Copies each of a list's buffers into a bounce buffer and hands it to the
-/// device, so the list completes at once.
+/// Copies into bounce buffers so the NDIS send list can complete immediately.
 ///
 /// # Safety
 /// `list` is a send list NDIS lent this call.
@@ -816,7 +791,6 @@ unsafe fn send_list(adapter: &Adapter, list: *mut NET_BUFFER_LIST) -> NDIS_STATU
                     return THUFUR_INVALID_LENGTH;
                 }
                 if sending.free == 0 {
-                    // The device takes what it was handed at the doorbell.
                     sending.transmit.kick(&adapter.mmio);
                     Adapter::reap(sending);
                 }
@@ -901,7 +875,6 @@ unsafe extern "C" fn send(
             (*list).__bindgen_anon_2.Status = status;
             list = (*list).__bindgen_anon_1.__bindgen_anon_1.Next;
         }
-        // One doorbell for the whole chain.
         adapter.sending(|sending| {
             sending.transmit.kick(&adapter.mmio);
             Adapter::reap(sending);
@@ -914,7 +887,6 @@ unsafe extern "C" fn send(
     }
 }
 
-/// Takes back received buffers the stack held, as spares.
 unsafe extern "C" fn return_lists(context: NDIS_HANDLE, lists: PNET_BUFFER_LIST, _: ULONG) {
     // SAFETY: NDIS returns lists this adapter indicated, which stay its own.
     unsafe {
@@ -1034,7 +1006,6 @@ extern "C" fn unexpected_exception() -> ! {
     fail_fast(1)
 }
 
-/// The receive filter NDIS asks for, as the device's bits.
 fn filter(packet_types: u32) -> u32 {
     let mut mode = 0;
     for (ndis, bits) in [

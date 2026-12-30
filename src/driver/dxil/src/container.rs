@@ -1,4 +1,3 @@
-//! The DXBC container and the DXIL part's program header.
 use crate::{Error, Result};
 
 const fn fourcc(name: &[u8; 4]) -> u32 {
@@ -24,8 +23,7 @@ pub struct Program<'a> {
     pub bitcode: &'a [u8],
 }
 
-/// Reads a program from its header, which is how a DXIL part and the runtime's
-/// shader code both begin: version, size in words, then `DXIL`.
+/// Both DXIL parts and the runtime's shader code begin with this header.
 pub fn program(part: &[u8]) -> Result<Program<'_>> {
     let version = word(part, 0)?;
     if word(part, 8)? != DXIL_MAGIC {

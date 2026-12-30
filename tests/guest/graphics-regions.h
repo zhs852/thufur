@@ -1,4 +1,3 @@
-// Hardware/WARP byte and shader acceptance for image transfers.
 #include <stdint.h>
 #include "graphics-video.h"
 #include "graphics-colors.h"

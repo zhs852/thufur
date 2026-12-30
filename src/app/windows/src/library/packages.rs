@@ -14,8 +14,7 @@ const INTERVAL: Duration = Duration::from_secs(2);
 
 type Contents = Vec<(OsString, u64, Option<SystemTime>)>;
 
-/// The packages the library could not read, checked so that one the user
-/// fixes, moves or deletes outside the app loads again.
+/// Watches unreadable packages so ones fixed outside the app reload automatically.
 #[derive(Default)]
 pub struct Packages {
     seen: BTreeMap<PathBuf, Contents>,

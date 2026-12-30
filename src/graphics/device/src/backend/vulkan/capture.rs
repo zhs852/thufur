@@ -1,9 +1,3 @@
-//! Stream output through transform feedback. A native buffer's filled
-//! bytes live in a counter of its own, which a capture resumes from and
-//! advances; a cursor binds up to four buffers and adds up the primitives
-//! each capturing draw wrote and needed on each stream, from queries of the
-//! draw's own, once the submission that ran it completes. D3D streams map
-//! to Vulkan's through `dx::vertex_stream`.
 use super::{
     INVALID, Vulkan,
     commands::Staging,
@@ -18,11 +12,8 @@ use thufur_shader::spirv::dx;
 use thufur_svga::queries::{StreamCount, StreamState};
 use zerocopy::FromZeros;
 
-/// The queries of capturing draws in flight at most.
 const QUERIES: u32 = 1024;
 
-/// A stream-output cursor: the targets bound to it and the primitives its
-/// captures wrote and needed.
 struct Cursor {
     targets: ThufurStreamTargets,
     buffers: [Handle; 4],
@@ -45,20 +36,16 @@ impl Captures {
         }
     }
 
-    /// Whether a draw's queries fit beside those in flight.
     pub fn room(&self) -> bool {
         self.pool.as_ref().is_none_or(|pool| pool.room(4))
     }
 
-    /// The commands recorded so far were submitted, to signal `value`.
     pub fn seal(&mut self, value: u64) {
         if let Some(pool) = &mut self.pool {
             pool.seal(value);
         }
     }
 
-    /// Adds the counts of the submissions up to `reached`, or marks their
-    /// cursors failed.
     pub fn collect(&mut self, device: &ash::Device, reached: u64, ran: bool) {
         let Some(pool) = &mut self.pool else {
             return;
@@ -79,11 +66,9 @@ impl Captures {
     }
 }
 
-/// What a draw captures.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Captured {
     pub components: Vec<dx::Capture>,
-    /// Each buffer's bytes a vertex.
     pub strides: [u32; 4],
     pub streams: Streams,
 }
@@ -114,8 +99,6 @@ impl Captured {
     }
 }
 
-/// A target a capturing draw writes: its slot, its bytes in a buffer from
-/// `offset`, and the counter of what it filled.
 struct Target {
     slot: u32,
     stream: u32,
@@ -125,15 +108,12 @@ struct Target {
     counter: (vk::Buffer, u64),
 }
 
-/// The targets a capturing draw writes, and the query of each D3D stream it
-/// counts.
 pub struct Targets {
     targets: Vec<Target>,
     queries: Vec<(u32, Query)>,
 }
 
 impl Targets {
-    /// Each active query and its Vulkan stream.
     fn queries(&self, active: Streams) -> impl Iterator<Item = (Query, u32)> {
         self.queries
             .iter()
@@ -141,9 +121,7 @@ impl Targets {
             .map(move |&(s, query)| (query, dx::vertex_stream(s, active.raster)))
     }
 
-    /// Each slot's counter and its offset, up to the last bound slot:
-    /// begin and end may name no more counters than there are bound
-    /// buffers.
+    /// Vulkan requires begin/end transform feedback to name no more counters than bound buffers.
     fn counters(&self, active: u32) -> (Vec<vk::Buffer>, Vec<u64>) {
         let (mut counters, mut offsets) = (Vec::new(), Vec::new());
         for target in &self.targets {
@@ -158,7 +136,6 @@ impl Targets {
     }
 }
 
-/// What draw `g` captures, if it captures anything.
 pub(super) fn captured(
     g: &ThufurGeometryDraw,
     features: &super::context::Features,
@@ -204,14 +181,12 @@ pub(super) fn captured(
     Ok(Some(captured))
 }
 
-/// Each D3D stream's plan.
 fn plans(g: &ThufurGeometryDraw) -> [&thufur_svga::stream::Plan; 4] {
     let [first, second, third] = &g.additional_streams;
     [&g.stream_plan, first, second, third]
 }
 
 impl Vulkan {
-    /// The targets draw `g` captures into, from the cursor it names.
     pub(super) fn capture_targets(
         &self,
         g: &ThufurGeometryDraw,
@@ -248,8 +223,6 @@ impl Vulkan {
         Ok(Targets { targets, queries })
     }
 
-    /// The queries of a capturing draw under `cursor`, one for each of
-    /// `streams`, which `reserve_queries` made room for.
     fn capture_queries(&self, cursor: usize, streams: u32) -> Result<Vec<(u32, Query)>, i32> {
         let captures = &mut *self.captures.borrow_mut();
         let pool = match &mut captures.pool {
@@ -270,7 +243,6 @@ impl Vulkan {
             .collect())
     }
 
-    /// Starts capturing into the targets, from their counters.
     pub(super) fn capture_begin(
         &self,
         commands: vk::CommandBuffer,
@@ -331,7 +303,6 @@ impl Vulkan {
         }
     }
 
-    /// Ends capturing, saving each target's filled bytes in its counter.
     pub(super) fn capture_end(
         &self,
         commands: vk::CommandBuffer,
@@ -358,8 +329,6 @@ impl Vulkan {
         }
     }
 
-    /// A cursor's counts and the filled bytes of the buffers bound to it,
-    /// after the work recorded so far.
     pub(super) fn cursor_state(&self, cursor: Handle) -> Option<StreamState> {
         self.flush();
         let captures = self.captures.borrow();
@@ -400,8 +369,6 @@ impl Vulkan {
             .remove(&(cursor as usize));
     }
 
-    /// Binds `buffers` to a cursor, each starting at its target's offset
-    /// or, for an append, at its filled bytes.
     pub(super) fn bind_cursor(
         &self,
         cursor: Handle,
@@ -440,7 +407,6 @@ impl Vulkan {
     }
 }
 
-/// A counter for a native buffer's filled bytes, starting at `filled`.
 pub(super) fn counter(context: &super::Context, filled: u64) -> Result<Staging, vk::Result> {
     let usage = vk::BufferUsageFlags::TRANSFORM_FEEDBACK_COUNTER_BUFFER_EXT
         | vk::BufferUsageFlags::INDIRECT_BUFFER

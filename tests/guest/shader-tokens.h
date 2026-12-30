@@ -1,4 +1,3 @@
-// Shared SM4 fullscreen triangle using SV_VertexID.
 #pragma once
 namespace shader_tokens
 {

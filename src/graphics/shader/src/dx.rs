@@ -1,4 +1,3 @@
-//! DX tokens enter the same logical instruction stream as the retained shader frontends.
 use crate::bytecode::{
     COMPARISON, COMPUTE_INPUT, CONSTANT_STORAGE_BASE, CONTROL_POINT_INPUT, CONTROL_POINT_OUTPUT,
     COVERAGE_INPUT, COVERAGE_OUTPUT, Error, ErrorKind, GEOMETRY_INPUT, IMMEDIATE, IMMEDIATE_BUFFER,
@@ -35,7 +34,6 @@ pub(crate) const RESOURCE_ATOMIC: u32 = 1 << 14;
 pub(crate) const RESOURCE_INDEXED_SAMPLER: u32 = 1 << 15;
 /// A D3D12 UAV range array whose element a register selects at run time.
 pub(crate) const RESOURCE_INDEXED: u32 = 1 << 29;
-/// Flags that only shape the generated source.
 pub(crate) const RESOURCE_SOURCE_ONLY: u32 = RESOURCE_INDEXED_SAMPLER | RESOURCE_INDEXED;
 pub(crate) const INDEXED_SAMPLE_QUERY: u32 = 1 << 30;
 // Four constant-buffer sources, or three with paired addresses and results.
@@ -66,11 +64,9 @@ pub struct Bindings {
     pub immediate_buffer: Option<Vec<[u32; 4]>>,
     /// Indexable temporaries read as constant tables, by first register.
     pub(crate) tables: BTreeMap<usize, Vec<[u32; 4]>>,
-    /// Texture argument -> resource view.
     pub resources: Vec<Resource>,
     /// Logical sampler slots declared for comparison.
     pub comparisons: u16,
-    /// How a D3D12 shader finds its resources, in place of per-stage tables.
     pub root: Option<root::Root>,
 }
 
@@ -101,7 +97,6 @@ impl Bindings {
         self.geometry.streams()
     }
 
-    /// Whether a hull shader tessellates patches into triangles.
     pub fn tessellates_triangles(&self) -> bool {
         matches!(self.tessellation.domain, 2 | 3) && matches!(self.tessellation.output, 3 | 4)
     }
@@ -128,8 +123,6 @@ pub(crate) struct Compute {
     pub shared: BTreeMap<u32, Shared>,
 }
 
-/// A buffer a shader reads or writes as memory; by default raw, without a
-/// counter.
 #[derive(Default)]
 pub struct Buffer {
     pub indexed: bool,
@@ -195,13 +188,11 @@ struct Parser<'a> {
     buffer_bases: [Option<usize>; root::RANGE_IDS as usize],
     /// Dynamically indexed buffers read through buffer loads.
     loaded_buffers: u64,
-    /// A subroutine label has started.
     routines: bool,
     /// Scratch temporaries used by the current instruction's buffer loads.
     scratch: usize,
     resources: [u8; 192],
     uav_images: BTreeMap<u32, typed::Image>,
-    /// The current instruction is tiled resource feedback.
     feedback: bool,
     samplers: u16,
     comparison_samplers: u16,

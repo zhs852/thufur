@@ -1,6 +1,4 @@
-//! The rows of a settings page: a card with a control that changes the
-//! editor. Each has a key, so that a control keeps its setting when rows
-//! above it come and go.
+//! Keyed so controls preserve state when rows above appear or disappear.
 use super::{Editor, Message};
 use crate::{cards, i18n::tr, layout};
 use std::{rc::Rc, sync::Arc};

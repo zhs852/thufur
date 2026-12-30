@@ -1,7 +1,4 @@
-//! The Cocoa window: one `NSWindow` whose layer shows the primary head's
-//! IOSurface, reporting keys by Apple key code, the pointer in tablet
-//! coordinates, wheel detents and close requests, with the guest's pointer
-//! as the Mac's over it. It has no menu, so every key reaches the guest.
+//! Cocoa window with no menu bar so every key reaches the guest.
 use super::{Frames, Input};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -56,23 +53,18 @@ fn modifier(code: u16) -> NSEventModifierFlags {
 struct View {
     input: Arc<Input>,
     buttons: Cell<u8>,
-    /// The shown surface's size, which the layer fits into the view.
     picture: Cell<Option<(CGFloat, CGFloat)>>,
-    /// The guest's pointer, which the Mac's shows over the view.
     look: RefCell<Look>,
     cursor: RefCell<Option<(Option<CGFloat>, Retained<NSCursor>)>>,
     applied: RefCell<Option<Retained<NSCursor>>>,
 }
 
 enum Look {
-    /// The Mac's arrow, until the guest defines a pointer.
     Arrow,
-    /// Nothing, while the guest hides its pointer.
     Hidden,
     Image(GuestPointer),
 }
 
-/// A copy of the guest's pointer image, as [`PointerImage`].
 struct GuestPointer {
     pixels: Vec<u32>,
     width: u32,
@@ -81,7 +73,6 @@ struct GuestPointer {
 }
 
 impl GuestPointer {
-    /// The Mac cursor showing the image at `scale` points per pixel.
     fn cursor(&self, scale: CGFloat) -> Option<Retained<NSCursor>> {
         let (width, height) = (self.width as usize, self.height as usize);
         let bytes: Vec<u8> = self
@@ -279,8 +270,6 @@ impl ThufurView {
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 
-    /// Sends the pointer's position in 0...32767 on each axis, top-left
-    /// first.
     fn pointer(&self, event: &NSEvent) {
         let at = self.convertPoint_fromView(event.locationInWindow(), None);
         let (NSRect { origin, size }, _) = self.fitted();
@@ -298,9 +287,6 @@ impl ThufurView {
         input.pointer(axis(x), axis(y), buttons.get());
     }
 
-    /// Where the layer shows the picture, fitted and centered in the view
-    /// with any black bars beside it, and its points per guest pixel; the
-    /// whole view without a picture.
     fn fitted(&self) -> (NSRect, Option<CGFloat>) {
         let bounds = self.bounds();
         let Some((width, height)) = self.ivars().picture.get() else {
@@ -350,8 +336,6 @@ impl ThufurView {
         }
     }
 
-    /// Takes the guest's pointer, and shows it at once while the Mac's is
-    /// over the view.
     fn take_pointer(&self, look: Look) {
         *self.ivars().look.borrow_mut() = look;
         self.ivars().cursor.take();
@@ -377,7 +361,6 @@ impl ThufurView {
         self.pointer(event);
     }
 
-    /// Shows `surface`, or black for none.
     fn show(&self, surface: Option<&IOSurfaceRef>) {
         let size =
             |surface: &IOSurfaceRef| (surface.width() as CGFloat, surface.height() as CGFloat);
@@ -430,7 +413,6 @@ impl Delegate {
 }
 
 thread_local! {
-    /// The main thread's window view while the window runs.
     static VIEW: RefCell<Option<Retained<ThufurView>>> = const { RefCell::new(None) };
 }
 
@@ -535,8 +517,6 @@ pub(super) fn redraw(frames: Arc<Frames>) {
     });
 }
 
-/// Shows the guest's pointer as the Mac's over the picture, or none while
-/// the guest hides it, from any thread.
 pub fn pointer(image: Option<&PointerImage>) {
     let look = image.map_or(Look::Hidden, |image| {
         Look::Image(GuestPointer {
@@ -555,8 +535,8 @@ pub fn pointer(image: Option<&PointerImage>) {
     });
 }
 
-/// The main screen's refresh in millihertz, as the app reports a display's:
-/// its mode's nominal rate, or its fastest for a variable one.
+/// Main screen refresh in millihertz (falls back to maximumFramesPerSecond
+/// for variable-refresh displays).
 pub fn refresh() -> u32 {
     const DEFAULT: u32 = 60_000;
     let Some(main) = MainThreadMarker::new() else {
@@ -584,7 +564,6 @@ pub fn refresh() -> u32 {
     })
 }
 
-/// Ends [`run`] from any thread.
 pub fn stop() {
     DispatchQueue::main().exec_async(|| {
         let main = MainThreadMarker::new().expect("the main queue runs on the main thread");

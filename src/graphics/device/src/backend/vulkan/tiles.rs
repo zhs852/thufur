@@ -1,5 +1,3 @@
-//! D3D12 reserved textures: sparse images whose 64 KiB tiles bind to an
-//! address space's segment one by one.
 use super::{
     Vulkan,
     images::{Image, Shape, TILE},
@@ -10,8 +8,7 @@ use thufur_driver_protocol::dx12::Tiling;
 use thufur_svga::mips::TextureKind;
 
 impl Vulkan {
-    /// The shape of a reserved texture: D3D12's tier 2 has neither
-    /// volumes nor multisampling.
+    /// D3D12 tiled resources tier 2 supports neither volumes nor multisampling.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reserved_shape(
         &self,
@@ -31,7 +28,6 @@ impl Vulkan {
             .then_some(shape)
     }
 
-    /// The tile shape of a reserved image of `shape`, as `Tiling` encodes it.
     pub(super) fn tile_shape(&self, shape: &Shape) -> Option<u64> {
         let sparse = Image::reserved_layout(&self.context, shape, self.segment_handles(), None)?;
         Some(
@@ -62,8 +58,7 @@ impl Vulkan {
         Ok(())
     }
 
-    /// Binds tiles to the space's segment or to none, in one sparse binding.
-    /// Unbound tiles read zero, so none lingers and a spare tile never comes.
+    /// Unbound tiles read zero in Vulkan, so unmapping binds null rather than a spare tile.
     pub(super) fn bind_tiles(&self, space: Handle, slot: u32, operations: &[ThufurTileOp]) -> R {
         let (memory, _) = self.space_memory(space).ok_or(c"no space")?;
         let images = self.images.borrow();
@@ -95,7 +90,6 @@ impl Vulkan {
                 );
                 continue;
             }
-            // A tile at the level's edge binds only what the level has.
             let block = sparse.granularity;
             let level = image.level_extent(op.level);
             let (x, y) = (op.x * block.width, op.y * block.height);

@@ -1,7 +1,3 @@
-//! Native buffers: host-visible memory the device writes through its own
-//! mapping and DX draws read as vertices, indices and views or capture
-//! into. The device orders its writes against the GPU's reads through
-//! `Stream::sync`.
 use super::{INVALID, Vulkan, capture, commands::Staging, error, unsupported};
 use crate::backend::*;
 use ash::vk;
@@ -28,7 +24,6 @@ struct Native {
     /// which the space owns.
     staging: Option<Staging>,
     buffer: vk::Buffer,
-    /// Where it starts in `buffer`, and its bytes from there.
     start: u64,
     bytes: u64,
     /// The bytes stream output has written, kept for the device until a
@@ -39,7 +34,6 @@ struct Native {
     counted: Option<(vk::Buffer, u64)>,
 }
 
-/// The native buffers, by the handles the device holds: numbers from one.
 #[derive(Default)]
 pub struct Buffers {
     held: HashMap<usize, Native>,
@@ -74,14 +68,12 @@ impl Buffers {
 }
 
 impl Vulkan {
-    /// A native buffer and its size.
     pub(super) fn native_buffer(&self, handle: Handle) -> Option<(vk::Buffer, u64)> {
         let buffers = self.buffers.borrow();
         let native = buffers.held.get(&(handle as usize))?;
         Some((native.buffer, native.bytes))
     }
 
-    /// What a native buffer may be used for.
     pub(super) fn native_usage(&self) -> vk::BufferUsageFlags {
         if self.context.features.transform_feedback {
             USAGE | vk::BufferUsageFlags::TRANSFORM_FEEDBACK_BUFFER_EXT
@@ -90,7 +82,6 @@ impl Vulkan {
         }
     }
 
-    /// Holds `staging` as a native buffer, for the device's handle.
     pub(super) fn hold(&self, staging: Staging) -> Buffer {
         let data = NonNull::new(staging.data).expect("a staging buffer is mapped");
         let (buffer, bytes) = (staging.buffer, staging.bytes as u64);
@@ -98,14 +89,10 @@ impl Vulkan {
         Buffer::Native { handle, data }
     }
 
-    /// Holds a window of an address space as a native buffer the device
-    /// names by its handle, until `release_buffer`.
     pub(super) fn hold_window(&self, buffer: vk::Buffer, bytes: u64) -> Handle {
         self.hold_native(Native::new(None, buffer, bytes))
     }
 
-    /// Holds a D3D12 stream-output target: `bytes` of a window from
-    /// `start`, with its counter at `counted` in a window.
     pub(super) fn hold_stream_target(
         &self,
         buffer: vk::Buffer,
@@ -132,15 +119,12 @@ impl Vulkan {
         handle as Handle
     }
 
-    /// A native buffer's buffer and where it starts there.
     pub(super) fn buffer_start(&self, handle: Handle) -> Option<(vk::Buffer, u64)> {
         let buffers = self.buffers.borrow();
         let native = buffers.held.get(&(handle as usize))?;
         Some((native.buffer, native.start))
     }
 
-    /// The counter of a native buffer's filled bytes and its offset, made
-    /// on first use.
     pub(super) fn counter(&self, handle: Handle) -> Result<(vk::Buffer, u64), i32> {
         let mut buffers = self.buffers.borrow_mut();
         let native = buffers.held.get_mut(&(handle as usize)).ok_or(INVALID)?;
@@ -236,8 +220,6 @@ impl Stream for Vulkan {
         true
     }
 
-    /// Copies a typed range of a buffer into the texel buffer of the view
-    /// image `slot`, which DX shaders read in its place.
     fn copy_view(
         &self,
         buffer: Handle,

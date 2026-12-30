@@ -1,6 +1,3 @@
-//! Scanout: the GPU copies the surface into the lease behind the work before
-//! it, or into staging where it cannot reach the lease, which the waiter's
-//! thread then writes.
 use super::{ALLOCATION, INVALID, RENDERER, Vulkan, commands::Staging};
 use ash::vk;
 use std::{
@@ -11,7 +8,6 @@ use thufur_vmm_protocol::display::Image;
 
 type Done = extern "C" fn(*mut c_void, bool);
 
-/// The staging of the last pass that finished, for one of the same size.
 #[derive(Clone, Default)]
 pub struct Passes(Arc<Mutex<Option<Staging>>>);
 
@@ -27,14 +23,11 @@ impl Passes {
         }
     }
 
-    /// No pass runs any more.
     pub fn destroy(&self, device: &ash::Device) {
         self.keep(None, device);
     }
 }
 
-/// A pass in flight: tight rows of `row` bytes in staging, if the GPU did not
-/// fill the lease, that go to the lease's pixels, `stride` apart.
 struct Pass {
     staging: Option<Staging>,
     pixels: *mut u8,
@@ -92,9 +85,6 @@ unsafe fn rows<'a>(lease: *const c_void) -> Option<(&'a Image, usize)> {
 }
 
 impl Vulkan {
-    /// Starts copying the 2D BGRA or RGBA image in `slot` into the lease,
-    /// its alpha kept with `alpha` and of no meaning otherwise, and calls
-    /// `done` with `data` once the lease shows it.
     pub(super) fn scanout(
         &self,
         slot: u32,
@@ -161,7 +151,6 @@ impl Vulkan {
         Ok(())
     }
 
-    /// Copies what a lease shows into tight BGRA rows.
     pub(super) fn scanout_pixels(lease: *const c_void, pixels: &mut [u8]) -> bool {
         // SAFETY: The device names a lease it holds.
         let Some((image, row)) = (unsafe { rows(lease) }) else {

@@ -5,8 +5,6 @@ use std::{fs, io, path::PathBuf, sync::Arc};
 use thufur_vmm_protocol::{Report, Severity};
 use uuid::Uuid;
 
-/// The part of Thufur a record comes from: the manager, or a part of the
-/// machine that reported it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Source {
@@ -44,8 +42,7 @@ struct Record {
 }
 
 impl Record {
-    /// A record of `count` occurrences now; a message of several lines
-    /// keeps its first, and the rest leads the detail.
+    /// Multi-line messages split after the first line, prepending the rest to `detail`.
     fn new(
         source: Source,
         severity: Severity,
@@ -87,8 +84,7 @@ impl Record {
             && self.request == other.request
     }
 
-    /// The record as one line within the log's limit, cutting its detail,
-    /// then its message, if need be.
+    /// Truncates `detail`, then `message`, to fit within the log limit.
     fn line(&mut self) -> Result<String, String> {
         for _ in 0..2 {
             let line = serde_json::to_string(self).map_err(|e| e.to_string())?;
@@ -111,7 +107,6 @@ impl Record {
     }
 }
 
-/// One run's records: of the app, or of a machine's session.
 #[derive(Clone)]
 pub struct Archive {
     store: Store,
@@ -151,7 +146,6 @@ impl Archive {
         self.write(Record::new(Source::Manager, severity, message, detail, 1))
     }
 
-    /// Records a request that failed, with the machine's state then.
     pub(crate) fn failure(
         &self,
         request: &Value,
@@ -164,8 +158,6 @@ impl Archive {
         self.write(record)
     }
 
-    /// Adds `record` to the log, or counts it on the record it repeats, then
-    /// keeps the log and the store within their limits.
     fn write(&self, mut record: Record) -> Result<(), String> {
         let line = record.line()?;
         let mut trimmed = self.store.trimmed.lock().unwrap();

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Cross-build test-signed Windows ARM64 and x64 driver images without host tool installs.
 set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"

@@ -32,13 +32,10 @@ const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     cbSize: 0,
 };
 
-/// How soon, in milliseconds, a device that failed opens again, unless the
-/// default changes.
 const REOPEN: u32 = 1000;
 const WAIT_CHANGED: WAIT_EVENT = WAIT_EVENT(WAIT_OBJECT_0.0 + 1);
 const WAIT_READY: WAIT_EVENT = WAIT_EVENT(WAIT_OBJECT_0.0 + 2);
 
-/// Plays or records on the default device, whichever that is, until dropped.
 pub struct Stream {
     stop: Arc<OwnedHandle>,
     worker: Option<JoinHandle<()>>,
@@ -88,7 +85,6 @@ impl Drop for Stream {
     }
 }
 
-/// Sets its event when `flow` has another default device.
 #[implement(IMMNotificationClient)]
 struct Defaults {
     flow: EDataFlow,
@@ -117,7 +113,6 @@ impl IMMNotificationClient_Impl for Defaults_Impl {
     }
 }
 
-/// Streams with one default device after another until `stop`.
 fn follow<F: FnMut(&IAudioClient) -> WinResult<()>>(
     flow: EDataFlow,
     setup: impl Fn(&IAudioClient) -> WinResult<F>,
@@ -151,9 +146,6 @@ fn follow<F: FnMut(&IAudioClient) -> WinResult<()>>(
     }
 }
 
-/// Streams with the default device until the first or second of `events`,
-/// moving frames at each third.
-///
 /// # Safety
 /// COM is initialized and the events are open.
 unsafe fn stream<F: FnMut(&IAudioClient) -> WinResult<()>>(

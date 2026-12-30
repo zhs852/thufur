@@ -1,6 +1,3 @@
-//! The library window: the machines, and the packages that could not be
-//! read, in a sidebar, and the chosen one's page beside it; a narrow window
-//! shows one at a time.
 use crate::{
     actions,
     app::{App, ID},
@@ -30,9 +27,8 @@ pub struct Library {
     search: gtk::SearchEntry,
     rows: RefCell<Vec<Row>>,
     pub details: Details,
-    /// The chosen item, whose page shows and whose actions the window
-    /// holds. GTK finds a window's groups from every widget in it, but not
-    /// always a page's from its header.
+    /// Actions live on the window because GTK does not always find a page's
+    /// action group from its header.
     selected: RefCell<Option<Key>>,
     /// Set while the library changes the list, whose selection then is not
     /// the user's.
@@ -46,7 +42,6 @@ pub struct Library {
 #[boxed_type(name = "ThufurMovedMachine")]
 struct Moved(Uuid);
 
-/// Keeps the chosen machine for the next time the app opens.
 fn remember(app: &App, key: &Key) {
     if let Key::Machine(id) = *key
         && app.settings.borrow().selected_machine != Some(id)
@@ -249,8 +244,6 @@ impl Library {
                 packages.for_each(|package| app.open_package(package.clone(), None));
                 return true;
             }
-            // An image installs a new machine, unless a dialog asks something
-            // already.
             let image = paths.iter().find(|path| {
                 let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
                 INSTALLERS.iter().any(|&image| extension == image)
@@ -270,12 +263,10 @@ impl Library {
         self.window.present();
     }
 
-    /// Whether the window shows nowhere, so that nothing needs drawing.
     pub fn suspended(&self) -> bool {
         self.window.is_suspended() || !self.window.is_visible()
     }
 
-    /// Shows the library as it is now, keeping each row and the choice.
     pub fn show(&self, listing: &Listing) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -334,7 +325,6 @@ impl Library {
         self.present_selected(&app, listing);
     }
 
-    /// Shows the page of the item at `key`, now or once it shows.
     pub fn select(&self, key: &Key) {
         self.selected.replace(Some(key.clone()));
         self.split.set_show_content(true);
@@ -344,15 +334,12 @@ impl Library {
         }
     }
 
-    /// The user chose the item at `key` in the list.
     fn choose(&self, app: &Rc<App>, key: &Key) {
         self.selected.replace(Some(key.clone()));
         remember(app, key);
         self.present_selected(app, &app.manager.library());
     }
 
-    /// Moves the machine `id` to where `target` is, which makes room for it,
-    /// and keeps the order.
     fn place(&self, app: &Rc<App>, id: Uuid, target: Uuid) {
         let mut order = self.machines();
         let at = |id| order.iter().position(|&machine| machine == id);
@@ -365,7 +352,6 @@ impl Library {
         self.show(&app.manager.library());
     }
 
-    /// The machines in the order the list shows them.
     fn machines(&self) -> Vec<Uuid> {
         (self.rows.borrow().iter())
             .filter_map(|row| match row.key {
@@ -375,8 +361,6 @@ impl Library {
             .collect()
     }
 
-    /// Lets the user drag the machine's row to another's place, or move it
-    /// a place up or down from the keyboard.
     fn reorder(&self, row: &gtk::ListBoxRow, id: Uuid) {
         let source = gtk::DragSource::builder()
             .actions(gdk::DragAction::MOVE)
@@ -434,8 +418,8 @@ impl Library {
         row.add_controller(keys);
     }
 
-    /// Marks the chosen item's row in the list, where the list shows
-    /// beside its page: alone, it only leads to one.
+    /// Selection mode is disabled when collapsed because the list only
+    /// navigates to a page.
     fn mark(&self) {
         let updating = self.updating.replace(true);
         let collapsed = self.split.is_collapsed();
@@ -453,7 +437,6 @@ impl Library {
         self.updating.set(updating);
     }
 
-    /// Shows the chosen item's page and gives the window its actions.
     fn present_selected(&self, app: &Rc<App>, listing: &Listing) {
         let selected = self.selected.borrow().clone();
         match selected.and_then(|key| self.details.show(app, listing, &key)) {
@@ -462,9 +445,8 @@ impl Library {
         }
     }
 
-    /// Shows the rows whose names hold what is searched for, or why none
-    /// show. An empty library tells so in the sidebar only where the
-    /// sidebar shows alone.
+    /// Shows the empty state in the sidebar only when collapsed; otherwise the
+    /// detail pane shows it.
     fn filter(&self) {
         let query = self.search.text().to_lowercase();
         let rows = self.rows.borrow();
@@ -489,7 +471,6 @@ impl Library {
             .map(|item| item.key.clone())
     }
 
-    /// The row of the item at `key` among `rows`, made if it is new.
     fn row<'a>(&self, rows: &'a mut Vec<Row>, key: &Key) -> &'a Row {
         let at = match rows.iter().position(|row| row.key == *key) {
             Some(at) => at,
@@ -507,9 +488,6 @@ impl Library {
         &rows[at]
     }
 
-    /// Opens the item's menu where it is clicked with the secondary button
-    /// or held, or from the keyboard with Shift+F10 or the Menu key,
-    /// choosing the item first as file managers do.
     fn context_menu(&self, row: &gtk::ListBoxRow, key: Key) {
         let app = self.app.clone();
         let open = move |row: &gtk::ListBoxRow, x: f64, y: f64| {
@@ -620,9 +598,6 @@ impl Row {
         }
     }
 
-    /// Shows the machine's operating system, with its activity while it has
-    /// one, else a light for a state other than stopped, as the macOS app
-    /// does.
     fn machine(&self, app: &App, view: &MachineView) {
         let config = &view.machine.config;
         let status = view.state.status;

@@ -1,4 +1,3 @@
-//! Linux's answers: sysconf, sysfs, procfs and Vulkan.
 use super::battery::State;
 pub use super::vulkan::graphics_memory;
 use std::{
@@ -6,8 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Raises this process's open-file limit to its hard limit, for the host
-/// sockets and files a machine holds.
 pub fn prepare_file_limits() -> Result<(), String> {
     use rustix::process::{Resource, getrlimit, setrlimit};
     let mut limit = getrlimit(Resource::Nofile);
@@ -48,8 +45,7 @@ pub fn brand() -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// The first system battery among sysfs's power supplies; a peripheral's
-/// own battery, a mouse's, has the scope `Device`.
+/// Skips `scope == "Device"` entries, which are peripheral batteries (e.g. mice).
 pub fn battery() -> Result<Option<State>, String> {
     let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
         return Ok(None);

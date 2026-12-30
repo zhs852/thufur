@@ -1,6 +1,3 @@
-//! The control registers with the checks that guard paging and long mode,
-//! the descriptor-table registers, and the instructions that inspect
-//! descriptors at the CPL: LAR, LSL, VERR and VERW.
 use crate::{
     CR0_TS, CR4_OSXSAVE, State, ZF, arithmetic,
     msr::{EFER_LMA, EFER_LME},
@@ -11,8 +8,6 @@ use crate::{
 };
 use thufur_translator::Memory;
 
-/// CR0's monitor, emulation, extension type, alignment mask, write-through
-/// and cache disable bits.
 const CR0_MP: u64 = 1 << 1;
 const CR0_EM: u64 = 1 << 2;
 pub(crate) const CR0_ET: u64 = 1 << 4;
@@ -30,10 +25,8 @@ const CR0_BITS: u64 = CR0_PE
     | CR0_NW
     | CR0_CD
     | CR0_PG;
-/// CR4's TSD, DE, PSE, PAE, MCE, PGE, PCE, OSFXSR and OSXMMEXCPT.
 const CR4_BITS: u64 = 0x7fc;
 
-/// The CR4 bits the state's processor has.
 fn cr4_bits(state: &State) -> u64 {
     match state.extended.v3 {
         true => CR4_BITS | CR4_OSXSAVE,
@@ -41,7 +34,6 @@ fn cr4_bits(state: &State) -> u64 {
     }
 }
 
-/// MOV to CR0 or CR4; returns whether address translation changed.
 pub(crate) fn write_control(state: &mut State, register: u64, value: u64) -> Raise<bool> {
     match register {
         0 => write_cr0(state, value),
@@ -59,8 +51,6 @@ pub(crate) fn write_control(state: &mut State, register: u64, value: u64) -> Rai
     }
 }
 
-/// CR0: paging needs protection, and setting it under EFER.LME activates
-/// long mode, which needs PAE and a CS that is not a 64-bit one.
 pub(crate) fn write_cr0(state: &mut State, value: u64) -> Raise<bool> {
     if value & !CR0_BITS != 0
         || (value & CR0_PG != 0 && value & CR0_PE == 0)
@@ -96,15 +86,12 @@ pub(crate) fn write_cr0(state: &mut State, value: u64) -> Raise<bool> {
     Ok(changed)
 }
 
-/// LMSW: CR0's low four bits, which cannot clear PE.
 pub(crate) fn load_status(state: &mut State, value: u64) -> Raise<bool> {
     let bits = CR0_PE | CR0_MP | CR0_EM | CR0_TS;
     let kept = state.cr0 & !(bits & !CR0_PE);
     write_cr0(state, kept | value & bits)
 }
 
-/// LGDT or LIDT from the operand at `address`: a limit and a base of 24, 32
-/// or 64 bits by the operand size.
 pub(crate) fn load_table(
     state: &mut State,
     memory: &Memory,
@@ -141,8 +128,6 @@ pub(crate) fn store_table(
     write(state, memory, address.wrapping_add(2), base, wide)
 }
 
-/// The descriptor of `selector` if the CPL may inspect it with a segment of
-/// the types `system`, with ZF as the answer; `None` clears ZF.
 fn inspected(
     state: &mut State,
     memory: &Memory,
@@ -176,7 +161,6 @@ fn set_zero(state: &mut State, zero: bool) {
     set_arithmetic(state, if zero { flags | ZF } else { flags });
 }
 
-/// LAR's or LSL's value of `selector`, for the register that takes it.
 pub(crate) fn inspect(
     state: &mut State,
     memory: &Memory,

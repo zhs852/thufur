@@ -1,5 +1,3 @@
-//! The host, reached from a one-off agent of the installing process, which
-//! restarts the machine with a firmware setting changed.
 use super::super::{carrier::Carrier, power, system};
 use crate::{
     Agent, Desktop,
@@ -16,12 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long the host has to connect and allow the request, and then to
-/// answer it.
 const HOST: Duration = Duration::from_secs(30);
 
-/// The host, connected over the carrier from a one-off agent of this
-/// process, which allows the firmware restart.
 pub(super) struct Host {
     shared: Arc<Shared<Request>>,
     carrier: Arc<Carrier>,
@@ -29,10 +23,8 @@ pub(super) struct Host {
 }
 
 impl Host {
-    /// Connects to the host and hears what it allows; none when no host that
-    /// can change the firmware answers in time. A host still holding the
-    /// agent this process replaced takes the new Hello for a second one and
-    /// replugs the carrier, so it connects again until the host answers.
+    /// Retries until the host answers: a host still holding the replaced agent
+    /// treats the new Hello as a duplicate and replugs the carrier.
     pub(super) fn connect() -> Option<Self> {
         let deadline = Instant::now() + HOST;
         while Instant::now() < deadline {
@@ -73,8 +65,6 @@ impl Host {
         None
     }
 
-    /// Asks the host to shut the machine down and start it again with
-    /// `setting`, and shuts Windows down when it answers.
     pub(super) fn restart(self, setting: FirmwareSetting) -> bool {
         let answered = self.shared.with(|agent| agent.firmware_restart(setting))
             && self.events.recv_timeout(HOST) == Ok(Heard::PowerOff);
@@ -93,15 +83,11 @@ impl Drop for Host {
 
 #[derive(Debug, Eq, PartialEq)]
 enum Heard {
-    /// The host allowed the features, the request among them or not.
     Allowed(bool),
     PowerOff,
-    /// The carrier left.
     Gone,
 }
 
-/// The desktop of [`Host::connect`]'s one-off agent, which hears only what
-/// the request needs.
 struct Request(mpsc::Sender<Heard>);
 
 impl Desktop for Request {

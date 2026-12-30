@@ -1,5 +1,3 @@
-//! The guest driver's DXIL lowering, over DXC's output in its corpus, gives
-//! tokens this crate validates and translates.
 use thufur_dxil::container;
 
 #[path = "../../../vmm/protocol/tests/support/random.rs"]

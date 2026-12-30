@@ -1,11 +1,3 @@
-//! The string instructions MOVS, STOS, LODS, CMPS and SCAS at each operand
-//! and address width, stepping by RFLAGS.DF, with the source's segment
-//! override. One without a prefix lowers into the IR. A REP, REPE or
-//! REPNE form is a system operation that runs its elements here, copying
-//! and filling whole runs within a page while DF is clear, and leaves RIP
-//! at the instruction after a budget of bytes, until RCX runs out or a
-//! comparison ends it, so interrupts and faults land between elements. It
-//! walks the page tables once for each page it reads and each it writes.
 use crate::{
     Flags, Gpr, Kind, Lower, REPEAT, State,
     segment::{ES, linear},
@@ -24,10 +16,9 @@ const LODS: u64 = 2;
 const CMPS: u64 = 3;
 const SCAS: u64 = 4;
 
-/// The bytes one system operation moves before it lets the dispatcher in.
+/// Max bytes per system operation before yielding to the dispatcher for interrupts.
 const BUDGET: u64 = 1 << 16;
 const PAGE: u64 = 0x1000;
-/// The bytes a run moves at a time, a multiple of each element's size.
 const CHUNK: usize = 256;
 
 impl Lower<'_> {
@@ -138,8 +129,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The step of an element of `ty`, down while RFLAGS.DF is set, at
-    /// address width `address`.
     fn step(&mut self, ty: Type, address: Type) -> Value {
         let rflags = self.block.get(Type::I64, offset_of!(State, rflags) as u32);
         let df = self.block.constant(Type::I64, DF);
@@ -155,8 +144,6 @@ impl Lower<'_> {
     }
 }
 
-/// Runs a REP, REPE or REPNE string instruction whose `detail` the
-/// operation names, continuing at `next` once it ends.
 pub(crate) fn repeat(state: &mut State, memory: &Memory, detail: u64, next: u64) -> Raise<()> {
     let kind = detail & 7;
     let size = 1u64 << (detail >> 3 & 3);
@@ -179,7 +166,6 @@ pub(crate) fn repeat(state: &mut State, memory: &Memory, detail: u64, next: u64)
         }
         let (si, di) = (state.regs[6] & wide, state.regs[7] & wide);
         if !down && (kind == MOVS || kind == STOS) {
-            // The run stays within both pages and both address spaces.
             let to = linear(state, ES, di, size, true)?;
             let from = match kind {
                 MOVS => linear(state, segment, si, size, false)?,
@@ -259,8 +245,6 @@ pub(crate) fn repeat(state: &mut State, memory: &Memory, detail: u64, next: u64)
     }
 }
 
-/// Writes an index register or the count at the address width `wide`: a
-/// 32-bit one clears the upper half.
 pub(crate) fn set_index(state: &mut State, index: usize, value: u64, wide: u64) {
     state.regs[index] = match wide {
         0xffff => state.regs[index] & !wide | value & wide,
@@ -268,9 +252,6 @@ pub(crate) fn set_index(state: &mut State, index: usize, value: u64, wide: u64) 
     };
 }
 
-/// Copies or fills `bytes` within one page each at once, returning false
-/// where the copy overlaps itself closer than its length or reaches outside
-/// RAM, or writes outside writable RAM, which runs by elements.
 fn run(
     state: &State,
     memory: &Memory,

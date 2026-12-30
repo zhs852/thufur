@@ -1,7 +1,3 @@
-//! The keyboard and pointer of the console as the guest's. While a guest
-//! program holds its own pointer, as a game does, and for a guest that reads
-//! no tablet, such as DOS, the console holds this PC's and gives the guest
-//! its motion, until Ctrl+Alt+R or the window loses focus.
 use super::{Message, capture::Capture};
 use crate::{
     keys,
@@ -18,8 +14,6 @@ use thufur_manager::{Request, session::State};
 use uuid::Uuid;
 use windows_reactor::{InputModifiers, KeyEventInfo, LocalSender, PointerEventInfo};
 
-/// How near the top edge the pointer brings back a full-screen console's
-/// bar, and how far below it the bar hides again.
 const REVEAL: f64 = 2.0;
 const CONCEAL: f64 = 96.0;
 
@@ -39,8 +33,6 @@ pub struct Input {
     /// Left 1, middle 2 and right 4, as the manager numbers them.
     buttons: Cell<u8>,
     active: Cell<bool>,
-    /// Whether the machine has a session, which hears of the console anew
-    /// each time it starts.
     running: Cell<bool>,
     inside: Cell<bool>,
     absolute: Cell<bool>,
@@ -50,18 +42,14 @@ pub struct Input {
     holding: Cell<bool>,
     revealed: Cell<bool>,
     connected: Cell<bool>,
-    /// An agent uses the machine, which the user takes over with a click.
     agent: Cell<bool>,
     taken: Cell<bool>,
     guest_drag: Cell<Option<u64>>,
     out: Cell<Out>,
-    /// The guest's pointer, with what it was made from.
     cursor: RefCell<Option<(u64, f64, Cursor)>>,
     empty: Option<Cursor>,
-    /// The element that shows the guest's picture, once it had the focus.
     element: RefCell<Option<Element>>,
     focus: RefCell<Option<FocusWatch>>,
-    /// The console shows nothing but the guest, which has all the keys.
     alone: Cell<bool>,
     capture: RefCell<Option<Capture>>,
 }
@@ -111,7 +99,6 @@ impl Input {
         self.focus.replace(watch.ok());
     }
 
-    /// Whether the user only looks on as an agent uses the machine.
     fn looks_on(&self) -> bool {
         self.agent.get() && !self.taken.get()
     }
@@ -123,8 +110,6 @@ impl Input {
         }
     }
 
-    /// Gives this PC's pointer the guest's shape over the guest's picture,
-    /// and none while held.
     fn show_cursor(&self) {
         let guest = self.cursor.borrow();
         let cursor = if self.holding.get() {
@@ -142,7 +127,6 @@ impl Input {
         }
     }
 
-    /// Follows the pointer of the newest picture.
     pub fn follow_cursor(&self) {
         let screen = self.screen.borrow();
         let Some(pointer) = screen.snapshot.as_ref().and_then(|s| s.pointer.as_ref()) else {
@@ -187,7 +171,6 @@ impl Input {
         self.update();
     }
 
-    /// Follows whether the user is in the guest, through `window`.
     pub fn activate(self: &Rc<Self>, window: usize, active: bool) {
         if active {
             pointer::follow(window);
@@ -205,8 +188,6 @@ impl Input {
         self.update();
     }
 
-    /// Gives the guest this PC's own shortcuts too while the console is
-    /// `alone` on the screen.
     pub fn capture(self: &Rc<Self>, alone: bool) {
         self.alone.set(alone);
         self.follow_capture();
@@ -237,8 +218,6 @@ impl Input {
         });
     }
 
-    /// The guest's pointer shows as this PC's unless the console holds it or
-    /// an agent moves it.
     fn send_pointer(&self) {
         super::send(Request::HostPointer {
             id: self.id,
@@ -253,7 +232,6 @@ impl Input {
         self.press(usage, down, release);
     }
 
-    /// Sends a key, or lets go of the pointer for R with `release`.
     pub fn press(&self, usage: Option<u8>, down: bool, release: bool) {
         if self.looks_on() {
             return;
@@ -269,8 +247,6 @@ impl Input {
         }
     }
 
-    /// Lets go of a held pointer, or else releases what the guest's keyboard
-    /// and buttons hold.
     fn release(&self) {
         if self.holding.get() {
             self.declined.set(true);
@@ -314,7 +290,6 @@ impl Input {
         }
     }
 
-    /// Takes the pointer to `position` with `buttons` down.
     pub fn move_to(&self, position: (u16, u16), buttons: u8) {
         let changed = self.buttons.replace(buttons) != buttons;
         if changed && buttons != 0 {
@@ -351,7 +326,6 @@ impl Input {
         });
     }
 
-    /// What the mouse itself reports, which WinUI's pointer leaves out.
     pub fn mouse(&self, motion: pointer::Motion) {
         if self.holding.get() && (motion.dx, motion.dy) != (0, 0) {
             self.point(self.buttons.get(), (motion.dx, motion.dy));
@@ -361,7 +335,6 @@ impl Input {
         }
     }
 
-    /// Turns the wheel, in Windows' parts of a notch, which are the guest's.
     pub fn turn(&self, up: i16, right: i16) {
         if self.looks_on() || (up, right) == (0, 0) {
             return;
@@ -374,9 +347,8 @@ impl Input {
         });
     }
 
-    /// Starts or ends the hold as things now stand. It changes only with no
-    /// button down, since a press does not carry over between the tablet
-    /// and the mouse.
+    /// Only switches between tablet and relative mouse with no buttons held,
+    /// since a press cannot carry across.
     fn update(&self) {
         let active = self.active.get();
         let hold = active
@@ -394,9 +366,6 @@ impl Input {
         let _ = self.sender.send(Message::Held(hold));
     }
 
-    /// Takes a left-button drag that leaves the guest's picture, asking
-    /// once whether the guest is dragging; the guest is not told of those
-    /// moves. Its files leave as a drag of this PC once the guest answers.
     fn drags_out(&self, x: f64, y: f64, buttons: u8) -> bool {
         if self.out.get() == Out::Dragging {
             return true;
@@ -420,8 +389,6 @@ impl Input {
         true
     }
 
-    /// Runs this PC's drag of what the guest drags; the guest's ends where
-    /// the pointer left it.
     pub fn drag_out(&self) {
         if let Some(token) = self.guest_drag.get() {
             super::drag::leave(token);

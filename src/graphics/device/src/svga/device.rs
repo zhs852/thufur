@@ -1,5 +1,3 @@
-//! The device's lifetime: creation, reset, display refresh, the FIFO's poll,
-//! teardown, and its saved state.
 use crate::{
     base::*,
     extension::{ENGINES, interrupts::Interrupts},
@@ -10,9 +8,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
-/// How often the FIFO is polled without a guest doorbell.
 const FIFO_POLL_NS: i64 = 16_000_000;
-/// The register ID of the SVGA versions this device speaks.
 const SVGA_ID_2: u32 = 0x9000_0002;
 const SVGA_ID_3: u32 = 0x9000_0003;
 /// Where an SVGA3 buffer's commands go in the FIFO staging.
@@ -99,7 +95,6 @@ impl State {
         }
     }
 
-    /// Returns the graphics state to the device's power-on state.
     pub fn reset_graphics(&mut self) {
         self.command_buffer_clear();
         self.extension_objects_clear();
@@ -206,7 +201,6 @@ impl State {
         Header::transfer(f, None).ok().map(|header| header.memory)
     }
 
-    /// Whether buffers or preemptions are outstanding.
     fn transfer_busy(&self) -> bool {
         self.command_buffer_busy()
             || self
@@ -237,7 +231,6 @@ impl State {
         Ok(())
     }
 
-    /// Drops what a load replaces.
     fn load_clear(&mut self) {
         self.command_buffer_clear();
         self.command_serial = 0;

@@ -1,20 +1,9 @@
-//! vmxnet3 as Thufur's device presents it: revision 1 with UPT 1, one
-//! transmit and one receive queue on interrupt 0, which also carries link
-//! events, a line interrupt the device masks as it raises it, and checksum
-//! and TCP segmentation offload on transmit. The rings, queue descriptors and
-//! shared area live in one control block the driver allocates; packet bytes
-//! live in buffers it names by physical address.
-//! This module is pure logic over two traits, so the miniport and the VMM's
-//! regression run the same code against the real device model.
+//! Portable vmxnet3 logic over two traits so the miniport and VMM tests run
+//! the same code against the device model.
 
-/// The ring sizes: transmit, its completions, receive and its completions.
 pub const RING: u32 = 256;
-/// The receive buffer behind each receive descriptor, enough for a frame.
 pub const RX_BUFFER: u32 = 2048;
-/// The bytes one transmit descriptor carries.
 const CHUNK: usize = 16 * 1024;
-/// The largest packet [`Transmit::send`] takes: an offloaded segment and
-/// its headers.
 pub const MAX_PACKET: usize = 4 * CHUNK;
 pub const MTU: u32 = 1500;
 
@@ -41,7 +30,6 @@ const SILENT: u8 = 1;
 const IMR: u32 = 0x000;
 const TXPROD: u32 = 0x600;
 const RXPROD: u32 = 0x800;
-/// Virtual-device registers.
 const VRRS: u32 = 0x00;
 const UVRS: u32 = 0x08;
 const DSAL: u32 = 0x10;
@@ -52,10 +40,8 @@ const MACH: u32 = 0x30;
 const ICR: u32 = 0x38;
 const ECR: u32 = 0x40;
 
-/// The event cause that asks the driver to read the link again.
 const EVENT_LINK: u32 = 1 << 2;
 
-/// Receive filter bits.
 pub const RX_UNICAST: u32 = 1 << 0;
 pub const RX_MULTICAST: u32 = 1 << 1;
 pub const RX_BROADCAST: u32 = 1 << 2;
@@ -75,19 +61,15 @@ pub trait Registers {
     fn write(&self, bar: Bar, offset: u32, value: u32);
 }
 
-/// The control block: memory the device reads and writes by DMA.
 pub trait Control {
-    /// Its physical address, which the device uses.
     fn physical(&self) -> u64;
     fn read(&self, offset: usize, out: &mut [u8]);
     fn write(&mut self, offset: usize, data: &[u8]);
-    /// Orders the writes before it ahead of the device seeing later ones.
     fn barrier(&self);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
-    /// The adapter offers neither revision 1 nor UPT 1.
     Revision,
     Activate,
 }
@@ -104,7 +86,6 @@ fn words<C: Control + ?Sized>(control: &C, offset: usize) -> [u32; 4] {
     })
 }
 
-/// A ring position with the generation the device expects there.
 #[derive(Clone, Copy, Debug)]
 struct Position {
     index: u32,
@@ -126,18 +107,14 @@ impl Position {
     }
 }
 
-/// How the device finishes a packet before it leaves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Offload {
     None,
-    /// A transport checksum over the bytes from `start`, stored at the
-    /// packet's offset `field`, which holds the pseudo-header sum.
+    /// `field` must already hold the pseudo-header sum.
     Checksum {
         start: u16,
         field: u16,
     },
-    /// TCP segmentation of the payload after `header` bytes of headers into
-    /// segments of `mss` bytes.
     Segmentation {
         header: u16,
         mss: u16,
@@ -151,8 +128,6 @@ pub struct Packet {
     pub offload: Offload,
 }
 
-/// A packet the device has not completed: its last descriptor, how many
-/// it used, and the driver's token for it.
 #[derive(Clone, Copy, Debug, Default)]
 struct Flight {
     last: u32,
@@ -185,14 +160,10 @@ impl Transmit {
         self.count
     }
 
-    /// Rings the doorbell for what [`Transmit::send`] handed over.
     pub fn kick<R: Registers + ?Sized>(&self, registers: &R) {
         registers.write(Bar::PassThrough, TXPROD, self.next.index);
     }
 
-    /// Hands a packet to the device, which sends it at the next
-    /// [`Transmit::kick`]. Returns false while the ring has no room for it,
-    /// and for an empty or oversized packet, which the caller drops.
     pub fn send<C: Control + ?Sized>(
         &mut self,
         control: &mut C,
@@ -260,8 +231,6 @@ impl Transmit {
         true
     }
 
-    /// Takes the device's completions, in order, passing each finished
-    /// packet's token to `done`.
     pub fn complete<C: Control + ?Sized>(&mut self, control: &C, mut done: impl FnMut(u32)) {
         loop {
             let entry = words(control, TX_COMPLETION + 16 * self.completion.index as usize);
@@ -290,7 +259,6 @@ pub struct Receive {
 }
 
 impl Receive {
-    /// Tells the device the ring has buffers again.
     pub fn refill<R: Registers + ?Sized>(&self, registers: &R) {
         registers.write(Bar::PassThrough, RXPROD, self.fill.index);
     }
@@ -306,10 +274,7 @@ impl Receive {
         self.fill.advance();
     }
 
-    /// Takes up to `limit` received frames in order, passing each whole
-    /// one's slot and length to `frame`; frames the device split across
-    /// buffers are dropped. Returns how many slots it took, which go back to
-    /// the device with [`Receive::repost`] once their bytes are used.
+    /// Drops frames split across buffers; caller must return the count via [`Receive::repost`].
     pub fn receive<C: Control + ?Sized>(
         &mut self,
         control: &C,
@@ -335,8 +300,6 @@ impl Receive {
         taken
     }
 
-    /// Gives `count` taken slots back to the device, in the order it fills
-    /// them.
     pub fn repost<C: Control + ?Sized>(
         &mut self,
         control: &mut C,
@@ -357,8 +320,6 @@ pub struct Device {
 }
 
 impl Device {
-    /// Brings the adapter up on `control`, whose receive descriptors take
-    /// the buffers `buffer` names, with receive filter `mode`.
     pub fn start<R: Registers + ?Sized, C: Control + ?Sized>(
         registers: &R,
         control: &mut C,
@@ -467,9 +428,7 @@ impl Device {
         registers.read(Bar::Virtual, ICR) != 0
     }
 
-    /// Masks or unmasks the adapter's interrupt. The device masks it as it
-    /// raises it, and the driver unmasks it once it has taken the work; one
-    /// raised meanwhile arrives at the unmask.
+    /// The device auto-masks on raise; an interrupt raised while masked arrives on unmask.
     pub fn mask<R: Registers + ?Sized>(registers: &R, masked: bool) {
         registers.write(Bar::PassThrough, IMR, u32::from(masked));
     }
@@ -481,8 +440,6 @@ impl Device {
     }
 }
 
-/// Where a frame's transport header starts and its protocol, for Ethernet
-/// frames carrying IPv4 or IPv6 without extension headers.
 pub fn transport(frame: &[u8]) -> Option<(usize, u8)> {
     let kind = u16::from_be_bytes([*frame.get(12)?, *frame.get(13)?]);
     match kind {
@@ -498,8 +455,6 @@ pub fn transport(frame: &[u8]) -> Option<(usize, u8)> {
 pub const TCP: u8 = 6;
 pub const UDP: u8 = 17;
 
-/// The checksum offload for a frame whose transport checksum field holds
-/// the pseudo-header sum.
 pub fn checksum(frame: &[u8]) -> Option<Offload> {
     let (start, protocol) = transport(frame)?;
     let field = start
@@ -526,7 +481,6 @@ pub fn segmentation(frame: &[u8], mss: u16) -> Option<Offload> {
     })
 }
 
-/// Finishes a checksum in software where the device cannot.
 pub fn finish(frame: &mut [u8], start: usize, field: usize) {
     let mut sum: u32 = 0;
     for pair in frame[start..].chunks(2) {

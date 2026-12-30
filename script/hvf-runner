@@ -1,8 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Cargo runner: grants test binaries the hypervisor entitlement before running them.
-# Signing only a binary that lacks it, as one the linker just wrote does, spares
-# each later run the first launch of a changed binary.
+# Sign only binaries lacking the hypervisor entitlement to avoid re-signing unchanged test binaries.
 set -eu
 if ! codesign -d --entitlements - --xml "$1" 2>/dev/null | grep -q com.apple.security.hypervisor; then
     codesign --force --sign - --entitlements "$(dirname "$0")/../src/vmm/hvf.entitlements" "$1" 2>/dev/null

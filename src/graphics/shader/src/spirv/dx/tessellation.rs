@@ -1,10 +1,3 @@
-//! Hull and domain shaders run as Vulkan's tessellation control and
-//! evaluation shaders, linked by register: a control point's registers at
-//! their locations, the patch constants at their patch locations. Each
-//! control invocation runs the control-point phase for its point; after a
-//! barrier the first copies all the points back and runs the fork and join
-//! phases, an instance at a time, then writes the patch constants and the
-//! tessellation factors.
 use super::points::Points;
 use super::{Interface, output_register};
 use crate::bytecode::{
@@ -16,7 +9,6 @@ use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{self, BuiltIn, Decoration, ExecutionMode, ExecutionModel, StorageClass, Word};
 use std::collections::BTreeMap;
 
-/// The patch constant registers.
 const PATCH_REGISTERS: u32 = 32;
 /// The length of a control or evaluation shader's per-point inputs, as
 /// glslang sizes them.
@@ -29,11 +21,8 @@ pub(super) struct State {
     inputs: Points,
     registers: u32,
     outputs: Points,
-    /// A hull shader's per-point outputs, by register.
     written: BTreeMap<u32, Word>,
-    /// The patch constants the phases write, or the domain shader reads.
     patch: Word,
-    /// The instance of the running fork or join phase.
     instance: Word,
     coord: Option<Word>,
 }
@@ -42,8 +31,6 @@ fn tessellation<'a>(e: &Emitter<'a>) -> Result<&'a Tessellation, Error> {
     Ok(&e.p.dx.as_ref().ok_or_else(failure)?.tessellation)
 }
 
-/// The control-point registers a hull shader writes: the control-point
-/// phase's outputs or, without one, the input registers it passes on.
 fn written(e: &Emitter, interface: &Interface) -> Result<Vec<u32>, Error> {
     let t = tessellation(e)?;
     Ok(if control_phase(t).is_some() {
@@ -102,8 +89,6 @@ pub(super) fn declare(e: &mut Emitter, interface: &Interface) -> Result<(), Erro
     Ok(())
 }
 
-/// Copies the patch's control points and, into a domain shader, its patch
-/// constants.
 pub(super) fn inputs(e: &mut Emitter) -> Result<(), Error> {
     let State {
         inputs,
@@ -133,8 +118,6 @@ pub(super) fn inputs(e: &mut Emitter) -> Result<(), Error> {
     Ok(())
 }
 
-/// A hull shader's entry: the control-point phase, the barrier, then the
-/// patch phases in the first invocation.
 pub(super) fn hull(e: &mut Emitter, routines: &BTreeMap<usize, Word>) -> Result<(), Error> {
     let t = tessellation(e)?;
     inputs(e)?;
@@ -196,8 +179,6 @@ fn call(e: &mut Emitter, routines: &BTreeMap<usize, Word>, label: usize) -> Resu
     Ok(())
 }
 
-/// Writes every patch constant register to its patch location, and the
-/// factors to the tessellation levels.
 fn patch_outputs(e: &mut Emitter, t: &Tessellation) -> Result<(), Error> {
     let patch = e.dx.tessellation.patch;
     let mut registers: Vec<u8> = t.patch_outputs.iter().map(|d| d.register).collect();
@@ -261,7 +242,6 @@ fn patch_outputs(e: &mut Emitter, t: &Tessellation) -> Result<(), Error> {
     Ok(())
 }
 
-/// The execution modes of the stage's entry `main`.
 pub(super) fn entry(
     e: &mut Emitter,
     main: Word,
@@ -310,7 +290,6 @@ pub(super) fn entry(
 }
 
 impl Emitter<'_> {
-    /// A control point, patch constant or tessellation system value.
     pub(in crate::spirv) fn tessellation_input(&mut self, a: Register) -> Result<Word, Error> {
         let State {
             inputs,
@@ -361,8 +340,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// The patch register `a` names, clamped into `range`, and whether it
-    /// was inside.
     fn patch_index(
         &mut self,
         a: Register,
@@ -396,8 +373,6 @@ impl Emitter<'_> {
         Ok((at, inside))
     }
 
-    /// A patch constant register's range: the declared range a relative
-    /// access lies in, from the parser's `bank` of them.
     fn patch_range(&self, a: Register, bank: u32) -> Result<std::ops::Range<u8>, Error> {
         let index = a.index() as u8;
         let range = match a.relative {
@@ -412,7 +387,6 @@ impl Emitter<'_> {
         Ok(range)
     }
 
-    /// Writes a hull shader's patch constant register, inside its range.
     pub(in crate::spirv) fn patch_write(
         &mut self,
         a: Register,
@@ -428,8 +402,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// `ControlPointLoad`: a control point read through a relative point
-    /// or register.
     pub(in crate::spirv) fn control_point_load(
         &mut self,
         i: &Instruction,

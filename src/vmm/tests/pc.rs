@@ -1,6 +1,3 @@
-//! SeaBIOS boots both i440FX and Q35. The format 1 fixtures resume while
-//! the boot sector waits on the BIOS timer. `make check-vmm` builds the
-//! required firmware.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "common/gdb.rs"]
 mod gdb;
@@ -62,7 +59,6 @@ impl Wire {
     }
 }
 
-/// Initializes the PICs as a BIOS does, with vectors at `base`.
 fn initialize(master: &Ports, slave: &Ports, base: u8) {
     for (chip, base, cascade) in [(master, base, 4), (slave, base + 8, 2)] {
         chip.write(0, &[0x11]);
@@ -179,18 +175,11 @@ fn the_keyboard_controller_translates_and_gates() {
 
 const BOOTED: &[u8] = b"THUFUR FLOPPY BOOTED\n\0";
 const FAILED: &[u8] = b"THUFUR BOOT FAILED\n\0";
-/// The second sector, which the boot sector reads from the floppy disk,
-/// and the third, which it reads from the hard disk.
 const FLOPPY_READ: &[u8] = b"THUFUR FLOPPY READ\n\0";
 const DISK_READ: &[u8] = b"THUFUR DISK READ\n\0";
 /// The BIOS timer's ticks, at 18.2 Hz, that the boot sector waits.
 const TICKS: u16 = 36;
 
-/// A 1.44 MB image whose boot sector writes "THUFUR FLOPPY BOOTED" to the
-/// BIOS's debug port, waits `TICKS` timer ticks, writes the second sector
-/// of the floppy disk and then the third of the first hard disk, read
-/// through the BIOS, and powers off through the ACPI registers at the
-/// address SeaBIOS gives both chipsets.
 fn boot_image(model: Model) -> Vec<u8> {
     const ORIGIN: u16 = 0x7c00;
     const TEXT: u16 = 0x180;
@@ -296,8 +285,6 @@ fn boot_floppy() -> PathBuf {
     path
 }
 
-/// A SeaBIOS machine of two vCPUs and 64 MiB on `chipset`, with `floppy`
-/// in drive A: and booted first.
 fn config(chipset: Chipset, model: Model, floppy: Option<PathBuf>, log: &Log) -> Config {
     let boot = match floppy {
         Some(_) => vec![Boot::Floppy, Boot::Optical],
@@ -336,8 +323,6 @@ fn config(chipset: Chipset, model: Model, floppy: Option<PathBuf>, log: &Log) ->
     }
 }
 
-/// What SeaBIOS logs up to its boot devices on `chipset`, with `floppy`
-/// in drive A: and booted first.
 fn seabios_log(chipset: Chipset, model: Model, floppy: Option<PathBuf>) -> String {
     let log = Log::default();
     let machine =
@@ -380,8 +365,6 @@ fn seabios_reaches_its_boot_devices() {
     }
 }
 
-/// Q35 with a floppy disk in drive A:, which the bootorder file puts first
-/// and SeaBIOS reads through the controller and DMA channel 2.
 #[test]
 #[ignore = "needs make firmware"]
 fn seabios_finds_the_q35_chipset_and_boots_a_floppy() {
@@ -405,13 +388,8 @@ fn seabios_finds_the_q35_chipset_and_boots_a_floppy() {
     }
 }
 
-/// The format 1 machine of `chipset`, whose images and TPM state are in
-/// `scratch`. Between them the two carry every section a PC has apart
-/// from the display's and OVMF's flash, which the ARM64 board's carries:
-/// i440FX has the P6, PIIX IDE, PCnet, the RTL8139,
-/// AC'97, the ES1371, the serial port and the battery; Q35 has two x86-64
-/// vCPUs, AHCI, the xHCI, VMXNET3, HDA, the TPM and the Thufur Tools
-/// carrier; both have the floppy drive and its DMA.
+/// Between them, i440FX and Q35 cover every PC save-state section except
+/// display and OVMF flash (covered by the ARM64 fixture).
 fn format_1_config(chipset: Chipset, scratch: &Path, log: &Log) -> Config {
     let floppy = Some(scratch.join("floppy.img"));
     let nic = |last| Nic {
@@ -488,8 +466,6 @@ fn save_during_boot(machine: impl Board, log: &Log, scratch: &Path) {
     saving.join().unwrap().expect(&text).unwrap();
 }
 
-/// Boots the format 1 machine of `chipset` and saves it into `fixture`
-/// while its boot sector waits, at zstd's level 19.
 fn write_format_1(chipset: Chipset, scratch: &Path, fixture: &Path) {
     let log = Log::default();
     let machine = Machine::new(format_1_config(chipset, scratch, &log)).unwrap();
@@ -507,11 +483,6 @@ fn write_format_1(chipset: Chipset, scratch: &Path, fixture: &Path) {
     }
 }
 
-/// Restores the format 1 machine of `chipset` from `tests/formats/1/name`,
-/// every device's section read whole, in the middle of its boot sector's
-/// wait: the timer goes on ticking, the floppy and hard disk read through
-/// the restored controllers, and the guest powers off. Before the first
-/// release, `THUFUR_WRITE_FIXTURES` saves the machine anew first.
 fn format_1_continues(chipset: Chipset, name: &str) {
     let fixture = paths::root().join("tests/formats/1").join(name);
     let scratch = std::env::temp_dir().join(format!("thufur-{name}-{}", std::process::id()));

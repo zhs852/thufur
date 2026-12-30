@@ -1,22 +1,15 @@
-//! The split virtqueue: the descriptor table, the ring the driver makes
-//! chains available on and the ring the device returns them on, all in
-//! guest memory.
 use crate::device::pci::Dma;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{Ordering, fence};
 use vm_memory::GuestAddress;
 
-/// The most entries a queue offers.
 pub const MAX_SIZE: u16 = 256;
-/// The most descriptors an indirect table holds.
 const MAX_INDIRECT: u32 = 1024;
-/// The most bytes a chain carries either way, beyond which it is refused.
 const MAX_BYTES: u64 = 4 << 20;
 
 const NEXT: u16 = 1;
 const WRITE: u16 = 2;
 const INDIRECT: u16 = 4;
-/// The driver asks for no interrupt as chains return.
 const NO_INTERRUPT: u16 = 1;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -44,10 +37,8 @@ impl Default for Queue {
     }
 }
 
-/// A chain the device took: the buffers it reads, then those it writes.
 pub struct Chain {
     pub head: u16,
-    /// The transport's reset count when it was taken.
     pub resets: u32,
     readable: Vec<(u64, u32)>,
     writable: Vec<(u64, u32)>,
@@ -94,7 +85,6 @@ impl Queue {
             readable: Vec::new(),
             writable: Vec::new(),
         };
-        // A malformed chain goes back empty.
         if self.walk(dma, indirect, &mut chain).is_none() {
             chain.readable.clear();
             chain.writable.clear();
@@ -143,7 +133,6 @@ impl Queue {
         None
     }
 
-    /// Returns the chain at `head`; whether the driver wants an interrupt.
     pub fn push(&mut self, dma: &Dma, head: u16, written: u32) -> bool {
         if !self.enabled || self.size == 0 {
             return false;
@@ -176,7 +165,6 @@ impl Queue {
 }
 
 impl Chain {
-    /// Everything the device reads, in order.
     pub fn read(&self, dma: &Dma) -> Option<Vec<u8>> {
         let mut bytes = Vec::new();
         for &(address, length) in &self.readable {
@@ -188,7 +176,6 @@ impl Chain {
         Some(bytes)
     }
 
-    /// The room the device has to write.
     pub fn room(&self) -> usize {
         self.writable
             .iter()
@@ -196,7 +183,6 @@ impl Chain {
             .sum()
     }
 
-    /// Writes `bytes` across the writable buffers; how many fit.
     pub fn write(&self, dma: &Dma, mut bytes: &[u8]) -> u32 {
         let mut written = 0;
         for &(address, length) in &self.writable {

@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 
-/// Automatic setup's account, which the manager writes into Windows Setup's answer file.
 struct AutomaticSetup: Encodable {
   var enabled = true
   var account = AutomaticSetup.valid(NSUserName()) ? NSUserName() : ""
@@ -13,8 +12,6 @@ struct AutomaticSetup: Encodable {
 
   var isValid: Bool { Self.valid(account) && password.count <= Self.passwordLimit }
 
-  /// A name Windows takes for a new local account: 1–20 characters, not only dots and spaces,
-  /// none Windows forbids, and not a built-in account's.
   static func valid(_ name: String) -> Bool {
     let forbidden = Set("\"/\\[]:;|=,+*?<>@")
     let reserved = ["administrator", "guest", "defaultaccount", "wdagutilityaccount"]
@@ -27,10 +24,8 @@ struct AutomaticSetup: Encodable {
   }
 }
 
-/// The account Windows Setup creates, without the network and Microsoft account pages that a
-/// virtual machine without a network driver cannot pass. Only Windows installing on a new disk
-/// takes it: a machine whose disks are all imported has a system already, which would never take
-/// the answer disk or eject it, so its password would stay.
+/// Only for Windows installing on a new disk; an imported disk's existing OS would never
+/// consume or eject the answer disk, leaving the password on disk.
 struct AutomaticSetupSection: View {
   @Binding var setup: AutomaticSetup
   let hasNewDisk: Bool
@@ -44,8 +39,7 @@ struct AutomaticSetupSection: View {
       if applies {
         TextField(L10n.accountName.text, text: $setup.account)
           .help(L10n.accountNameRules.text)
-        // The new account's password is no saved credential: as a one-time code the field
-        // offers no Passwords AutoFill, whose panel also shows no Simplified Chinese title.
+        // Use oneTimeCode to suppress Passwords AutoFill for a new local account password.
         SecureField(L10n.password.text, text: $setup.password, prompt: Text(L10n.optional.text))
           .textContentType(.oneTimeCode)
       }

@@ -1,6 +1,3 @@
-//! What the console says over the machine's picture: what the machine is
-//! doing, that it has no display, or that the guest sends no picture or
-//! turned a display off, once that has lasted.
 use crate::{app::App, i18n::gettext, screen::Screen};
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -21,7 +18,6 @@ enum Signal {
     #[default]
     On,
     None,
-    /// The displays the guest turned off.
     Off(Vec<u32>),
 }
 
@@ -40,12 +36,10 @@ pub struct Notices {
     screen: Screen,
     main: Notice,
     heads: RefCell<BTreeMap<u32, Notice>>,
-    /// Set while a notice other than the signal's shows.
     told: Cell<bool>,
     dark: RefCell<Dark>,
     lasted: Cell<bool>,
     clock: RefCell<Option<glib::SourceId>>,
-    /// Why no picture comes, if the display itself failed.
     error: RefCell<Option<String>>,
     state: Cell<(u64, bool)>,
 }
@@ -107,7 +101,6 @@ impl Notices {
         self.follow_picture();
     }
 
-    /// Follows what the screen shows now.
     pub fn follow_picture(self: &Rc<Self>) {
         let heads = self.screen.heads();
         let off: Vec<u32> = (heads.iter())
@@ -194,12 +187,11 @@ impl Notices {
 #[derive(Clone, Copy)]
 enum Symbol {
     Display,
-    /// Stands for the picture, which it covers.
     Signal,
 }
 
-/// A notice in the middle of what it is about, which takes no input: a key
-/// or a click may be what wakes the guest.
+/// Non-interactive (`can_target(false)`) so keys and clicks still reach and
+/// wake the guest.
 struct Notice {
     shade: adw::Bin,
     icon: gtk::Image,
@@ -249,8 +241,6 @@ impl Notice {
         }
     }
 
-    /// Shows `title` with a symbol, or a spinner without one, and `detail`
-    /// under it.
     fn show(&self, symbol: Option<Symbol>, title: &str, detail: Option<&str>) {
         self.icon.set_visible(symbol.is_some());
         self.spinner.set_visible(symbol.is_none());

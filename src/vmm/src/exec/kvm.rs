@@ -1,6 +1,3 @@
-//! KVM on Linux: [`arm`] runs ARM64 machines and [`x86`] the PCs an x86-64
-//! host can run natively. Both share opening KVM, memory slots with their
-//! write logs, and the signal that sends a vCPU out of `KVM_RUN`.
 #[cfg(target_arch = "aarch64")]
 pub mod arm;
 #[cfg(target_arch = "x86_64")]
@@ -25,7 +22,6 @@ fn failed(call: &'static str) -> impl Fn(kvm_ioctls::Error) -> Error {
     }
 }
 
-/// Opens KVM, saying what a user can do about a host that refuses.
 fn open() -> Result<System> {
     System::new().map_err(|error| match error.errno() {
         libc::ENOENT | libc::ENXIO | libc::ENODEV => Error::Config(Obstacle::Absent.to_string()),
@@ -34,9 +30,7 @@ fn open() -> Result<System> {
     })
 }
 
-/// One vCPU as other threads see it: the thread running it, as a word for
-/// libc's that make `pthread_t` a pointer, which a signal sends out of the
-/// kernel.
+/// Stores `pthread_t` as `usize` for libcs where `pthread_t` is a pointer.
 #[derive(Default)]
 struct Cpu {
     thread: Mutex<Option<usize>>,
@@ -50,8 +44,6 @@ impl Cpu {
         }
     }
 
-    /// Records the calling thread as the one running `fd`, until the
-    /// registration drops.
     fn register(&self, fd: &mut VcpuFd) -> Result<Registration<'_>> {
         let mut thread = self.thread.lock().unwrap();
         if thread.is_some() || !RUN.with(Cell::get).is_null() {
@@ -64,9 +56,8 @@ impl Cpu {
     }
 }
 
-/// A vCPU's thread as its [`Cpu`] records it. Its holder declares it before
-/// the vCPU's fd, so it drops first and a kick never reaches an unmapped run
-/// structure; it stays on the thread it records.
+/// Declare before the vCPU fd so this drops first and a kick never reaches
+/// an unmapped `kvm_run`. `!Send` keeps it on the registered thread.
 struct Registration<'a>(&'a Cpu, PhantomData<*mut ()>);
 
 impl Drop for Registration<'_> {
@@ -90,7 +81,6 @@ impl Cpus {
 }
 
 thread_local! {
-    /// The run structure of the vCPU this thread holds.
     static RUN: Cell<*mut kvm_run> = const { Cell::new(ptr::null_mut()) };
 }
 
@@ -107,7 +97,6 @@ extern "C" fn kicked(_signal: libc::c_int) {
     }
 }
 
-/// Installs the kick's handler, once for the process.
 fn install_kick() -> Result<()> {
     static INSTALLED: OnceLock<bool> = OnceLock::new();
     let installed = *INSTALLED.get_or_init(|| {
@@ -142,7 +131,6 @@ fn set_slot(vm: &VmFd, slot: u32, base: u64, size: u64, host: u64, flags: u32) -
     unsafe { vm.set_user_memory_region(region) }.map_err(failed("KVM_SET_USER_MEMORY_REGION"))
 }
 
-/// Has `log` harvest slot `slot`'s dirty bitmap, `bytes` long, from KVM.
 fn track(log: &Log, vm: Arc<VmFd>, slot: u32, bytes: u64) {
     log.harvest_with(Some(Box::new(move |log: &Log| {
         let words = vm

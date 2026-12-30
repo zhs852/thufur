@@ -1,7 +1,3 @@
-//! Hyper-V VHDX images without a parent. Two checksummed headers, the
-//! newer of which names the log, and a region table locate the block
-//! allocation table and the metadata; the table interleaves one sector
-//! bitmap entry, unused without a parent, after each chunk of blocks.
 use super::{Source, crc32c, invalid, le16, le32, le64, read_vec, split, unsupported};
 use std::{fs::File, io};
 use thufur_platform::FileExt;
@@ -88,7 +84,6 @@ pub struct Vhdx {
     table: Vec<u64>,
 }
 
-/// Whether `data` carries a valid checksum at offset 4.
 fn checksummed(mut data: Vec<u8>) -> bool {
     let stored = le32(&data, 4);
     data[4..8].fill(0);

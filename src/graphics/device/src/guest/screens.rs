@@ -1,8 +1,6 @@
-//! Screen targets and their object table.
 use super::wire::{ScreenEntry, Wire};
 use crate::base::*;
 
-/// The definition words of a screen, as the display commands take them.
 fn definition(id: u32, entry: &ScreenEntry) -> [u32; 7] {
     let flags = 1 | (entry.flags & 1) << 1;
     [

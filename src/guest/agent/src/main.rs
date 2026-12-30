@@ -1,6 +1,3 @@
-//! `thufur-agent`: in a Windows guest, the agent itself, its service, its
-//! installer and the image's Setup; in a Linux guest, the agent and its
-//! installer.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]

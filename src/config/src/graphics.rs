@@ -74,8 +74,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Whether the guest follows the host's display size: only a machine
-    /// with a display adapter has one to follow.
     pub fn resizes(&self) -> bool {
         self.enabled && self.auto_resize
     }

@@ -1,10 +1,3 @@
-//! The guest's applications for the host's launcher: while the host shows the
-//! guest's windows, or once when it asks, a thread reads the shell's
-//! Applications folder, which holds Start menu shortcuts and packaged apps
-//! alike, sends their names and, for the launcher, then their icons, and opens
-//! the one the host names, by number. It also sends the icon of what each
-//! window the host shows belongs to. A packaged application's icon is its own
-//! unplated logo, as the Start menu shows it, where it has one.
 use super::desktop::AGENT;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -171,7 +164,6 @@ fn run(requests: &mpsc::Receiver<Request>) {
     }
 }
 
-/// The applications as the host sees them, numbered as the agent opens them.
 fn listed(found: &BTreeMap<String, (String, IShellItem)>) -> Vec<Application> {
     found
         .keys()
@@ -183,7 +175,6 @@ fn listed(found: &BTreeMap<String, (String, IShellItem)>) -> Vec<Application> {
         .collect()
 }
 
-/// As much of a name as a message carries, in whole characters.
 fn bounded(name: &str) -> String {
     let mut end = name.len().min(MAX_TEXT);
     while !name.is_char_boundary(end) {
@@ -202,8 +193,6 @@ fn name(item: &IShellItem, form: SIGDN) -> Result<String> {
     }
 }
 
-/// The Applications folder's items by display name, with the name each opens
-/// by. Uninstallers stay out.
 fn items() -> Result<BTreeMap<String, (String, IShellItem)>> {
     let mut found = BTreeMap::new();
     // SAFETY: A terminated name, and an enumerator that fills one slot a time.
@@ -228,10 +217,9 @@ fn items() -> Result<BTreeMap<String, (String, IShellItem)>> {
     Ok(found)
 }
 
-/// The names the shell may know what a window belongs to by, best first: the
-/// application the window says it is part of, its process's package, and its
-/// program. A program can name itself an application the Applications folder
-/// does not hold, as Steam may, and then has its program's icon.
+/// Candidate shell paths for a window's icon, best first. A program like Steam
+/// may declare an AppUserModelID absent from AppsFolder, so fall back to its
+/// package and executable.
 fn owners(window: HWND) -> Vec<String> {
     let packaged = |id: &[u16]| format!(r"shell:AppsFolder\{}", String::from_utf16_lossy(id));
     let mut names = Vec::new();
@@ -285,19 +273,14 @@ pub(super) fn executable(process: u32) -> Option<String> {
     Some(String::from_utf16_lossy(&path[..length as usize]))
 }
 
-/// An item's icon as a PNG a message carries: a packaged application's own
-/// logo, or else the shell's picture of the item.
 fn icon(item: &IShellItem) -> Option<Vec<u8>> {
     logo(item)
         .or_else(|| picture(item))
         .filter(|png| png.len() <= MAX_ICON)
 }
 
-/// A packaged application's unplated logo, as the Start menu and taskbar show
-/// it, at the smallest target size that fills an icon. The shell's picture of
-/// a packaged application is its tile: the logo small on the package's
-/// background colour. A package without an unplated logo has that tile, as in
-/// the Start menu.
+/// Reads a packaged app's unplated logo directly; the shell's image factory
+/// returns the plated tile instead.
 fn logo(item: &IShellItem) -> Option<Vec<u8>> {
     let item: IShellItem2 = item.cast().ok()?;
     let text = |key: &PROPERTYKEY| {

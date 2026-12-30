@@ -175,8 +175,7 @@ static void *create(uint64_t budget, uint32_t *selftest)
     }
 }
 
-/* Waits out the readback and the batches in flight and drops the staging
- * copies; the caller holds the context lock. */
+/* Caller holds the context lock. */
 static void settle(MetalContext *r)
 {
     if (r->readback) {

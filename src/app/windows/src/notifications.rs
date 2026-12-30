@@ -12,9 +12,7 @@ use windows::{
     core::{HSTRING, Result},
 };
 
-/// Tells the user an agent started `view` without showing it; selecting
-/// the notification shows the machine in the library. Windows shows none
-/// for an app that is not packaged.
+/// Windows suppresses toast notifications for unpackaged apps.
 pub fn started(view: &MachineView, start: &Start) -> Result<()> {
     let agent = agents::name(start.name.as_deref());
     let body = tr_f("StartedInBackground", &[("agent", &agent)]);

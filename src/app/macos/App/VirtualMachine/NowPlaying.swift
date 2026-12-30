@@ -45,9 +45,6 @@ private struct ArtworkImage: View {
   }
 }
 
-/// The guest's player: artwork, track, transport and timeline, as the Mac's
-/// own Now Playing lays them out. A player without a track length has no
-/// timeline, and its transport sits centred below the track.
 private struct NowPlayingPanel: View {
   @ObservedObject var model: AppModel
   @ObservedObject var contents: GuestContents
@@ -112,9 +109,6 @@ private struct NowPlayingPanel: View {
   }
 }
 
-/// The track's position, moving on from the last report with each display
-/// frame while it plays, on a slider that seeks where the player allows it
-/// and else, without its knob, only shows it.
 private struct NowPlayingTimeline: View {
   let model: AppModel
   let contents: GuestContents

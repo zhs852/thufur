@@ -1,4 +1,3 @@
-//! DX contexts: their lifetimes, state blocks and tables of objects.
 use super::{COTABLES, DxContext};
 use crate::base::*;
 use crate::guest::wire::*;
@@ -15,7 +14,6 @@ fn feeds_sampling(kind: u32) -> bool {
 }
 
 impl State {
-    /// Everything a context holds outside itself goes with it.
     pub fn dx_release(&mut self, mut c: DxContext) {
         self.pipelines().release(c.id, u32::MAX);
         if let Some(sm5) = self.sm5_mut() {
@@ -38,7 +36,6 @@ impl State {
         }
     }
 
-    /// The UAV table the SM5 device keeps for a context.
     pub fn uav_table(&self, cid: u32) -> Option<&[u8]> {
         let table = self.sm5()?.uav_table(cid);
         (!table.is_empty()).then_some(table)
@@ -53,8 +50,6 @@ impl State {
         self.uav_table(cid).map_or(0, |table| table.len() as u32)
     }
 
-    /// Bytes of a table's entry in a context's table, loading a table the
-    /// guest bound before its first use.
     fn dx_entry_range(&mut self, cid: u32, kind: u32, id: u32) -> Option<std::ops::Range<usize>> {
         let binding = *self.dx(cid).state.cotables.get(kind as usize)?;
         let size = *DX_ENTRY_BYTES.get(kind as usize)? as usize;
@@ -84,7 +79,6 @@ impl State {
         (start + size <= held).then_some(start..start + size)
     }
 
-    /// The bytes of an entry, of a table chosen at run time.
     pub fn dx_entry_bytes(&mut self, cid: u32, kind: u32, id: u32) -> Option<&[u8]> {
         let range = self.dx_entry_range(cid, kind, id)?;
         if kind == UAV_TABLE {
@@ -98,17 +92,14 @@ impl State {
         self.dx_entry_bytes(cid, T::TABLE, id).map(T::read)
     }
 
-    /// Whether an entry exists, as none binds with the invalid ID.
     pub fn dx_has(&mut self, cid: u32, kind: u32, id: u32) -> bool {
         id == u32::MAX || self.dx_entry_bytes(cid, kind, id).is_some()
     }
 
-    /// Checks that an entry can reach its table's memory object.
     pub fn dx_entry_check(&mut self, cid: u32, kind: u32, id: u32) -> R {
         self.dx_entry_publish(cid, kind, id, None)
     }
 
-    /// Stores an entry, in the device's table and in guest memory.
     pub fn dx_entry_commit(&mut self, cid: u32, kind: u32, id: u32, data: &[u8]) -> R {
         self.dx_entry_publish(cid, kind, id, Some(data))
     }
@@ -150,7 +141,6 @@ impl State {
         Ok(())
     }
 
-    /// Bytes of every context's tables, against the device's budget.
     pub fn dx_table_bytes(&self) -> u64 {
         let contexts = self.gb().map(|gb| gb.dx_contexts.values());
         contexts.into_iter().flatten().fold(0, |total, c| {
@@ -159,7 +149,6 @@ impl State {
         })
     }
 
-    /// Checks a state block's tables against the device and its budget.
     fn import_check(&mut self, cid: u32, state: &DxState) -> R {
         let mut budget = self.dx_table_bytes();
         for (kind, &entry_bytes) in DX_ENTRY_BYTES[..COTABLES].iter().enumerate() {
@@ -353,8 +342,6 @@ impl State {
         Ok(())
     }
 
-    /// The contents of a table being set or grown, published to its memory
-    /// object.
     fn dx_table_contents(
         &mut self,
         cid: u32,

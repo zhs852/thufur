@@ -34,8 +34,8 @@ impl Lookup {
     }
 }
 
-/// The answer of a resolver that gives all records at once, or `None` if it
-/// failed. Nothing follows, so aliases alone mean the type has no records.
+/// One-shot resolvers return all records at once, so `negative` is always set
+/// to terminate CNAME chains.
 #[cfg(not(target_os = "macos"))]
 fn answer(records: Option<Vec<Record>>) -> Results {
     Results {
@@ -46,7 +46,6 @@ fn answer(records: Option<Vec<Record>>) -> Results {
     }
 }
 
-/// The largest message offered with EDNS, and the OPT record that offers it.
 pub(super) const EDNS: usize = 4096;
 pub(super) const OPT_RECORD: [u8; 11] = [0, 0, 41, (EDNS >> 8) as u8, EDNS as u8, 0, 0, 0, 0, 0, 0];
 
@@ -54,7 +53,6 @@ pub(super) fn word(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(*bytes.get(at..)?.first_chunk()?))
 }
 
-/// The resolver's escaped presentation name as uncompressed DNS labels.
 #[cfg(any(target_os = "macos", windows, test))]
 pub(super) fn encode(name: &[u8]) -> Option<Vec<u8>> {
     let mut wire = vec![0u8];
@@ -103,19 +101,15 @@ pub struct Record {
     pub data: Vec<u8>,
 }
 
-/// What the resolver has said so far.
 #[derive(Default)]
 pub struct Results {
-    /// The records, CNAMEs first as it follows them.
     pub records: Vec<Record>,
-    /// The batch it is sending is not over.
     pub more: bool,
     /// A negative answer and whether the resolver reported a cache hit.
     pub negative: Option<bool>,
     pub failed: bool,
 }
 
-/// The host's first name server, which carries name queries over TCP.
 #[cfg(unix)]
 pub fn nameserver() -> Option<std::net::IpAddr> {
     let config = std::fs::read_to_string("/etc/resolv.conf").ok()?;

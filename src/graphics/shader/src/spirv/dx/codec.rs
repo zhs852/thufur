@@ -1,9 +1,5 @@
-//! The typed layouts' codec, as Metal's `thufur_unpack` and `thufur_pack`:
-//! an element as little-endian words, decoded to register values, where
-//! integers are bits, and encoded under D3D's data conversion rules, where
-//! an integer out of a narrower format's range clamps to it and NaN
-//! normalizes to zero. Each lane works out every encoding and the layout
-//! picks one, which keeps the code free of branches.
+//! Branchless typed-layout codec following D3D data conversion rules
+//! (out-of-range integers clamp; NaN normalizes to zero).
 use crate::bytecode::Error;
 use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{GlslStd450Op as GLOp, Word};
@@ -15,17 +11,14 @@ macro_rules! op {
     };
 }
 
-/// A layout word's fields as scalars, and its component width splatted.
 struct Layout {
     encoding: Word,
     bytes: Word,
     count: Word,
-    /// Each component's mask, as wide as it is.
     mask: Word,
 }
 
 impl Emitter<'_> {
-    /// The bytes of one element of a layout.
     pub(super) fn element_bytes(&mut self, layout: Word) -> Result<Word, Error> {
         let fields = self.layout(layout)?;
         Ok(op!(self.b.i_mul(
@@ -89,7 +82,6 @@ impl Emitter<'_> {
         Ok((bit, word, present))
     }
 
-    /// Decodes an element's words by `layout` into register bits.
     pub(super) fn unpack(&mut self, layout: Word, words: [Word; 4]) -> Result<Word, Error> {
         let (uint, uvec4, ivec4, vec4, bvec4) = (
             self.t.uint,
@@ -194,7 +186,6 @@ impl Emitter<'_> {
         self.cast(vec4, result)
     }
 
-    /// The four fields of a 10:10:10:2 word.
     fn unpack_tens(&mut self, whole: Word) -> Result<Word, Error> {
         let uvec4 = self.t.uvec4;
         let shifts = self.uvec4_of([0, 10, 20, 30]);
@@ -235,7 +226,6 @@ impl Emitter<'_> {
         Ok(self.b.constant_composite(self.t.bvec4, lanes))
     }
 
-    /// Encodes register value `value` by `layout` into an element's words.
     pub(super) fn pack(&mut self, layout: Word, value: Word) -> Result<[Word; 4], Error> {
         let (uint, uvec4, ivec4, vec4, bvec4) = (
             self.t.uint,
@@ -338,8 +328,6 @@ impl Emitter<'_> {
         Ok(all)
     }
 
-    /// The word of a whole-element encoding, picked by the layout's
-    /// encoding where the caller takes it.
     fn pack_whole(&mut self, encoding: Word, value: Word, bits: Word) -> Result<Word, Error> {
         let (uint, uvec4, vec4, bvec4) = (self.t.uint, self.t.uvec4, self.t.vec4, self.t.bvec4);
         let (zero, one) = (self.vec4([0.; 4]), self.vec4([1.; 4]));

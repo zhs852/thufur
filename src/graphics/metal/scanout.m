@@ -41,8 +41,6 @@ int scanout_prepare(MetalContext *r)
     return r->displayEvent ? 0 : -3;
 }
 
-/* Encodes the pass into `command`, which signals `event` with `serial`, if
- * any, once it ends. */
 static BOOL scanout_encode(MetalContext *r, id<MTLCommandBuffer> command,
                            id<MTLTexture> source, id<MTLTexture> target,
                            bool alpha, void (*done)(void *, bool), void *data,

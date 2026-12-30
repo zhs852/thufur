@@ -1,4 +1,3 @@
-// Pitched mip/layer storage, simultaneous maps and view-relative rendering.
 struct SubresourceShape {
     D3D11_RESOURCE_DIMENSION dimension;
     UINT width, height, depth, layers;

@@ -1,5 +1,4 @@
-//! Resource children and device-specific allocation references. The binding
-//! layer serializes these transitions before publishing or freeing handles.
+//! Transitions are serialized by the binding layer before publishing or freeing handles.
 #![forbid(unsafe_code)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,8 +13,8 @@ pub struct Lifetime {
     live: bool,
 }
 
-/// The binding owns zeroed bitmap storage; allocation scans machine words and
-/// returns IDs only after their last device use has retired.
+/// The binding owns zeroed bitmap storage and returns IDs only after their
+/// last device use has retired.
 #[derive(Default)]
 pub struct Ids {
     cursor: usize,

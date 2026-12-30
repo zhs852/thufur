@@ -1,5 +1,3 @@
-//! How the app ends: what becomes of the machines that run, which the user
-//! is asked about, and which a termination signal saves.
 use crate::{app::App, i18n::gettext};
 use adw::prelude::*;
 use gtk::glib;
@@ -7,8 +5,6 @@ use std::rc::Rc;
 use thufur_manager::{Request, session::Status};
 
 impl App {
-    /// Quits, first asking whether running machines save their state or
-    /// shut down.
     pub fn quit(self: &Rc<Self>) {
         if self.closing.get() {
             return;
@@ -43,8 +39,6 @@ impl App {
         alert.present(Some(&self.library.parent()));
     }
 
-    /// Saves every machine that runs, then quits; a failure keeps the app
-    /// open and tells why.
     pub fn save_and_quit(self: &Rc<Self>) {
         if self.closing.replace(true) {
             return;
@@ -72,8 +66,7 @@ impl App {
         });
     }
 
-    /// Shuts every machine down, then quits. The consoles stay meanwhile,
-    /// so that a guest that asks something before it goes shows it.
+    /// Keeps consoles open while shutting down so a guest prompt remains visible.
     fn stop_and_quit(self: &Rc<Self>) {
         if self.closing.replace(true) {
             return;

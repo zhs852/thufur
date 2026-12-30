@@ -1,11 +1,3 @@
-//! The SSE3, SSSE3, SSE4.1, SSE4.2, AES-NI and PCLMULQDQ instructions on XMM
-//! registers. Lane operations are the IR's vector operations; horizontal
-//! ones shuffle the even and odd lanes into scratch registers and combine
-//! them; blends, duplications, PALIGNR and INSERTPS are shuffles; BLENDV
-//! selects through XMM0's sign mask; PTEST tests the halves as values.
-//! MPSADBW, PHMINPOSUW and the string comparisons, which no host instruction
-//! resembles, are helpers on the state. The string comparisons read memory
-//! at any alignment, set the flags raw and write RCX or XMM0.
 use crate::{
     Lower, State,
     fpu::{Xmm, scratch, upper, xmm_offset},
@@ -73,8 +65,6 @@ pub(crate) const LANES: &[(Mnemonic, Vector)] = &[
     ),
 ];
 
-/// The horizontal operations: what combines each pair, and its lanes'
-/// bytes.
 const PAIRS: &[(Mnemonic, Vector, usize)] = &[
     (Mnemonic::Phaddw, Vector::Add(Lanes::H), 2),
     (Mnemonic::Phaddd, Vector::Add(Lanes::S), 4),
@@ -104,8 +94,6 @@ const PAIRS: &[(Mnemonic, Vector, usize)] = &[
     ),
 ];
 
-/// A shuffle's indices taking each `bytes`-byte lane `lane` of the 32
-/// bytes that `pick` names.
 pub(crate) fn pick(bytes: usize, lane: impl Fn(usize) -> Option<usize>) -> [u8; 16] {
     std::array::from_fn(|i| match lane(i / bytes) {
         Some(lane) => (lane * bytes + i % bytes) as u8,
@@ -113,14 +101,11 @@ pub(crate) fn pick(bytes: usize, lane: impl Fn(usize) -> Option<usize>) -> [u8; 
     })
 }
 
-/// A blend's indices: lane `i` of the second where bit `i` of `mask` is
-/// set, else of the first.
 fn blend(bytes: usize, mask: u8) -> [u8; 16] {
     let lanes = 16 / bytes;
     pick(bytes, |i| Some(i + lanes * usize::from(mask >> i & 1)))
 }
 
-/// The destination and sources whose offsets a helper's `operands` pack.
 pub(crate) fn registers(state: *const u8, operands: u64) -> [[u8; 16]; 3] {
     // SAFETY: Generated code passes the vCPU's state and fields in it.
     [0, 16, 32].map(|at| unsafe {
@@ -137,7 +122,6 @@ pub(crate) fn set_register(state: *mut u8, operands: u64, bytes: [u8; 16]) {
     unsafe { state.add(offset).cast::<[u8; 16]>().write(bytes) }
 }
 
-/// MPSADBW.
 extern "C" fn sum_differences(state: *mut u8, operands: u64, imm: u64) -> u64 {
     let [_, a, b] = registers(state, operands);
     let (first, second) = (4 * (imm as usize >> 2 & 1), 4 * (imm as usize & 3));
@@ -152,7 +136,6 @@ extern "C" fn sum_differences(state: *mut u8, operands: u64, imm: u64) -> u64 {
     0
 }
 
-/// PHMINPOSUW: the source's least unsigned word and its index.
 extern "C" fn minimum_position(state: *mut u8, operands: u64, _: u64) -> u64 {
     let [_, _, source] = registers(state, operands);
     let words: Vec<u16> = (0..8)
@@ -170,9 +153,6 @@ extern "C" fn minimum_position(state: *mut u8, operands: u64, _: u64) -> u64 {
     0
 }
 
-/// PCMPESTRI, PCMPESTRM, PCMPISTRI and PCMPISTRM, with explicit lengths in
-/// RAX and RDX (64-bit for a REX.W) or up to a zero element, writing RCX's
-/// index or XMM0's mask; returns the flags in RFLAGS's layout.
 extern "C" fn compare_strings(state: *mut u8, operands: u64, imm: u64) -> u64 {
     let [_, a, b] = registers(state, operands);
     // SAFETY: Generated code passes the vCPU's state.
@@ -208,8 +188,6 @@ extern "C" fn compare_strings(state: *mut u8, operands: u64, imm: u64) -> u64 {
     };
     let (la, lb) = (length(&a, 0), length(&b, 2));
     let aggregation = imm >> 2 & 3;
-    // Whether b[i] and a[j] meet the aggregation's test, with its rules for
-    // invalid elements.
     let test = |i: usize, j: usize| -> bool {
         let (va, vb) = (j < la, i < lb);
         match aggregation {
@@ -284,9 +262,6 @@ extern "C" fn compare_strings(state: *mut u8, operands: u64, imm: u64) -> u64 {
         .fold(0, |flags, (_, bit)| flags | bit)
 }
 
-/// Sets MXCSR.PE if a ROUND into the register at `register` changed a lane
-/// of the source that scratch register 1 keeps; `details` has its first bit
-/// for double precision and its second for one lane.
 extern "C" fn round_inexact(state: *mut u8, register: u64, details: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state and a field in it.
     let (state, result) = unsafe {
@@ -315,7 +290,6 @@ extern "C" fn round_inexact(state: *mut u8, register: u64, details: u64) -> u64 
 }
 
 impl Lower<'_> {
-    /// `op` of the even lanes of `a` then `b` with the odd ones.
     fn pairs(&mut self, op: Vector, bytes: usize, [dst, a, b]: [u32; 3]) {
         let (even, odd) = (scratch(1), scratch(2));
         self.block
@@ -325,8 +299,6 @@ impl Lower<'_> {
         self.block.vector(op, dst, even, odd);
     }
 
-    /// A lane of `ty` at an immediate index to a general register or
-    /// memory.
     fn extract(&mut self, instruction: &Instruction, ty: Type) -> Option<()> {
         let src = self.xmm(instruction, 1)?;
         let lanes = 16 / u32::from(ty.bytes());
@@ -346,8 +318,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// A lane of `ty` at an immediate index from a general register or
-    /// memory.
     fn insert(&mut self, instruction: &Instruction, ty: Type) -> Option<()> {
         let (dst, first) = (self.xmm(instruction, 0)?, self.first(instruction)?);
         let last = Self::last(instruction);
@@ -369,8 +339,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// PTEST: ZF where the operands share no bit of `mask`, CF where the
-    /// source has none the destination lacks.
     pub(crate) fn test(&mut self, instruction: &Instruction, mask: u64) -> Option<()> {
         let a = self.xmm(instruction, 0)?;
         let b = self.source(instruction, 1, false)?;
@@ -412,7 +380,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A helper on three registers, with `detail` above their offsets.
     pub(crate) fn helper(
         &mut self,
         helper: extern "C" fn(*mut u8, u64, u64) -> u64,
@@ -426,7 +393,6 @@ impl Lower<'_> {
         self.block.call(helper, operands, imm)
     }
 
-    /// The lanes of `b` where those of `mask` are negative, else of `a`.
     pub(crate) fn select_lanes(&mut self, lanes: Lanes, mask: u32, [dst, a, b]: [u32; 3]) {
         let (chosen, taken) = (scratch(1), scratch(2));
         self.block
@@ -436,7 +402,6 @@ impl Lower<'_> {
         self.block.vector(Vector::Or, dst, chosen, taken);
     }
 
-    /// AESKEYGENASSIST.
     fn aes_key(&mut self, imm: u8, dst: u32, src: u32) {
         // SubWord of words 1 and 3, each then rotated and XORed with the
         // round constant: the last round's row shift undone in the lookup.
@@ -460,7 +425,6 @@ impl Lower<'_> {
         self.block.vector(Vector::Xor, dst, dst, zero);
     }
 
-    /// PCLMULQDQ: the product of the halves `imm` picks.
     fn carryless(&mut self, imm: u8, [dst, a, b]: [u32; 3]) {
         let (first, second) = (imm & 1 != 0, imm & 16 != 0);
         let b = if first == second {
@@ -474,8 +438,7 @@ impl Lower<'_> {
             .vector(Vector::Polynomial64 { high: first }, dst, a, b);
     }
 
-    /// Runs `op` of each parity on its lanes of the operands and joins the
-    /// results. The other lanes are zero meanwhile, to raise nothing.
+    /// Zeroes inactive parity lanes during each op so they cannot raise FP exceptions.
     pub(crate) fn by_parity<const N: usize>(
         &mut self,
         bytes: usize,
@@ -497,7 +460,6 @@ impl Lower<'_> {
         self.block.shuffle(dst, results[0], results[1], both);
     }
 
-    /// [`Lower::packed`] for this module's instructions.
     pub(crate) fn packed4(
         &mut self,
         mnemonic: Mnemonic,
@@ -600,8 +562,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// Lowers what reaches beyond XMM registers or uses another than its
-    /// operands; `None` if the frontend lacks it.
     pub(crate) fn sse4(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         match mnemonic {
             Mnemonic::Lddqu => self.move_whole(instruction, true)?,

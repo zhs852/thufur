@@ -1,4 +1,3 @@
-//! DX queries: their counts, guest result slots, generations and predication.
 use crate::guest::wire::*;
 use crate::{
     backend::{Backend, Handle, QuerySnapshots},
@@ -42,7 +41,6 @@ pub struct Query {
 
 type Shared = Rc<RefCell<Query>>;
 
-/// Saves the counts of four streams, or loads them checked.
 pub fn counts_state(counts: &mut [StreamCount; 4], f: &mut Stream) -> Io {
     for count in counts.iter_mut() {
         f.field(&mut count.written);
@@ -79,7 +77,6 @@ fn defined(query: &DxQuery) -> bool {
     supported(query.kind.into()) && !query.is_empty()
 }
 
-/// Bytes of a query's result slot: a status word, then its answer.
 fn slot_bytes(kind: u8) -> u32 {
     4 + match kind {
         STATISTICS => size_of::<ThufurPipelineStatistics>() as u32,
@@ -90,7 +87,6 @@ fn slot_bytes(kind: u8) -> u32 {
     }
 }
 
-/// Whether a query counts only on the GPU's timeline, apart from spans.
 fn point_in_time(kind: u8) -> bool {
     kind == DISJOINT || kind == TIMESTAMP
 }
@@ -162,7 +158,6 @@ impl Query {
         data
     }
 
-    /// Adds what a query of `kind` counted between two snapshots.
     pub fn add(&mut self, kind: u8, delta: &queries::QueryDelta, samples: u64) {
         if kind == STATISTICS {
             for (value, added) in self.statistics.iter_mut().zip(delta.statistics) {
@@ -187,7 +182,6 @@ impl Query {
     }
 }
 
-/// A GPU snapshot of a context's counts, released when its work retires.
 struct Snapshot {
     backend: Rc<dyn Backend>,
     handle: Handle,
@@ -198,7 +192,6 @@ impl Snapshot {
         &*self.backend
     }
 
-    /// The samples and stream counts, once the GPU has them.
     fn poll(&self) -> Option<(u64, queries::StreamState)> {
         let (mut samples, mut state) = (0, queries::StreamState::zeroed());
         self.api()
@@ -239,7 +232,6 @@ impl Owed {
 }
 
 impl Owed {
-    /// The action ran: the counts it owed are in.
     fn settle(mut self) {
         self.applied = true;
     }
@@ -296,7 +288,6 @@ impl State {
         Ok(())
     }
 
-    /// Keeps only the generations whose descriptors a new table keeps.
     pub fn dx_queries_retain(&mut self, cid: u32, next: &[u8]) {
         let ids: Vec<_> = self.dx(cid).queries.keys().copied().collect();
         for id in ids {
@@ -310,7 +301,6 @@ impl State {
         }
     }
 
-    /// Moves a result, or with `None` checks that its slot is writable.
     fn result_io(
         &mut self,
         query: &DxQuery,
@@ -326,8 +316,7 @@ impl State {
         }
     }
 
-    /// A query's current generation. Rebound guest cotables restore their
-    /// previously published result slots.
+    /// Rebound guest cotables restore their previously published result slots.
     pub fn query(&mut self, cid: u32, id: u32, query: &DxQuery) -> Option<Shared> {
         if let Some(q) = self.dx(cid).queries.get(&id) {
             return Some(q.clone());
@@ -353,8 +342,6 @@ impl State {
         self.commands().nodes[crate::extension::RENDER].asynchronous()
     }
 
-    /// Publishes a generation's result to the query's slot, after the GPU
-    /// work the running command queued.
     fn publish(&mut self, query: &DxQuery, q: &Shared) -> bool {
         if query.mob == INVALID {
             return true;
@@ -376,7 +363,6 @@ impl State {
         })
     }
 
-    /// Captures a timestamp after the GPU work queued so far.
     fn timestamp_take(&mut self, q: &Shared) -> bool {
         let mut handle = ptr::null_mut();
         if !self.query_snapshot().timestamp(&mut handle) {
@@ -419,8 +405,6 @@ impl State {
             .clone()
     }
 
-    /// Hands the counts since the last span to the active queries once the
-    /// GPU retires the work in between.
     fn distribute_deferred(&mut self, cid: u32, context: u32, queries: Vec<(Shared, u8)>) -> bool {
         let stream = self.dx(cid).stream;
         let Some(snapshot) = self.snapshot(context, stream) else {
@@ -464,7 +448,6 @@ impl State {
         queued
     }
 
-    /// The pipeline statistics now, for queries the FIFO already orders.
     fn statistics_now(&mut self, context: u32) -> Option<ThufurPipelineStatistics> {
         let snapshot = self.snapshot(context, ptr::null_mut())?;
         let mut unused = 0;
@@ -519,10 +502,8 @@ impl State {
         true
     }
 
-    /// What a scan ahead of a batch takes from a query's begin or end: which
-    /// counts the context's draws feed from there, so a mark after it
-    /// prepares the draw that counts them, as pipeline statistics draw
-    /// through compute. The scan puts the queries and the context back.
+    /// Updates active query counts during pre-scan because pipeline statistics
+    /// draw through compute, affecting pipeline selection.
     pub fn dx_query_scanned(&mut self, cid: u32, cmd: u32, id: u32) {
         let Some(query) = self.query_descriptor(cid, id) else {
             return;
@@ -544,7 +525,6 @@ impl State {
         self.refresh(cid, context);
     }
 
-    /// Recomputes which counts a context's draws feed.
     fn refresh(&mut self, cid: u32, context: u32) {
         let kinds: Vec<_> = self
             .active(cid)
@@ -845,8 +825,6 @@ impl State {
         }
     }
 
-    /// A finished query's result record, once its work has completed; the
-    /// command waits and runs again if it has not. A query never ended has none.
     pub fn dx_query_record(&mut self, cid: u32, id: u32) -> Option<Vec<u8>> {
         let query = self.query_descriptor(cid, id).filter(defined)?;
         if query.state == IDLE {
@@ -895,7 +873,6 @@ impl State {
         q.borrow().predicate(query.kind, value != 0)
     }
 
-    /// Selects a context's counters around its draws.
     pub fn dx_query_select(&mut self, context: u32, selecting: bool) -> R {
         let c = self.context(context);
         let (occlusion, statistics, pixel) = (c.query_active, c.query_statistics, c.bound[1] != 0);
@@ -917,7 +894,6 @@ impl State {
         Ok(())
     }
 
-    /// Adds the statistics an active query collected since its last snapshot.
     fn save_active_statistics(&mut self, cid: u32, context: u32) -> Io {
         let Some(counters) = self.dx(cid).query_counters.clone() else {
             return Err(-libc::EIO);

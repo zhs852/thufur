@@ -1,4 +1,3 @@
-//! Implicit SM1 operands and modifiers lowered to the shared SM2 domain.
 use super::register;
 use crate::bytecode::*;
 

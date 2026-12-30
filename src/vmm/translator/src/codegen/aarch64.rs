@@ -1,9 +1,5 @@
-//! The AArch64 host backend: register roles, the instruction patterns of the
-//! IR's operations, the TLB's inline lookup and its slow path, the routines
-//! that enter and leave generated code, exits and their patching, and the
-//! orderings it supports. Values live in 64-bit registers with the bits
-//! above their type undefined, so a pattern extends a narrow value only
-//! where its upper bits matter; [`vector`] has the vector patterns.
+//! Values live in 64-bit registers with upper bits undefined, so patterns
+//! extend narrow values only where upper bits matter.
 mod vector;
 
 use super::{
@@ -50,14 +46,11 @@ pub fn unlinked(_: u64) -> Link {
 }
 pub const ARITHMETIC_PRESERVES_FLAGS: bool = true;
 
-/// The vCPU context, kept across calls.
 pub const CONTEXT: Reg = 19;
 /// Registers for pinned CPU-state fields, the callee-saved ones first.
 pub const PINNED: [Reg; 20] = [
     20, 21, 22, 23, 24, 25, 26, 27, 28, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
-/// Registers for values; calls clobber them, and a helper returns in the
-/// first.
 pub const TEMPS: [Reg; 5] = [0, 1, 2, 3, 4];
 pub const RESULT: Reg = 0;
 /// Scratch registers within one pattern; x18 is the platform's.
@@ -68,7 +61,6 @@ const ZR: Reg = 31;
 const SP: Reg = 31;
 const NE: u32 = 1;
 const LS: u32 = 9;
-/// The enter routine's frame in 8-byte words.
 const FRAME: i32 = 14;
 const MRS_FPCR: u32 = 0xd53b_4400;
 const MSR_FPCR: u32 = 0xd51b_4400;
@@ -77,13 +69,10 @@ const MSR_FPSR: u32 = 0xd51b_4420;
 /// How far into the context a load reaches without an address computation,
 /// which bounds where its tables lie.
 pub const OFFSETS: usize = 4095 * 8;
-/// How far a B reaches: an exit beyond it stays unlinked.
 const REACH: usize = 128 << 20;
 /// An exit not linked yet: a B to the next instruction.
 pub const UNLINKED: u32 = 0x1400_0001;
 
-/// An atomic compare-and-swap of the aligned 16 bytes at `at`, returning what
-/// they held.
 pub fn exchange16(at: *mut u8, expected: u128, new: u128) -> u128 {
     let (mut low, mut high) = (expected as u64, (expected >> 64) as u64);
     // SAFETY: The caller names aligned guest memory, which outlives this
@@ -105,8 +94,6 @@ pub fn exchange16(at: *mut u8, expected: u128, new: u128) -> u128 {
     u128::from(high) << 64 | u128::from(low)
 }
 
-/// FPCR, which the dispatcher keeps the guest's while it runs and gives
-/// back when it returns.
 pub fn fpcr() -> u64 {
     let value: u64;
     // SAFETY: Reading FPCR changes nothing.
@@ -120,7 +107,6 @@ pub fn set_fpcr(value: u64) {
     unsafe { std::arch::asm!("msr fpcr, {}", in(reg) value, options(nomem, nostack)) };
 }
 
-/// The virtual counter that [`Asm::counter`] reads.
 pub fn counter() -> u64 {
     let value: u64;
     // SAFETY: CNTVCT_EL0 is readable at EL0 and changes nothing.
@@ -128,7 +114,6 @@ pub fn counter() -> u64 {
     value
 }
 
-/// The virtual counter's frequency in hertz.
 pub fn counter_frequency() -> u64 {
     let value: u64;
     // SAFETY: CNTFRQ_EL0 is readable at EL0 and changes nothing.
@@ -140,8 +125,6 @@ pub fn callee_saved(reg: Reg) -> bool {
     (19..=28).contains(&reg)
 }
 
-/// Whether the host has what TSO ordering needs: LDAPR, from FEAT_LRCPC,
-/// and FEAT_LSE's atomics.
 pub fn probe() -> Result<(), String> {
     for feature in [Feature::Lrcpc, Feature::Lse] {
         if !os::has(feature) {
@@ -151,7 +134,6 @@ pub fn probe() -> Result<(), String> {
     Ok(())
 }
 
-/// The B instruction at `site` that branches to `target`, if it reaches.
 pub fn jump(site: u64, target: u64) -> Option<u32> {
     let displacement = target.wrapping_sub(site) as i64;
     (displacement.unsigned_abs() < REACH as u64 && displacement & 3 == 0)
@@ -185,8 +167,6 @@ pub struct Label(usize);
 pub struct Asm {
     code: Vec<u32>,
     base: u64,
-    /// Where the block's TLB and the jump cache are in the context, and
-    /// the block's mode key, which its exits' jump-cache entries carry.
     tlb: u32,
     jumps: u32,
     mode: u64,
@@ -196,9 +176,7 @@ pub struct Asm {
     /// registers must find holding those fields again.
     unused: Vec<(u32, Reg)>,
     labels: Vec<Option<usize>>,
-    /// Branches to labels, with whether each is a 19-bit one.
     fixups: Vec<(usize, Label, bool)>,
-    /// The constants loaded from after the code.
     pool: Vec<(u128, Label)>,
 }
 
@@ -259,7 +237,6 @@ fn logical(value: u64, wide: bool) -> Option<u32> {
     Some(u32::from(size == 64) << 12 | immr << 6 | imms)
 }
 
-/// `value`'s low `bits` sign-extended.
 fn sign(value: u64, bits: u32) -> i64 {
     ((value << (64 - bits)) as i64) >> (64 - bits)
 }
@@ -269,9 +246,6 @@ fn r(reg: Reg) -> u32 {
 }
 
 impl Asm {
-    /// An assembler for code of mode key `mode` that will start at `base`
-    /// beside `routines`, with its TLB and the jump cache at offsets in the
-    /// context.
     pub fn new(base: u64, tlb: u32, jumps: u32, mode: u64, routines: Routines) -> Self {
         Self {
             code: Vec::new(),
@@ -291,7 +265,6 @@ impl Asm {
         self.code.push(word);
     }
 
-    /// Takes the registers of `unused` pinned fields for the block's values.
     pub fn take_unused(&mut self, unused: &[(u32, Reg)]) {
         self.unused = unused.to_vec();
     }
@@ -328,13 +301,11 @@ impl Asm {
         self.emit(0x1400_0000);
     }
 
-    /// B.cond, CBZ or CBNZ, `word` without its offset.
     fn branch_short(&mut self, word: u32, label: Label) {
         self.fixups.push((self.code.len(), label, true));
         self.emit(word);
     }
 
-    /// Branches to `target`, through S0 where a B does not reach it.
     fn branch_to(&mut self, target: u64) {
         if let Some(word) = jump(self.here(), target) {
             self.emit(word);
@@ -369,7 +340,6 @@ impl Asm {
         }
     }
 
-    /// A 32-bit move, which clears the upper half.
     fn mov_w(&mut self, rd: Reg, rn: Reg) {
         self.emit(0x2a00_03e0 | r(rn) << 16 | r(rd));
     }
@@ -402,7 +372,6 @@ impl Asm {
         }
     }
 
-    /// `rd = rn + value` for a value below 2^24; `rn` may be SP.
     fn add_imm(&mut self, rd: Reg, rn: Reg, value: u64) {
         assert!(value < 1 << 24, "an immediate below 2^24");
         let (low, high) = ((value & 0xfff) as u32, (value >> 12) as u32);
@@ -416,7 +385,6 @@ impl Asm {
         }
     }
 
-    /// A load or store of `1 << size` bytes at `base + offset`.
     fn memory(&mut self, store: bool, size: u32, rt: Reg, base: Reg, offset: u32) {
         let op = if store { 0x3900_0000 } else { 0x3940_0000 } | size << 30;
         let scaled = offset >> size;
@@ -428,8 +396,6 @@ impl Asm {
         }
     }
 
-    /// Loads or stores the `ty` element of `array` at `index`, which wraps
-    /// within it, with the state at `state` in the context.
     pub fn context_at(
         &mut self,
         store: bool,
@@ -461,7 +427,6 @@ impl Asm {
         self.memory(true, log2(ty), value, CONTEXT, offset);
     }
 
-    /// The operand in a register, `scratch` for a constant.
     fn register(&mut self, operand: Operand, scratch: Reg) -> Reg {
         match operand {
             Operand::Reg(reg) => reg,
@@ -482,8 +447,6 @@ impl Asm {
         self.emit(base | immr << 16 | imms << 10 | r(rn) << 5 | r(rd));
     }
 
-    /// `rd` as `rn`'s value of type `from`, zero- or sign-extended to 64
-    /// bits.
     pub fn extend(&mut self, signed: bool, from: Type, rd: Reg, rn: Reg) {
         let bits = 8 * u32::from(from.bytes());
         match (signed, from) {
@@ -494,8 +457,6 @@ impl Asm {
         }
     }
 
-    /// `a` in a register with its type's upper bits defined where a
-    /// right shift or comparison of a narrow type reads them.
     fn widened(&mut self, signed: bool, ty: Type, a: Reg, scratch: Reg) -> Reg {
         match ty {
             Type::I8 | Type::I16 => {
@@ -577,7 +538,6 @@ impl Asm {
         self.emit(base | sf(wide) | r(b) << 16 | r(a) << 5 | r(rd));
     }
 
-    /// ADD of `b` shifted left by `amount` to `a`.
     pub fn add_shifted(&mut self, ty: Type, rd: Reg, a: Reg, b: Reg, amount: u8) {
         let amount = u32::from(amount);
         self.emit(
@@ -619,7 +579,6 @@ impl Asm {
         }
     }
 
-    /// The virtual counter, CNTVCT_EL0, once past the last value read.
     pub fn counter(&mut self, rd: Reg) {
         let last = offset_of!(Head, counter) as u32;
         self.memory(false, 3, S0, CONTEXT, last);
@@ -634,13 +593,11 @@ impl Asm {
         self.memory(true, 3, rd, CONTEXT, last);
     }
 
-    /// CRC32C of `data`'s `size` bytes into the 32-bit `crc`.
     pub fn crc32c(&mut self, size: Type, rd: Reg, crc: Reg, data: Reg) {
         let wide = sf(size == Type::I64);
         self.emit(0x1ac0_5000 | wide | log2(size) << 10 | r(data) << 16 | r(crc) << 5 | r(rd));
     }
 
-    /// The exceptions FPSR records, in `rd`'s low byte.
     pub fn raised(&mut self, rd: Reg) {
         self.emit(MRS_FPSR | r(rd));
         self.mov_imm(S0, 0x9f);
@@ -652,7 +609,6 @@ impl Asm {
         self.emit(0xd503_3bbf);
     }
 
-    /// A label every path branches to.
     pub fn always(&mut self) -> Label {
         let label = self.label();
         self.branch(label);
@@ -679,8 +635,6 @@ impl Asm {
         }
     }
 
-    /// `rd` as 1 where `a` and `b` of type `ty` meet `cc`, else 0; without
-    /// `rd`, only the condition flags for [`Asm::branch_if`].
     pub fn compare(&mut self, cc: Condition, ty: Type, rd: Option<Reg>, a: Reg, b: Operand) {
         let signed = matches!(
             cc,
@@ -722,12 +676,10 @@ impl Asm {
         label
     }
 
-    /// TST of an `I8`'s low byte.
     fn test8(&mut self, reg: Reg) {
         self.emit(0x7200_1c00 | r(reg) << 5 | r(ZR));
     }
 
-    /// `rd` as `base` with `value`'s bits of type `ty` from bit `shift`.
     pub fn insert(&mut self, rd: Reg, base: Reg, value: Reg, shift: u8, ty: Type) {
         let value = if rd == value && rd != base {
             self.mov(S0, value);
@@ -762,7 +714,6 @@ impl Asm {
             false => offset_of!(Entry, read),
         } as u32;
         let index = TLB_ENTRIES.trailing_zeros();
-        // A row holds an entry of each TLB.
         let shift = size_of::<[Entry; TLBS]>().trailing_zeros();
         let granule = granule && size > 1;
         if granule {
@@ -795,8 +746,6 @@ impl Asm {
         slow
     }
 
-    /// A guest load through the TLB with LDAPR; returns its slow path's label
-    /// and where that path rejoins.
     pub fn guest_load(&mut self, ty: Type, rd: Reg, address: Reg) -> (Label, Label) {
         let slow = self.lookup(address, ty.bytes(), false, true);
         self.emit(0x8b00_0000 | r(S1) << 16 | r(address) << 5 | r(S1));
@@ -806,7 +755,6 @@ impl Asm {
         (slow, join)
     }
 
-    /// A guest store through the TLB with STLR.
     pub fn guest_store(&mut self, ty: Type, address: Reg, value: Operand) -> (Label, Label) {
         let slow = self.lookup(address, ty.bytes(), true, true);
         let value = self.register(value, S0);
@@ -817,8 +765,6 @@ impl Asm {
         (slow, join)
     }
 
-    /// The host address of an atomic access of `ty` through the TLB, in
-    /// S1; an unaligned one takes the slow path, whose label it returns.
     fn atomic_lookup(&mut self, ty: Type, address: Reg) -> Label {
         let slow = self.lookup(address, ty.bytes(), true, false);
         let size = log2(ty);
@@ -831,8 +777,7 @@ impl Asm {
         slow
     }
 
-    /// A compare-and-swap through the TLB with CASAL, into `rd`, which holds
-    /// none of the operands.
+    /// `rd` must not alias any operand.
     pub fn guest_exchange(
         &mut self,
         ty: Type,
@@ -867,11 +812,8 @@ impl Asm {
         (slow, join)
     }
 
-    /// A slow path out of line: keeps `held` in their context slots across
-    /// the access's routine, restoring the first's `saves`. A fault leaves
-    /// the block at guest address `pc` with `fixes`: a load's result lands
-    /// only past that, as its destination may be a pinned register the
-    /// instruction runs again from.
+    /// A load's result is written only after the fault branch, since `rd` may
+    /// be a pinned register needed on retry.
     pub fn slow_path(
         &mut self,
         (slow, join): (Label, Label),
@@ -937,18 +879,13 @@ impl Asm {
         self.enter_routine(self.routines.fault, false);
     }
 
-    /// BL to a routine, which a span's code reaches.
     fn call_routine(&mut self, routine: u64) {
         let word = jump(self.here(), routine).expect("a routine of the span");
         self.emit(word | 1 << 31);
     }
 
-    /// Emits a span's routines, which its blocks reach directly: leaving,
-    /// and the slow paths, which take the context, then the address and the
-    /// rest; `pinned` are all the pinned registers, `clobbered` those a call
-    /// clobbers, and `lookups` where the next address and the exit to chain
-    /// are in the context. A slow path returns past the branch after its
-    /// call, or to that branch where it raised a fault.
+    /// Slow-path routines skip the fault branch at the call site on success, or
+    /// return directly to it on fault.
     pub fn routines(
         &mut self,
         pinned: &[(u32, Reg)],
@@ -1020,8 +957,6 @@ impl Asm {
         }
     }
 
-    /// A slow path's routine: it keeps the caller-saved `pinned` registers
-    /// in their context slots across `helper`.
     fn slow_routine(&mut self, pinned: &[(u32, Reg)], helper: u64) -> u64 {
         let start = self.here();
         let link = offset_of!(Head, link) as u32;
@@ -1042,7 +977,6 @@ impl Asm {
         start
     }
 
-    /// Puts what a fault finds in the pinned registers kept for it.
     pub fn fix(&mut self, fixes: &[(Reg, Fix)]) {
         for &(pinned, fix) in fixes {
             match fix {
@@ -1073,7 +1007,6 @@ impl Asm {
         self.call(helper);
     }
 
-    /// Branches to a label if the vCPU's signals ask its code to leave.
     pub fn check_exit(&mut self) -> Label {
         self.memory(false, 3, S0, CONTEXT, offset_of!(Head, signals) as u32);
         self.memory(false, 2, S0, S0, offset_of!(Signals, exit) as u32);
@@ -1089,7 +1022,6 @@ impl Asm {
         label
     }
 
-    /// The jump cache's set of `target` in S1, where it is `constant`.
     fn jump_set(&mut self, target: Reg, constant: Option<u64>) {
         let shift = size_of::<[Jump; 2]>().trailing_zeros();
         if let Some(constant) = constant {
@@ -1112,10 +1044,6 @@ impl Asm {
         self.add_imm(S1, S1, u64::from(self.jumps));
     }
 
-    /// An exit that is never linked: where `probe`, it branches to the
-    /// translation the jump cache holds for `target` in the block's mode,
-    /// or the search finds; else it leaves for a lookup of the next guest
-    /// address.
     pub fn lookup_exit(&mut self, target: Operand, probe: bool) {
         let constant = match target {
             Operand::Imm(constant) => Some(constant),
@@ -1135,8 +1063,6 @@ impl Asm {
         }
     }
 
-    /// Branches to the translation of `target` in the jump-cache set at S1,
-    /// if it has one.
     fn probe_jumps(&mut self, target: Reg) {
         for way in 0..2 {
             let at = (size_of::<Jump>() * way) as u32;
@@ -1164,15 +1090,12 @@ impl Asm {
         }
     }
 
-    /// Raises `fault` for the guest instruction at `address`, and leaves as
-    /// a slow path's fault does.
     pub fn raise(&mut self, fault: u64, address: u64) {
         self.mov_imm(S0, fault);
         self.mov_imm(S1, address);
         self.enter_routine(self.routines.raise, false);
     }
 
-    /// Leaves for the vCPU's signals, at guest address `address`.
     pub fn request(&mut self, address: u64) {
         self.mov_imm(S0, address);
         self.enter_routine(self.routines.request, false);
@@ -1183,7 +1106,6 @@ impl Asm {
         self.branch_if(Condition::Ne)
     }
 
-    /// Stores the next guest address at `pc` and leaves with `reason`.
     pub fn stop(&mut self, reason: u64, address: u64, pc: u32) {
         self.mov_imm(S0, address);
         self.memory(true, 3, S0, CONTEXT, pc);
@@ -1191,10 +1113,6 @@ impl Asm {
         self.enter_routine(self.routines.leave, false);
     }
 
-    /// An exit to `target`: a B that the dispatcher patches into a branch
-    /// to the target's translation, and until then falls through to code
-    /// that names the next guest address and the B's own address and leaves
-    /// for a lookup.
     pub fn exit(&mut self, target: u64) {
         let site = self.code.len();
         self.emit(UNLINKED);
@@ -1205,9 +1123,6 @@ impl Asm {
         self.enter_routine(self.routines.exit, false);
     }
 
-    /// The routine the dispatcher calls with the context and a block: it
-    /// saves the callee-saved registers, loads the pinned registers and the
-    /// guest's FPCR unless it holds already, and branches to the block.
     pub fn enter(&mut self, pinned: &[(u32, Reg)]) {
         self.emit(0xa980_0000 | (-FRAME as u32 & 0x7f) << 15 | 30 << 10 | r(SP) << 5 | 29);
         self.add_imm(29, SP, 0);
@@ -1231,9 +1146,6 @@ impl Asm {
         self.emit(0xd61f_0000 | 1 << 5);
     }
 
-    /// The routine every block leaves through with its reason in x0: it
-    /// stores the pinned registers, takes FPSR and returns to the
-    /// dispatcher, which runs under the guest's FPCR too.
     pub fn leave(&mut self, pinned: &[(u32, Reg)]) {
         for &(offset, reg) in pinned {
             self.memory(true, 3, reg, CONTEXT, offset);

@@ -1,7 +1,3 @@
-//! Linux: the C library's stub resolver, `res_query`, on a thread of its
-//! own per lookup, which signals a socket the caller polls once it has the
-//! whole answer. With systemd-resolved behind `/etc/resolv.conf`, that
-//! carries split DNS, VPN resolvers and `/etc/hosts`.
 use super::Results;
 use std::{
     ffi::{CString, c_char, c_int},
@@ -35,8 +31,6 @@ pub struct Lookup {
 }
 
 impl Lookup {
-    /// Asks for the `kind` records of class `class` at `name`, escaped as
-    /// the resolver writes names.
     pub fn start(name: &str, kind: u16, class: u16) -> io::Result<Self> {
         let name = CString::new(name).map_err(|_| io::ErrorKind::InvalidInput)?;
         let (signal, done) = UnixStream::pair()?;
@@ -55,12 +49,10 @@ impl Lookup {
         })
     }
 
-    /// The socket that becomes readable as the resolver answers.
     pub fn fd(&self) -> RawFd {
         self.signal.as_raw_fd()
     }
 
-    /// Takes the answer if it came, without blocking.
     pub fn read(&mut self) -> &Results {
         if let Ok(results) = self.answer.try_recv() {
             self.results = results;

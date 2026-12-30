@@ -1,8 +1,3 @@
-//! Linux: each lease is shared memory, a memfd until the graphics device,
-//! which knows it by its [`Image`], gives it memory of the GPU's. It travels
-//! to the manager in a `SOCK_SEQPACKET` message's `SCM_RIGHTS`. A thread
-//! returns frames as the manager sends their sequences back, and hears of the
-//! manager's end.
 use super::{Lease, Lock, Shared, Transport};
 use crate::report::{self, Source};
 use crate::{Error, Result};
@@ -67,7 +62,6 @@ impl Surface {
     }
 }
 
-/// The manager's receiver, connected at its path.
 pub(super) struct Socket {
     socket: Arc<OwnedFd>,
     stopping: Arc<AtomicBool>,
@@ -76,7 +70,6 @@ pub(super) struct Socket {
 }
 
 impl Socket {
-    /// Sends without waiting for room; a closed receiver is lost for good.
     fn send(&self, message: &Message, memfd: Option<BorrowedFd<'_>>) -> bool {
         let Err(error) = thufur_helper::send_message(
             self.socket.as_fd(),
@@ -163,8 +156,6 @@ impl Drop for Socket {
     }
 }
 
-/// Returns frames as the manager acknowledges them, until the sender stops
-/// or the manager closes its end.
 fn acknowledgements(socket: &OwnedFd, shared: &Shared, stopping: &AtomicBool) {
     loop {
         let mut sequence = [0u8; 8];

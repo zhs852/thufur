@@ -1,7 +1,3 @@
-//! TRBs and the rings that carry them: rings the driver produces (the
-//! command ring and transfer rings), which the controller walks through
-//! Link TRBs by cycle state, and the event ring the controller produces
-//! through its segment table.
 use crate::device::pci::Dma;
 use crate::memory::GuestAddress;
 use serde::{Deserialize, Serialize};
@@ -29,13 +25,11 @@ pub const COMMAND_COMPLETION: u32 = 33;
 pub const PORT_STATUS_CHANGE: u32 = 34;
 
 const CYCLE: u32 = 1 << 0;
-/// A Link TRB's toggle cycle flag.
 const TOGGLE: u32 = 1 << 1;
 pub const ISP: u32 = 1 << 2;
 const CHAIN: u32 = 1 << 4;
 pub const IOC: u32 = 1 << 5;
 pub const IDT: u32 = 1 << 6;
-/// The most TRBs one TD may span; a longer chain is malformed.
 const LIMIT: usize = 1024;
 /// The most Link TRBs one walk follows in a row, as in QEMU: a ring
 /// segment ends in one, so a real driver's rings never have two in a row.
@@ -49,7 +43,6 @@ pub struct Trb {
     pub control: u32,
 }
 
-/// A TD's TRBs with their addresses.
 pub type Td = Vec<(u64, Trb)>;
 
 impl Trb {
@@ -73,7 +66,6 @@ impl Trb {
         (self.status & 0x1_ffff) as usize
     }
 
-    /// Whether it names a buffer of its TD's data.
     pub fn has_data(&self) -> bool {
         matches!(self.kind(), NORMAL | DATA | ISOCH)
     }
@@ -97,8 +89,6 @@ impl Trb {
     }
 }
 
-/// A ring the driver produces: where the controller reads next and the
-/// cycle state that marks TRBs the driver has handed over.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 pub struct Ring {
     pub dequeue: u64,
@@ -106,7 +96,6 @@ pub struct Ring {
 }
 
 impl Ring {
-    /// A ring at `pointer`, whose bit 0 is the cycle state.
     pub fn at(pointer: u64) -> Self {
         Self {
             dequeue: pointer & !0xf,
@@ -114,13 +103,10 @@ impl Ring {
         }
     }
 
-    /// The pointer and cycle state as contexts store them.
     pub fn pointer(&self) -> u64 {
         self.dequeue | u64::from(self.cycle)
     }
 
-    /// The ring past the Link TRBs the driver has handed over at its
-    /// dequeue pointer.
     fn linked(mut self, memory: &Dma) -> Self {
         for _ in 0..LINKS {
             match Trb::read(memory, self.dequeue) {
@@ -134,8 +120,6 @@ impl Ring {
         self
     }
 
-    /// The next TRB the driver has handed over, past any Link TRBs, with its
-    /// address and the ring after it.
     pub fn next(&self, memory: &Dma) -> Option<(u64, Trb, Ring)> {
         let mut ring = self.linked(memory);
         let trb = Trb::read(memory, ring.dequeue)?;
@@ -147,11 +131,9 @@ impl Ring {
         Some((address, trb, ring))
     }
 
-    /// The next whole TD, its TRBs chained to one without the chain flag,
-    /// and the ring after it and the Link TRBs that follow it, as the
-    /// controller leaves them behind on finishing it: FreeBSD ends each
-    /// transfer with a Link TRB back to its ring, which it points elsewhere
-    /// when it queues the same transfer again.
+    /// Advances past trailing Link TRBs on completion: FreeBSD ends each
+    /// transfer with a Link TRB back to its ring and redirects it when
+    /// re-queuing.
     pub fn td(&self, memory: &Dma) -> Option<(Td, Ring)> {
         let mut ring = *self;
         let mut trbs = Vec::new();
@@ -182,10 +164,8 @@ impl Ring {
     }
 }
 
-/// The event ring the controller produces through the segment table.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct EventRing {
-    /// The segment table and its entry count.
     pub table: u64,
     pub segments: u32,
     segment: u32,
@@ -196,7 +176,6 @@ pub struct EventRing {
 }
 
 impl EventRing {
-    /// Restarts at the first segment, as writing the table address does.
     pub fn start(&mut self, memory: &Dma) {
         (self.segment, self.index, self.cycle) = (0, 0, true);
         self.load(memory);
@@ -220,12 +199,10 @@ impl EventRing {
         self.base + 16 * self.index
     }
 
-    /// Whether events wait beyond the driver's `dequeue` pointer.
     pub fn pending(&self, dequeue: u64) -> bool {
         self.size > 0 && dequeue & !0xf != self.enqueue()
     }
 
-    /// Writes `trb` unless the ring is full up to `dequeue` or unset.
     pub fn push(&mut self, memory: &Dma, mut trb: Trb, dequeue: u64) -> bool {
         // The driver may zero the table's size after the ring started.
         if self.size == 0 || self.segments == 0 {

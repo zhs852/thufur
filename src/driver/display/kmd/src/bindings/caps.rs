@@ -1,4 +1,3 @@
-//! WDDM 2.0 query layouts. Start remains gated until all advertised DDIs work.
 use super::{execution, raw::*};
 use crate::mmu::{LEAF_BITS, TABLE_BYTES, VA_BITS, root_bytes};
 use crate::protocol::{node::Node, registers::*};

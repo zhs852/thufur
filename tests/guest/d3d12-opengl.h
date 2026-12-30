@@ -1,7 +1,5 @@
-// OpenGL through Microsoft's OpenGL Compatibility Pack, Mesa's d3d12 driver
-// on the window's D3D12 adapter. The pack carries no software renderer, so
-// each case is checked against its exact values: one D3D12 path of Mesa's
-// each, from clears and draws to blits, resolves, stream output and sRGB.
+// The OpenGL Compatibility Pack carries no software renderer, so each case
+// checks exact values.
 #include <string.h>
 #include <gl/GL.h>
 
@@ -107,7 +105,6 @@ static GLuint gl_shader(GLenum kind, const char *source)
     return shader;
 }
 
-/// A program from its stages, capturing `captured` by transform feedback.
 static GLuint gl_program(const char *vertex, const char *fragment,
                          const char *geometry = nullptr,
                          const char *captured = nullptr)
@@ -133,7 +130,6 @@ static GLuint gl_program(const char *vertex, const char *fragment,
     return program;
 }
 
-/// Reads one pixel and compares it with `expected`, 0xRRGGBBAA.
 static void gl_pixel(const char *name, int x, int y, unsigned expected)
 {
     unsigned char rgba[4] = {};
@@ -145,7 +141,6 @@ static void gl_pixel(const char *name, int x, int y, unsigned expected)
     printf("gl-pixel,%s,%d,%d,%08x,%d\n", name, x, y, got, got == expected);
 }
 
-/// Puts `count` positions in the vertex buffer.
 static void gl_positions(const float *positions, int count)
 {
     glBufferData(GL_ARRAY_BUFFER, count * 3 * sizeof(float), positions,
@@ -153,7 +148,6 @@ static void gl_positions(const float *positions, int count)
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
 }
 
-/// Puts a quad from (x0,y0) to (x1,y1) at depth z in the vertex buffer.
 static void gl_quad_positions(float x0, float y0, float x1, float y1, float z)
 {
     const float positions[] = {x0, y0, z, x1, y0, z, x0, y1, z,
@@ -161,7 +155,6 @@ static void gl_quad_positions(float x0, float y0, float x1, float y1, float z)
     gl_positions(positions, 6);
 }
 
-/// Draws that quad with the bound program.
 static void gl_quad(float x0, float y0, float x1, float y1, float z)
 {
     gl_quad_positions(x0, y0, x1, y1, z);
@@ -169,8 +162,6 @@ static void gl_quad(float x0, float y0, float x1, float y1, float z)
     gl_check("draw");
 }
 
-/// A size x size framebuffer with one color attachment, bound: a texture,
-/// or a renderbuffer with `samples` samples.
 static GLuint gl_target(GLenum format, GLsizei samples, GLsizei size)
 {
     GLuint target = 0, color = 0;
@@ -198,7 +189,6 @@ static GLuint gl_target(GLenum format, GLsizei samples, GLsizei size)
     return target;
 }
 
-/// Copies `from` over the 64x64 `to`, which stays bound.
 static void gl_blit(GLuint from, GLint size, GLuint to)
 {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, from);
@@ -209,9 +199,8 @@ static void gl_blit(GLuint from, GLint size, GLuint to)
     gl_check("blit");
 }
 
-/// What OpenGL 4.3 still asks of the current context, as Mesa's version
-/// check names it: the extensions it lacks, then uniform blocks per stage. A
-/// core profile lists its extensions one at a time.
+/// Checks the extensions Mesa's GL 4.3 gate requires; core profiles require
+/// glGetStringi.
 static void gl_lacks(const char *label, bool core)
 {
     static const char *const wanted[] = {
@@ -342,7 +331,6 @@ static void opengl()
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     gl_pixel("clear", 2, 2, 0x4066ccff);
 
-    // The near red half hides the far green quad drawn after it.
     GLuint flat =
         gl_program("attribute vec3 position;"
                    "void main() { gl_Position = vec4(position, 1.0); }",
@@ -360,7 +348,6 @@ static void opengl()
     gl_pixel("depth-far", 48, 32, 0x00ff00ff);
     glDisable(GL_DEPTH_TEST);
 
-    // Each quadrant samples its own texel of a 2x2 texture.
     const unsigned char texels[] = {255, 0, 0,   255, 0,   255, 0,   255,
                                     0,   0, 255, 255, 255, 255, 255, 255};
     GLuint image = 0;
@@ -383,7 +370,6 @@ static void opengl()
     gl_pixel("texel-2", 16, 48, 0x0000ffff);
     gl_pixel("texel-3", 48, 48, 0xffffffff);
 
-    // glGenerateMipmap averages a 2x2 base into level 1.
     const unsigned char base[] = {40,  0, 200, 255, 80,  0, 200, 255,
                                   120, 0, 200, 255, 160, 0, 200, 255};
     GLuint mipped = 0;
@@ -404,7 +390,6 @@ static void opengl()
     gl_quad(-1, -1, 1, 1, 0.0f);
     gl_pixel("mip", 8, 8, 0x6400c8ff);
 
-    // A blit scales a 32x32 target whose right half a scissored clear set.
     GLuint halves = gl_target(GL_RGBA8, 0, 32);
     glClearColor(0.2f, 0.4f, 0.6f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -417,7 +402,6 @@ static void opengl()
     gl_pixel("blit-left", 16, 32, 0x336699ff);
     gl_pixel("blit-right", 48, 32, 0x993366ff);
 
-    // Four samples resolve through a blit; the red half covers whole pixels.
     GLuint samples = gl_target(GL_RGBA8, 4, 64);
     glClearColor(0.0f, 0.0f, 1.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -428,7 +412,6 @@ static void opengl()
     gl_pixel("resolve-red", 16, 32, 0xff0000ff);
     gl_pixel("resolve-blue", 48, 32, 0x0000ffff);
 
-    // A geometry shader grows a point into a square 16 pixels wide.
     GLuint grown = gl_program(
         GL_POSITION_150, GL_TINT_150,
         "#version 150 compatibility\n"
@@ -453,7 +436,6 @@ static void opengl()
     gl_pixel("geometry-in", 48, 48, 0x00ff00ff);
     gl_pixel("geometry-out", 16, 16, 0x000000ff);
 
-    // Transform feedback captures what the vertex shader computes.
     GLuint captured =
         gl_program("#version 150 compatibility\n"
                    "in vec3 position; out vec4 captured;"
@@ -490,7 +472,6 @@ static void opengl()
     printf("gl-feedback,%g,%g,%g,%g,%d\n", written[4], written[5], written[6],
            written[7], fed);
 
-    // Instances pick their color from a uniform block and move right.
     GLuint instanced = gl_program(
         "#version 150 compatibility\n"
         "in vec3 position;"
@@ -589,7 +570,6 @@ static void opengl()
     glDisable(GL_FRAMEBUFFER_SRGB);
     gl_pixel("srgb", 8, 8, 0x800000ff);
 
-    // Presents to the window, reading each frame's back buffer first.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     RECT area = {};
     GetClientRect(window, &area);

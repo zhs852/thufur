@@ -1,21 +1,14 @@
-//! A reducible control-flow graph as structured statements, after Ramsey's
-//! "Beyond Relooper": the dominator tree places each block, loops open at
-//! their headers, and a block with several forward edges closes a labelled
-//! region its predecessors break out of. Unlike Ramsey's, a block a loop
-//! leaves for follows the loop rather than sitting in its body: every thread
-//! of a group reaches what comes after a loop together, as a barrier there
-//! needs.
+//! Structures a reducible CFG after Ramsey's "Beyond Relooper", except loop
+//! exits are placed after the loop rather than inside its body so all threads
+//! reconverge before any post-loop barrier.
 use crate::module::{BasicBlock, Instruction, ValueId};
 use crate::{Error, Result};
 
-/// A region a branch can leave, named by the block it leads to.
 pub type Label = u32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
-    /// A basic block's instructions, up to its terminator.
     Code(u32),
-    /// What a branch does with phis of its target.
     Edge {
         from: u32,
         to: u32,
@@ -37,7 +30,6 @@ pub enum Statement {
         body: Vec<Statement>,
         exits: Vec<Label>,
     },
-    /// A forward region that a `Break` ends.
     Region {
         label: Label,
         body: Vec<Statement>,
@@ -49,10 +41,8 @@ pub enum Statement {
 
 struct Graph<'a> {
     blocks: &'a [BasicBlock],
-    /// Reverse postorder position of each reachable block.
     order: Vec<usize>,
     headers: Vec<bool>,
-    /// Forward branches to a merge or a loop exit leave a labelled region.
     breaks: Vec<bool>,
     /// Merge children and loop exits, each in reverse postorder.
     merges: Vec<Vec<u32>>,
@@ -164,9 +154,8 @@ impl<'a> Graph<'a> {
             }
             breaks[block] = forward >= 2;
         }
-        // Walking back from each back edge up to its header finds the loop.
-        // Reverse postorder puts outer loops first, so an exit shared by
-        // nested loops lands after the outermost one it leaves.
+        // Reverse postorder visits outer loops first so a shared exit lands
+        // after the outermost loop.
         let mut loops = Vec::new();
         for &block in postorder.iter().rev() {
             let header = block as usize;
@@ -337,8 +326,6 @@ fn breaks(statements: &[Statement], label: Label) -> bool {
     })
 }
 
-/// Removes breaks that only fall through to where they lead: those at the tail
-/// of the statements just before `labels` end.
 fn drop_tail_breaks(statements: &mut Vec<Statement>, labels: &mut Vec<Label>) {
     loop {
         match statements.last_mut() {
@@ -370,7 +357,6 @@ fn drop_tail_breaks(statements: &mut Vec<Statement>, labels: &mut Vec<Label>) {
     }
 }
 
-/// Lets a loop at the end of a region leave that region with a plain break.
 fn absorb_exits(statements: &mut [Statement], label: Label) {
     if let Some(Statement::Loop { exits, .. }) = statements.last_mut() {
         exits.push(label);

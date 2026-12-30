@@ -1,6 +1,3 @@
-//! One vCPU of a Hypervisor.framework VM: its run loop, the exceptions it
-//! takes for the guest, PSCI, the system registers and MMIO it emulates, and
-//! its saved state.
 use super::{Cpu, Hvf, Mode, Power, check, ffi, kernel_gic};
 use crate::exec::arm::{BACKDOOR_HVC, BACKDOOR_X7};
 use crate::report::{self, Severity, Source};
@@ -29,7 +26,6 @@ const SPAN: u64 = 1 << 23;
 const DSSBS: u64 = 1 << 44;
 /// An Undefined Instruction exception with a 32-bit instruction.
 const UNCATEGORIZED: u64 = 1 << 25;
-/// What an exception taken to EL1 or EL2 writes and enters through.
 const ELR: [u16; 2] = [0xc201, 0xe201];
 const SPSR: [u16; 2] = [0xc200, 0xe200];
 const ESR: [u16; 2] = [0xc290, 0xe290];
@@ -164,8 +160,6 @@ pub struct HvfVcpu<'a> {
 }
 
 impl<'a> HvfVcpu<'a> {
-    /// Creates vCPU `index` of `vm` on the calling thread, as it comes out
-    /// of reset with what the VM hides of the host's processor.
     pub(super) fn create(vm: &'a Hvf, index: u32, cpu: &'a Cpu) -> Result<Self> {
         let mut recorded = cpu.id.lock().unwrap();
         if recorded.is_some() {
@@ -270,8 +264,6 @@ impl HvfVcpu<'_> {
         self.set_reg(ffi::HV_REG_PC, self.reg(ffi::HV_REG_PC)? + 4)
     }
 
-    /// Takes a synchronous exception with `syndrome` at the current
-    /// instruction, as the guest's own trap would.
     fn undefined(&self, syndrome: u64) -> Result<()> {
         self.take(self.level(false)?, syndrome, None)
     }
@@ -292,9 +284,7 @@ impl HvfVcpu<'_> {
         })
     }
 
-    /// Takes a synchronous exception with `syndrome`, and the fault address
-    /// `far` if it has one, at the current instruction to EL1 (`level` 0)
-    /// or EL2 (1), neither below where the vCPU runs.
+    /// EL1 (`level` 0) or EL2 (1), neither below the current EL.
     fn take(&self, level: usize, syndrome: u64, far: Option<u64>) -> Result<()> {
         let cpsr = self.reg(ffi::HV_REG_CPSR)?;
         // From below, or from this level on SP_EL0 or on its own stack.
@@ -324,10 +314,8 @@ impl HvfVcpu<'_> {
         self.set_reg(ffi::HV_REG_CPSR, entered)
     }
 
-    /// Takes a synchronous external abort for an access of exception class
-    /// `class`, as taken from below, to guest physical `address`, where the
-    /// machine has nothing: what a bus with no device to answer raises. The
-    /// guest then reports its own fault instead of the machine ending.
+    /// Injects a synchronous external abort for an unmapped access so the
+    /// guest faults instead of ending the machine.
     fn stray(&self, class: u64, syndrome: u64, address: u64, far: u64) -> Result<()> {
         let current = (self.reg(ffi::HV_REG_CPSR)? >> 2 & 3) as usize;
         let level = self.level(true)?;
@@ -353,7 +341,6 @@ impl HvfVcpu<'_> {
         self.take(level, class << 26 | EXTERNAL_ABORT | write, Some(far))
     }
 
-    /// Answers a VMware backdoor call in x0–x7; false when it is none.
     fn backdoor(&self, backdoor: &Backdoor) -> Result<bool> {
         let mut registers = [0; 8];
         for (reg, value) in (0..).zip(&mut registers) {
@@ -368,8 +355,6 @@ impl HvfVcpu<'_> {
         Ok(true)
     }
 
-    /// Traps debug register accesses for the backdoor, keeping the guest's
-    /// TDCC apart from the hardware's.
     fn trap_debug(&mut self) -> Result<()> {
         // SAFETY: The vCPU belongs to this thread.
         check("hv_vcpu_set_trap_debug_reg_accesses", unsafe {
@@ -402,9 +387,6 @@ impl HvfVcpu<'_> {
         Ok(self.reg(ffi::HV_REG_CPSR)? & 0xf == 0)
     }
 
-    /// Before each run with the software GIC: hands it the timer level while
-    /// Hypervisor.framework keeps the timer masked, unmasks the timer once the
-    /// guest has handled it, and presents the GIC's IRQ and FIQ outputs.
     fn signal(&mut self, gic: &Gic) -> Result<()> {
         if self.timer_masked {
             let fired = self.sys(ffi::HV_SYS_REG_CNTV_CTL_EL0)? & TIMER_STATE == TIMER_FIRED;
@@ -430,7 +412,7 @@ impl HvfVcpu<'_> {
         Ok(())
     }
 
-    /// Waits in WFI for the software GIC; the in-kernel GIC never traps it.
+    /// The in-kernel GIC never traps WFI.
     fn wait(&self, gic: &Gic) -> Result<()> {
         let timer = self.sys(ffi::HV_SYS_REG_CNTV_CTL_EL0)?;
         let timeout = if timer & 0b11 == TIMER_ENABLE {
@@ -449,8 +431,6 @@ impl HvfVcpu<'_> {
         Ok(())
     }
 
-    /// Waits while the vCPU is off and starts it once CPU_ON arrives; false
-    /// when a stop request ends the wait.
     fn power_on(&mut self) -> Result<bool> {
         let mut state = self.cpu.state.lock().unwrap();
         loop {
@@ -467,8 +447,6 @@ impl HvfVcpu<'_> {
         }
     }
 
-    /// Starts the vCPU where an accepted CPU_ON or a wake from
-    /// SYSTEM_SUSPEND left it pending.
     fn start_pending(&mut self) -> Result<()> {
         let mut state = self.cpu.state.lock().unwrap();
         let Power::Pending { pc, context } = state.power else {
@@ -536,11 +514,8 @@ impl HvfVcpu<'_> {
         Ok(Some(config))
     }
 
-    /// SYSTEM_SUSPEND from the last vCPU on: the machine sleeps until the
-    /// host wakes it, or an interrupt the guest left enabled does on the
-    /// software GIC, and this vCPU then starts at `pc` as from CPU_ON. A stop
-    /// while asleep leaves the call to be made again, so a paused, saved or
-    /// restored machine sleeps on.
+    /// A stop while asleep rewinds PC so a paused, saved, or restored machine
+    /// sleeps on.
     fn system_suspend(&mut self, pc: u64, context: u64) -> Result<Option<Stop>> {
         let alone = self.vm.cpus.0.iter().enumerate().all(|(index, cpu)| {
             index == self.index as usize || cpu.state.lock().unwrap().power == Power::Off
@@ -570,8 +545,6 @@ impl HvfVcpu<'_> {
         Ok(None)
     }
 
-    /// Handles a PSCI or SMCCC call; returns a stop for SYSTEM_OFF and
-    /// SYSTEM_RESET.
     fn psci(&mut self) -> Result<Option<Stop>> {
         let function = self.reg(0)? & 0xffff_ffff;
         let wide = function & psci::SMC64 != 0;
@@ -622,7 +595,6 @@ impl HvfVcpu<'_> {
         Ok(None)
     }
 
-    /// Returns a stop for exceptions that end the run.
     fn exception(
         &mut self,
         exception: &ffi::hv_vcpu_exit_exception_t,
@@ -686,10 +658,6 @@ impl HvfVcpu<'_> {
         Ok(None)
     }
 
-    /// Emulates a trapped MSR or MRS: the software GIC's CPU interface, the
-    /// debug registers the backend owns and, with the backdoor, every debug
-    /// register. Returns false when it took an exception to the guest
-    /// instead.
     fn system_register(&mut self, syndrome: u64, io: &Io) -> Result<bool> {
         let field = |shift: u32, mask: u64| (syndrome >> shift & mask) as u16;
         let reg = field(20, 3) << 14
@@ -903,8 +871,6 @@ impl HvfVcpu<'_> {
 impl Vcpu for HvfVcpu<'_> {
     type State = VcpuState;
 
-    /// Starts execution at the highest level with interrupts masked and
-    /// `context` in x0.
     fn set_entry(&mut self, pc: u64, context: u64) -> Result<()> {
         self.set_reg(0, context)?;
         self.set_reg(ffi::HV_REG_PC, pc)?;

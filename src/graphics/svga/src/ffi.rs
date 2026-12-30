@@ -157,7 +157,6 @@ pub const RECORDS: &[crate::layout::Record] = {
 mod tests {
     use thufur_shader::bytecode;
 
-    /// The limits the headers define by hand are the ones the rules use.
     #[test]
     fn header_limits_match() {
         let headers = [

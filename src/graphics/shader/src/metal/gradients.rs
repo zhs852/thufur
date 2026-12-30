@@ -1,5 +1,3 @@
-//! A fragment's planned gradients: captured into a record before guest flow,
-//! read back where the guest asks for them.
 use super::instructions::source;
 use super::registers::relative_address;
 use crate::bytecode::*;
@@ -7,7 +5,6 @@ use crate::gradient::{Gradient, find};
 use crate::program::Program;
 use std::fmt::Write;
 
-/// The record a fragment's gradients are captured into before its flow.
 pub(super) fn declarations(p: &Program, text: &mut String) {
     if !p.gradients.is_empty() {
         text.push_str("struct MetalGradients {\n");
@@ -42,7 +39,6 @@ pub(super) fn capture(p: &Program, text: &mut String) -> Result<(), Error> {
     Ok(())
 }
 
-/// The captured gradient an instruction reads, where the plan has one.
 pub(super) fn read(p: &Program, i: Instruction, axis: char) -> Option<String> {
     let (index, g) = find(p, i)?;
     let field = format!("gradients.d{axis}{index}");

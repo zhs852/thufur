@@ -1,5 +1,3 @@
-//! A scripted agent and a recording desktop, with the loop that carries
-//! bytes between the agent and a session as a carrier would.
 use std::{
     collections::BTreeMap,
     io::{Cursor, Read},
@@ -27,8 +25,6 @@ pub enum Event {
     FirmwareRestart(FirmwareSetting),
 }
 
-/// A desktop that records what the session tells it and serves the host's
-/// representations from memory.
 #[derive(Default)]
 pub struct Recorder {
     pub events: Vec<Event>,
@@ -76,9 +72,6 @@ struct Sending {
     credit: u32,
 }
 
-/// An agent driven by the test: it answers fetches of its offers within the
-/// host's credit, returns credit for what it receives unless told to hold it,
-/// and records every control message.
 pub struct Agent {
     decoder: Decoder,
     out: Vec<u8>,
@@ -87,9 +80,7 @@ pub struct Agent {
     sending: BTreeMap<StreamId, Sending>,
     pub received: Vec<Message>,
     pub data: BTreeMap<StreamId, Vec<u8>>,
-    /// Holds credit back, so that the host's stream stalls.
     pub hold_credit: bool,
-    /// Sends past the host's credit.
     pub ignore_credit: bool,
 }
 
@@ -263,7 +254,6 @@ impl Agent {
     }
 }
 
-/// Carries bytes both ways until neither side has more, as the carrier does.
 pub fn exchange(session: &mut Session<Recorder>, agent: &mut Agent) -> Result<(), Fault> {
     loop {
         let to_host = agent.pump();

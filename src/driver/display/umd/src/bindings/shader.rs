@@ -1,4 +1,3 @@
-//! SM4 tokens pass unchanged to the existing native shader lowering.
 use super::{device, raw::*, resource};
 use core::{mem::size_of, ptr};
 struct Shader {

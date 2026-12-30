@@ -65,7 +65,6 @@ impl<V: Vm + Send> Runtime<V> {
         &self.parts.vm
     }
 
-    /// Guest RAM, to inspect or save while the vCPUs are stopped.
     pub fn ram(&self) -> &Memory {
         &self.parts.ram
     }
@@ -445,7 +444,6 @@ impl Control {
         Ok(requests)
     }
 
-    /// Pauses the machine, returning once its vCPUs stopped.
     pub fn pause(&self) -> Result<()> {
         let requests = self.request(|requests| requests.paused = true)?;
         let requests = self
@@ -473,8 +471,6 @@ impl Control {
         self.write(Save::State(path))
     }
 
-    /// Saves the machine to `path` and takes the disk's internal snapshot
-    /// `name` of the same moment, returning once both are written.
     pub fn snapshot(&self, name: String, path: PathBuf) -> Result<()> {
         self.write(Save::Machine { path, name })
     }
@@ -499,8 +495,6 @@ impl Control {
             .unwrap_or_else(|_| Err(Error::State("the machine stopped first".into())))
     }
 
-    /// Restarts the machine from its firmware: the run returns
-    /// [`Stop::Reset`].
     pub fn reset(&self) -> Result<()> {
         self.request(|requests| requests.end = Some(Stop::Reset))
             .map(drop)

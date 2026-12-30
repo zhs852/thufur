@@ -1,6 +1,3 @@
-//! Lowers a program's functions to SM5.1 tokens: each SSA value takes a lane of
-//! a temporary, phis copy on their edges, and structured statements become
-//! `if` and `loop`.
 use crate::entry::{Class, Entry, Resource};
 use crate::module::{
     BinaryOp, CastOp, Constant, Definition, Function, Instruction, Module, Type, TypeId, Value,
@@ -20,9 +17,7 @@ pub(crate) struct Shared {
     /// The immediate buffer, whose rows hold a scalar each.
     pub immediates: Vec<u32>,
     pub immediate_bases: HashMap<ValueId, u32>,
-    /// Group shared globals, by the register each takes.
     pub memories: Vec<ValueId>,
-    /// Some function reads the view's index.
     pub view: bool,
     /// The ranges of the heaps' registers that `createHandleFromHeap` reads,
     /// one for each resource type an annotation gives.
@@ -30,7 +25,6 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// The range of the heap registers of `kind`'s type, declared once.
     pub fn heap_range(&mut self, entry: &Entry, kind: Resource) -> Result<u32> {
         let same = |r: &&Resource| {
             Resource {
@@ -87,7 +81,6 @@ impl<'a> Arguments<'a> {
 
 const MISSING: Error = Error::Malformed("dx.op argument");
 
-/// A resource a handle names: its range, and its register there.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Handle {
     pub class: Class,
@@ -98,22 +91,27 @@ pub(crate) struct Handle {
 #[derive(Clone, Debug)]
 pub(crate) enum Pointer {
     /// An element of an indexable temporary, counted in scalars.
-    Local { array: u32, index: Index },
-    /// An element of the immediate buffer.
-    Immediate { index: Index },
+    Local {
+        array: u32,
+        index: Index,
+    },
+    Immediate {
+        index: Index,
+    },
     /// A byte address in group shared memory.
-    Shared { memory: u32, offset: Index },
+    Shared {
+        memory: u32,
+        offset: Index,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum Location {
     Scalar(Operand),
-    /// A register's four lanes, and the lane holding any status.
     Aggregate {
         register: u32,
         status: Option<Operand>,
     },
-    /// Fields each in their own lane.
     Fields(Vec<Operand>),
     /// A 64-bit integer's low and high words.
     Wide(crate::wide::Pair),
@@ -139,7 +137,6 @@ pub(crate) struct Lower<'a> {
     pub next_lane: u32,
     /// Indexable temporaries, as how many scalars each holds.
     pub arrays: Vec<u32>,
-    /// Which fields of each aggregate are read.
     pub used: HashMap<ValueId, u32>,
     /// A lane that says where a multilevel branch is going.
     pub branching: Option<(u32, u32)>,
@@ -151,7 +148,6 @@ pub(crate) struct Lower<'a> {
     pub native16: bool,
 }
 
-/// A construct a `break` can leave.
 pub(crate) struct Breakable {
     pub label: Label,
     pub is_loop: bool,
@@ -179,7 +175,6 @@ impl Lower<'_> {
         (lane / 4, lane % 4)
     }
 
-    /// A whole register, for what writes four lanes.
     pub fn register(&mut self) -> u32 {
         let start = self.next_lane.next_multiple_of(4);
         self.next_lane = start + 4;
@@ -298,14 +293,12 @@ impl Lower<'_> {
         Ok(Index::Relative(base, Box::new(source)))
     }
 
-    /// A new scalar for a value, returned for writing.
     pub fn define(&mut self, id: ValueId) -> Operand {
         let lane = self.lane();
         self.locations.insert(id, Location::Scalar(temp_read(lane)));
         temp_write(lane)
     }
 
-    /// A register holding these scalars in its first lanes.
     pub fn vector(&mut self, lanes: &[Operand]) -> u32 {
         let register = self.register();
         for (at, lane) in lanes.iter().enumerate() {
@@ -556,8 +549,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Rounds a native f16 result to f16, or truncates an i16 one to its 16
-    /// bits, into a fresh lane the value then names.
     fn narrow(&mut self, id: ValueId) -> Result<()> {
         let half = match self.ty(id)? {
             Type::Half => true,
@@ -578,8 +569,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// A native i16 value sign-extended to 32 bits, for the operations that
-    /// read it as signed; any other value as it is.
     pub(crate) fn signed_source(&mut self, id: ValueId) -> Result<Operand> {
         let source = self.source(id)?;
         if !(self.native16 && *self.ty(id)? == Type::Integer(16)) {
@@ -596,7 +585,6 @@ impl Lower<'_> {
         self.global_pointer(id, 0)
     }
 
-    /// A global, or a constant getelementptr of one.
     fn global_pointer(&mut self, id: ValueId, depth: u32) -> Result<Pointer> {
         // A module can name a constant within itself.
         if depth > MAX_POINTER_DEPTH {
@@ -637,7 +625,6 @@ impl Lower<'_> {
                 let ty = self.value(base)?.ty;
                 self.step(pointer, ty, &indices)
             }
-            // A pointer cast names the memory its operand does.
             &Definition::Constant(Constant::Cast(
                 CastOp::BitCast | CastOp::AddrSpaceCast,
                 base,
@@ -646,7 +633,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A constant global's place in the immediate buffer, adding its scalars.
     fn immediate_base(&mut self, id: ValueId, init: Option<ValueId>) -> Result<u32> {
         if let Some(&base) = self.shared.immediate_bases.get(&id) {
             return Ok(base);
@@ -811,7 +797,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// The scalar a pointer points at, read into a fresh lane.
     pub(crate) fn load_word(&mut self, pointer: Pointer) -> Result<Operand> {
         let lane = self.lane();
         let dest = temp_write(lane);
@@ -907,7 +892,6 @@ impl Lower<'_> {
                 BinaryOp::Mul => self.out.emit(op::MUL, &[&dest, &a, &b]),
                 BinaryOp::SDiv => self.out.emit(op::DIV, &[&dest, &a, &b]),
                 BinaryOp::SRem => {
-                    // a - b * trunc(a / b).
                     let quotient = self.lane();
                     self.out.emit(op::DIV, &[&temp_write(quotient), &a, &b]);
                     self.out
@@ -946,7 +930,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Signed division through unsigned, on magnitudes.
     fn signed_divide(&mut self, binary: BinaryOp, dest: &Operand, a: &Operand, b: &Operand) {
         let (minus_a, minus_b, abs_a, abs_b, out, negative, flip) = (
             self.lane(),
@@ -1108,7 +1091,6 @@ impl Lower<'_> {
             (self.source(lhs)?, self.source(rhs)?)
         };
         let dest = self.define(result);
-        // Each is an opcode, whether to swap, and whether to invert after.
         let (opcode, swap, invert) = match predicate {
             1 => (op::EQ, false, false),
             2 => (op::LT, true, false),
@@ -1184,7 +1166,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Gives every phi its lane before any code refers to it.
     fn place_phis(&mut self) {
         for block in &self.function.blocks {
             for located in &block.instructions {
@@ -1212,7 +1193,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Copies a branch's values into its target's phis, all at once.
     fn edge(&mut self, from: u32, to: u32) -> Result<()> {
         let block = self
             .function
@@ -1278,11 +1258,10 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Lowers a list. `tail` says nothing runs after it but the function's
-    /// end, so a return closing it is left out: a `ret` inside a construct
-    /// makes the device guard every instruction after it, which costs the host's
-    /// compiler seconds over a large shader, and LLVM duplicates returns into
-    /// branches.
+    /// Omitting a closing `ret` when `tail` is true avoids `ret` inside
+    /// constructs, which forces the device to guard all subsequent instructions
+    /// and costs seconds in the host compiler (LLVM duplicates returns into
+    /// branches).
     fn statements(&mut self, statements: &[Statement], tail: bool) -> Result<()> {
         for (at, statement) in statements.iter().enumerate() {
             let last = tail && at + 1 == statements.len();
@@ -1401,7 +1380,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    /// Leaves for a label, through any constructs in the way.
     fn jump(&mut self, label: Label, is_continue: bool) -> Result<()> {
         let Some(top) = self.stack.last_mut() else {
             return Err(Error::Malformed("branch outside any construct"));
@@ -1439,7 +1417,6 @@ impl Lower<'_> {
         flag
     }
 
-    /// After a construct something jumped past: finishes that jump.
     fn after_breakable(&mut self, closed: &Breakable) -> Result<()> {
         if !closed.crossed {
             return Ok(());

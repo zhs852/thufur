@@ -1,5 +1,3 @@
-//! VirtualBox VDI images, version 1.1, dynamic or fixed: a header, a map
-//! of blocks to their places in the file, then the blocks.
 use super::{Source, invalid, le32, le64, read_vec, split, unsupported};
 use std::{fs::File, io};
 use thufur_platform::FileExt;

@@ -1,4 +1,3 @@
-//! The network page, with the ports NAT forwards.
 use super::{
     Editing, Editor, Message,
     dialogs::Question,
@@ -101,8 +100,6 @@ impl Editor {
             return;
         };
         let mappings = &editing.draft.config.network.port_mappings;
-        // A new mapping takes the first free port from 8080 to the guest's
-        // web port.
         let free = (8080..=u16::MAX)
             .find(|port| !mappings.iter().any(|mapping| mapping.host_port == *port))
             .unwrap_or(8080);

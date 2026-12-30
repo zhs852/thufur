@@ -1,4 +1,3 @@
-//! Guest-backed surfaces: their definitions, bindings and transfers.
 use super::wire::{SurfaceEntry, Wire};
 use crate::{base::*, svga3d::transfers::Peer};
 use thufur_driver_protocol::allocation::resource;
@@ -18,7 +17,6 @@ use thufur_svga::{
 const STREAM_OUTPUT_BINDINGS: u32 = (1 << 24) | (1 << 26);
 const LAYOUT_MIP_PITCH: u32 = 1 << 17;
 const CUBE_DEFINITION: u32 = 1;
-/// A transfer's progress once its last image is done.
 const FINISHED: u64 = u64::MAX;
 
 fn pixel_bytes(surface: &Surface) -> u32 {
@@ -71,14 +69,12 @@ fn image_count(surface: &Surface, entry: &SurfaceEntry) -> u32 {
     entry.levels * surface.mip_layout.faces.max(1)
 }
 
-/// The bytes a surface spans in its memory object, up to its last image.
 fn storage_bytes(surface: &Surface, entry: &SurfaceEntry, images: u32) -> Option<u64> {
     let last = images.checked_sub(1)?;
     let image = image_layout(surface, entry, last)?;
     Some(u64::from(image.offset) + u64::from(image.bytes))
 }
 
-/// Which way an image moves, and what may be dropped.
 #[derive(Clone, Copy, Default)]
 pub struct Transfer {
     pub readback: bool,
@@ -95,7 +91,6 @@ impl Transfer {
     }
 }
 
-/// A surface's definition as its table entry holds it.
 struct Definition(Box<SurfaceDefinition>);
 
 impl Definition {
@@ -134,7 +129,6 @@ impl Definition {
         entry
     }
 
-    /// Whether the definition has flags only Thufur's extension defines.
     pub fn extended(&self) -> bool {
         u64::from(self.0.metadata[11]) << 32 & !resource::MULTISAMPLE != 0
     }
@@ -184,7 +178,6 @@ impl State {
         image_layout(self.surface(slot), &entry, subresource)
     }
 
-    /// Whether every surface a memory object backs fits in `bytes`.
     pub fn gb_mob_fits(&mut self, id: u32, bytes: u64) -> bool {
         self.mob_surfaces(id).into_iter().all(|slot| {
             let guest = self.surface(slot).guest_id;
@@ -376,8 +369,6 @@ impl State {
         Ok(false)
     }
 
-    /// The row pitch of a bound surface's first image, when its memory
-    /// object starts with it.
     pub fn gb_first_pitch(&mut self, slot: u32) -> Option<u32> {
         let surface = *self.surface(slot);
         let entry = self.resident::<SurfaceEntry>(surface.guest_id)?;
@@ -413,7 +404,6 @@ impl State {
         Ok(())
     }
 
-    /// Whether saved surfaces still agree with their table and memory objects.
     pub fn gb_residency_valid(&mut self) -> bool {
         (0..self.surface_capacity()).all(|slot| {
             let surface = *self.surface(slot);
@@ -433,7 +423,6 @@ impl State {
         })
     }
 
-    /// Keeps a defined surface's bytes in its allocation from now on.
     pub fn gb_surface_mark_placed(&mut self, id: u32) -> bool {
         let Some(slot) = self.surface_lookup(id) else {
             return false;
@@ -446,8 +435,7 @@ impl State {
         true
     }
 
-    /// Makes a placed surface's textures at its allocation's segment offset.
-    /// What cannot sit there stays a copy, as an unplaced surface is.
+    /// Falls back to an unplaced copy if the texture cannot sit at the segment offset.
     fn gb_surface_settle(&mut self, slot: u32) -> bool {
         let surface = *self.surface(slot);
         let placement = self
@@ -542,7 +530,6 @@ impl State {
         true
     }
 
-    /// Gives a defined surface its storage again, from its memory object.
     pub fn gb_surface_realize(&mut self, slot: u32) -> bool {
         if !self.surface(slot).placed && self.gb_buffer_placeable(slot) {
             self.surface_mut(slot).placed = true;
@@ -715,7 +702,7 @@ impl State {
                 return Err(c"surface binding exceeds its memory object");
             }
         }
-        // U2 binds before VidMm chooses physical storage. The later mapping
+        // Binding can happen before VidMm chooses physical storage. The later mapping
         // validates this layout; rendering still requires resident bytes.
         let old_segment = self.mob_segment(entry.mob, 0, 0);
         if plan.flags & READ_BACK_FIRST != 0 || (old_segment && self.surface(slot).dirty) {
@@ -764,7 +751,6 @@ impl State {
         Ok(())
     }
 
-    /// Whether a whole-buffer upload can take new storage instead of waiting.
     fn upload_replaces(&self, entry: &SurfaceEntry, slot: u32) -> bool {
         let surface = self.surface(slot);
         surface.format == SVGA3D_BUFFER
@@ -911,12 +897,10 @@ impl State {
         }
     }
 
-    /// Copies a transfer's rows on the GPU when both ends are their bytes in
-    /// the segment: a buffer the CPU writes there and a texture settled
-    /// there, in whose layout the copy lands. Nothing is read here, so the
-    /// guest keeps the rows until the submission retires. Whether it did.
-    /// The buffer's own storage is the source: the segment's buffer aliases
-    /// the texture, and a backend may copy nothing partial between the two.
+    /// GPU-copies rows when both ends live in the segment. The guest keeps the
+    /// rows until the submission retires, and the buffer's own storage is used
+    /// as source because the segment buffer aliases the texture and partial
+    /// self-copies are disallowed.
     fn buffer_load(&mut self, plan: &BufferTransfer) -> bool {
         let [buffer, offset, pitch, image, face, level, _] = plan.dma[..7] else {
             return false;
@@ -1003,7 +987,7 @@ impl State {
             .is_none_or(|entry| self.extension_write_access(THUFUR_EXT_OBJECT_MOB, entry.mob))
     }
 
-    /// Copies `bytes` between two buffer surfaces, which may be one.
+    /// Both slots may refer to the same buffer.
     pub fn copy_buffer_bytes(&mut self, slots: (u32, u32), from: u32, to: u32, bytes: u32) {
         // Callers checked both ranges against their buffers.
         let (from, to, bytes) = (from as usize, to as usize, bytes as usize);
@@ -1151,8 +1135,6 @@ impl State {
         Ok(())
     }
 
-    /// Writes a staging copy's destination back to its memory object: a whole
-    /// surface, or one box of a subresource.
     pub fn staging_readback(&mut self, dst: u32, region: Option<(u32, &[u32; 6])>) -> R {
         if !self.backing_writable(dst) {
             return Err(c"staging readback destination is not writable");

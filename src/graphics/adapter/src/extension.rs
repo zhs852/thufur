@@ -8,7 +8,6 @@ use thufur_vmm::{
     memory::{Bytes, GuestAddress},
 };
 
-/// The native extension's registers, which take eight-byte accesses.
 pub(crate) struct Extension(pub(crate) Arc<Svga>);
 
 impl Extension {
@@ -21,9 +20,8 @@ impl Extension {
 }
 
 impl Extension {
-    /// The registers of the memory the guest returns. The driver's own
-    /// thread reads and writes them, apart from the device's, so they need
-    /// neither the device nor its lock.
+    /// Guest memory reclaim registers are accessed from the driver's own thread,
+    /// independent of the device and its lock.
     fn memory_read(&self, offset: u64) -> Option<u64> {
         let (reclaim, _) = self.0.core.host.reclaim.as_ref()?;
         Some(match offset {
@@ -36,7 +34,6 @@ impl Extension {
         })
     }
 
-    /// False for a register that is not one of them.
     fn memory_write(&self, offset: u64, value: u64) -> bool {
         let Some((reclaim, window)) = &self.0.core.host.reclaim else {
             return false;

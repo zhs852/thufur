@@ -1,4 +1,3 @@
-// Minimal SV_VertexID triangle and a Load of texel zero for KMT read grants.
 #pragma once
 #include "kmt-execution.h"
 

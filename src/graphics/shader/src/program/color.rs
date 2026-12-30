@@ -1,4 +1,3 @@
-//! Conservative color-output paths for validated structured shader programs.
 use crate::bytecode::{DX_FLOW_DEPTH, Instruction, Opcode};
 
 #[derive(Clone, Copy)]

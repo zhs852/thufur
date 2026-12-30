@@ -36,7 +36,6 @@ use windows_canvas::{Canvas, Invalidator};
 use windows_reactor::*;
 
 const SETTLE: Duration = Duration::from_millis(300);
-/// How long a full-screen console says how to release the pointer.
 const HINT: Duration = Duration::from_secs(4);
 
 const SECURE_ATTENTION: [u8; 3] = [0xe0, 0xe2, 0x4c];
@@ -60,7 +59,6 @@ pub enum Message {
     Seamless,
     Search(String),
     Launch(u32),
-    /// The drives' answer, or nothing when they could not be asked.
     Drives(Option<Peripherals>),
     Refresh,
     Menu(String),
@@ -77,7 +75,6 @@ pub enum Message {
     ResetSensors,
 }
 
-/// What the console asks or says over its screen.
 enum Question {
     Confirm(Operation),
     Alert(String),
@@ -146,7 +143,6 @@ pub struct Console {
     input: Rc<Input>,
     seamless: Rc<Seamless>,
     launcher: Launcher,
-    /// The artwork of the guest's player with the state's number for it.
     artwork: (u64, Option<EncodedImage>),
     handlers: Rc<Handlers>,
     question: Option<Question>,
@@ -293,7 +289,6 @@ impl Console {
         }
     }
 
-    /// Shows the guest's windows as this PC's, or the guest whole again.
     fn set_seamless(&mut self, on: bool, context: &ComponentContext<Self>) {
         if on == self.seamless.on() {
             return;

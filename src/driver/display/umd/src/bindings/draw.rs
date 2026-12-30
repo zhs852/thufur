@@ -1,4 +1,3 @@
-//! Initial nonindexed draws with explicit native state and residency references.
 use super::{
     device,
     raw::*,

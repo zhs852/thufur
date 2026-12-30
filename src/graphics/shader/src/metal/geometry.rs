@@ -1,4 +1,3 @@
-//! Geometry expansion shares instruction lowering and the retained vertex layout.
 use super::{Info, failure, instructions, vertex};
 use crate::bytecode::*;
 use crate::program::{Declaration, Program, Semantic};

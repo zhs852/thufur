@@ -1,10 +1,7 @@
-//! A Windows agent carries a manifest that runs it as its caller, since
-//! Windows otherwise elevates an x86 program named `setup.exe` before it can
-//! ask its question; Thufur's icon, which Explorer shows beside the shared
-//! folder; and version information naming Thufur Tools' version. Its Cloud
-//! Files, Direct3D 11 and driver installation libraries load when first
-//! called, since Windows before 10 lacks some of their functions, which the
-//! agent then does not call.
+//! The Windows manifest sets `asInvoker` so Windows does not auto-elevate
+//! x86 `setup.exe` before it prompts. `cldapi.dll`, `d3d11.dll`, and
+//! `newdev.dll` are delay-loaded because pre-Windows 10 lacks some functions
+//! the agent then avoids calling.
 use std::{env, fmt::Write, fs, path::Path};
 
 // The drivers' kinds are the driver builder's.
@@ -76,7 +73,6 @@ fn main() {
         resources.version(parts, resource::Kind::App, &languages);
         let path = Path::new(&env::var("OUT_DIR").unwrap()).join("thufur.res");
         fs::write(&path, resources.into_bytes()).expect("writing the resources");
-        // The linker takes a compiled resource file as an input.
         println!("cargo:rustc-link-arg-bins={}", path.display());
     }
     let (mut variants, mut arms) = (String::new(), String::new());

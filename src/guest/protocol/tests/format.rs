@@ -1,7 +1,5 @@
-//! The Thufur Tools protocol's format 1 bytes, in
-//! `tests/formats/1/guest-protocol.txt`: every control message kind, framed,
-//! and a tree listing. Agents of the first release stay in guests long after
-//! the host updates.
+//! Frozen format 1 wire corpus (`tests/formats/1/guest-protocol.txt`):
+//! first-release agents outlast host updates.
 #[path = "../../../vmm/protocol/tests/support/corpus.rs"]
 mod protocol;
 
@@ -444,7 +442,6 @@ fn listing() -> Vec<Entry> {
     ]
 }
 
-/// The kind of a framed control message.
 fn kind(bytes: &[u8]) -> u16 {
     u16::from_le_bytes([bytes[8], bytes[9]])
 }
@@ -468,7 +465,6 @@ fn the_format_1_guest_protocol_keeps_its_bytes() {
             assert_eq!(decoded, Ok(Decoded::Message(message.clone())), "{label}");
         });
     }
-    // Every kind the decoder knows, which the corpus has to hold.
     for known in 0..=u16::MAX {
         let decoded = Message::decode(&known.to_le_bytes());
         if !matches!(decoded, Ok(Decoded::Unknown(_))) {

@@ -1,4 +1,3 @@
-//! Little-endian guest vertex decoding; native code retains buffer ownership.
 #![forbid(unsafe_code)]
 use crate::guest::PointState;
 use crate::lighting::{self, Lighting, Prepared};
@@ -132,8 +131,6 @@ fn expand_positiont(
     Ok(())
 }
 
-/// A programmable vertex's element: what `fetch` reads, with the missing w
-/// filled, decoding floats and D3DCOLOR directly.
 #[inline]
 fn fetch_plain(buffer: &[u8], d: &[u32; 9], index: i64) -> Result<[f32; 4], i32> {
     let (format, offset, stride) = (d[0], d[5] as usize, d[6] as usize);

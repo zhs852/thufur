@@ -1,5 +1,3 @@
-//! The controllers follow schedules in guest memory. A fake host controls
-//! when passthrough transfers complete and when the device disappears.
 mod common;
 
 use common::Attached;
@@ -36,12 +34,10 @@ use thufur_vmm::{
 const PORT: u64 = 0x1000;
 const MMIO: u64 = 0x1000_0000;
 
-/// A controller decoding its BARs at `PORT` or `MMIO`, mastering the bus.
 fn attach<D: PciDevice>(ram: &Memory, clock: &Arc<Clock>, options: D::Options) -> Attached<D> {
     common::attach(ram, clock, options).decode(|_| PORT, MMIO)
 }
 
-/// Moves the clock on until `done`.
 fn run(clock: &Clock, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut ticks = clock.now();
@@ -65,7 +61,6 @@ mod uhci_schedule {
     pub const OUT: u32 = 0xe1;
     const ACTIVE: u32 = 1 << 23;
 
-    /// Writes a transfer descriptor of `length` bytes.
     pub fn descriptor(
         ram: &Memory,
         at: u64,
@@ -212,7 +207,6 @@ mod ehci_schedule {
     const ACTIVE: u32 = 1 << 7;
     pub const HALTED: u32 = 1 << 6;
 
-    /// Writes a transfer descriptor of `length` bytes at `buffer`.
     pub fn descriptor(
         ram: &Memory,
         at: u64,
@@ -227,7 +221,6 @@ mod ehci_schedule {
         }
     }
 
-    /// Writes a queue head that links to itself, at the ring's only place.
     pub fn head(ram: &Memory, at: u64, address: u32, endpoint: u32, packet: u32, first: u32) {
         let characteristics = packet << 16 | 1 << 15 | 1 << 14 | 2 << 12 | endpoint << 8 | address;
         let words = [at as u32 | 2, characteristics, 1 << 30, 0, first, 1, 0];
@@ -282,7 +275,6 @@ fn ehci_carries_the_guest_tools_carrier_at_high_speed() {
     assert_eq!(read(PORT_0), 0x1000);
     write(0x28, 0x3f);
 
-    // The carrier plugs itself in once its session connects.
     let socket = std::env::temp_dir().join(format!("thufur-ehci-{}.sock", std::process::id()));
     let _ = std::fs::remove_file(&socket);
     let listener = LocalListener::bind(&socket).unwrap();
@@ -335,8 +327,6 @@ fn ehci_carries_the_guest_tools_carrier_at_high_speed() {
     control(0, SET_ADDRESS, None);
     control(3, SET_CONFIGURATION, None);
 
-    // Bulk OUT reaches the session, and the session's answer comes back
-    // through bulk IN as a short packet.
     ram.write_slice(b"ping", GuestAddress(SETUP_DATA)).unwrap();
     descriptor(&ram, TD, (1, 1), OUT, (4, SETUP_DATA as u32));
     head(&ram, QUEUE, 3, 2, 512, TD as u32);
@@ -357,22 +347,19 @@ fn ehci_carries_the_guest_tools_carrier_at_high_speed() {
     let _ = std::fs::remove_file(socket);
 }
 
-/// Writes a TRB with the cycle bit set.
 fn trb(ram: &Memory, at: u64, parameter: u64, status: u32, control: u32) {
     ram.write_obj(parameter, GuestAddress(at)).unwrap();
     ram.write_obj(status, GuestAddress(at + 8)).unwrap();
     ram.write_obj(control | 1, GuestAddress(at + 12)).unwrap();
 }
 
-/// Writes an xHCI register, a pointer whole.
+/// 64-bit pointer registers are written whole.
 fn xhci_write(mmio: &Arc<Bus>, offset: u64, value: u64) {
     let wide = matches!(offset, 0x58 | 0x70 | 0x1030 | 0x1038);
     let bytes = &value.to_le_bytes()[..if wide { 8 } else { 4 }];
     assert!(mmio.view().write(MMIO + offset, bytes));
 }
 
-/// The tablet answering control requests only once released, as a host
-/// device does.
 #[derive(Default)]
 struct Deferred {
     tablet: Tablet,
@@ -414,14 +401,8 @@ impl UsbDevice for Deferred {
     }
 }
 
-/// FreeBSD's rings: each endpoint ring entry links to a transfer's TDs,
-/// whose last Link TRB returns to the entry after it; queuing the same
-/// transfer again points that Link TRB one entry further on. A stopped
-/// endpoint the doorbell restarts reads as running in its context. The
-/// first transfer completes when the device answers it later. Across a
-/// suspend, whose resume writes the event ring's registers again, Restore
-/// State keeps the events going where Save State left them; with nothing
-/// saved it reports a restore error.
+/// FreeBSD links each endpoint ring entry to a transfer's TDs whose final
+/// Link TRB returns to the next entry; re-queuing advances that Link TRB.
 #[test]
 fn xhci_runs_freebsd_control_transfers_again() {
     const DCBAA: u64 = 0x1000;
@@ -555,8 +536,6 @@ fn xhci_runs_freebsd_control_transfers_again() {
     assert_ne!(status() & 1 << 10, 0);
 }
 
-/// Commands whose completions find the event ring full wait, unread, for
-/// the driver to move its dequeue pointer, and then run on.
 #[test]
 fn xhci_commands_wait_for_room_in_the_event_ring() {
     const COMMANDS: u64 = 0x1000;
@@ -603,9 +582,8 @@ fn xhci_commands_wait_for_room_in_the_event_ring() {
     assert_eq!(status >> 24, 11);
 }
 
-/// A command ring that links back into itself runs 256 commands for each
-/// ring of the doorbell, as QEMU's does, instead of holding the ringing
-/// thread for good.
+/// A self-linking command ring caps each doorbell at 256 commands (matching
+/// QEMU) so a guest cannot wedge the thread.
 #[test]
 fn xhci_runs_a_bounded_number_of_commands_a_doorbell() {
     const COMMANDS: u64 = 0x1000;
@@ -645,7 +623,6 @@ fn xhci_runs_a_bounded_number_of_commands_a_doorbell() {
     assert_eq!(completions(), 512);
 }
 
-/// Records what is plugged into each port.
 #[derive(Clone, Default)]
 struct Plugs(Arc<Mutex<Vec<(usize, bool)>>>);
 
@@ -714,8 +691,6 @@ fn the_carrier_moves_bytes_and_returns_on_each_connection() {
         .collect();
     assert!(set.windows(guid.len()).any(|window| window == guid));
 
-    // Bulk OUT reaches the session in order, pending transfers asked again
-    // as the carrier wakes the controller.
     let woken = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&woken);
     device.set_wake(Arc::new(move || flag.store(true, Ordering::SeqCst)));
@@ -733,7 +708,6 @@ fn the_carrier_moves_bytes_and_returns_on_each_connection() {
     }
     assert_eq!(reader.join().unwrap(), sent);
 
-    // The session's bytes leave through bulk IN, at most a transfer at a time.
     let writer = thread::spawn({
         let (mut session, sent) = (session.try_clone().unwrap(), sent.clone());
         move || session.write_all(&sent).unwrap()
@@ -756,8 +730,6 @@ fn the_carrier_moves_bytes_and_returns_on_each_connection() {
     assert_eq!(received, sent);
     assert!(woken.load(Ordering::SeqCst));
 
-    // A closed connection takes the carrier off its port until the next, and
-    // so does a restore.
     drop(session);
     let (session, _) = listener.accept().unwrap();
     wait(|| plugs.0.lock().unwrap().as_slice() == [(5, true), (5, false), (5, true)]);
@@ -782,8 +754,6 @@ fn the_carrier_moves_bytes_and_returns_on_each_connection() {
     let _ = std::fs::remove_file(&socket);
 }
 
-/// A host device that keeps what the passthrough device starts, for the
-/// test to answer.
 struct FakeHost {
     speed: Speed,
     started: Mutex<Vec<(String, Done)>>,
@@ -803,7 +773,6 @@ impl FakeHost {
         }
     }
 
-    /// The device leaves the host.
     fn leave(&self) {
         let gone = self.watched.lock().unwrap().take();
         gone.expect("the device watches its host")();
@@ -813,7 +782,6 @@ impl FakeHost {
         self.started.lock().unwrap().push((what, done));
     }
 
-    /// Answers the transfer started as `what`.
     fn answer(&self, what: &str, answer: passthrough::Answer) {
         let mut started = self.started.lock().unwrap();
         let at = started
@@ -880,8 +848,6 @@ fn a_host_device_passes_through_and_leaves() {
     let flag = Arc::clone(&gone);
     device.on_gone(Box::new(move || flag.store(true, Ordering::SeqCst)));
 
-    // A request waits for the host's answer, which wakes the controller
-    // and is the reply when the controller asks again.
     let setup = Setup::from_bytes(DESCRIPTOR);
     let mut data = [0; 18];
     assert_eq!(device.control(&setup, &mut data), Reply::Pending);
@@ -892,8 +858,6 @@ fn a_host_device_passes_through_and_leaves() {
     assert_eq!(device.control(&setup, &mut data), Reply::Done(4));
     assert_eq!(data[..4], [18, 1, 0, 2]);
 
-    // Selecting the configuration and an alternate setting, and clearing a
-    // halt, are the host's own calls.
     for (bytes, call) in [
         (SET_CONFIGURATION, "configure 1"),
         ([1, 0x0b, 2, 0, 1, 0, 0, 0], "select 1 2"),
@@ -912,8 +876,6 @@ fn a_host_device_passes_through_and_leaves() {
     assert_eq!(device.control(&test, &mut []), Reply::Stall);
     assert!(host.started().is_empty());
 
-    // A cancelled transfer is aborted at the host, and its late answer
-    // goes nowhere: the next transfer is the host's next.
     woken.store(false, Ordering::SeqCst);
     let mut packet = [7; 64];
     assert_eq!(device.transfer(2, &mut packet), Reply::Pending);
@@ -925,7 +887,6 @@ fn a_host_device_passes_through_and_leaves() {
     host.answer("transfer 0x2 31", Ok(vec![7; 31]));
     assert_eq!(device.transfer(2, &mut packet[..31]), Reply::Done(31));
 
-    // A stall and a bus failure reach the guest as such.
     assert_eq!(device.transfer(IN | 1, &mut packet), Reply::Pending);
     host.answer("transfer 0x81 64", Err(Failure::Stall));
     assert_eq!(device.transfer(IN | 1, &mut packet), Reply::Stall);
@@ -933,8 +894,6 @@ fn a_host_device_passes_through_and_leaves() {
     host.answer("transfer 0x81 64", Err(Failure::Error));
     assert_eq!(device.transfer(IN | 1, &mut packet), Reply::Error);
 
-    // The hub gives a high-speed device a USB 2 port; a device that left
-    // the host says so once.
     let plugs = Plugs::default();
     let hub = Hub::default()
         .ports(plugs.clone(), [2, 3], passthrough::USB2)
@@ -973,10 +932,6 @@ fn a_host_device_passes_through_and_leaves() {
     assert_eq!((portsc & 1, portsc >> 17 & 1), (0, 1));
 }
 
-/// The host gets an isochronous endpoint's packets as the driver queues
-/// them, before it answered the ones before, and the driver sees each packet
-/// complete in order: whole, short, or lost without halting the endpoint. A
-/// stopped endpoint takes its packets back.
 #[test]
 fn isochronous_packets_run_ahead_and_complete_in_order() {
     const DCBAA: u64 = 0x1000;
@@ -1068,7 +1023,6 @@ fn isochronous_packets_run_ahead_and_complete_in_order() {
     let done = [(out + 0x10, 1, 0, 2), (out + 0x20, 1, 0, 2), (0, 14, 0, 2)];
     assert_eq!(events(seen), done);
 
-    // The second IN run starts while the host has the first.
     trb(&ram, input, DATA, 8, ISOCH | IOC);
     trb(&ram, input + 0x10, DATA + 8, 8, ISOCH | IOC);
     write(0x2004, 3);
@@ -1100,7 +1054,6 @@ fn isochronous_packets_run_ahead_and_complete_in_order() {
     assert_eq!((events.len(), events[0]), (2, (input + 0x20, 27, 0, 3)));
 }
 
-/// A passthrough device on its own fake host, and whether it said it left.
 fn host_device(speed: Speed) -> (Arc<FakeHost>, Arc<Passthrough>, Arc<AtomicBool>) {
     let host = Arc::new(FakeHost::new(speed));
     let device = Passthrough::new(Arc::clone(&host) as _);
@@ -1110,10 +1063,6 @@ fn host_device(speed: Speed) -> (Arc<FakeHost>, Arc<Passthrough>, Arc<AtomicBool
     (host, device, gone)
 }
 
-/// A device that leaves the host with no transfer moving leaves its port at
-/// once, and the same device enumerating again on the host, a new one to
-/// it, takes the port it freed; one that left before anyone asked says so
-/// when asked.
 #[test]
 fn a_host_device_leaves_its_port_at_once_and_returns() {
     let plugs = Plugs::default();

@@ -1,4 +1,3 @@
-//! A PCI device behind its endpoint, as the device tests build it.
 #![allow(dead_code)]
 use std::sync::{
     Arc,
@@ -12,7 +11,6 @@ use thufur_vmm::{
     memory::Memory,
 };
 
-/// An interrupt line whose level a test reads.
 pub struct Level(pub Arc<AtomicBool>);
 
 impl Line for Level {
@@ -21,8 +19,6 @@ impl Line for Level {
     }
 }
 
-/// A device, the buses its BARs decode onto, the level of its interrupt
-/// line and its endpoint.
 pub struct Attached<D> {
     pub device: Arc<D>,
     pub mmio: Arc<Bus>,
@@ -32,8 +28,6 @@ pub struct Attached<D> {
     bars: Vec<(usize, Bar)>,
 }
 
-/// A device on guest RAM `ram` behind an endpoint whose BARs decode nowhere
-/// yet.
 pub fn attach<D: PciDevice>(ram: &Memory, clock: &Arc<Clock>, options: D::Options) -> Attached<D> {
     let (mmio, pio) = (Arc::new(Bus::default()), Arc::new(Bus::default()));
     let level = Arc::new(AtomicBool::default());
@@ -63,8 +57,6 @@ pub fn attach<D: PciDevice>(ram: &Memory, clock: &Arc<Clock>, options: D::Option
 }
 
 impl<D> Attached<D> {
-    /// Decodes each I/O BAR at `port` of its index and the memory BARs at
-    /// `memory`, and masters the bus.
     pub fn decode(self, port: impl Fn(usize) -> u64, memory: u64) -> Self {
         for &(index, bar) in &self.bars {
             let base = match bar {

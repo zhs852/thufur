@@ -1,5 +1,3 @@
-//! What the helper does on every host: answer the handshake and the tool
-//! list itself, and relay the first tool call and all after it to the app.
 use crate::access::Access;
 use serde_json::{Value, json};
 use std::{
@@ -13,13 +11,10 @@ use std::{
 };
 use thufur_platform::LocalStream;
 
-/// How long the app has to open its socket after the helper opens it.
 pub const LAUNCH: Duration = Duration::from_secs(15);
 
 const OFF: &str = "External agents are turned off in Thufur's settings.";
 
-/// Serves the client, reaching the app as `access` allows and opening it
-/// with `open_app` for Always.
 pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> ExitCode {
     if access() == Access::Never {
         return refuse(OFF);
@@ -73,7 +68,6 @@ pub fn main(access: fn() -> Access, open_app: fn() -> Result<(), String>) -> Exi
     ExitCode::SUCCESS
 }
 
-/// The answer to a request other than a tool call, which needs no app.
 fn answer(method: &str, instructions: &str) -> Value {
     match method {
         "initialize" => json!({"result": crate::handshake(instructions)}),
@@ -83,7 +77,6 @@ fn answer(method: &str, instructions: &str) -> Value {
     }
 }
 
-/// Reaches the app's server as the setting allows, opening the app for Always.
 fn connect(
     socket: &Path,
     access: Access,
@@ -100,9 +93,7 @@ fn connect(
     }
 }
 
-/// Relays the client to the app until either side ends, after replaying the
-/// handshake the client made before the app was reached, so the app knows
-/// the client, and the call that reached it.
+/// Replays the initial handshake so the app learns the client identity, then relays.
 fn relay(
     stream: LocalStream,
     handshake: Option<String>,
@@ -127,8 +118,6 @@ fn relay(
     if replayed && answers.read_line(&mut String::new()).is_err() {
         return ExitCode::FAILURE;
     }
-    // The app ends the connection when the client's input ends or the user
-    // disconnects the client.
     match forward(&mut answers, &mut output) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -138,9 +127,8 @@ fn relay(
     }
 }
 
-/// Passes each answer on as it arrives. Not io::copy: on Linux it holds an
-/// answer that came in with the handshake's in the reader's buffer until the
-/// app sends more, which a client waiting for that answer never makes it do.
+/// Cannot use `io::copy`: on Linux it buffers an answer that arrived with the
+/// handshake reply until the app sends more, deadlocking the client.
 fn forward(answers: &mut impl BufRead, output: &mut impl Write) -> io::Result<()> {
     loop {
         let buffer = answers.fill_buf()?;
@@ -154,8 +142,7 @@ fn forward(answers: &mut impl BufRead, output: &mut impl Write) -> io::Result<()
     }
 }
 
-/// Answers every request with `reason` until the client's input ends, so
-/// the client shows it.
+/// Stays alive to reply to each request with `reason` so the client surfaces it.
 fn refuse(reason: &str) -> ExitCode {
     eprintln!("thufur-mcp: {reason}");
     for line in io::stdin().lock().lines() {

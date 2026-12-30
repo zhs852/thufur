@@ -1,6 +1,3 @@
-//! The graphics state a save carries: the cursor, contexts,
-//! surfaces with their pixels, shader tokens and GMRs. Native handles and
-//! performance caches stay behind.
 use crate::{CursorImage, base::*, guest::residency::cache_id, svga3d::surfaces::zeroed_storage};
 use thufur_svga::{
     draw, format,
@@ -85,7 +82,6 @@ impl Field for ContextKind {
     }
 }
 
-/// A context's saved state, every field of its legacy and DX pipeline.
 fn context_state(f: &mut Stream, c: &mut Context) -> Io {
     f.field(&mut c.guest_id);
     f.field(&mut c.kind);
@@ -272,8 +268,6 @@ impl Field for SurfaceState {
 }
 
 impl SurfaceState {
-    /// What a save keeps of a surface; `shared` when a native buffer holds
-    /// its bytes.
     fn of(surface: &Surface, shared: bool) -> Self {
         // A placed surface comes back from the segment at its first use.
         let missing = surface.realization_missing || surface.placed;
@@ -313,7 +307,6 @@ impl SurfaceState {
         }
     }
 
-    /// The levels its backend image saves, of every face.
     fn images(&self) -> impl Iterator<Item = (u32, u32, u32, u32)> + use<> {
         let levels = if self.render_mips != 0 {
             self.layout.levels
@@ -335,7 +328,6 @@ impl SurfaceState {
 }
 
 impl State {
-    /// Whether the backend holds a surface's image.
     fn backend_surface(&self, slot: u32) -> bool {
         let surface = self.surface(slot);
         !surface.realization_missing
@@ -344,7 +336,6 @@ impl State {
             && self.mips(slot).is_none()
     }
 
-    /// Moves a level's pixels between the stream and the backend.
     fn level_pixels(
         &mut self,
         f: &mut Stream,
@@ -414,7 +405,6 @@ impl State {
         Ok(())
     }
 
-    /// Multisample images travel in bounded runs of rows.
     fn multisample_pixels(
         &mut self,
         f: &mut Stream,
@@ -454,7 +444,6 @@ impl State {
         Ok(())
     }
 
-    /// Cached and planar images travel as bounded raw tiles.
     fn cache_pixels(
         &mut self,
         f: &mut Stream,
@@ -624,7 +613,6 @@ impl State {
         f.status()
     }
 
-    /// Saves the graphics state, with every cached realization resident.
     pub fn graphics_save(&mut self, f: &mut Stream) -> Io {
         if !self.residency_scope(true) {
             return Err(-libc::EIO);
@@ -643,7 +631,6 @@ impl State {
         self.gb_state(f)
     }
 
-    /// Whether a loaded surface definition is one this device could make.
     fn surface_valid(&mut self, state: &SurfaceState, slot: u32) -> bool {
         let flags = mips::surface_flags(state.format, state.flags);
         let native_depth =
@@ -790,7 +777,6 @@ impl State {
         (state.render_mips != 0) == native
     }
 
-    /// Whether a loaded context is one this device could hold.
     fn context_valid(&self, slot: u32, c: &Context) -> Io {
         let dx = c.kind == ContextKind::Dx;
         let level = THUFUR_ALPHA_MIP_LEVELS;
@@ -869,7 +855,6 @@ impl State {
         Ok(())
     }
 
-    /// Loads a surface's definition, storage and pixels into its slot.
     fn surface_load(&mut self, f: &mut Stream, slot: u32, state: SurfaceState) -> Io {
         let mut next = Surface::zeroed();
         next.defined = true;
@@ -925,7 +910,6 @@ impl State {
         Ok(())
     }
 
-    /// Loads a surface's CPU buffer or mips.
     fn surface_storage(&mut self, f: &mut Stream, slot: u32, state: &SurfaceState) -> Io {
         if state.buffer_bytes != 0 {
             let bytes = state.buffer_bytes;
@@ -995,7 +979,6 @@ impl State {
         status(result)
     }
 
-    /// Loads the graphics state, onto a reset backend.
     pub fn graphics_load(&mut self, f: &mut Stream) -> Io {
         self.surfaces_clear();
         self.gb_clear();
@@ -1068,9 +1051,8 @@ impl State {
         Ok(())
     }
 
-    /// Loads shader tokens, then lets each context claim the programs it
-    /// owns: context-owned programs have one owner, and guest-backed and DX
-    /// owners claim theirs later.
+    /// Context-owned shaders have one owner; guest-backed and DX owners claim
+    /// theirs later.
     fn shaders_load(&mut self, f: &mut Stream) -> Io {
         for stage in 0..2 {
             let count = f.get32();

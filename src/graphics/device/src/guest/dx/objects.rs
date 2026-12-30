@@ -1,4 +1,3 @@
-//! Objects of a DX context's tables, by their define and destroy commands.
 use crate::base::*;
 use crate::guest::wire::*;
 use thufur_svga::{
@@ -28,7 +27,6 @@ fn inline_layout(entry: Option<&DxStreamOutput>) -> R<Layout> {
     })
 }
 
-/// Whether a view needs SM5 support: typeless raw buffers and UAVs.
 fn sm5_view(kind: u32, defined: &[u8]) -> bool {
     if kind == UAV_TABLE {
         return true;

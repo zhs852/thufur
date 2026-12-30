@@ -1,5 +1,3 @@
-//! What DX contexts can do with each format: what the device's tables
-//! allow, of which the backend says what it can serve.
 use crate::backend::format_support::{
     ARRAY, BLENDED, COLOR_TARGET, DEPTH_TARGET, MIPPED, MULTISAMPLE, SAMPLED, SUPPORTED as IMAGE,
     VERTEX, VOLUME,
@@ -11,9 +9,7 @@ use thufur_svga::{
     pixels::{self, compressed},
 };
 
-/// The SVGA3D device capability of DX contexts.
 const DX_CONTEXTS: u32 = 95;
-/// The first and last per-format capabilities; `format + FORMATS` is one.
 const FORMATS: u32 = 99;
 const LAST_FORMAT: u32 = 243;
 
@@ -70,7 +66,6 @@ impl State {
         }
     }
 
-    /// What the device's tables allow images of `format`.
     fn image_capability(&self, format: u32) -> u32 {
         let storage = device_storage_format(format);
         let typeless = typeless_format(format);
@@ -102,7 +97,6 @@ impl State {
                 flags |= DEPTH_TARGET;
             }
         } else if storage == 9 || storage == 38 {
-            // Existing native depth/stencil attachments.
             flags |= IMAGE | DEPTH_TARGET;
         }
         flags

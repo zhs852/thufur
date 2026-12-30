@@ -1,5 +1,3 @@
-//! Surface images shown on screens: screen-target updates, PRESENT, the
-//! screen blit, and PRESENT_READBACK of the screens into the framebuffer.
 use super::transfers::zeroed_bytes;
 use crate::base::*;
 use std::{ffi::CStr, ptr, slice};
@@ -8,7 +6,6 @@ use thufur_svga::{
     transfer::{self, CopyStorage, Layout, Plan, RECTS, ScreenPlan, Stretch},
 };
 
-/// A surface image a screen transfer reads, and its conversion to BGRA.
 struct Source {
     layout: Layout,
     bgra: Layout,
@@ -21,14 +18,12 @@ impl Source {
     }
 }
 
-/// A screen and the part of a transfer it shows.
 type Shown = (ScreenView, ScreenPlan);
 
 fn plan_rects(plan: &ScreenPlan) -> &[transfer::Rect] {
     &plan.transfer.rects[..plan.count as usize]
 }
 
-/// A screen layout of an image `width` by `height`, its screen to come.
 fn screen_layout(width: u32, height: u32) -> Layout {
     Layout {
         image_depth: 1,
@@ -51,7 +46,6 @@ fn on(layout: Layout, view: &ScreenView) -> Layout {
 }
 
 impl State {
-    /// One face's mip of a 2D surface as a screen transfer reads it.
     fn screen_source(
         &self,
         slot: Option<u32>,
@@ -82,7 +76,6 @@ impl State {
         })
     }
 
-    /// The whole image as BGRA pixels.
     fn screen_image(&mut self, source: &Source) -> Result<Vec<u8>, &'static CStr> {
         let image = &source.conversion;
         let failed = c"screen transfer readback failed";
@@ -114,7 +107,6 @@ impl State {
         Ok(pixels)
     }
 
-    /// Whether the backend can read the image's regions directly.
     fn screen_regions(&self, image: &Stretch) -> bool {
         let surface = self.surface(image.source);
         self.mips(image.source).is_none()
@@ -123,13 +115,11 @@ impl State {
             && matches!(surface.format, SVGA3D_X8R8G8B8 | SVGA3D_A8R8G8B8)
     }
 
-    /// Whether the GPU reads a surface's first image as a screen shows it.
     pub(super) fn screen_gpu_image(&self, slot: u32) -> bool {
         self.screen_source(Some(slot), 0, 0)
             .is_ok_and(|source| self.screen_regions(&source.conversion))
     }
 
-    /// A plan's regions of the image, packed in plan order.
     fn screen_read_regions(
         &mut self,
         image: &Stretch,
@@ -181,7 +171,6 @@ impl State {
         Ok(())
     }
 
-    /// Tells a screen the bounds of a plan's rectangles changed.
     fn screen_notify(&mut self, view: &ScreenView, plan: &ScreenPlan) {
         let stride = u64::from(view.stride);
         let (mut left, mut top, mut right, mut bottom) = (view.width, view.height, 0, 0);
@@ -194,10 +183,8 @@ impl State {
         self.screen_changed(view, left, top, right - left, bottom - top);
     }
 
-    /// UPDATE_GB_SCREENTARGET: a rectangle of a screen from its bound image,
-    /// or black without one. Only the part on the screen shows, as VMware's
-    /// host clips it: vmwgfx rounds a fractional plane source outward, so its
-    /// damage can pass the screen by a pixel.
+    /// Clips `rect` to the screen: vmwgfx rounds fractional plane sources
+    /// outward, so damage can exceed the screen by a pixel.
     pub fn screen_update(&mut self, id: u32, image: [u32; 3], rect: [u32; 4]) -> R {
         let mut view = (self.enable && self.config)
             .then(|| self.screen_place(id))
@@ -312,7 +299,6 @@ impl State {
         Ok(())
     }
 
-    /// PRESENT of a surface's boxes to every screen they meet.
     pub fn screen_present(&mut self, slot: u32, boxes: &[u32]) -> R {
         if !self.enable || !self.config {
             return Err(c"screen PRESENT requires an enabled display");
@@ -370,7 +356,6 @@ impl State {
         Ok(())
     }
 
-    /// BLIT_SURFACE_TO_SCREEN, or the unsupported SCREEN_DMA, from the FIFO.
     pub fn screen_command(&mut self, cmd: u32, bytes: u32) {
         let w = self.fifo_words::<{ 12 + 4 * RECTS }>(bytes / 4);
         if let Err(reason) = self.screen_blit(cmd, &w, bytes as usize / 4) {
@@ -423,8 +408,6 @@ impl State {
         Ok(())
     }
 
-    /// Blits an image to the screens, reading only the regions shown when
-    /// the blit does not stretch.
     fn screen_blit_shown(
         &mut self,
         source: &Source,
@@ -458,8 +441,6 @@ impl State {
         Ok(())
     }
 
-    /// PRESENT_READBACK of the screens' rectangles into the framebuffer,
-    /// from the FIFO.
     pub fn present_readback(&mut self, bytes: u32) {
         let rects = self.fifo_words::<{ 4 * RECTS }>(bytes / 4);
         if let Err(reason) = self.readback(&rects, bytes as usize / 4) {
@@ -478,7 +459,6 @@ impl State {
         let stride = stride.ok_or(c"PRESENT_READBACK requires a valid 32-bit framebuffer mode")?;
         transfer::readback_rects(rects, self.new_width as u32, self.new_height as u32)?;
         self.screens_readback(rects, stride)?;
-        // Copy the committed base layer, never a later surface revision.
         trace_vmware_3d_transfer(
             SVGA_3D_CMD_PRESENT_READBACK,
             u32::MAX,
@@ -490,8 +470,6 @@ impl State {
         Ok(())
     }
 
-    /// Copies what the screens show of rectangles of the framebuffer back
-    /// into it.
     fn screens_readback(&mut self, rects: &[u32], stride: u32) -> R {
         let boxes: Vec<u32> = rects
             .as_chunks::<4>()

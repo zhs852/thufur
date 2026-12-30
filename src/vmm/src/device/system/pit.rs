@@ -1,9 +1,3 @@
-//! The 8254 programmable interval timer at 1.193182 MHz on the virtual
-//! clock: channel 0 drives IRQ 0 and channel 2's gate and output belong to
-//! port 0x61. Counters are computed from the time they were loaded, so only
-//! channel 0's output needs a timer: a periodic mode pulses the line once
-//! for each period elapsed, up to [`CATCH_UP`] at a time, and a one-shot mode
-//! leaves it high.
 use crate::{
     Result,
     bus::Device,
@@ -24,7 +18,6 @@ const NANOS: u128 = 1_000_000_000;
 /// The most edges one late expiry raises.
 const CATCH_UP: u64 = 8;
 
-/// A channel's reads and writes of a 16-bit value in halves.
 const LSB: u8 = 1;
 const MSB: u8 = 2;
 const WORD: u8 = 3;
@@ -34,10 +27,8 @@ const SECOND: u8 = 4;
 struct Channel {
     /// The initial count; zero stands for 65536.
     count: u32,
-    /// The tick the count was loaded at.
     loaded: u64,
     latched: Option<u16>,
-    /// The second byte of a latched count waits to be read.
     latched_half: bool,
     status: Option<u8>,
     read_state: u8,
@@ -47,7 +38,6 @@ struct Channel {
     mode: u8,
     bcd: bool,
     gate: bool,
-    /// The tick of channel 0's last edge.
     pulsed: u64,
 }
 
@@ -289,7 +279,6 @@ impl Pit {
         }
     }
 
-    /// Sets channel 2's gate; a rising edge restarts its count.
     pub fn set_gate2(&self, gate: bool) {
         let mut state = self.state.lock().unwrap();
         let now = self.now();

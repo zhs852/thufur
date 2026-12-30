@@ -1,5 +1,3 @@
-//! Which formats render at which sample counts, multisample images and
-//! their resolves, and the formats' native choice.
 use super::{INVALID, Vulkan, formats, images::Shape, recording::attachment};
 use crate::backend::*;
 use ash::vk;
@@ -18,7 +16,6 @@ const ATTACHMENTS: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 );
 
 impl Vulkan {
-    /// The Vulkan format and aspects an SVGA3D format is stored in here.
     pub(super) fn native(&self, format: u32) -> Option<(vk::Format, vk::ImageAspectFlags)> {
         if let Some((candidates, aspect, _)) = formats::depth(format) {
             let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
@@ -34,7 +31,6 @@ impl Vulkan {
         (color != vk::Format::UNDEFINED).then_some((color, vk::ImageAspectFlags::COLOR))
     }
 
-    /// The sample counts a 2D image of `format` with `usage` may have.
     pub(super) fn sample_counts(
         &self,
         format: vk::Format,
@@ -193,7 +189,6 @@ impl Multisample for Vulkan {
         self.realize(slot, shape)
     }
 
-    /// Bit `n` for each sample count `n` the format renders at.
     fn counts(&self, format: u32) -> u32 {
         let Some((native, aspect)) = self.native(format) else {
             return 0;

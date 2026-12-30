@@ -1,4 +1,3 @@
-//! Fixed-function lighting. The device retains state and buffer ownership.
 use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes};
 
 const LIGHTS: usize = 8;

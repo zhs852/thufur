@@ -5,7 +5,6 @@
 #include "thufur/svga3d/targets.h"
 #include "thufur/shader.h"
 
-/* The most vertices a draw plan admits. */
 #define THUFUR_DRAW_VERTICES (65535 * 6)
 
 bool thufur_sampler_valid(const ThufurSamplerState *);

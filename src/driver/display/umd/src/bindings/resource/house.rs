@@ -1,12 +1,7 @@
-//! Small constant buffers the CPU never maps share segment pages.
-//!
-//! An allocation takes at least one segment page, and a game can keep tens of
-//! thousands of constant buffers of a few dozen bytes: Rise of the Tomb Raider
-//! fills a 4 GiB segment that way. A default or immutable constant buffer of
-//! at most `LARGEST` bytes instead takes slots of a shared page. Binding names
-//! the page with an offset, as a ring slice does, and every write reaches the
-//! page through a copy in command order, so a freed slot is taken again at
-//! once: the copy that fills it runs after every draw that read it before.
+//! Suballocates small non-mappable constant buffers into shared segment pages
+//! so tens of thousands of tiny buffers do not exhaust the segment. Freed slots
+//! can be reused immediately because every write is a command-ordered copy that
+//! runs after prior draws.
 use super::super::raw::*;
 use super::{Resource, allocate, allocation, device, metadata, release};
 use crate::protocol::registers::PAGE_BYTES;
@@ -36,7 +31,6 @@ struct Page {
 }
 
 impl Page {
-    /// The first run of `count` free slots.
     fn find(&self, count: u32) -> Option<u32> {
         self.used.iter().enumerate().find_map(|(word, used)| {
             let mut starts = !used;
@@ -102,7 +96,6 @@ fn slots(bytes: u64) -> u32 {
     bytes.div_ceil(u64::from(SLOT_BYTES)) as u32
 }
 
-/// A constant buffer only shaders read, small enough to share a page.
 pub(super) fn eligible(args: &D3D11DDIARG_CREATERESOURCE, requested: &metadata::Resource) -> bool {
     let surface = requested.surface;
     surface.format == 37
@@ -115,8 +108,6 @@ pub(super) fn eligible(args: &D3D11DDIARG_CREATERESOURCE, requested: &metadata::
         && (1..=LARGEST).contains(&requested.description.bytes)
 }
 
-/// Slots for a new buffer, or None to give it an allocation of its own.
-///
 /// # Safety
 /// The runtime retains the device and the resource handle.
 pub(super) unsafe fn take(

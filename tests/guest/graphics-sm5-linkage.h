@@ -1,4 +1,3 @@
-// SM5 dynamic linkage.
 static void sm5_linkage_shaders(ID3D11Device *device, const char *source,
                                 SIZE_T bytes, ID3D11ClassLinkage **linkage,
                                 ID3D11PixelShader **pixel,

@@ -1,4 +1,3 @@
-//! D3D11.1 resource input and existing U2 metadata validation.
 use super::super::{format, raw::*};
 use super::{SEGMENT_CEILING, allocation, metadata};
 use core::slice;

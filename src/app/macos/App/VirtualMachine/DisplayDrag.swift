@@ -1,18 +1,12 @@
 import AppKit
 import ThufurManager
 
-/// A guest drag leaving the console: the guest is asked once, with its
-/// button still held, and its files leave as promises once it answers.
+/// Guest drag-out state: queried once while held, then promised once the guest answers.
 enum DragOut {
   case none, queried, dragging
 }
 
-/// Files dragged across the console through Thufur Tools: the Mac's files
-/// into the guest, and the guest's out to the Mac.
 extension DisplayView: NSDraggingSource {
-  /// Handles a left-button drag outside the guest, returning whether it
-  /// did. The first asks whether the guest is dragging; once the guest's
-  /// drag is ready, it leaves the view.
   func dragOutside(_ event: NSEvent, at point: NSPoint) -> Bool {
     guard event.type == .leftMouseDragged, toolsConnected, captured, buttons & 1 != 0,
       let vmID

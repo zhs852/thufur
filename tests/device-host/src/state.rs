@@ -1,6 +1,3 @@
-//! Saved state: the PCI configuration, the FIFO, the device's stream and
-//! each memory's nonzero pages, kept in memory as a migration would carry
-//! them.
 use crate::machine::{Held, Machine};
 use std::{
     sync::atomic::Ordering,
@@ -11,17 +8,14 @@ use std::{
 const SAVE_WAIT: Duration = Duration::from_secs(30);
 const PAGE: usize = 4096;
 
-/// A machine's saved state.
 pub struct State {
     pci: Vec<u8>,
     fifo: Vec<u8>,
     pub(crate) stream: Vec<u8>,
-    /// Each memory's nonzero pages by index.
     memory: Vec<Vec<(usize, Box<[u8]>)>>,
 }
 
 impl State {
-    /// Saves `machine` once its submitted work allows.
     pub fn save(machine: &Machine) -> Result<Self, String> {
         let deadline = Instant::now() + SAVE_WAIT;
         machine.host.transferring.store(true, Ordering::Release);
@@ -64,7 +58,6 @@ impl State {
         }
     }
 
-    /// The state as bytes, which [`State::decode`] reads.
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         for data in [&self.pci, &self.fifo, &self.stream] {
@@ -100,7 +93,6 @@ impl State {
         })
     }
 
-    /// Loads the state into `machine`, which started incoming.
     pub fn load(&self, machine: &Machine) -> Result<(), String> {
         let mut held = machine.hold();
         held.set_pci(&self.pci);

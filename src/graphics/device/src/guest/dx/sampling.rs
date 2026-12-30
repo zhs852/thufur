@@ -1,5 +1,3 @@
-//! What the traditional stages of a DX context sample: views, constant
-//! buffers read as views, and samplers.
 use super::{DEPTH_AS_COLOR, DxShader, RESOURCE_BINDINGS, UNNORMALIZED_FORMATS};
 use crate::guest::wire::*;
 use crate::{backend::format_support, base::*};
@@ -19,7 +17,6 @@ const ANISOTROPIC: u32 = 64;
 /// The filter of a missing sampler: linear, as D3D's default.
 const DEFAULT_FILTER: u32 = 0x15;
 
-/// A border color the device stores as packed 8-bit channels exactly.
 fn packed_border(border: [u32; 4]) -> Option<u32> {
     border.iter().enumerate().try_fold(0, |argb, (i, &bits)| {
         let value = f32::from_bits(bits);
@@ -82,8 +79,6 @@ fn sampler_state(sampler: Option<&DxSampler>, comparison: bool) -> R<draw::Sampl
 }
 
 impl State {
-    /// Marks the stages that sample a slot's contents for rebinding; the
-    /// invalid slot marks every stage.
     pub fn dx_sampling_invalidate(&mut self, slot: u32) {
         for cid in self.dx_ids() {
             let c = self.dx_mut(cid);
@@ -98,8 +93,6 @@ impl State {
         }
     }
 
-    /// Whether a stage's bindings still hold: same shader and process, and
-    /// every resource still resident.
     pub(super) fn sampling_current(
         &mut self,
         cid: u32,
@@ -128,7 +121,6 @@ impl State {
         Ok(!self.dx(cid).sampling[stage].dirty)
     }
 
-    /// The view of a constant buffer read as R32G32B32A32_UINT elements.
     fn constant_view(&mut self, binding: ConstantBuffer) -> R<Option<DxView>> {
         if binding.buffer == INVALID {
             return Ok(None);
@@ -155,7 +147,6 @@ impl State {
         }))
     }
 
-    /// Resolves a sampled image view; returns its surface slot.
     fn image_view(
         &mut self,
         cid: u32,
@@ -250,8 +241,6 @@ impl State {
             && (dimension == VIEW_3D) == (kind == thufur_svga::mips::TextureKind::Volume)
     }
 
-    /// The bindings of a traditional stage: views, constant buffers read as
-    /// views, and samplers.
     pub fn dx_sampling(&mut self, cid: u32, context: u32, stage: u32, shader: &DxShader) -> R {
         if self.native() {
             return self.dx_sm5_sampling(cid, context, stage, shader);
@@ -356,7 +345,6 @@ impl State {
         Ok(())
     }
 
-    /// Records what a stage has bound, for `sampling_current`.
     pub(super) fn sampling_record(
         &mut self,
         cid: u32,

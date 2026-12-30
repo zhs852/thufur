@@ -1,5 +1,3 @@
-//! The minimal board starts each image in real mode. Guest code sets up
-//! the mode under test and records the results in memory.
 #[path = "common/log.rs"]
 mod log;
 use iced_x86::code_asm::*;
@@ -52,7 +50,6 @@ const BASED: u16 = 0x98;
 /// The first LDT descriptor, at DPL 3.
 const LDT_DATA: u16 = 0x0c | 3;
 
-/// A segment descriptor.
 const fn descriptor(base: u64, limit: u64, access: u64, flags: u64) -> u64 {
     (limit & 0xffff)
         | (base & 0xff_ffff) << 16
@@ -62,7 +59,6 @@ const fn descriptor(base: u64, limit: u64, access: u64, flags: u64) -> u64 {
         | (base >> 24 & 0xff) << 56
 }
 
-/// An interrupt, trap, task or call gate.
 const fn gate(selector: u16, offset: u64, access: u64, count: u64) -> u64 {
     (offset & 0xffff)
         | (selector as u64) << 16
@@ -90,8 +86,6 @@ fn power_off(a: &mut Asm) -> Done {
     a.out(dx, al)
 }
 
-/// Appends the vector, error code and saved EIP to the log, and returns
-/// past `skip` bytes of the instruction; the frame holds a code if `code`.
 fn logging_handler(vector: u32, code: bool, skip: i32) -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(32)?;
     let frame = if code { 12 } else { 8 };
@@ -118,7 +112,6 @@ fn logging_handler(vector: u32, code: bool, skip: i32) -> Result<Vec<u8>, IcedEr
     a.assemble(0)
 }
 
-/// An image under construction.
 struct Guest {
     image: Vec<u8>,
     next_handler: u64,
@@ -141,7 +134,6 @@ impl Guest {
         self.place(at, &value.to_le_bytes());
     }
 
-    /// An image with `entry`, real-mode code at `LOAD`.
     fn real(entry: &[u8]) -> Self {
         let mut guest = Self {
             image: Vec::new(),
@@ -151,8 +143,6 @@ impl Guest {
         guest
     }
 
-    /// An image that enters 32-bit protected mode at `CODE` with the GDT,
-    /// an IDT and a TSS, flat segments and the ring 0 stack.
     fn protected(code: &[u8]) -> Self {
         let mut a = CodeAssembler::new(16).unwrap();
         a.cli().unwrap();
@@ -220,7 +210,6 @@ impl Guest {
         guest
     }
 
-    /// Enters vector `vector` through a gate of `access` to code of its own.
     fn handler(&mut self, vector: u64, access: u64, code: &[u8]) {
         let at = self.next_handler;
         self.next_handler += code.len().next_multiple_of(16) as u64;
@@ -228,7 +217,6 @@ impl Guest {
         self.quad(IDT + 8 * vector, gate(CODE32, at, access, 0));
     }
 
-    /// Logs vector `vector` and goes on `skip` bytes past the instruction.
     fn log(&mut self, vector: u32, code: bool, skip: i32) {
         let handler = logging_handler(vector, code, skip).unwrap();
         self.handler(vector.into(), INTERRUPT_GATE, &handler);
@@ -269,7 +257,6 @@ fn get(machine: &Machine, address: u64) -> u32 {
     machine.ram().read_obj(GuestAddress(address)).unwrap()
 }
 
-/// The logged (vector, error code, EIP) entries.
 fn entries(machine: &Machine) -> Vec<(u32, u32, u32)> {
     let end = u64::from(get(machine, LOG));
     (0..end)
@@ -296,7 +283,6 @@ fn real_mode_has_its_vector_table_and_limits() {
         a.create_label(),
     );
     a.jmp(after).unwrap();
-    // INT 0x21: BX counts, and FLAGS comes back with IRET.
     a.set_label(&mut handler).unwrap();
     a.inc(bx).unwrap();
     a.iret().unwrap();
@@ -306,7 +292,6 @@ fn real_mode_has_its_vector_table_and_limits() {
     a.mov(bp, sp).unwrap();
     a.add(word_ptr(bp), 3).unwrap();
     a.iret().unwrap();
-    // A near subroutine with a frame, and a far one.
     a.set_label(&mut near).unwrap();
     a.enter(4u32, 0u32).unwrap();
     a.mov(word_ptr(bp - 2), 0x1234).unwrap();
@@ -355,7 +340,6 @@ fn real_mode_has_its_vector_table_and_limits() {
     a.db(&[0x9a]).unwrap();
     a.db(&(far_entry as u16).to_le_bytes()).unwrap();
     a.db(&[0, 0]).unwrap();
-    // PUSHA and POPA keep the registers.
     a.mov(cx, 0x4242).unwrap();
     a.pusha().unwrap();
     a.xor(cx, cx).unwrap();
@@ -379,7 +363,6 @@ fn real_mode_has_its_vector_table_and_limits() {
     assert_eq!(get(&machine, 0xf000) & 0xffff, 0x1234);
 }
 
-/// Enters ring 3 at `USER` with `flags`.
 fn enter_user(a: &mut Asm, flags: u32) -> Done {
     a.mov(ax, USER_DATA as u32)?;
     a.mov(ds, ax)?;
@@ -453,7 +436,6 @@ fn an_instruction_across_a_missing_page_runs_once_it_is_mapped() {
 #[test]
 fn protected_mode_checks_gates_levels_and_segments() {
     let mut a = CodeAssembler::new(32).unwrap();
-    // A word that fits, then one past the limit; a store to read-only data.
     a.mov(ax, SMALL as u32).unwrap();
     a.mov(es, ax).unwrap();
     a.mov(eax, dword_ptr(0xfcu32).es()).unwrap();
@@ -467,7 +449,6 @@ fn protected_mode_checks_gates_levels_and_segments() {
     a.mov(eax, dword_ptr(0x800u32).es()).unwrap();
     a.mov(ebx, 0x7777).unwrap();
     a.mov(dword_ptr(0x2000u32).es(), ebx).unwrap();
-    // A descriptor not present.
     a.mov(ax, ABSENT as u32).unwrap();
     a.mov(es, ax).unwrap();
     a.mov(ax, LDT_SELECTOR as u32).unwrap();
@@ -479,29 +460,23 @@ fn protected_mode_checks_gates_levels_and_segments() {
     // PUSH writes the stack, not the code it reads.
     u.push(dword_ptr(0u32).cs()).unwrap();
     u.pop(eax).unwrap();
-    // The LDT's data, then a soft interrupt through a gate it may reach.
     u.mov(ax, LDT_DATA as u32).unwrap();
     u.mov(es, ax).unwrap();
     u.mov(dword_ptr(0u32).es(), 0x5a5a).unwrap();
     u.int(0x80).unwrap();
-    // One it may not, then instructions above its level.
     u.int(0x81).unwrap();
     u.cli().unwrap();
     u.hlt().unwrap();
-    // The I/O bitmap: the console is open, the next port closed.
     u.mov(dx, CONSOLE as u32).unwrap();
     u.mov(al, b'u' as u32).unwrap();
     u.out(dx, al).unwrap();
     u.inc(dx).unwrap();
     u.out(dx, al).unwrap();
-    // A call gate with two parameters returns over them.
     u.push(0x11).unwrap();
     u.push(0x22).unwrap();
     far(&mut u, true, CALL_GATE, 0).unwrap();
     u.mov(dword_ptr(DATA as u32 + 0x18), esp).unwrap();
-    // A conforming segment runs at the caller's level.
     far(&mut u, true, CONFORMING, THIRD).unwrap();
-    // The inspections.
     u.mov(ax, USER_CODE as u32).unwrap();
     u.lar(ecx, eax).unwrap();
     u.mov(dword_ptr(DATA as u32 + 0x20), ecx).unwrap();
@@ -517,7 +492,6 @@ fn protected_mode_checks_gates_levels_and_segments() {
     u.mov(ax, USER_DATA as u32).unwrap();
     u.verw(ax).unwrap();
     u.sete(byte_ptr(DATA as u32 + 0x2d)).unwrap();
-    // A stack past its limit: #SS through the ring 0 stack.
     u.mov(ax, LDT_DATA as u32).unwrap();
     u.mov(ss, ax).unwrap();
     u.mov(esp, 0x2000).unwrap();
@@ -536,7 +510,6 @@ fn protected_mode_checks_gates_levels_and_segments() {
     guest.place(THIRD, &conforming);
     guest.log(11, true, 3);
     guest.log(12, true, 1);
-    // #GP's handler skips by the instruction it finds.
     let mut h = CodeAssembler::new(32).unwrap();
     h.push(eax).unwrap();
     h.push(ebx).unwrap();
@@ -692,12 +665,10 @@ fn each_page_walk_sets_its_bits_and_faults() {
     power_off(&mut a).unwrap();
     let code = a.assemble(CODE).unwrap();
     let mut guest = Guest::protected(&code);
-    // Directory: a 4-MiB identity page, and a table for MAPPED.
     guest.word(TABLES, 0x83);
     guest.word(TABLES + 4 * u64::from(MAPPED >> 22), pt as u32 | 3);
     guest.word(pt, DATA as u32 | 3);
     guest.word(pt + 8, DATA as u32 | 1);
-    // PAE's directory pointers, directory and table.
     let (pdpt, low, high, table) = (
         TABLES + 0x2000,
         TABLES + 0x3000,
@@ -712,7 +683,6 @@ fn each_page_walk_sets_its_bits_and_faults() {
     guest.quad(table + 8, DATA | 3 | 1 << 63);
     guest.quad(table + 16, DATA | 3 | 1 << 40);
     let mut h = CodeAssembler::new(32).unwrap();
-    // Logs the fault, then returns past the instruction or the call.
     let (mut fetch, mut done) = (h.create_label(), h.create_label());
     h.push(eax).unwrap();
     h.push(ebx).unwrap();
@@ -774,7 +744,6 @@ fn each_page_walk_sets_its_bits_and_faults() {
     );
 }
 
-/// Writes a 32-bit TSS for code at `eip` on `stack`, flat at ring 0.
 fn task(guest: &mut Guest, at: u64, eip: u64, stack: u64) {
     guest.word(at + 0x20, eip as u32);
     guest.word(at + 0x24, 2);
@@ -796,7 +765,6 @@ fn tasks_switch_with_their_links_and_busy_bits() {
     const SEEN: u32 = LOG as u32 + 0x200;
     let busy = |selector: u16| GDT + u64::from(selector) + 5;
     let mut a = CodeAssembler::new(32).unwrap();
-    // CALL to the TSS, which IRET returns from.
     a.mov(ebx, 0x1111).unwrap();
     far(&mut a, true, OTHER_TASK, 0).unwrap();
     a.mov(dword_ptr(SEEN), ebx).unwrap();
@@ -805,10 +773,8 @@ fn tasks_switch_with_their_links_and_busy_bits() {
     a.mov(eax, cr0).unwrap();
     a.mov(dword_ptr(SEEN + 8), eax).unwrap();
     a.clts().unwrap();
-    // An interrupt through a task gate.
     a.int(0x40).unwrap();
     a.clts().unwrap();
-    // JMP to the task, which jumps back.
     far(&mut a, false, OTHER_TASK, 0).unwrap();
     a.clts().unwrap();
     a.str(ax).unwrap();
@@ -820,19 +786,16 @@ fn tasks_switch_with_their_links_and_busy_bits() {
     let code = a.assemble(CODE).unwrap();
 
     let mut t = CodeAssembler::new(32).unwrap();
-    // The first run: NT is set, and the back link names the caller.
     t.pushfd().unwrap();
     t.pop(eax).unwrap();
     t.mov(dword_ptr(SEEN + 0x10), eax).unwrap();
     t.mov(ax, word_ptr(OTHER_TSS as u32)).unwrap();
     t.mov(word_ptr(SEEN + 0x14), ax).unwrap();
     t.iretd().unwrap();
-    // The interrupt, then the jump.
     t.inc(dword_ptr(SEEN + 0x18)).unwrap();
     t.iretd().unwrap();
     t.inc(dword_ptr(SEEN + 0x18)).unwrap();
     far(&mut t, false, TASK, 0).unwrap();
-    // The double fault's error code on the task's stack.
     t.pop(eax).unwrap();
     t.mov(dword_ptr(SEEN + 0x1c), eax).unwrap();
     t.mov(eax, dword_ptr(OTHER_TSS as u32)).unwrap();
@@ -912,7 +875,6 @@ fn traps_shadows_and_nmi_wait_their_turn() {
     guest.log(3, false, 0);
     guest.log(4, false, 0);
     let mut h = CodeAssembler::new(32).unwrap();
-    // The handler sends the second NMI on its first run.
     let mut logged = h.create_label();
     h.inc(dword_ptr(LOG as u32 + 0x300)).unwrap();
     h.cmp(dword_ptr(LOG as u32 + 0x300), 1).unwrap();
@@ -960,7 +922,6 @@ fn compatibility_mode_reaches_64_bit_code() {
     // In the second GiB, which a page fault maps over the first.
     const MISSING: u64 = (1 << 30) + DATA;
     let mut a = CodeAssembler::new(32).unwrap();
-    // Long mode with 1-GiB identity pages, entered from protected mode.
     a.mov(eax, 1 << 5).unwrap();
     a.mov(cr4, eax).unwrap();
     a.mov(eax, pml4 as u32).unwrap();
@@ -972,7 +933,6 @@ fn compatibility_mode_reaches_64_bit_code() {
     a.mov(eax, cr0).unwrap();
     a.or(eax, 0x8000_0000u32 as i32).unwrap();
     a.mov(cr0, eax).unwrap();
-    // Paging is on, and this is compatibility mode.
     a.mov(ecx, EFER).unwrap();
     a.rdmsr().unwrap();
     a.mov(dword_ptr(LOG as u32), eax).unwrap();
@@ -982,7 +942,6 @@ fn compatibility_mode_reaches_64_bit_code() {
     let mut l = CodeAssembler::new(64).unwrap();
     l.mov(rax, 0x1_0000_0000u64).unwrap();
     l.mov(qword_ptr(LOG + 8), rax).unwrap();
-    // SYSCALL's and SYSRET's selectors and the compatibility entry.
     l.mov(ecx, STAR).unwrap();
     l.xor(eax, eax).unwrap();
     l.mov(edx, u32::from(USER_COMPAT & !3) << 16 | u32::from(CODE64))
@@ -992,7 +951,6 @@ fn compatibility_mode_reaches_64_bit_code() {
     l.mov(eax, HANDLERS as u32).unwrap();
     l.xor(edx, edx).unwrap();
     l.wrmsr().unwrap();
-    // IRETQ into 32-bit code at CPL 3.
     l.mov(ax, USER_DATA64 as u32).unwrap();
     l.mov(ds, ax).unwrap();
     l.mov(rsp, STACK).unwrap();
@@ -1087,7 +1045,6 @@ fn the_x87_and_simd_units_report_in_every_format() {
     a.mov(eax, 0x600).unwrap();
     a.mov(cr4, eax).unwrap();
     a.fninit().unwrap();
-    // FBLD and FBSTP round trip a packed decimal.
     a.fbld(tbyte_ptr(scratch)).unwrap();
     a.fbstp(tbyte_ptr(scratch + 0x10)).unwrap();
     // A 16-bit FNSTENV: CW, SW, TW, IP, CS, DP and DS in words.
@@ -1168,7 +1125,6 @@ fn the_x87_and_simd_units_report_in_every_format() {
         [0xff; 8],
         "PACKUSWB of words that saturate"
     );
-    // FNSTENV's 32-bit tag word: not empty after MMX, empty after EMMS.
     assert_ne!(bytes(DATA + 0x68, 2), [0xff, 0xff], "valid tags");
     assert_eq!(bytes(DATA + 0x88, 2), [0xff, 0xff], "empty tags");
     assert_eq!(get(&machine, LOG), 1, "one #XM");
@@ -1186,7 +1142,6 @@ fn the_apic_keeps_its_deadline_and_its_page() {
     const MOVED: u32 = 0x20_0000;
     const VECTOR: u32 = 0x50;
     let mut a = CodeAssembler::new(32).unwrap();
-    // A string copy of the version, and a string store of the task priority.
     a.mov(esi, APIC + 0x30).unwrap();
     a.mov(edi, LOG as u32).unwrap();
     a.mov(ecx, 1).unwrap();
@@ -1207,7 +1162,6 @@ fn the_apic_keeps_its_deadline_and_its_page() {
     a.wrmsr().unwrap();
     a.mov(eax, dword_ptr(MOVED + 0x30)).unwrap();
     a.mov(dword_ptr(LOG as u32 + 8), eax).unwrap();
-    // The deadline timer: a TSC value, then the interrupt.
     a.mov(dword_ptr(MOVED + 0xf0), 0x1ff).unwrap();
     a.mov(dword_ptr(MOVED + 0x320), 1 << 18 | VECTOR).unwrap();
     a.rdtsc().unwrap();

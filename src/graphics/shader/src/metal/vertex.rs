@@ -1,6 +1,3 @@
-//! The stage that feeds the rasterizer: its output record, its body, and the
-//! kernels and vertex entries over it. Geometry and domain stages emit their
-//! raw vertices through the same record.
 use super::instructions::{body, subroutines};
 use super::textures::{load_only, scalar};
 use super::{Info, failure, relative_inputs, scalar_varying, varying};

@@ -1,4 +1,3 @@
-//! Native DX context table records; the device owns allocation and lifetime.
 use std::ffi::CStr;
 
 #[repr(C)]

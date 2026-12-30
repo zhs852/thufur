@@ -1,6 +1,3 @@
-//! MSI-X: the capability in configuration space, the vector table and the
-//! pending bits in a BAR of the function, and the messages a device sends
-//! through its [`Link`](super::Link) while the guest has enabled them.
 use crate::{
     bus::Device,
     device::{reply, value},
@@ -13,11 +10,8 @@ const CAPABILITY_ID: u32 = 0x11;
 const ENABLE: u16 = 1 << 15;
 const FUNCTION_MASK: u16 = 1 << 14;
 const VECTOR_MASKED: u32 = 1;
-/// A table entry: the address's halves, the data and the vector control.
 const ENTRY: u64 = 16;
 
-/// Where a device keeps its MSI-X structures: the BAR holding them, the
-/// table's and the pending bits' offsets in it, and the vector count.
 #[derive(Clone, Copy)]
 pub struct Layout {
     pub bar: u8,
@@ -63,7 +57,6 @@ impl Vectors {
         self.layout
     }
 
-    /// Whether the guest has enabled MSI-X, which turns INTx off.
     pub fn enabled(&self) -> bool {
         self.state.lock().unwrap().control & ENABLE != 0
     }
@@ -88,7 +81,6 @@ impl Vectors {
         self.sink.send(u64::from(high) << 32 | u64::from(low), data);
     }
 
-    /// Sends what became deliverable when a mask was lifted.
     fn release(&self, state: &mut State) {
         if state.control & (ENABLE | FUNCTION_MASK) != ENABLE {
             return;
@@ -101,8 +93,6 @@ impl Vectors {
         }
     }
 
-    /// The dword `offset` bytes past the start of the capability, the last
-    /// of its function.
     pub fn read_capability(&self, offset: u16) -> u32 {
         let layout = self.layout;
         match offset {
@@ -116,8 +106,6 @@ impl Vectors {
         }
     }
 
-    /// Writes the capability's dword `offset` bytes past its start, of
-    /// which only the message control's enable and function mask change.
     pub fn write_capability(&self, offset: u16, value: u32, mask: u32) {
         if offset != 0 {
             return;
@@ -140,8 +128,7 @@ impl Vectors {
     }
 }
 
-/// The table and the pending bits, at the offsets the layout gives in the
-/// BAR; the table takes whole dwords or quadwords.
+/// MSI-X table accesses must be aligned dwords or quadwords.
 impl Device for Vectors {
     fn read(&self, offset: u64, data: &mut [u8]) {
         let state = self.state.lock().unwrap();

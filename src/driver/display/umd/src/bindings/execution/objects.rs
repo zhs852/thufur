@@ -145,9 +145,6 @@ impl Execution {
         }
     }
 
-    /// Grows a table until it holds `count` objects, whose IDs a device hands
-    /// out across all its contexts.
-    ///
     /// # Safety
     /// Same exclusive execution and retained runtime objects as object_id.
     #[cfg(target_pointer_width = "64")]

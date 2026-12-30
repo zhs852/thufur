@@ -1,4 +1,3 @@
-// SM5 typed buffer and image UAVs, their formats and casts.
 static void sm5_typed_buffers(ID3D11Device *device,
                               ID3D11DeviceContext *context, bool warp)
 {

@@ -1,4 +1,3 @@
-//! SVGA cursor masks, decoded into canonical masked pixels.
 #![forbid(unsafe_code)]
 
 pub(crate) const DIMENSION: u32 = 512;

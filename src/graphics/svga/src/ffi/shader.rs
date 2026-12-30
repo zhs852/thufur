@@ -31,7 +31,6 @@ pub unsafe extern "C" fn thufur_shader_link_control_points(
     unsafe { (&*producer).links_control_points(&*input) }
 }
 
-// Validate borrowed input extents without dereferencing C storage.
 pub(crate) fn input(data: *const u8, bytes: usize) -> Option<*const [u8]> {
     if data.is_null() || bytes < 8 || bytes > isize::MAX as usize || !bytes.is_multiple_of(4) {
         return None;

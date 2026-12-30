@@ -1,4 +1,3 @@
-//! The still of the selected machine's screen on its page.
 use super::{Library, Message};
 use crate::app::shared;
 use std::time::Duration;
@@ -113,8 +112,7 @@ impl Library {
     }
 }
 
-/// The still with its corners cut away, since a Border does not clip an
-/// Image to its rounded corners.
+/// Clips corners in software because WinUI's `Border` does not clip an `Image`.
 fn rounded(png: &[u8]) -> Option<Vec<u8>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
     decoder.set_transformations(png::Transformations::normalize_to_color8());

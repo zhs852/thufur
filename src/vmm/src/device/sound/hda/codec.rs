@@ -1,9 +1,3 @@
-//! The codec on the HD Audio link, with its fixed identity: an audio function
-//! group (node 1) holding one stereo DAC (node 2) with an output amplifier
-//! and one line-out pin (node 3) fed by it, and on a machine with a
-//! microphone a stereo ADC (node 4) with an input amplifier fed by a
-//! microphone pin (node 5). Verbs are answered from the HD Audio
-//! specification's parameter and control layout.
 use serde::{Deserialize, Serialize};
 
 const VENDOR: u32 = 0x1af4_0012;
@@ -16,9 +10,7 @@ const PCM: u32 = 1 << 17 | 0x1fc;
 /// Mute and 74 steps of 1 dB, the last at 0 dB.
 const STEPS: u8 = 0x4a;
 const AMP: u32 = 1 << 31 | 3 << 16 | (STEPS as u32) << 8 | STEPS as u32;
-/// Pin widget control: output enable.
 const OUT_ENABLE: u8 = 1 << 6;
-/// Pin widget control: input enable.
 const IN_ENABLE: u8 = 1 << 5;
 /// A green line-out jack.
 const PIN_CONFIG: u32 = 4 << 12 | 0x10;
@@ -27,7 +19,6 @@ const MIC_CONFIG: u32 = 0xa << 20 | 9 << 12 | 0x20;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct State {
-    /// The DAC's stream tag and channel.
     stream: u8,
     format: u16,
     /// Left and right output amplifier: gain, and mute in bit 7.
@@ -36,10 +27,7 @@ pub struct State {
     pin_config: u32,
     unsolicited: u8,
     eapd: u8,
-    /// Power states by node.
     power: [u8; 6],
-    /// The ADC's stream tag and channel, format and input amplifier, and
-    /// the microphone pin's control and configuration.
     adc_stream: u8,
     adc_format: u16,
     adc_amp: [u8; 2],
@@ -68,12 +56,10 @@ impl Default for State {
 }
 
 impl State {
-    /// The stream tag the DAC plays.
     pub fn stream(&self) -> u8 {
         self.stream >> 4
     }
 
-    /// The left and right gain reaching the line-out jack.
     pub fn gain(&self) -> [f32; 2] {
         if self.pin_control & OUT_ENABLE == 0 {
             return [0.0; 2];
@@ -81,12 +67,10 @@ impl State {
         self.amp.map(amplifier)
     }
 
-    /// The stream tag the ADC records into.
     pub fn input_stream(&self) -> u8 {
         self.adc_stream >> 4
     }
 
-    /// The left and right gain from the microphone jack to the ADC.
     pub fn input_gain(&self) -> [f32; 2] {
         if self.mic_control & IN_ENABLE == 0 {
             return [0.0; 2];
@@ -242,8 +226,6 @@ impl State {
     }
 }
 
-/// An amplifier's gain in 1 dB steps up to 0 dB, or silence when it is
-/// muted.
 fn amplifier(amp: u8) -> f32 {
     if amp & 0x80 != 0 {
         0.0

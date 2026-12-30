@@ -1,4 +1,3 @@
-//! Logical RGBA values for uncompressed legacy color storage.
 use std::mem::MaybeUninit;
 
 pub fn unit(format: u32) -> u32 {
@@ -218,7 +217,6 @@ pub(crate) fn encode(value: [f32; 4], format: u32, output: &mut [MaybeUninit<u8>
     }
 }
 
-/// The bytes of `value` in `format`, its texel first.
 pub(crate) fn texel(value: [f32; 4], format: u32) -> [u8; 16] {
     match super::texel::component_type(format) {
         0 => encode_bits(value, format),

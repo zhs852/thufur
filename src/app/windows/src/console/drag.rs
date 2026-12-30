@@ -55,8 +55,6 @@ pub fn send(id: Uuid, event: Drag) {
     super::send(Request::Drag { id, event });
 }
 
-/// Drags the files of the guest's drag `token` as this PC's until they are
-/// dropped or the drag is given up.
 pub fn leave(token: u64) {
     let Some(fetch) = Fetch::start(token) else {
         return;
@@ -112,7 +110,6 @@ fn follow(thread: u32, dragging: &AtomicBool) {
     }
 }
 
-/// Whether `key` is down now, whichever window hears of it.
 fn is_down(key: VIRTUAL_KEY) -> bool {
     // SAFETY: Both only read the state of the system.
     unsafe {
@@ -122,11 +119,8 @@ fn is_down(key: VIRTUAL_KEY) -> bool {
     }
 }
 
-/// The files of a guest's drag, fetched into a folder that the next drag
-/// clears.
 struct Fetch {
     paths: Vec<PathBuf>,
-    /// Whether all arrived, once that is known.
     arrived: OnceLock<bool>,
 }
 
@@ -159,8 +153,7 @@ impl Fetch {
         Some(fetch)
     }
 
-    /// Waits until the files arrived or failed to, while this thread's
-    /// windows go on.
+    /// Pumps messages while waiting so this thread's windows stay responsive.
     fn wait(&self) -> bool {
         const TICK: u32 = 50;
         loop {
@@ -179,7 +172,6 @@ impl Fetch {
         }
     }
 
-    /// A DROPFILES of the paths.
     fn list(&self) -> Vec<u8> {
         const HEADER: u32 = 20;
         let mut list = Vec::new();

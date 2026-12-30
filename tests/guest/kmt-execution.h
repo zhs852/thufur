@@ -1,4 +1,3 @@
-// Shared real GPUVA submission and monitored-fence helpers.
 #pragma once
 #include "kmt-workload.h"
 #include "thufur/protocol-registers.h"

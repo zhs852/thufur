@@ -41,8 +41,6 @@ pub enum Command {
     },
 }
 
-/// A disk's size in bytes, with an optional K, M, G or T suffix of powers
-/// of 1024, rounded up to whole 512-byte sectors.
 pub fn size(text: &str) -> Result<u64, String> {
     let (digits, shift) = match text.char_indices().last() {
         Some((at, 'K' | 'k')) => (&text[..at], 10),

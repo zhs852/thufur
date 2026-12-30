@@ -1,5 +1,3 @@
-//! UAV tables of DX contexts: their memory objects, the hidden counters
-//! behind append and counted buffers, and clears of what UAVs show.
 use super::*;
 
 impl State {

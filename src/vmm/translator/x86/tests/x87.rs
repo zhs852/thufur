@@ -15,7 +15,6 @@ const OUT: u64 = 0x3_0000;
 const SAVE: u64 = 0x4_0000;
 const STACK: u64 = 0xf_0000;
 
-/// The status word's exceptions, stack fault, condition codes and top.
 const IE: u64 = 1;
 const DE: u64 = 1 << 1;
 const OE: u64 = 1 << 3;
@@ -29,8 +28,6 @@ const ZF: u64 = 1 << 6;
 const PF: u64 = 1 << 2;
 const CF: u64 = 1;
 
-/// Code that stores checked values in order at [`OUT`], with what each
-/// should be, and the constants it loads at [`DATA`].
 struct Checks {
     a: CodeAssembler,
     expected: Vec<(u128, &'static str)>,
@@ -62,13 +59,11 @@ impl Checks {
         self.a.fldcw(word_ptr(at)).unwrap();
     }
 
-    /// FSTP of ST(0) as a binary64.
     fn store_double(&mut self, value: f64, what: &'static str) {
         self.a.fstp(qword_ptr(self.out())).unwrap();
         self.expected.push((value.to_bits().into(), what));
     }
 
-    /// FSTP of ST(0) at extended precision.
     fn store_extended(&mut self, significand: u64, top: u16, what: &'static str) {
         self.a.fstp(tword_ptr(self.out())).unwrap();
         self.expected
@@ -85,7 +80,6 @@ impl Checks {
         self.expected.push((value.into(), what));
     }
 
-    /// The status word's bits in `mask`, then clearing its exceptions.
     fn status(&mut self, mask: u64, value: u64, what: &'static str) {
         self.a.fnstsw(ax).unwrap();
         self.a.and(eax, mask as i32).unwrap();
@@ -94,8 +88,7 @@ impl Checks {
     }
 }
 
-/// Operands spread over magnitudes and signs, none whose results leave
-/// binary64's normal range.
+// Keep products and quotients within binary64's normal range.
 fn operands() -> impl Iterator<Item = (f64, f64)> {
     let mut random = XorShift(0x2545_f491_4f6c_dd1d);
     let mut next = move || {
@@ -317,7 +310,6 @@ fn environment(c: &mut Checks) {
     c.a.frstor(ptr(SAVE)).unwrap();
     c.integer_store(7, "FRSTOR");
 
-    // The 8087's and the 80287's control instructions, which a 387 ignores.
     c.control(0x37f);
     c.a.fneni().unwrap();
     c.a.fdisi().unwrap();
@@ -326,7 +318,6 @@ fn environment(c: &mut Checks) {
     c.expected
         .push((0x37f, "FNENI, FDISI and FNSETPM do nothing"));
 
-    // RDTSC counting the machine's clock forward.
     c.a.rdtsc().unwrap();
     c.a.shl(rdx, 32).unwrap();
     c.a.or(rdx, rax).unwrap();
@@ -399,8 +390,6 @@ fn x87_instructions_match_their_references() {
     }
 }
 
-/// Runs `code` with `data` at [`DATA`], lowered or with every x87 operation
-/// on the helper: the unit, RAX and what the code stored at [`OUT`].
 fn run_x87(code: &[u8], data: &[u64], exact: bool) -> (thufur_x86::fpu::Fpu, u64, Vec<u8>) {
     let mut ram = ram(code, data);
     let frontend = X86 {
@@ -416,9 +405,6 @@ fn run_x87(code: &[u8], data: &[u64], exact: bool) -> (thufur_x86::fpu::Fpu, u64
     (state.fpu, state.regs[0], out)
 }
 
-/// Random x87 code over zeros, denormals, infinities, NaNs, values near a
-/// rounding's halfway point, integers of 64 bits and every masked control
-/// word leaves the same unit, words and stores lowered as on the helper.
 #[test]
 fn lowered_x87_matches_the_helper() {
     let mut random = XorShift(0x9e37_79b9_7f4a_7c15);
@@ -436,9 +422,7 @@ fn lowered_x87_matches_the_helper() {
                     (r >> 63) << 31 | exponent << 23 | (r >> 20) & 0x7f_ffff
                 };
                 match slot % 4 {
-                    // Two binary32 values.
                     0 | 1 => single(r) | single(random.next()) << 32,
-                    // A binary64, often with all 53 bits.
                     2 => {
                         let exponent = match r % 9 {
                             0 => 0,
@@ -456,7 +440,6 @@ fn lowered_x87_matches_the_helper() {
                         };
                         (r >> 63) << 63 | exponent << 52 | mantissa
                     }
-                    // An integer, or zero.
                     _ if r.is_multiple_of(5) => 0,
                     _ => r >> (r % 50),
                 }

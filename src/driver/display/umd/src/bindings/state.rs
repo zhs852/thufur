@@ -1,4 +1,3 @@
-//! Typed rasterizer and blend state translated to native context records.
 use super::{device, raw::*};
 use core::mem::size_of;
 mod depth;
@@ -92,7 +91,6 @@ fn blend_factor(factor: i32) -> Option<i32> {
         _ => None,
     }
 }
-/// A render target's blending, however its API spells it.
 pub(super) struct BlendTarget {
     pub enable: bool,
     pub logic: Option<u8>,
@@ -100,7 +98,6 @@ pub(super) struct BlendTarget {
     pub mask: u8,
 }
 
-/// A blend state's definition, with its ID left to fill.
 pub(super) fn blend_words(
     coverage: bool,
     independent: bool,

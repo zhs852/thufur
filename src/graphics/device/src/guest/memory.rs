@@ -1,4 +1,3 @@
-//! Memory objects and the object tables that hold every guest-backed object.
 use super::{GuestBacked, TABLES, segment::SegmentMap, wire::*};
 use crate::base::*;
 use crate::host::Access;
@@ -11,12 +10,9 @@ const MOB_EMPTY: u32 = 7;
 const MOB_RANGE: u32 = 3;
 const PAGE: u32 = SVGA_GMR_PAGE_SIZE;
 
-/// Guest pages a memory object maps. Clones share the pages of one snapshot.
 #[derive(Clone, Default)]
 pub struct Mapping(Gmr);
 
-/// The memory objects a guest's table describes, with their bytes by
-/// segment.
 struct ImportedMobs {
     mobs: Vec<(u32, Mob)>,
     bytes: [u64; 2],
@@ -52,8 +48,7 @@ impl Mapping {
     }
 }
 
-/// A memory object. `segment` is the admission class of this mapping
-/// snapshot, and `indexed` its derived segment intervals; neither is saved.
+/// `segment` and `indexed` are derived from the mapping snapshot and are not saved.
 #[derive(Default)]
 pub struct Mob {
     pub format: u32,
@@ -83,7 +78,6 @@ impl Mob {
     }
 }
 
-/// A device-owned table, flushed to its memory object by READBACK_OTABLE.
 #[derive(Default)]
 pub struct ObjectTable {
     mob: Mob,
@@ -105,8 +99,7 @@ impl State {
         self.gb_mut()?.mobs.get_mut(&id)
     }
 
-    /// Where an object's entry lies in its table. Memory objects and surfaces
-    /// answer only to the process that may reach them.
+    /// Memory objects and surfaces are only visible to processes with access to them.
     pub fn table_offset(&mut self, kind: u32, id: u32, detached: bool) -> Option<usize> {
         let table = self.gb()?.tables.get(kind as usize)?;
         let bytes = table.mob.bytes;
@@ -124,8 +117,6 @@ impl State {
         otable::entry_offset(kind, id, bytes).map(|offset| offset as usize)
     }
 
-    /// Runs `action` on a table with the device at hand: a table's mapping
-    /// lives in the device it transfers through.
     fn with_table<T>(
         &mut self,
         kind: u32,
@@ -137,7 +128,6 @@ impl State {
         result
     }
 
-    /// Checks an entry's place in its backing, or writes it there.
     pub fn table_commit(&mut self, kind: u32, id: u32, validate: bool) -> R {
         let Some(at) = self.table_offset(kind, id, false) else {
             return Err(c"object table entry is unavailable");
@@ -179,14 +169,12 @@ impl State {
         Some(result)
     }
 
-    /// An access through a memory object, which may count its work.
     pub fn mob_io(&mut self, id: u32, offset: u64, access: Access, work: Option<&mut u32>) -> bool {
         self.with_mob(id, |s, memory| {
             s.guest_io(&mut memory.0, offset, access, work)
         }) == Some(true)
     }
 
-    /// The memory object backing a surface whose entry is resident.
     pub fn resident_surface_mob(&mut self, id: u32) -> Option<u32> {
         let at = self.table_offset(VMSVGA_OTABLE_SURFACE, id, true)?;
         let entry = &self.objects().tables[VMSVGA_OTABLE_SURFACE as usize].data[at..];
@@ -205,7 +193,6 @@ impl State {
         self.with_mob(id, |s, memory| memory.write(s, offset, data)) == Some(true)
     }
 
-    /// Whether a memory object is an accessible EMPTY mapping.
     pub fn mob_empty(&mut self, id: u32) -> bool {
         self.mob(id).is_some_and(|mob| mob.format == MOB_EMPTY)
             && self.extension_access(THUFUR_EXT_OBJECT_MOB, id)
@@ -293,7 +280,6 @@ impl State {
         })
     }
 
-    /// Where a memory object sits in the segment, if it is one run there.
     pub fn mob_segment_offset(&self, id: u32) -> Option<u64> {
         let mob = self.mob(id).filter(|mob| self.in_segment(mob, 0, 0))?;
         let [run] = mob.memory.ranges() else {
@@ -344,7 +330,6 @@ impl State {
         true
     }
 
-    /// The totals with `next` in place of `old`, or `None` past either limit.
     pub fn budget(
         &self,
         bytes: [u64; 2],
@@ -389,7 +374,6 @@ impl State {
         self.mob_index(id);
     }
 
-    /// Defines a memory object the kernel placed in the shared segment.
     pub fn segment_mob(&mut self, id: u32, format: u32, base: u64, bytes: u32) -> R {
         if self.entry::<MobEntry>(id).is_none() || bytes > self.resource_limit() {
             return Err(c"segment memory object exceeds its table or budget");
@@ -457,7 +441,6 @@ impl State {
         Some(ImportedMobs { mobs, bytes })
     }
 
-    /// Replaces every memory object with those a guest's table describes.
     fn replace_mobs(&mut self, data: &[u8]) -> R {
         let Some(ImportedMobs { mobs, bytes }) = self.import_mobs(data) else {
             return Err(c"imported memory object mapping or budget is invalid");
@@ -624,9 +607,8 @@ impl State {
         Ok(())
     }
 
-    /// Destroys a memory object. Surfaces still bound to it lose their
-    /// backing without a readback, as on VMware's device: Linux's driver
-    /// destroys a buffer before it unbinds the surfaces on it.
+    /// Surfaces still bound lose their backing without readback, matching
+    /// VMware: the Linux driver destroys a buffer before unbinding its surfaces.
     fn destroy_mob(&mut self, id: u32) -> R {
         let segment = self.mob_segment(id, 0, 0);
         let names: Vec<u32> = self.surface_ids.keys().copied().collect();

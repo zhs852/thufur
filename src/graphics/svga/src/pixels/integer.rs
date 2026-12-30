@@ -1,5 +1,3 @@
-//! Native integer components retain their raw bits across texture and vertex transfers.
-
 // Components, bytes per component, signed; zero width denotes packed 10:10:10:2.
 pub(crate) fn layout(format: u32) -> Option<(usize, usize, bool)> {
     Some(match format {

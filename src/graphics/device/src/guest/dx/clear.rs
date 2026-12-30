@@ -1,4 +1,3 @@
-//! Clears of DX views: render targets, depth/stencil views and ClearView.
 use super::render::TargetView;
 use crate::base::*;
 use crate::guest::wire::*;
@@ -9,8 +8,6 @@ use thufur_svga::{format, pixels};
 const DEPTH_FLAG: u32 = 2;
 const STENCIL_FLAG: u32 = 4;
 const UAV_CLEAR: u32 = 4;
-/// D3D12's clears by rectangle: a depth and stencil value with D3D's clear
-/// flags, and raw or float UAV values.
 const DEPTH_STENCIL_CLEAR: u32 = 5;
 pub(super) const UAV_CLEAR_UINT: u32 = 6;
 pub(super) const UAV_CLEAR_FLOAT: u32 = 7;
@@ -27,7 +24,6 @@ fn srgb(value: f32) -> f32 {
     }
 }
 
-/// ClearView rectangles, as origin and size.
 pub fn clear_rects(w: &[u32]) -> Vec<ThufurClearRect> {
     let count = w[6] as usize;
     w[HEADER..][..count * 4]
@@ -44,8 +40,6 @@ pub fn clear_rects(w: &[u32]) -> Vec<ThufurClearRect> {
 }
 
 impl State {
-    /// Clears a buffer's elements, which GPU work can use, with an encoded
-    /// `pixel`.
     pub fn clear_buffer_elements(
         &mut self,
         slot: u32,
@@ -65,7 +59,6 @@ impl State {
         cleared
     }
 
-    /// Clears an image's slices with an encoded `pixel`.
     pub fn clear_image(
         &mut self,
         slot: u32,
@@ -218,7 +211,6 @@ impl State {
         }
     }
 
-    /// ClearView of a render target or depth view, by rectangles.
     pub fn dx_clear_view(&mut self, w: &[u32]) -> R {
         if w.len() >= HEADER && matches!(w[0], UAV_CLEAR | UAV_CLEAR_UINT | UAV_CLEAR_FLOAT) {
             return self.dx_uav_clear(THUFUR_EXT_CLEAR_VIEW, w);

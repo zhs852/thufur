@@ -35,7 +35,6 @@ typedef struct ThufurTileOp {
     uint64_t offset;
 } ThufurTileOp;
 
-/* A GPU address space's tables, and the surfaces placed in the segment. */
 typedef struct ThufurSVGA3DSpaces {
     uint32_t size;
     /* The bits of a window; zero without placement sparse buffers. */
@@ -80,12 +79,9 @@ typedef struct ThufurSVGA3DSpaces {
                             uint32_t mips, uint32_t samples,
                             uint32_t *alignment);
     void (*forget)(void *, uint32_t slot);
-    /* Everything queued so far finishes before anything queued later. */
     int (*barrier)(void *);
-    /* Fills a VA range with a pattern of `unit` bytes. */
     int (*fill)(void *, void *space, uint64_t va, uint64_t bytes,
                 const void *pattern, uint32_t unit);
-    /* Waits for everything queued so far. */
     int (*finish)(void *);
     int (*copy_buffer)(void *, void *space, uint64_t to, uint64_t from,
                        uint64_t bytes);

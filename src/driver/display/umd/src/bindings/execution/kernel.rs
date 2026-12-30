@@ -157,8 +157,6 @@ impl Kernel {
             Err(THUFUR_OUTOFMEMORY)
         }
     }
-    /// Reserves a VA range inside one window, with nothing mapped.
-    ///
     /// # Safety
     /// The runtime retains this device through the call.
     #[cfg(target_pointer_width = "64")]
@@ -188,8 +186,6 @@ impl Kernel {
         }
     }
 
-    /// Changes VA mappings in this context's order, after a fence value.
-    ///
     /// # Safety
     /// The runtime retains this context and fence, and every allocation named.
     #[cfg(target_pointer_width = "64")]

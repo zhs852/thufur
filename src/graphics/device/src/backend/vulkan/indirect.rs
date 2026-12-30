@@ -1,7 +1,3 @@
-//! Indirect work. A draw reads its arguments from the guest's buffer as
-//! Vulkan's own, whose layouts D3D's match. A dispatch reads arguments a
-//! compute pass first copies from the guest's, zeroed where D3D executes
-//! nothing.
 use super::{
     ALLOCATION, INVALID, RENDERER, Vulkan, error,
     pipelines::{self, PassLayout},
@@ -12,7 +8,6 @@ use crate::backend::*;
 use ash::vk;
 use thufur_shader::spirv;
 
-/// The pass before an indirect dispatch.
 pub struct Arguments {
     layout: PassLayout,
     pipeline: vk::Pipeline,
@@ -49,13 +44,11 @@ impl Arguments {
     }
 }
 
-/// An indirect draw's arguments and, for an indexed one, its indices.
 pub struct Planned {
     pub arguments: (vk::Buffer, u64),
     pub indices: Option<(vk::Buffer, u64, vk::IndexType)>,
 }
 
-/// The vertices of one primitive of an SVGA3D topology.
 fn primitive(topology: u32) -> u32 {
     match topology {
         2 => 1,
@@ -96,9 +89,7 @@ impl Vulkan {
         read.then_some(args).ok_or(RENDERER)
     }
 
-    /// Plans an indirect draw. Its counts live on the GPU, so the plan
-    /// claims one primitive for the device to draw at all, and the GPU
-    /// reads the real ones.
+    /// Claims one primitive so the device issues the draw; the GPU reads the real counts.
     pub(super) fn plan_indirect(
         &self,
         input: &ThufurIndirectDrawInput,
@@ -147,8 +138,6 @@ impl Vulkan {
         ))
     }
 
-    /// Records the pass that writes an indirect dispatch's arguments, and
-    /// returns where they are.
     pub(super) fn dispatch_arguments(
         &self,
         d: &ThufurSM5Dispatch,

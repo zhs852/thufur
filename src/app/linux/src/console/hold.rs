@@ -1,7 +1,3 @@
-//! When a window holds the pointer for the guest: while a guest program
-//! holds its own, as a game does, and for a guest that reads no tablet,
-//! such as DOS, from a click inside; until Ctrl+Alt+R or the window loses
-//! focus. Held, the pointer's motion goes to the guest's mouse.
 use super::{Pointing, lock::Lock};
 use adw::prelude::*;
 use gtk::glib;
@@ -23,7 +19,6 @@ pub struct Hold {
     pointing: Rc<Pointing>,
     absolute: Cell<bool>,
     guest_holds: Cell<bool>,
-    /// The user let go of a hold, which stays off until they click.
     declined: Cell<bool>,
     inside: Cell<bool>,
     holding: Cell<bool>,
@@ -54,7 +49,6 @@ impl Hold {
         })
     }
 
-    /// Calls `changed` whenever the hold starts or ends.
     pub fn on_change(&self, changed: impl Fn(bool) + 'static) {
         self.changed.replace(Some(Box::new(changed)));
     }
@@ -63,8 +57,6 @@ impl Hold {
         self.holding.get()
     }
 
-    /// Follows whether the guest reads a tablet, and whether one of its
-    /// programs holds the pointer here.
     pub fn follow(self: &Rc<Self>, absolute: bool, guest_holds: bool) {
         let lost = self.guest_holds.replace(guest_holds) && !guest_holds;
         if self.absolute.replace(absolute) != absolute || lost {
@@ -78,14 +70,10 @@ impl Hold {
         self.update();
     }
 
-    /// A click takes back a hold the user let go of, once its buttons are
-    /// up.
     pub fn clicked(&self) {
         self.declined.set(false);
     }
 
-    /// Ctrl+Alt+R: lets go of a held pointer, or else releases what the
-    /// guest's keyboard and buttons hold.
     pub fn release(self: &Rc<Self>) {
         if self.holding.get() {
             self.declined.set(true);
@@ -95,9 +83,8 @@ impl Hold {
         }
     }
 
-    /// Starts or ends the hold as things now stand. It changes only with no
-    /// button down, since a press does not carry over between the tablet
-    /// and the mouse.
+    /// Changes hold state only with no button pressed, since a press cannot
+    /// carry over between tablet and mouse.
     pub fn update(self: &Rc<Self>) {
         let active = self.window.upgrade().is_some_and(|w| w.is_active());
         let hold = self.lock.is_some()

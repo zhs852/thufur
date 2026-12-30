@@ -1,6 +1,5 @@
-//! A network outside this process, reached by exchanging each Ethernet frame
-//! as a datagram. The app holds Apple's networking entitlement and this
-//! worker cannot, so the app's bridge opens vmnet and meets the adapter here.
+//! Bridges Ethernet frames over Unix datagrams because the app holds Apple's
+//! vmnet entitlement and this worker cannot.
 use super::{Adapter, Backend};
 use crate::host::file::socket_buffers;
 use std::{
@@ -15,13 +14,11 @@ use std::{
     time::Duration,
 };
 
-/// Room for a burst of frames from the other side.
 const RECEIVE_BUFFER: usize = 2 * 1024 * 1024;
 /// How often the receiving thread looks for its stop: nothing can wake it,
 /// since `shutdown` does not end a datagram `recv` here and the socket's
 /// directory may be gone by the time it stops.
 const STOP_POLL: Duration = Duration::from_millis(200);
-/// The largest datagram to send, above any frame an adapter makes.
 const SEND_BUFFER: usize = 64 * 1024;
 
 pub struct Socket {
@@ -32,9 +29,6 @@ pub struct Socket {
 }
 
 impl Socket {
-    /// Binds `local`, sends to `peer` and hands what arrives to `adapter`.
-    /// A frame sent before `peer` exists, or while it is full, is lost, as on
-    /// a wire.
     pub fn start(local: &Path, peer: &Path, adapter: Weak<dyn Adapter>) -> io::Result<Arc<Self>> {
         match std::fs::remove_file(local) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

@@ -1,18 +1,8 @@
 #!/bin/sh
-# Collect the notices of everything the app ships into one file: Thufur's
-# licenses, the Rust crates through cargo-about, the code adapted from
-# others, the native libraries and the firmware. It regenerates only when an
-# input changes, because cargo-about fetches the licenses some crates leave
-# out of their packages.
-#
-# With --linux it writes the Linux app's notices instead, whose native
-# libraries are the system's and ship with it, not with the app, and beside
-# them the SPDX expression of every license they hold, for the RPM.
-#
-# With --tools PATH it writes instead the notices of the Thufur Tools
-# image: its GPL, the crates of the agents for every guest target, since the
-# image's drivers use no crate but Thufur's own, the SVGA numbers the drivers
-# share with the device, and musl, which the Linux agents link.
+# Regenerate only when inputs change because cargo-about fetches missing crate
+# licenses over the network. --linux omits native libraries (system packages)
+# and emits an SPDX expression for RPM; --tools covers only the agents (drivers
+# use no external crates), SVGA numbers, and musl.
 set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"
@@ -40,7 +30,6 @@ section() {
     printf '%s\n%s\n\n' "================================================================================" "$1"
 }
 
-# Thufur's own split, then the texts it names.
 thufur() {
     section "Thufur"
     printf '%s\n\n' "Copyright (c) 2026 Akarin." "$1"
@@ -51,13 +40,10 @@ thufur() {
     done
 }
 
-# The comment lines of FILE from the one matching FIRST to the one matching
-# LAST, without their comment marks.
 excerpt() {
     sed -n "\\#$2#,\\#$3#s#^//!\\{0,1\\} \\{0,1\\}##p" "$1"
 }
 
-# The numbers the SVGA device and the guest drivers share.
 svga3d=src/driver/protocol/src/svga3d.rs
 vmware_notice() {
     section "SVGA protocol numbers (from VMware's svga_reg.h and svga3d headers)"
@@ -128,8 +114,6 @@ for path in ${native:+"$native"} "$firmware/edk2-licenses.txt" "$firmware/seabio
         exit 66
     fi
 done
-# The firmware's notices come from its build, which names the files they
-# describe; firmware built since, or changed by hand, fails packaging.
 if ! (cd "$firmware" && shasum -a 256 --quiet -c edk2-licenses.sha256 seabios-licenses.sha256); then
     echo "The firmware in $firmware differs from the build its notices describe; run make firmware." >&2
     exit 65

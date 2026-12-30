@@ -1,4 +1,3 @@
-//! Negotiation, policy and the offers of one machine's channel.
 mod control;
 mod offers;
 mod programs;
@@ -90,39 +89,27 @@ const HOST: &[Capability] = &[
         version: 1,
     },
 ];
-/// Outgoing stream bytes one call to [`Session::take_output`] produces.
 const PUMP_BUDGET: usize = 1 << 20;
 /// The control messages the host holds for an agent that keeps sending but
 /// does not read their answers: as much as all its streams' credit. An agent
 /// that reads leaves far less waiting, since streams' bytes join the output
 /// only as a take sends them.
 const MAX_UNSENT: usize = MAX_STREAMS * INITIAL_CREDIT as usize;
-/// The most of the guest's clipboard an outside client reads at once.
 const MAX_READ: usize = 16 << 20;
-/// The offers of the guest's clipboard that VMware's copy and paste gave,
-/// apart from the agent's.
+/// Offer ID namespace for VMware copy-paste, disjoint from agent offer IDs.
 const RPC_OFFERS: u32 = 1 << 31;
 
-/// The user's settings for one machine. Content crosses only while the
-/// machine's window has focus as well.
+/// Content crosses only while the machine's window also has focus.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Policy {
     pub clipboard_to_guest: bool,
     pub clipboard_to_host: bool,
-    /// Files dragged between the guest and the host, either way.
     pub drag: bool,
-    /// The shared folder, when the machine shares any items.
     pub folders: bool,
-    /// The guest's player in the host's Now Playing, driven by its controls.
     pub media: bool,
-    /// The guest's windows as host windows, which the host may move.
     pub windows: bool,
-    /// Programs the host runs in the guest as its signed-in user.
     pub commands: bool,
-    /// The guest's heads following the window's size.
     pub resolution: bool,
-    /// The front end changes a firmware setting the guest asks for once the
-    /// guest has shut down, and starts the machine again.
     pub firmware: bool,
 }
 
@@ -151,15 +138,12 @@ impl Policy {
     }
 }
 
-/// What an outside client reads from the guest's clipboard.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Clipboard {
     Text(String),
     Png(Vec<u8>),
 }
 
-/// A read of the guest's clipboard: what the session already holds, or a fetch
-/// whose outcome arrives on `done`.
 pub enum ClipboardRead {
     Held(Clipboard),
     Fetching(ClipboardFetch),
@@ -176,7 +160,6 @@ pub struct ClipboardFetch {
 }
 
 impl ClipboardFetch {
-    /// What the fetch gave, once it ended with `outcome`.
     pub fn finish(self, outcome: Outcome) -> Result<Clipboard, &'static str> {
         if self.bytes.overflowed() {
             return Err("The guest's clipboard is larger than 16 MiB.");
@@ -194,13 +177,11 @@ impl ClipboardFetch {
     }
 }
 
-/// The connected agent as its Hello describes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Agent {
     pub major: u16,
     /// A display string, never a reason to branch.
     pub name: String,
-    /// The agent's version, which says when to offer an update.
     pub version: String,
     /// The features both sides speak, each at the lower version.
     pub capabilities: Vec<Capability>,
@@ -216,10 +197,7 @@ pub enum Fault {
     /// last exits, at a sign-out or a shutdown, and it has no other way to
     /// start an epoch.
     Successor,
-    /// The agent's own report of a protocol error.
     Agent(String),
-    /// The host's own code panicked while serving the connection, with the
-    /// panic's message.
     Panic(String),
 }
 
@@ -252,48 +230,35 @@ pub struct Session<D> {
     decoder: Decoder,
     output: Vec<u8>,
     transfers: Transfers,
-    /// The host's next stream, and the highest the agent has opened.
     next_stream: u32,
     agent_stream: u32,
-    /// The host's current clipboard and drag offers, each with any text an
-    /// outside client put on the guest's clipboard, which the session serves
-    /// itself so that it never touches the host's own clipboard.
+    /// Extra payload holds text an outside client wrote directly to the guest
+    /// clipboard, served without touching the host clipboard.
     host_offers: Offers<Option<Vec<u8>>>,
-    /// The guest's current offers the host may fetch from, by purpose.
     guest_offers: Vec<(Purpose, u32)>,
     /// The guest's clipboard offer with its media types, whether or not it
     /// crossed to the host's clipboard, for an outside client to read.
     guest_clipboard: Option<(u32, Vec<String>)>,
-    /// The fetches an outside client waits on.
     reads: Vec<(StreamId, Sender<Outcome>)>,
-    /// The queries waiting for the agent's answer.
     next_query: u32,
     queries: Vec<(u32, Sender<Answer>)>,
     folders: Option<Arc<folders::Server>>,
-    /// Whether the host shows the guest's windows, so the agent lists them.
     seamless: bool,
-    /// The shared folder's writes under way, by stream.
     writes: Vec<(StreamId, u32, Option<folders::Pending>)>,
-    /// The backdoor port's guest RPC, and the guest's clipboard it gave.
     rpc: Rpc,
     rpc_offer: Option<(u32, Clip)>,
-    /// Outside clients waiting for the guest's clipboard from it.
     rpc_reads: Vec<Sender<Option<Clipboard>>>,
-    /// The programs running in the guest for outside clients.
     next_run: u32,
     runs: Vec<Running>,
-    /// The files the host writes and reads for outside clients.
     puts: Vec<(u32, Sender<Result<u64, String>>)>,
     gets: Vec<Getting>,
 }
 
-/// What a program the host ran in the guest wrote, and how it ended.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Ran {
     pub exit: Exit,
     pub output: Vec<u8>,
     pub errors: Vec<u8>,
-    /// Whether the wait ran out and the host ended the program.
     pub timed_out: bool,
 }
 
@@ -307,8 +272,6 @@ struct Getting {
     done: Sender<Result<u64, String>>,
 }
 
-/// A program running for an outside client: its streams and what they
-/// brought, its exit once the agent reports it, and who waits.
 struct Running {
     id: u32,
     streams: [(StreamId, Bytes, Option<Outcome>); 2],
@@ -401,18 +364,15 @@ impl<D: Desktop> Session<D> {
         send(Message::Hello(hello), &mut self.output);
     }
 
-    /// Why the current connection must end, once it must.
     pub fn fault(&self) -> Option<&Fault> {
         self.fault.as_ref()
     }
 
-    /// Ends the current connection on `fault` unless it already faulted.
     pub fn fail(&mut self, fault: Fault) {
         self.fault.get_or_insert(fault);
     }
 
-    /// Takes bytes from the carrier. After a fault the session takes nothing
-    /// until it restarts.
+    /// Ignores bytes after a fault until [`Self::restart`].
     pub fn receive(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
@@ -474,16 +434,12 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// Clicks a listed notification-area icon, whose program shows what it
-    /// opens at `at`.
     pub fn tray_click(&mut self, id: u32, click: TrayClick, at: Position) {
         if self.seamless && self.allows(Feature::TRAY) {
             send(Message::TrayClick { id, click, at }, &mut self.output);
         }
     }
 
-    /// Closes the menu the last secondary click on an icon opened, if it is
-    /// still open.
     pub fn tray_dismiss(&mut self) {
         if self.seamless && self.allows(Feature::TRAY) {
             send(Message::TrayDismiss, &mut self.output);
@@ -566,7 +522,6 @@ impl<D: Desktop> Session<D> {
         self.focused = focused;
     }
 
-    /// Starts over with a new connection to the backdoor port.
     pub fn vmport_restart(&mut self) {
         self.rpc.restart();
         self.rpc_offer = None;

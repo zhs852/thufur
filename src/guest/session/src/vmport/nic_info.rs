@@ -107,8 +107,6 @@ pub(super) fn addresses(record: &[u8]) -> Option<Vec<IpAddr>> {
     Some(addresses)
 }
 
-/// The address to show for the guest: its first IPv4 address that reaches
-/// beyond the guest itself and its link, else such an IPv6 address.
 pub(super) fn primary(addresses: &[IpAddr]) -> Option<IpAddr> {
     let reachable = |address: &&IpAddr| match address {
         IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified(),

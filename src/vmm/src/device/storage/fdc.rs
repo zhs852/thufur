@@ -1,10 +1,6 @@
-//! An 82077AA-compatible floppy disk controller at ports 0x3f0 to 0x3f5 and
-//! 0x3f7 on IRQ 6, with drive A: alone. It runs each command as it arrives:
-//! its data moves through ISA DMA channel 2, or through the FIFO when the
-//! guest specifies non-DMA mode, and the image, raw sectors of one of the
-//! [`FloppyMedia`] sizes, is read and written in place. A disk reads only
-//! at its own data rate and in a drive that [`FloppyDrive::takes`] it, as a
-//! BIOS's media sense expects. Port 0x3f6 is the IDE controller's.
+//! 82077AA floppy controller (ports 0x3f0–0x3f5 and 0x3f7; 0x3f6 belongs to
+//! IDE). A disk reads only at its own data rate and in a compatible drive, as
+//! BIOS media sense expects.
 use crate::{
     Error, Result,
     block::Block,
@@ -79,7 +75,6 @@ const PERPENDICULAR: u8 = 0x12;
 const CONFIGURE: u8 = 0x13;
 const LOCK: u8 = 0x14;
 
-/// The multitrack, MFM and skip bits a command may carry, and its length.
 fn shape(opcode: u8) -> Option<(u8, usize)> {
     Some(match opcode & 0x1f {
         READ_DATA => (0xe0, 9),
@@ -101,13 +96,10 @@ fn shape(opcode: u8) -> Option<(u8, usize)> {
     .filter(|&(allowed, _)| opcode & 0xe0 & !allowed == 0)
 }
 
-/// Whether data commands move their data through DMA, as SPECIFY leaves
-/// them unless it sets non-DMA mode.
 fn dma(state: &State) -> bool {
     state.specify[1] & 1 == 0
 }
 
-/// The data rate code the controller must run at for `media` in `drive`.
 fn rate(media: FloppyMedia, drive: FloppyDrive) -> u8 {
     const KBPS_500: u8 = 0;
     const KBPS_300: u8 = 1;
@@ -129,25 +121,19 @@ enum Kind {
     Format,
 }
 
-/// A data command in its execution phase.
 #[derive(Clone, Deserialize, Serialize)]
 struct Transfer {
     kind: Kind,
     drive: u8,
-    /// The side the head reads, and the sector ID's fields it looks for.
     head: u8,
     cylinder: u8,
     head_id: u8,
     sector: u8,
     size: u8,
-    /// The last sector of the track, and whether a read goes on to side 1.
     end: u8,
     multitrack: bool,
-    /// A format's sectors and fill byte.
     sectors: u8,
     fill: u8,
-    /// In non-DMA mode, the bytes the FIFO holds for the guest or has taken
-    /// from it, and how far it got.
     buffer: Vec<u8>,
     at: usize,
 }
@@ -168,9 +154,7 @@ pub struct State {
     command: Vec<u8>,
     result: Vec<u8>,
     read: usize,
-    /// Drive A:'s cylinder under the head.
     cylinder: u8,
-    /// What SENSE INTERRUPT STATUS answers next: ST0 and the cylinder.
     sense: Vec<(u8, u8)>,
     interrupt: bool,
     /// The disk change line, set from power-on and each change of disk
@@ -202,8 +186,6 @@ pub struct Fdc {
 }
 
 impl Fdc {
-    /// A controller with `drive` as A:, in reset, interrupting on `line`
-    /// and moving data through `dma`'s channel 2.
     pub fn new(drive: FloppyDrive, line: Box<dyn Line>, dma: &Arc<Dma>) -> Arc<Self> {
         let fdc = Arc::new(Self {
             state: Mutex::new(State {
@@ -235,7 +217,6 @@ impl Fdc {
         fdc
     }
 
-    /// The drive's type as the CMOS gives it to the BIOS.
     pub fn cmos_type(drive: FloppyDrive) -> u8 {
         match drive {
             FloppyDrive::Dd525 => 1,
@@ -245,7 +226,6 @@ impl Fdc {
         }
     }
 
-    /// Puts `image` in the drive, or empties it, raising the change line.
     pub fn change(&self, image: Option<Box<dyn Block>>) -> Result<()> {
         let disk = image
             .map(|image| {
@@ -314,7 +294,6 @@ impl Fdc {
         }
     }
 
-    /// Ends the command with `result`, interrupting if `interrupt`.
     fn finish(&self, state: &mut State, result: Vec<u8>, interrupt: bool) {
         state.phase = Phase::Result;
         (state.result, state.read) = (result, 0);
@@ -502,7 +481,6 @@ impl Fdc {
         }
     }
 
-    /// Moves the head to `cylinder` and interrupts with the seek's end.
     fn seek(&self, state: &mut State, drive: u8, cylinder: u8) {
         let st0 = if drive != 0 {
             ST0_ABNORMAL | ST0_SEEK_END | ST0_EQUIPMENT | drive
@@ -517,7 +495,6 @@ impl Fdc {
         state.interrupt = true;
     }
 
-    /// The disk under the head, or why no sector can be read there.
     fn track<'a>(&self, state: &State, drive: u8, disk: Option<&'a Disk>) -> Found<&'a Disk> {
         let Some(disk) = disk.filter(|_| drive == 0) else {
             return Err((ST0_NOT_READY, ST1_MISSING_ADDRESS, 0));
@@ -638,7 +615,6 @@ impl Fdc {
         }
     }
 
-    /// Moves one sector, or a format's IDs, through DMA.
     fn move_sector(&self, state: &State, transfer: &Transfer, disk: &Disk) -> Step {
         if transfer.kind == Kind::Format {
             let mut ids = vec![0; 4 * usize::from(transfer.sectors)];
@@ -694,7 +670,6 @@ impl Fdc {
         }
     }
 
-    /// Writes the fill byte to each sector the format's `ids` name.
     fn format(&self, state: &State, transfer: &Transfer, disk: &Disk, ids: &[u8]) -> Found<()> {
         let fill = vec![transfer.fill; SECTOR];
         for id in ids.chunks(4) {
@@ -713,8 +688,6 @@ impl Fdc {
         Ok(())
     }
 
-    /// Ends a data command with its result: ST0, ST1, ST2 and the ID of
-    /// the sector it stopped at.
     fn end(&self, state: &mut State, transfer: &Transfer, (extra, st1, st2): Fault) {
         let abnormal = if st1 | st2 | extra != 0 {
             ST0_ABNORMAL
@@ -734,7 +707,6 @@ impl Fdc {
         self.finish(state, result, true);
     }
 
-    /// The guest's FIFO filled or emptied a non-DMA transfer's buffer.
     fn proceed(&self, state: &mut State, mut transfer: Transfer) {
         if matches!(transfer.kind, Kind::Write | Kind::Format) {
             let result = {
@@ -776,17 +748,12 @@ impl Fdc {
 }
 
 enum Step {
-    /// The channel is not ready yet.
     Wait,
-    Moved {
-        terminal: bool,
-    },
+    Moved { terminal: bool },
     Fault(Fault),
 }
 
 impl Transfer {
-    /// The next sector of the track, or of side 1 for a multitrack command
-    /// that finished side 0; none past the last.
     fn advance(&self) -> Option<Self> {
         if self.sector < self.end {
             return Some(Self {
@@ -844,7 +811,6 @@ impl Requester for Fdc {
     }
 }
 
-/// The registers at 0x3f0 to 0x3f5.
 impl Device for Fdc {
     fn read(&self, offset: u64, data: &mut [u8]) {
         let mut state = self.state.lock().unwrap();
@@ -891,8 +857,6 @@ impl Device for Fdc {
     }
 }
 
-/// The digital input register at 0x3f7, and the configuration control
-/// register behind it.
 pub struct Control(pub Arc<Fdc>);
 
 impl Device for Control {
@@ -952,7 +916,6 @@ mod tests {
         }
     }
 
-    /// A 1.44 MB disk in memory whose every byte is its sector's number.
     struct Image(Mutex<Vec<u8>>);
 
     impl Block for Image {
@@ -1014,7 +977,6 @@ mod tests {
             data[0]
         }
 
-        /// Sends a command and reads its result phase.
         fn command(&self, bytes: &[u8]) -> Vec<u8> {
             for &byte in bytes {
                 assert_eq!(self.input(0x3f4) & (RQM | DIO), RQM);
@@ -1031,7 +993,6 @@ mod tests {
             self.irq.load(Ordering::Acquire)
         }
 
-        /// Programs DMA channel 2 for `bytes` at `address` in `mode`.
         fn channel(&self, address: u16, bytes: u16, mode: u8) {
             let (first, pages) = (
                 Controller(Arc::clone(&self.dma), 0),
@@ -1053,9 +1014,6 @@ mod tests {
         }
     }
 
-    /// A reset polls each drive, then the controller answers its commands
-    /// through command and result phases, steps clear the change line and a
-    /// disk reads only at its own data rate.
     #[test]
     fn commands_run_through_their_phases() {
         let rig = Rig::new();
@@ -1085,7 +1043,6 @@ mod tests {
         );
         rig.out(DIR, 0);
         assert_eq!(rig.command(&[0x4a, 4]), [4, 0, 0, 1, 1, 1, 2]);
-        // The change line comes back with a new disk.
         rig.fdc.change(None).unwrap();
         assert_eq!(rig.input(DIR) & 0x80, 0x80);
         assert_eq!(rig.command(&[0x4a, 0])[0], ST0_ABNORMAL | ST0_NOT_READY);
@@ -1096,9 +1053,6 @@ mod tests {
         );
     }
 
-    /// A multitrack read moves the last sectors of side 0 and the first of
-    /// side 1 through DMA until the terminal count, and a write puts memory
-    /// back on the disk.
     #[test]
     fn data_moves_through_dma() {
         let rig = Rig::new();
@@ -1119,7 +1073,6 @@ mod tests {
         for (index, sector) in memory.chunks(SECTOR).enumerate() {
             assert!(sector.iter().all(|&byte| byte == [16, 17, 18][index]));
         }
-        // A read the count does not end stops at the track's end.
         rig.channel(0x1000, 4 * SECTOR as u16, 0x46);
         let result = rig.command(&[0x66, 4, 0, 1, 18, 2, 18, 0x1b, 0xff]);
         assert_eq!(result[..3], [ST0_ABNORMAL | 4, ST1_END_OF_CYLINDER, 0]);

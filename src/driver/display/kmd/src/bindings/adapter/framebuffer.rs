@@ -112,7 +112,6 @@ impl FramebufferPort {
         self.control.write(Register::PitchLock, 0);
     }
 
-    /// The framebuffer's CPU physical address, as Basic Display maps it.
     pub fn physical(self) -> u64 {
         self.physical
     }

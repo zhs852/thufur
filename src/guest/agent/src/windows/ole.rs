@@ -1,7 +1,3 @@
-//! The OLE objects of a drag: the host's files as virtual files, which the
-//! guest's drop targets read through streams that fetch from the host as
-//! they are read; the source that ends an injected drag when the host's
-//! ends; and the target that finds a guest drag leaving for the host.
 use super::{desktop::AGENT, drag};
 use std::{
     ffi::OsString,
@@ -60,7 +56,6 @@ const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 /// The longest path a file descriptor holds, without its terminator.
 const MAX_NAME: usize = 259;
 
-/// Milliseconds since the Unix epoch as a FILETIME.
 fn filetime(modified: Option<u64>) -> FILETIME {
     const EPOCH: u64 = 116_444_736_000_000_000;
     let ticks = modified.map_or(0, |millis| EPOCH + millis * 10_000);
@@ -75,7 +70,6 @@ fn format(name: windows::core::PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
 }
 
-/// A file of the host's drag, read by a drop target as it fetches.
 #[implement(IStream)]
 struct Contents {
     offer: u32,
@@ -97,7 +91,6 @@ impl Contents {
 }
 
 impl Drop for Contents {
-    /// A reader that leaves early cancels the fetch.
     fn drop(&mut self) {
         let Some((pipe, stream)) = self.reading().pipe.take() else {
             return;
@@ -228,10 +221,8 @@ impl IStream_Impl for Contents_Impl {
     }
 }
 
-/// The host's drag as virtual files: a descriptor of the tree and each
-/// file's contents as a stream. A target copies them on a thread of its
-/// own, so that its progress stays responsive and can cancel, and the drag
-/// ends as soon as it drops.
+/// Implements `IDataObjectAsyncCapability` so drop targets copy on a background
+/// thread and `DoDragDrop` returns immediately on drop.
 #[implement(IDataObject, IDataObjectAsyncCapability)]
 pub(crate) struct Files {
     offer: u32,
@@ -242,18 +233,15 @@ pub(crate) struct Files {
     /// What the shell keeps on the drag, such as its image and the effect
     /// it performed, by format.
     stored: Mutex<Vec<(u16, Stored)>>,
-    /// Whether the target copies on its own thread, and is copying.
     asynchronous: AtomicBool,
     copying: AtomicBool,
 }
 
-/// A format the shell set on the drag.
 enum Stored {
     Global(Vec<u8>),
     Stream(IStream),
 }
 
-/// `bytes` in movable global memory.
 fn global(bytes: &[u8]) -> Result<HGLOBAL> {
     // SAFETY: A fresh allocation of the bytes' length, written while locked.
     unsafe {
@@ -305,7 +293,6 @@ impl Files {
         ]
     }
 
-    /// A FILEGROUPDESCRIPTORW of the tree in movable global memory.
     fn descriptor(&self) -> Result<HGLOBAL> {
         let descriptors: Vec<FILEDESCRIPTORW> = self
             .entries
@@ -439,7 +426,6 @@ impl IDataObject_Impl for Files_Impl {
         E_NOTIMPL
     }
 
-    /// Keeps what the shell sets, in a copy, so that it reads it back.
     fn SetData(
         &self,
         format: *const FORMATETC,
@@ -544,7 +530,6 @@ impl IDropSource_Impl for Source_Impl {
     }
 }
 
-/// The paths a drag carries as files.
 pub fn dropped(data: &IDataObject) -> Vec<PathBuf> {
     let format = FORMATETC {
         cfFormat: CF_HDROP,
@@ -574,9 +559,7 @@ pub fn dropped(data: &IDataObject) -> Vec<PathBuf> {
     }
 }
 
-/// The window that finds a guest drag leaving for the host: a drag that
-/// enters it becomes the guest's drag offer, and it accepts no drop, so
-/// the drag's source keeps its files.
+/// Accepts no drop (`DROPEFFECT_NONE`) so the guest drag source keeps its files.
 #[implement(IDropTarget)]
 pub(crate) struct Target;
 

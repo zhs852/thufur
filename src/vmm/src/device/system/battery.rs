@@ -1,8 +1,3 @@
-//! The host's battery as the guest sees it: three read-only dwords (flags,
-//! percentage, and events, cleared on read) behind an ACPI control-method
-//! battery and AC adapter. A fixed virtual capacity carries the host's
-//! percentage without physical battery data. A change raises the machine's
-//! ACPI event, whose handler calls `BNOT` to notify the guest.
 use crate::device::{Platform, reply};
 use crate::{
     Error, Result,
@@ -66,7 +61,6 @@ pub struct Battery {
 }
 
 impl Battery {
-    /// A battery reporting `status`, raising its changes through `notify`.
     pub fn new(status: Status, notify: Box<dyn Fn() + Send + Sync>) -> Result<Self> {
         check(status)?;
         Ok(Self {
@@ -75,7 +69,6 @@ impl Battery {
         })
     }
 
-    /// Reports the host's new status, notifying the guest of any change.
     pub fn set(&self, status: Status) -> Result<()> {
         check(status)?;
         let changes = {
@@ -140,8 +133,6 @@ impl Snapshot for Battery {
     }
 }
 
-/// The battery's AML for its registers, in the current scope: the register
-/// fields, the AC adapter `AC0_`, the battery `BAT0` and its notifier `BNOT`.
 pub enum Acpi {
     Memory(u64),
     Ports(u16),
@@ -263,7 +254,6 @@ impl Aml for Acpi {
                     ),
                     &Method::new("_BIF".into(), 0, false, vec![&Return::new(&info)]),
                     &Method::new("_BIX".into(), 0, false, vec![&Return::new(&extended)]),
-                    // Discharging off AC power, charging, and critical.
                     &Method::new(
                         "_BST".into(),
                         0,

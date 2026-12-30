@@ -41,7 +41,6 @@ pub struct Queue<C> {
 }
 
 impl<C: Channel> Queue<C> {
-    /// Freshly negotiated channels have empty counters and a retained serial.
     pub fn new(channel: C) -> Self {
         let ledger = Scheduler::at(channel.read(REG_ACCEPTED));
         let completed = channel.completed();
@@ -359,7 +358,6 @@ impl<C: Channel> Queue<C> {
         self.command(CMD_ROOT_PAGE_TABLE, u64::from(context))
     }
 
-    /// Creates context `id` in `(space, process)`, or with `None` destroys it.
     pub fn context(&self, id: u32, space: Option<(u32, u32)>) -> Result<(), Error> {
         if let Some((space, process)) = space {
             self.channel.write(REG_ARG1, u64::from(space));
@@ -403,7 +401,6 @@ mod tests {
         fn set(&self, r: u64, v: u64) {
             self.regs[r as usize / 8].set(v);
         }
-        /// Publishes a record, then raises its IRQ, as the device does.
         fn record(&self, r: Record) {
             let tail = self.regs[REG_RECORD_TAIL as usize / 8].get() as u32;
             self.records.borrow_mut()[tail as usize % MAX_RING_ENTRIES as usize] = r.encode();

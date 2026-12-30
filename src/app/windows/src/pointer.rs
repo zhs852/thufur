@@ -1,6 +1,3 @@
-//! This PC's mouse and its pointer, as WinUI leaves them out: the wheel and
-//! the mouse's own motion, the pointer held in place, and the guest's as
-//! its shape.
 use crate::sdk::Shape;
 use std::{cell::Cell, ffi::c_void, ptr::null_mut};
 use thufur_manager::display::Pointer;
@@ -26,7 +23,6 @@ use windows_sys::Win32::{
     },
 };
 
-/// What the mouse did: its motion, and the wheel's turn up and to the right.
 #[derive(Clone, Copy, Default)]
 pub struct Motion {
     pub dx: i32,
@@ -35,7 +31,6 @@ pub struct Motion {
     pub right: i16,
 }
 
-/// Sends the mouse's own reports to `window`, which has to be active.
 pub fn follow(window: usize) {
     let mouse = RAWINPUTDEVICE {
         usUsagePage: 1,
@@ -52,7 +47,6 @@ thread_local! {
     static TABLET: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
 }
 
-/// Reads the report a WM_INPUT message names.
 pub fn motion(report: isize) -> Option<Motion> {
     let mut input = RAWINPUT::default();
     let mut size = size_of::<RAWINPUT>() as u32;
@@ -103,7 +97,6 @@ pub fn motion(report: isize) -> Option<Motion> {
     })
 }
 
-/// Keeps the pointer about where it is, or lets it go.
 pub fn hold(on: bool) {
     const ROOM: i32 = 4;
     let mut at = POINT::default();
@@ -122,8 +115,7 @@ pub fn hold(on: bool) {
     }
 }
 
-/// Moves the mouse there and back, since WinUI gives the pointer an
-/// element's shape only as the mouse moves, by a pixel at the least.
+/// WinUI updates the cursor shape only when the mouse moves by at least a pixel.
 pub fn nudge() {
     let moves = [4, -4].map(|dx| INPUT {
         r#type: INPUT_MOUSE,
@@ -139,15 +131,12 @@ pub fn nudge() {
     unsafe { SendInput(2, moves.as_ptr(), size_of::<INPUT>() as i32) };
 }
 
-/// A shape for this PC's pointer.
 pub struct Cursor {
     handle: HCURSOR,
     pub shape: Shape,
 }
 
 impl Cursor {
-    /// The guest's pointer, each of whose pixels covers `magnification` of
-    /// this PC's.
     pub fn new(pointer: &Pointer, magnification: f64) -> Option<Self> {
         if !pointer.visible() {
             return Self::empty();

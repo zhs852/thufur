@@ -1,9 +1,3 @@
-//! The PIIX3's UHCI controller as function 2 of the chipset's slot: two
-//! full-speed ports and, once a millisecond while it runs, one frame of the
-//! guest's schedule. A transfer a device cannot answer yet stays active for
-//! the next frame, so nothing here waits for a device to wake it, and the
-//! port's pipe cancels it once the guest stops asking for it. A device may
-//! arrive on a port and leave it while the machine runs.
 use crate::{
     Result,
     bus::Device,
@@ -60,7 +54,6 @@ const PORT_LOW_SPEED: u16 = 1 << 8;
 /// Reads as one.
 const PORT_RESERVED: u16 = 1 << 7;
 const PORT_RESET: u16 = 1 << 9;
-/// Connect and enable change, cleared by writing one.
 const PORT_CHANGES: u16 = PORT_CONNECT_CHANGE | PORT_ENABLE_CHANGE;
 const PORT_READ_ONLY: u16 = 0x1bb;
 /// What a read past the last port gives, without the reserved bit.
@@ -85,8 +78,6 @@ const PID_OUT: u32 = 0xe1;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 struct Frame {
-    /// Interrupts the transfers of the last frames asked for, until the
-    /// guest clears the status.
     complete: bool,
     short: bool,
 }
@@ -102,7 +93,6 @@ pub struct State {
     ports: [u16; PORTS],
     pipes: [Pipe; PORTS],
     pending: Frame,
-    /// The legacy support register in configuration space.
     legacy: u16,
 }
 
@@ -124,15 +114,11 @@ pub struct Uhci {
     timer: OnceLock<Timer>,
 }
 
-/// What a transfer leaves the frame's walk to do.
 enum Step {
-    /// Follow the descriptor's link.
     Next,
-    /// Leave this queue for the next.
     NextQueue,
 }
 
-/// A port's status with `device` just connected to it, or with none.
 fn connected(device: Option<&dyn UsbDevice>) -> u16 {
     match device {
         Some(device) if device.speed() == Speed::Low => {
@@ -206,8 +192,6 @@ impl Uhci {
         Self::connect(&mut state, port, status);
     }
 
-    /// Shows the guest the port's new connection, `status`, which leaves it
-    /// disabled.
     fn connect(state: &mut State, port: usize, status: u16) {
         state.pipes[port].reset();
         let was = state.ports[port];
@@ -218,7 +202,6 @@ impl Uhci {
         state.ports[port] = status | PORT_CONNECT_CHANGE | enable_change;
     }
 
-    /// Runs one frame and the next one's timer.
     fn tick(&self) {
         let mut state = self.state.lock().unwrap();
         if state.command & CMD_RUN == 0 {
@@ -240,7 +223,6 @@ impl Uhci {
         let Ok(mut link) = self.dma.read_obj::<u32>(GuestAddress(entry)) else {
             return;
         };
-        // The queue being worked on, and its link onward.
         let mut queue: Option<(u32, u32)> = None;
         // Queues met since a transfer last moved: a guest's reclamation loop
         // comes back to one.
@@ -390,7 +372,6 @@ impl Uhci {
         }
     }
 
-    /// Ends a transfer with `error`, which stops its queue.
     fn failed(&self, state: &mut State, descriptor: u32, control: u32, error: u32) -> Step {
         let control = control & !(TD_ACTIVE | TD_ERRORS | TD_NAK) | error;
         self.write(descriptor + 4, control);
@@ -519,7 +500,6 @@ impl PciDevice for Uhci {
         vendor: 0x8086,
         device: 0x7020,
         revision: 0x01,
-        // Serial bus, USB, UHCI.
         class: 0x0c_03_00,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

@@ -1,12 +1,5 @@
-//! Agents on the app's machines: while the user allows it, a local socket
-//! serves the Model Context Protocol tools that drive a running machine, for
-//! `thufur mcp` to forward to. Each connection is one agent; the user sees
-//! which clients are connected and can disconnect them individually. One
-//! agent at a time holds a running machine, from its first call on it until
-//! the connection or that run ends; a client whose process ends lets go at
-//! once, even while a call of its goes on. The app tells the user when an agent
-//! starts a machine in the background, or opens its window when the agent
-//! asks.
+//! One agent at a time holds a running machine from its first call until the
+//! connection or that run ends; a dead client releases its hold even mid-call.
 use crate::{
     DETENT, MachineView, Manager, Request,
     display::{Frame, Snapshot},
@@ -39,14 +32,12 @@ struct Listener {
 struct Connection {
     id: Uuid,
     name: Option<String>,
-    /// The machines this agent holds, by their run's process, so a claim
-    /// lapses when that run ends.
+    /// Keyed by each run's PID so a claim lapses when that run ends.
     machines: BTreeMap<Uuid, u32>,
     stream: LocalStream,
 }
 
-/// A machine's run that an agent started, kept while the run lasts however
-/// briefly the agent stayed connected, so the app announces it once.
+/// Kept for the life of the run even after the agent disconnects so the app announces it once.
 struct Start {
     pid: u32,
     name: Option<String>,
@@ -96,8 +87,6 @@ impl Agents {
         Ok(())
     }
 
-    /// Whether agents are allowed, which clients are connected and the
-    /// running machines each holds, and the current runs agents started.
     pub fn status(&self, manager: &Manager) -> Value {
         let runs: HashMap<_, _> = manager
             .views()
@@ -138,7 +127,6 @@ impl Agents {
         })
     }
 
-    /// Ends one connection, which may already have closed.
     pub fn disconnect(&self, id: Uuid) {
         end(&self.connections, id);
     }
@@ -162,7 +150,6 @@ impl Drop for Agents {
     }
 }
 
-/// Ends a connection and gives up its machines, unless it already ended.
 fn end(connections: &Mutex<Vec<Connection>>, id: Uuid) {
     let mut connections = connections.lock().unwrap();
     if let Some(index) = connections
@@ -173,8 +160,7 @@ fn end(connections: &Mutex<Vec<Connection>>, id: Uuid) {
     }
 }
 
-/// Ends connection `id` once its client is gone, since a call can run long
-/// after the client that made it, as a killed one's typing does.
+/// Ends the connection if its client exits mid-call (e.g. during slow typing).
 fn watch(manager: Weak<Manager>, connections: Connections, id: Uuid) {
     loop {
         thread::sleep(Duration::from_secs(1));
@@ -257,7 +243,6 @@ impl AppTools {
             .ok_or_else(|| "The app has closed.".into())
     }
 
-    /// The name of another agent that holds `view`'s current run.
     fn holder(&self, connections: &[Connection], view: &MachineView) -> Option<String> {
         let (id, pid) = (view.machine.config.id, view.state.pid?);
         let holder = connections.iter().find(|connection| {
@@ -280,8 +265,7 @@ impl AppTools {
             .ok_or_else(|| "The app's library has no machine at that path.".into())
     }
 
-    /// Moves the pointer with the tablet's buttons held: left, right and
-    /// middle from bit 0.
+    /// Button bits are left, right, middle from bit 0.
     fn pointer(manager: &Manager, id: Uuid, (x, y): (u16, u16), buttons: u8) -> Result<(), String> {
         // The app's buttons are left, middle and right from bit 0.
         let buttons = buttons & 1 | (buttons & 2) << 1 | (buttons & 4) >> 1;
@@ -592,7 +576,6 @@ impl Tools for AppTools {
     }
 }
 
-/// What a machine's primary display shows.
 fn display(manager: &Manager, id: Uuid) -> Result<thufur_mcp::Picture, String> {
     let snapshot: Arc<Snapshot> = manager
         .frame(id, 0)
@@ -611,8 +594,7 @@ fn picture(frame: &Frame) -> thufur_mcp::Picture {
     thufur_mcp::Picture { rgb, width, height }
 }
 
-/// The picture of the head that just began showing a guest window, which may
-/// take a moment to arrive.
+/// Waits briefly for a newly opened window head's first frame.
 fn window_picture(manager: &Manager, id: Uuid, head: u32) -> Result<Vec<Value>, String> {
     for _ in 0..20 {
         let snapshot = manager.frame(id, 0);
@@ -627,11 +609,9 @@ fn window_picture(manager: &Manager, id: Uuid, head: u32) -> Result<Vec<Value>, 
     Err("The window's picture did not arrive.".into())
 }
 
-/// What `list` says of a machine, which `holder` uses.
 fn describe(view: &MachineView, holder: Option<String>) -> String {
     let status = serde_json::to_value(view.state.status).unwrap_or_default();
     let mut about = vec![status.as_str().unwrap_or("unknown").to_owned()];
-    // What the guest says of itself, from either set of tools.
     let tools = view.state.tools.as_ref();
     let vmware = view.state.vmware_tools.as_ref();
     about.extend(tools.map(|tools| format!("Thufur Tools {} connected", tools.version)));
@@ -650,7 +630,6 @@ fn describe(view: &MachineView, holder: Option<String>) -> String {
     format!("{} ({})", path.display(), about.join(", "))
 }
 
-/// The `usb_devices` answer, one device a line.
 fn usb_devices(manager: &Manager) -> String {
     let views = manager.views();
     let lines: Vec<_> = (manager.usb_devices().iter())

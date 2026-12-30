@@ -1,13 +1,7 @@
-//! What a translated shader tells the device and its render backend,
-//! whatever language it was translated to: the attributes, registers,
-//! uniforms, resources and storage it binds and the stages' shapes it
-//! declares, with the limits and layouts they share.
-
 pub const DX_RESOURCE_GATHER: u32 = 1 << 10;
 /// The resource also binds as a depth texture for hardware comparison.
 pub const DX_RESOURCE_COMPARED: u32 = 1 << 7;
 pub const STORAGE_BINDINGS: usize = crate::bytecode::CONSTANT_STORAGE_BASE as usize + 14;
-/// The vertex attributes a generated vertex function can fetch.
 pub const ATTRIBUTES: usize = 32;
 
 #[repr(C)]

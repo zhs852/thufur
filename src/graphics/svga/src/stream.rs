@@ -1,4 +1,3 @@
-//! Stream-output declarations. Resource ownership and ordering stay native.
 use std::ffi::CStr;
 use zerocopy::FromZeros;
 

@@ -1,4 +1,3 @@
-//! The traditional interface's capability records.
 #![forbid(unsafe_code)]
 use op::{AUTOGEN_MIPMAP as AUTOGEN, SRGB_READ, SRGB_WRITE, VERTEX_TEXTURE};
 
@@ -21,7 +20,6 @@ pub mod op {
     pub const VERTEX_TEXTURE: u32 = 1 << 23;
 }
 
-/// The format records and the device formats they describe.
 pub const FORMATS: [(u32, u32); 38] = [
     (32, 1),
     (33, 2),
@@ -63,7 +61,6 @@ pub const FORMATS: [(u32, u32); 38] = [
     (83, 111),
 ];
 
-/// Sampling and mip generation, which every sampled format has.
 const SAMPLED: u32 = AUTOGEN | VERTEX_TEXTURE;
 
 pub struct Capabilities {
@@ -78,9 +75,7 @@ impl Capabilities {
     }
 }
 
-/// The SVGA_3D capability record: a header and (index, value) pairs in index
-/// order, for a device with `targets` color targets, `contexts` contexts,
-/// `buffers` bytes of vertex or index buffer and volumes up to `volume`.
+/// Pairs must be emitted in ascending capability index order.
 pub fn capabilities(targets: u32, contexts: u32, buffers: u32, volume: u32) -> Capabilities {
     let mut result = Capabilities { words: [0; 176] };
     result.words[..4].copy_from_slice(&[4, 0x100, 0, 1]);

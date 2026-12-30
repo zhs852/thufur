@@ -1,7 +1,6 @@
 #!/bin/sh
-# Sign this version's Linux packages with the release key. An RPM carries its
-# signature, and a Debian package, whose signature apt wouldn't check, gets a
-# .asc beside it.
+# RPM carries an embedded signature; Debian packages get a detached .asc
+# because apt does not verify embedded .deb signatures.
 set -eu
 cd "$(dirname -- "$0")/../.build/packages"
 key=7E74A808538D788CA00F8B10592071B76226AF99

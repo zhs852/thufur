@@ -31,10 +31,9 @@ pub(super) fn view(p: &Program, index: usize) -> String {
     }
 }
 
-/// A D3D12 function reads each buffer's descriptor once, as it starts: a
-/// draw's descriptors cannot change while it runs, and reading them at every
-/// access, past the stores that keep Metal from merging those reads, cost its
-/// compiler minutes over one large shader.
+/// Reads each D3D12 buffer's descriptor once at function entry: a draw's
+/// descriptors cannot change while it runs, and re-reading them past stores
+/// prevents Metal from merging the reads and severely slows compilation.
 pub(super) fn descriptors(p: &Program, text: &mut String) {
     let Some(b) = &p.dx else { return };
     if super::heap::root(p).is_none() {
@@ -188,8 +187,6 @@ pub(super) fn memory(p: &Program, resource: Operand) -> Result<Memory, Error> {
     }
 }
 
-/// A buffer as `memory` gives it, or for a UAV array whose element a register
-/// selects, that element's: its descriptor, read where the access is.
 pub(super) fn memory_at(
     p: &Program,
     resource: Operand,
@@ -214,8 +211,6 @@ pub(super) fn memory_at(
     })
 }
 
-/// The element of a UAV buffer array an access selects, as an expression
-/// written once; `None` for any other buffer.
 fn element(
     p: &Program,
     resource: Operand,

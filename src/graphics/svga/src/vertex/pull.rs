@@ -1,4 +1,3 @@
-//! GPU IA decoding uses the same admitted format sizes and integer layouts as CPU fetch.
 #![forbid(unsafe_code)]
 
 #[repr(C)]

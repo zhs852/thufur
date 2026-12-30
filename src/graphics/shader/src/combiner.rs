@@ -1,4 +1,3 @@
-//! Fixed-function operation metadata and bounded SM3 combiner lowering.
 use crate::bytecode::Opcode;
 use zerocopy::FromZeros;
 mod constants;

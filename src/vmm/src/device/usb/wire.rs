@@ -1,15 +1,7 @@
-//! The packet level UHCI and EHCI share: a device's address, the stages of
-//! a control transfer on its default pipe, and the transfers the device left
-//! pending. xHCI hands whole transfers to devices, and stopping an endpoint
-//! cancels them, so it needs none of this.
-//!
-//! Neither controller tells the device when the guest gives a transfer up,
-//! so the pipe notes the descriptor that asked for each pending transfer, as
-//! QEMU does, and cancels it at the device when the guest asks with another
-//! descriptor, when an asynchronous queue goes unasked for 32 walks of the
-//! schedule or through the walk that answers the guest's doorbell, or when
-//! a periodic one goes unasked for a whole frame list. A late answer then
-//! never lands in memory the guest reused.
+//! Shared UHCI/EHCI packet layer. Neither controller notifies devices when the
+//! guest abandons a transfer, so the pipe tracks each pending transfer by
+//! descriptor address and cancels it on descriptor change, doorbell sweep, or
+//! stale schedule walks so late answers never land in reused guest memory.
 use super::{IN, Reply, Setup, UsbDevice};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -27,20 +19,15 @@ pub enum Outcome {
     Done(usize),
     Nak,
     Stall,
-    /// The transfer failed on the bus.
     Error,
 }
 
-/// Where the guest asked for a transfer: its descriptor's address, and
-/// whether that sits in the asynchronous schedule, which the guest leaves
-/// through the doorbell.
 #[derive(Clone, Copy, Debug)]
 pub struct Visit {
     pub descriptor: u32,
     pub asynchronous: bool,
 }
 
-/// A transfer the device left pending, and the walk that last asked for it.
 #[derive(Clone, Copy, Debug)]
 struct Waiting {
     visit: Visit,
@@ -55,7 +42,6 @@ enum Stage {
     Asked {
         setup: [u8; 8],
     },
-    /// The reply, going to the host from `sent`.
     Reply {
         data: Vec<u8>,
         sent: usize,
@@ -68,7 +54,6 @@ enum Stage {
     Stalled,
 }
 
-/// A device on a port, seen through its packets.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Pipe {
     address: u8,
@@ -81,8 +66,6 @@ pub struct Pipe {
     walks: u64,
 }
 
-/// The packet's answer to a transfer: a pending one is NAKed until the
-/// device has its answer.
 fn outcome(reply: Reply) -> Outcome {
     match reply {
         Reply::Done(moved) => Outcome::Done(moved),
@@ -97,12 +80,10 @@ impl Pipe {
         self.address
     }
 
-    /// Forgets the address and any transfer, as a port reset does.
     pub fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// Takes a SETUP packet, which begins a control transfer.
     pub fn setup(&mut self, device: &dyn UsbDevice, bytes: [u8; 8]) {
         // A new SETUP abandons a request the device may still be answering.
         if matches!(self.stage, Stage::Asked { .. } | Stage::Request { .. }) {
@@ -120,8 +101,6 @@ impl Pipe {
         };
     }
 
-    /// Runs a device-to-host request at the first token after its SETUP:
-    /// `None` once the reply is ready, or the packet's answer until then.
     fn ask(&mut self, device: &dyn UsbDevice, visit: Visit) -> Option<Outcome> {
         let Stage::Asked { setup: bytes } = self.stage else {
             return None;
@@ -142,7 +121,6 @@ impl Pipe {
         }
     }
 
-    /// Runs a host-to-device request at its status stage.
     fn finish(
         &mut self,
         device: &dyn UsbDevice,
@@ -171,7 +149,6 @@ impl Pipe {
         }
     }
 
-    /// Answers an IN token on `endpoint` with up to `data.len()` bytes.
     pub fn input(
         &mut self,
         device: &dyn UsbDevice,
@@ -246,9 +223,6 @@ impl Pipe {
         }
     }
 
-    /// Asks the device for a transfer on the endpoint at `address` that
-    /// `visit` describes, first cancelling the one it left pending for
-    /// another descriptor, which the guest gave up.
     fn track(
         &mut self,
         device: &dyn UsbDevice,
@@ -274,10 +248,6 @@ impl Pipe {
         reply
     }
 
-    /// Ends a walk of the schedule: cancels at `device` the pending
-    /// transfers nobody asked for in the last walks, and, when the walk
-    /// answers the doorbell, those of the asynchronous schedule it did not
-    /// ask for.
     pub fn sweep(&mut self, device: Option<&dyn UsbDevice>, doorbell: bool) {
         let walks = self.walks;
         self.waiting.retain(|&address, waiting| {

@@ -1,10 +1,6 @@
-//! The clipboard on Linux through Wayland's `ext-data-control-v1`, which
-//! KDE Plasma and wlroots compositors offer to a client without a window: a
-//! thread follows the selection and offers it to the host, and takes the
-//! host's offers as a source that fetches a representation only when
-//! something pastes it. GNOME offers no data-control protocol, so there the
-//! agent announces no clipboard and VMware Tools' copy and paste, under the
-//! same limits, carries it.
+//! Uses Wayland `ext-data-control-v1` (KDE Plasma, wlroots). GNOME lacks a
+//! data-control protocol, so there the agent announces no clipboard and VMware
+//! Tools handles copy/paste instead.
 use super::desktop::AGENT;
 use crate::convert;
 use rustix::{
@@ -39,7 +35,6 @@ use wayland_protocols::ext::data_control::v1::client::{
 
 /// A type the agent's own sources offer, by which it knows its selection.
 const MARKER: &str = "application/x-thufur-host";
-/// How long a paste waits for the host's bytes, and a read for the guest's.
 const FETCH: Duration = Duration::from_secs(10);
 const READ: Duration = Duration::from_secs(5);
 
@@ -67,14 +62,10 @@ const TYPES: [(&str, &[&str], &[&str]); 4] = [
 ];
 
 pub(crate) enum Command {
-    /// Offer the guest's selection to the host again, as an epoch starts.
     Announce,
-    /// Put the host's offer on the selection.
     Take(Offer),
 }
 
-/// The thread's commands, the pipe that wakes it, and the connection that
-/// reads go through.
 struct Thread {
     commands: Mutex<mpsc::Sender<Command>>,
     wake: OwnedFd,
@@ -83,7 +74,6 @@ struct Thread {
 
 static THREAD: OnceLock<Thread> = OnceLock::new();
 
-/// The guest's selection: its offer and, by representation, the type read.
 struct Selection {
     offer: ExtDataControlOfferV1,
     types: Vec<(&'static str, String)>,
@@ -91,7 +81,6 @@ struct Selection {
 
 static SELECTION: Mutex<Option<Selection>> = Mutex::new(None);
 
-/// Starts the thread, returning whether the compositor offers data control.
 pub fn start() -> bool {
     let Ok(connection) = Connection::connect_to_env() else {
         return false;
@@ -189,7 +178,6 @@ pub(crate) fn send(command: Command) {
     }
 }
 
-/// The guest selection's representation `index`, as the host fetches it.
 pub(crate) fn read_selection(index: usize) -> Option<Vec<u8>> {
     let (offer, mime) = {
         let selection = SELECTION.lock().unwrap_or_else(|p| p.into_inner());
@@ -230,11 +218,9 @@ pub(crate) fn read_selection(index: usize) -> Option<Vec<u8>> {
 struct Client {
     manager: ExtDataControlManagerV1,
     device: ExtDataControlDeviceV1,
-    /// The source of the host's offer the selection holds.
     source: Option<ExtDataControlSourceV1>,
 }
 
-/// The host's offer behind a source, and its types by representation.
 struct Source {
     offer: u32,
     types: Vec<(&'static str, u16)>,
@@ -248,7 +234,6 @@ impl Client {
         }
     }
 
-    /// Puts the host's offer on the selection, its bytes fetched as pasted.
     fn take(&mut self, offer: &Offer, handle: &QueueHandle<Self>) {
         let mut types = Vec::new();
         for (index, representation) in offer.representations.iter().enumerate() {
@@ -279,8 +264,6 @@ impl Client {
         }
     }
 
-    /// The selection changed: unless it is the agent's own, the host hears
-    /// of it.
     fn selection(&mut self, offer: Option<ExtDataControlOfferV1>) {
         let previous = SELECTION.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(previous) = previous
@@ -311,7 +294,6 @@ impl Client {
     }
 }
 
-/// Offers the guest's selection to the host, if the clipboard may cross.
 fn announce() {
     let Some((shared, guest)) = AGENT.get() else {
         return;
@@ -338,8 +320,6 @@ fn announce() {
     }
 }
 
-/// Fetches the host's representation `index` of offer `offer` for a paste,
-/// writing it to `fd`.
 fn render(offer: u32, index: u16, fd: OwnedFd) {
     let Some((shared, guest)) = AGENT.get() else {
         return;

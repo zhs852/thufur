@@ -62,7 +62,6 @@ fn busy_publication_keeps_intake_order_and_os_identity() {
     assert_eq!((ready.slot, ready.ticket, ready.process), (first, a, 73));
     assert!(!ready.internal);
     assert_eq!(ready.descriptor.os_id, u32::MAX);
-    // A busy doorbell makes no storage transition and consumes no serial.
     assert_eq!(s.next(), Some(ready));
     assert_eq!((s.accepted_pending(), s.completed_order()), (2, 0));
     let preparation = s.begin().unwrap();

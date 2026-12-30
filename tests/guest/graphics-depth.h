@@ -1,4 +1,3 @@
-// Depth/stencil bytes, rasterization and FL10 view hazards through D3D11.
 static void depth_bytes(ID3D11DeviceContext *context, ID3D11Texture2D *staging,
                         UINT subresource, UINT width, DXGI_FORMAT format,
                         UINT expected, UINT stencil)
@@ -673,8 +672,6 @@ static void multisample_workload(bool warp, UINT samples = 4, bool fl11 = false)
                 sampled->Release();
             }
         }
-        // A second draw independently checks depth/stencil tests through the
-        // color samples that survive.
         D3D11_DEPTH_STENCIL_DESC depthState = {};
         depthState.DepthEnable = TRUE;
         depthState.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;

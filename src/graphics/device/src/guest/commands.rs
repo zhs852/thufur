@@ -1,4 +1,3 @@
-//! Where each guest-backed command goes.
 use crate::base::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

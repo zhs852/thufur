@@ -1,8 +1,6 @@
 use thufur_translator::{Ram, Stats, Translator};
 use thufur_x86::{HALT, State, X86};
 
-/// Run one long-mode vCPU to HLT, retaining the state, cache statistics
-/// and number of dispatcher lookups.
 #[track_caller]
 pub fn run(
     ram: &mut Ram,

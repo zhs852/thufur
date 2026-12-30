@@ -1,15 +1,11 @@
-//! The records guests and the device exchange through memory, by name. Guests
-//! write these bytes, so every bit pattern of a record is a valid value and
-//! the commands that use one still validate its fields.
+//! Guest-written memory records: every bit pattern is valid to deserialize,
+//! so commands must still validate fields.
 use crate::base::{VMSVGA_OTABLE_CONTEXT, VMSVGA_OTABLE_MOB, VMSVGA_OTABLE_SCREEN};
 use crate::base::{VMSVGA_OTABLE_DXCONTEXT, VMSVGA_OTABLE_SHADER, VMSVGA_OTABLE_SURFACE};
 use thufur_driver_protocol::registers::D12_DYNAMIC_WORDS;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-/// Plain little-endian records. Guests write them, so every bit pattern is
-/// one, which the derives prove.
 pub trait Wire: FromBytes + IntoBytes + Immutable + KnownLayout + Copy + 'static {
-    /// The record at the start of `bytes`, which holds a whole one.
     fn read(bytes: &[u8]) -> Self {
         Self::read_from_prefix(bytes)
             .expect("the bytes hold a record")
@@ -20,7 +16,6 @@ pub trait Wire: FromBytes + IntoBytes + Immutable + KnownLayout + Copy + 'static
         self.as_bytes()
     }
 
-    /// The record's first `N` bytes, as the library reads its records.
     fn head<const N: usize>(&self) -> &[u8; N] {
         self.bytes().first_chunk().expect("a record holds its head")
     }
@@ -29,7 +24,6 @@ pub trait Wire: FromBytes + IntoBytes + Immutable + KnownLayout + Copy + 'static
         self.as_mut_bytes()
     }
 
-    /// The zeroed record, which guests read as an empty entry.
     fn empty() -> Self {
         Self::new_zeroed()
     }
@@ -38,7 +32,6 @@ pub trait Wire: FromBytes + IntoBytes + Immutable + KnownLayout + Copy + 'static
         self.bytes().iter().all(|&byte| byte == 0)
     }
 
-    /// The whole records in `bytes`, by their index.
     #[allow(
         clippy::chunks_exact_to_as_chunks,
         reason = "a record's size is no const argument"
@@ -70,7 +63,6 @@ macro_rules! table_entry {
     )*};
 }
 
-/// A memory object: how its pages are mapped and how many bytes it spans.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct MobEntry {
@@ -79,8 +71,7 @@ pub struct MobEntry {
     pub base: u64,
 }
 
-/// A guest-backed surface. `stream_marker` holds the bytes stream output
-/// filled, with its top bit marking them valid.
+/// `stream_marker` holds the stream-output byte count with its top bit marking it valid.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct SurfaceEntry {
@@ -104,14 +95,12 @@ pub struct SurfaceEntry {
 }
 
 impl SurfaceEntry {
-    /// The entry as the sixteen words the guest wrote.
     pub fn words(&self) -> [u32; 16] {
         let (words, _) = self.bytes().as_chunks::<4>();
         std::array::from_fn(|i| u32::from_le_bytes(words[i]))
     }
 }
 
-/// A traditional context and the memory object of its snapshot.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct ContextEntry {
@@ -119,7 +108,7 @@ pub struct ContextEntry {
     pub mob: u32,
 }
 
-/// A global shader of a traditional context: type 1 is vertex, 2 pixel.
+/// `kind`: 1 is vertex, 2 is pixel.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct ShaderEntry {
@@ -142,7 +131,6 @@ pub struct ScreenEntry {
     pub reserved: [u32; 7],
 }
 
-/// A DX context and the memory object of its state block.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxContextEntry {
@@ -168,7 +156,6 @@ table_entry! {
     DxContextEntry: VMSVGA_OTABLE_DXCONTEXT;
 }
 
-/// `id` meaning “none” in every guest record.
 pub const INVALID: u32 = u32::MAX;
 
 pub const DX_STAGES: usize = 6;
@@ -204,8 +191,7 @@ pub struct DxStage {
     pub samplers: [u32; DX_SAMPLERS],
 }
 
-/// A DX context's state block, which guests save and restore through a memory
-/// object. The tail past `cs_uavs` is the device's own.
+/// The tail past `cs_uavs` is reserved for device-private state.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxState {
@@ -256,7 +242,6 @@ pub struct DxState {
 }
 
 impl DxState {
-    /// The state of a new context, with nothing bound.
     pub fn unbound() -> Self {
         let mut state = Self::empty();
         state.input_layout = INVALID;
@@ -332,9 +317,8 @@ pub const VIEW_1D: u32 = 2;
 pub const VIEW_2D: u32 = 3;
 pub const VIEW_3D: u32 = 4;
 
-/// A DX view of a resource. `range` holds a level and slices for targets, a
-/// level range and slice range for sampled images, and a first element and
-/// count for buffers.
+/// `range` holds `(level, slices)` for targets, level and slice ranges for
+/// sampled images, or `(first, count)` for buffers.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxView {
@@ -375,7 +359,7 @@ pub struct DxDepthView(pub DxView);
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxResourceView(pub DxView);
 
-/// An unordered access view. Buffers keep their flags in `view.range[2]`.
+/// Buffers keep their flags in `view.range[2]`.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxUav {
@@ -405,7 +389,6 @@ pub struct DxInputLayout {
     reserved1: [u32; 62],
 }
 
-/// A blend state, which the parser reads whole.
 #[repr(C)]
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 pub struct DxBlend {

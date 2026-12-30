@@ -1,4 +1,3 @@
-//! VidMm offers use allocation handles, including presentation backbuffers.
 use super::{device, entry, resource};
 use crate::bindings::{device as owner, raw::*};
 

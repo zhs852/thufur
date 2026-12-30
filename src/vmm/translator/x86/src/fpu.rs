@@ -1,12 +1,3 @@
-//! The x87 and SSE state: XMM0 to XMM15 and MXCSR, and the x87 registers
-//! with their control, status and tag words. MXCSR's rounding control and
-//! flush to zero are the environment generated code runs in, and the
-//! exceptions it raises collect in MXCSR's flags. FXSAVE, FXRSTOR, XSAVE and
-//! XRSTOR are system operations, so they see the flags so far. LDMXCSR and
-//! STMXCSR, which 64-bit Windows runs at every system call, leave the block
-//! only to collect flags or for a new value, which applies from the next
-//! block. CR0.EM, CR0.TS, CR0.MP and CR4.OSFXSR are in the mode key and raise
-//! #UD or #NM at translation; [`x87`](crate::x87) has the x87 instructions.
 use crate::{
     CHANGE_MXCSR, CR0_TS, CR4_OSXSAVE, EMULATION, EXTENDED_CONTROL, FXRSTOR, FXSAVE, FXSR, Lower,
     MONITOR, State, TASK_SWITCHED, V3, XRSTOR, XSAVE, segment,
@@ -26,16 +17,12 @@ const MXCSR_FLAGS: u64 = 0x3f;
 
 const CR4_OSXMMEXCPT: u64 = 1 << 10;
 
-/// MXCSR's bits that FXRSTOR and LDMXCSR accept, its denormals-are-zero
-/// and flush-to-zero bits and its reset value.
 pub const MXCSR_MASK: u64 = 0xffff;
 pub(crate) const DENORMALS_ARE_ZERO: u64 = 1 << 6;
 const FLUSH_TO_ZERO: u64 = 1 << 15;
 const MXCSR: u64 = 0x1f80;
-/// The x87 control word's reset value.
 const FCW: u64 = 0x37f;
 
-/// A 128-bit register as its low and high halves.
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Xmm(pub [u64; 2]);
@@ -43,25 +30,16 @@ pub struct Xmm(pub [u64; 2]);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Fpu {
-    /// XMM0 to XMM15, then the scratch registers where the IR keeps an
-    /// operand from memory, a shift's count and intermediate results.
     pub xmm: [Xmm; REGISTERS],
     pub mxcsr: u64,
-    /// The x87 control and status words, the abridged tag word FXSAVE
-    /// stores, the last opcode and the last instruction's and operand's
-    /// addresses.
     pub fcw: u64,
     pub fsw: u64,
     pub ftw: u64,
     pub fop: u64,
     pub fip: u64,
     pub fdp: u64,
-    /// R0 to R7, 80 bits each in the low ten bytes.
     pub st: [Xmm; 8],
-    /// The status and tag words an x87 store commits once it has stored.
     pub stored: [u64; 2],
-    /// Whether FERR# was asserted for the pending exception, with CR0.NE
-    /// clear.
     pub ferr: u64,
 }
 
@@ -90,12 +68,10 @@ pub(crate) const fn xmm_offset(index: usize) -> u32 {
 const SCRATCHES: usize = 6;
 pub(crate) const REGISTERS: usize = 16 + SCRATCHES;
 
-/// The upper half of the register whose lower half is `field`.
 pub(crate) const fn upper(field: u32) -> u32 {
     field - xmm_offset(0) + offset_of!(State, extended.upper) as u32
 }
 
-/// The field of scratch register `index`.
 pub(crate) const fn scratch(index: usize) -> u32 {
     xmm_offset(16 + index)
 }
@@ -104,11 +80,8 @@ pub(crate) const fn scratch(index: usize) -> u32 {
 /// have to leave unchanged.
 pub(crate) const UNDO: u32 = scratch(SCRATCHES - 1);
 
-/// The scratch register memory operands load into.
 pub(crate) const SCRATCH: u32 = scratch(0);
 
-/// The environment MXCSR sets: its rounding control, DAZ and FTZ, with
-/// x86's alternate handling.
 pub(crate) fn environment(state: &State) -> Environment {
     let rounding = match state.fpu.mxcsr >> 13 & 3 {
         0 => Rounding::Nearest,
@@ -125,7 +98,6 @@ pub(crate) fn environment(state: &State) -> Environment {
     }
 }
 
-/// What a block in the mode that traps SIMD exceptions left to check.
 pub(crate) fn check_simd(state: &mut State) -> Option<u64> {
     let raised = std::mem::take(&mut state.simd_raised);
     let guarded = std::mem::take(&mut state.simd_undo);
@@ -147,7 +119,6 @@ pub(crate) fn traps(state: &State) -> bool {
     state.fpu.mxcsr >> 7 & 0x3f != 0x3f
 }
 
-/// Raises exceptions in MXCSR's layout.
 pub(crate) fn raise(state: &mut State, flags: u64) {
     state.fpu.mxcsr |= flags;
     state.simd_raised |= flags;
@@ -181,8 +152,6 @@ pub(crate) fn load_mxcsr(state: &mut State, value: u64) -> Raise<()> {
     Ok(())
 }
 
-/// The 32 bytes FXSAVE stores before the registers, in its 64-bit format
-/// or with 32-bit addresses and null selectors.
 fn header(state: &State, wide: bool) -> [u64; 4] {
     let fpu = &state.fpu;
     let words = fpu.fcw | fpu.fsw << 16 | (fpu.ftw & 0xff) << 32 | (fpu.fop & 0x7ff) << 48;
@@ -193,12 +162,10 @@ fn header(state: &State, wide: bool) -> [u64; 4] {
     [words, ip, dp, fpu.mxcsr | MXCSR_MASK << 32]
 }
 
-/// The physical x87 register of stack register ST(`index`).
 fn physical(state: &State, index: usize) -> usize {
     (state.fpu.fsw as usize >> 11 & 7).wrapping_add(index) & 7
 }
 
-/// How many XMM registers the state's mode reaches.
 fn reachable(state: &State) -> usize {
     if segment::long(state) { 16 } else { 8 }
 }
@@ -216,7 +183,6 @@ fn store_image(
     Ok(())
 }
 
-/// The x87 registers in stack order, as FXSAVE stores them.
 fn stack(state: &State) -> impl Iterator<Item = u64> {
     (0..8).flat_map(|index| {
         let [low, high] = state.fpu.st[physical(state, index)].0;
@@ -265,7 +231,6 @@ pub(crate) fn fxsave(state: &State, memory: &Memory, address: u64, wide: bool) -
     store_image(state, memory, &mut Walked::default(), address, image)
 }
 
-/// Sets the x87 state from an area's first 24 bytes and registers.
 fn load_x87(state: &mut State, [words, ip, dp]: [u64; 3], wide: bool, registers: &[Xmm; 8]) {
     let fpu = &mut state.fpu;
     (fpu.fcw, fpu.fsw, fpu.ftw, fpu.fop) = (
@@ -305,7 +270,6 @@ pub(crate) const XCR0_X87: u64 = 1;
 const XCR0_SSE: u64 = 1 << 1;
 const XCR0_AVX: u64 = 1 << 2;
 pub(crate) const XCR0_BITS: u64 = XCR0_X87 | XCR0_SSE | XCR0_AVX;
-/// Offsets in the area, whose first 512 bytes are FXSAVE's too.
 const XSAVE_ST: u64 = 32;
 const XSAVE_XMM: u64 = 160;
 const XSAVE_HEADER: u64 = 512;
@@ -324,7 +288,6 @@ pub(crate) fn avx(state: &State) -> bool {
         && state.extended.xcr0 & (XCR0_SSE | XCR0_AVX) == XCR0_SSE | XCR0_AVX
 }
 
-/// XSETBV with `write`, else XGETBV.
 pub(crate) fn extended_control(state: &mut State, write: bool) -> Raise<()> {
     if state.cr4 & CR4_OSXSAVE == 0 {
         return Err(system::invalid());
@@ -344,7 +307,6 @@ pub(crate) fn extended_control(state: &mut State, write: bool) -> Raise<()> {
     Ok(())
 }
 
-/// The components an XSAVE or XRSTOR at `address` takes.
 fn requested(state: &State, address: u64) -> Raise<u64> {
     if state.cr4 & CR4_OSXSAVE == 0 {
         return Err(system::invalid());
@@ -443,8 +405,6 @@ pub(crate) fn xrstor(state: &mut State, memory: &Memory, address: u64, wide: boo
     Ok(())
 }
 
-/// Whether an instruction is an x87, MMX, SSE to SSE4.2 or FXSR one, which
-/// [`Lower::available`] checks.
 pub(crate) fn uses(instruction: &Instruction) -> bool {
     instruction.mnemonic() == Mnemonic::Wait
         || instruction.cpuid_features().iter().any(|feature| {
@@ -468,8 +428,6 @@ pub(crate) fn uses(instruction: &Instruction) -> bool {
 }
 
 impl Lower<'_> {
-    /// Raises #UD or #NM at an x87 or SSE instruction the mode key
-    /// disables, ending the block; returns whether it did not.
     pub(crate) fn available(&mut self, instruction: &Instruction) -> bool {
         let set = |bit: u64| self.mode & bit != 0;
         let (em, ts) = (set(EMULATION), set(TASK_SWITCHED));
@@ -516,8 +474,6 @@ impl Lower<'_> {
         self.block.check(raised, system::exception(crate::RETRY));
     }
 
-    /// XSAVE, XRSTOR, XGETBV and XSETBV, whose operation raises what CR4, CR0
-    /// and the CPL ask for.
     pub(crate) fn extended_state(&mut self, instruction: &Instruction) -> Option<()> {
         (self.mode & V3 != 0).then_some(())?;
         let (operation, detail) = match instruction.mnemonic() {

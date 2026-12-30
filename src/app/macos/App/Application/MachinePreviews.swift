@@ -1,7 +1,5 @@
 import Foundation
 
-/// The latest picture of each machine, which the library shows and a console
-/// starts from.
 @MainActor
 final class MachinePreviews: ObservableObject {
   @Published private var images: [String: PreviewImage] = [:]
@@ -62,7 +60,6 @@ final class MachinePreviews: ObservableObject {
     }
   }
 
-  /// Follows `machine`, whose state was `old` before.
   func update(_ machine: Machine, from old: VMState?) {
     let id = machine.id
     let state = machine.state

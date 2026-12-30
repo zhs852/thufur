@@ -1,6 +1,3 @@
-//! Linux: code memory is one anonymous mapping, readable, writable and
-//! executable at once. On AArch64, publishing instructions also needs
-//! cache maintenance and features come from the kernel's hardware capabilities.
 #[cfg(target_arch = "aarch64")]
 use super::Feature;
 

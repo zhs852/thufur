@@ -1,5 +1,3 @@
-//! A vCPU's context as generated code reaches it, and what its slow paths
-//! keep: the TLB entries and jump-cache sets it filled, and its peers.
 use crate::{
     Devices, Environment, FAULTED, Memory, Pc, SPLIT, Signals, WRITTEN,
     cache::Span,
@@ -11,26 +9,19 @@ use std::{
     cell::{Cell, RefCell},
     sync::{Arc, Mutex},
 };
-/// The translator's part of a vCPU's context, before the frontend's state.
 #[repr(C)]
 pub struct Head {
-    /// The vCPU's signals, whose exit word generated code checks.
     pub(crate) signals: *const Signals,
     /// What a slow path raised, if anything, with its code and address: a
     /// fault's, or the physical page a store would have changed.
     pub(crate) fault: u32,
-    /// The exit the last lookup came from, if it may be chained.
     pub(crate) last: u64,
     pub(crate) fault_code: u64,
     pub(crate) fault_address: u64,
-    /// The granules a code write reached on its page.
     pub(crate) fault_granules: u64,
     pub(crate) operation: u64,
-    /// Where a slow path's routine returns to.
     pub(crate) link: u64,
     pub(crate) translator: *const (),
-    /// The vCPU's memory map, the translator's frontend, and whether every
-    /// other vCPU is held while this one runs.
     pub(crate) map: *const Map,
     pub(crate) frontend: *const (),
     pub(crate) alone: bool,
@@ -40,13 +31,9 @@ pub struct Head {
     pub(crate) writing: u64,
     pub(crate) writing_granules: u64,
     pub(crate) devices: *mut dyn Devices,
-    /// The host's floating-point control word for the frontend's
-    /// environment, and the status word generated code left.
     pub(crate) fpcr: u64,
     pub(crate) fpsr: u64,
-    /// The last counter value generated code read.
     pub(crate) counter: u64,
-    /// Where generated code keeps values it has no register for.
     pub(crate) spill: [u64; SPILLS],
 }
 
@@ -79,36 +66,26 @@ impl Head {
     }
 }
 
-/// A vCPU's context: the translator's part, the frontend's state, then the
-/// translator's tables, which generated code reaches at offsets in it.
 #[repr(C)]
 pub struct Vcpu<S> {
     pub(crate) head: Head,
     pub state: S,
-    /// A row per index, with an entry of each access mode's TLB.
     pub(crate) tlbs: [[Entry; TLBS]; TLB_ENTRIES],
     pub(crate) jumps: [[Jump; 2]; JUMP_SETS],
     pub(crate) signals: Arc<Signals>,
     pub(crate) map: Arc<Map>,
     pub(crate) shared: Arc<Shared>,
-    /// Whether to return after one instruction, and the address where a
-    /// breakpoint no longer stops the vCPU, which a debugger left it at.
     pub(crate) stepping: bool,
     pub(crate) passing: Option<u64>,
-    /// The last translation is not to be kept; it is one a global page
-    /// holds whole may outlast the address space.
     pub(crate) transient: bool,
     pub(crate) lasting: bool,
     pub(crate) environment: Environment,
     pub(crate) filled: Filled,
-    /// The large pages the TLBs hold entries of.
     pub(crate) large: Large,
     pub(crate) reached: [[Reached; REACHED]; TLBS],
     pub(crate) span: Span,
     pub(crate) codegen: Codegen,
-    /// Exits that returned to the dispatcher for a lookup.
     pub(crate) lookups: u64,
-    /// The guest code the last block was translated from, as it read it.
     pub(crate) bytes: Vec<u8>,
 }
 
@@ -149,8 +126,6 @@ impl<S> Vcpu<S> {
         }
     }
 
-    /// Drops what the TLBs and the jump cache hold of the address space,
-    /// leaving its global pages.
     pub(crate) fn switch(&mut self) {
         self.reached = [[NOT_REACHED; REACHED]; TLBS];
         let (entries, jumps) = (self.tlbs.as_flattened(), &mut self.jumps);
@@ -158,8 +133,6 @@ impl<S> Vcpu<S> {
         self.filled.jumps.drain(|set| jumps[set] = [NO_JUMP; 2]);
     }
 
-    /// Drops this vCPU's cached mappings and jumps, including global
-    /// entries, when replacing its architectural state.
     pub fn flush(&mut self) {
         self.switch();
         self.large = Large::default();
@@ -189,7 +162,6 @@ impl<S> Drop for Vcpu<S> {
     }
 }
 
-/// A set of indices below 64 times `N`.
 #[derive(Clone, Copy)]
 pub(crate) struct Bits<const N: usize>([u64; N]);
 
@@ -214,8 +186,6 @@ impl<const N: usize> Bits<N> {
     }
 }
 
-/// The large pages, as base addresses and log2 sizes, that TLB entries came
-/// from since the last flush, or that more did than it keeps.
 #[derive(Default)]
 pub(crate) struct Large {
     spans: Vec<(u64, u32)>,
@@ -245,10 +215,8 @@ impl Large {
     }
 }
 
-/// The TLB entries and jump-cache sets a vCPU filled, so that dropping them,
-/// as most of a guest's context switches and TLB flushes do, touches only
-/// those: from pages that stay mapped across a change of address space and
-/// from the others.
+/// Tracks populated TLB entries and jump-cache sets so flushes only clear
+/// touched slots.
 #[derive(Default)]
 pub(crate) struct Filled {
     pub(crate) entries: Bits<{ TLBS * TLB_ENTRIES / 64 }>,
@@ -266,7 +234,6 @@ pub(crate) struct Peer {
 // go.
 unsafe impl Send for Peer {}
 
-/// What the vCPUs of a translator share beyond its translations.
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(crate) peers: Mutex<Vec<Peer>>,
@@ -280,8 +247,6 @@ impl Shared {
         }
     }
 
-    /// Drops the write tags of every vCPU's TLB entries that map the host
-    /// pages in the range starting at `host`.
     pub(crate) fn protect(&self, host: u64, len: u64) {
         for peer in self.peers.lock().unwrap().iter() {
             // SAFETY: The peer's TLBs live until it is removed, which takes

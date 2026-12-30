@@ -1,10 +1,3 @@
-//! The VEX-encoded instructions of x86-64-v3 on XMM and YMM registers. Those
-//! with a legacy form lower as it does, in [`sse`](crate::sse) and
-//! [`sse4`](crate::sse4); here are the ones AVX, AVX2, FMA and F16C add. A
-//! 256-bit operation is two of 128 bits, and a 128-bit one clears its
-//! destination's upper half, once in a block for a register that stays so.
-//! Masked moves and gathers are system operations, whose elements fault one
-//! by one, and conversions of half precision are helpers on the state.
 use crate::{
     AVX, ELEMENTS, LONG_MODE, Lower, PROTECTED, State, TASK_SWITCHED, V3, VIRTUAL,
     extended::{self, Control},
@@ -21,7 +14,6 @@ use thufur_translator::{
     ir::{Accumulate, Exit, Indices, Lanes, Precision, Type, Value, Vector, VectorSize},
 };
 
-/// The mnemonic each VEX one adds a V to, by its number.
 static LEGACY: LazyLock<Vec<Option<Mnemonic>>> = LazyLock::new(|| {
     let names: HashMap<String, Mnemonic> = Mnemonic::values()
         .map(|mnemonic| (format!("{mnemonic:?}").to_lowercase(), mnemonic))
@@ -35,13 +27,11 @@ static LEGACY: LazyLock<Vec<Option<Mnemonic>>> = LazyLock::new(|| {
 });
 
 struct Fused {
-    /// The operands multiplied and the one added.
     factors: [u32; 2],
     addend: u32,
     precision: Precision,
     scalar: bool,
     neg_product: bool,
-    /// Whether the addend is negated in the even lanes and in the odd ones.
     neg_addend: [bool; 2],
 }
 
@@ -84,14 +74,11 @@ impl Fused {
     }
 }
 
-/// What a masked move or a gather does, as its system operation's detail.
 #[derive(Clone, Copy, Default)]
 struct Elements {
     store: bool,
-    /// Whether elements, and a gather's indices, have 8 bytes, not 4.
     wide: bool,
     wide_index: bool,
-    /// The register that holds the indices, of the elements in turn if none.
     index: Option<usize>,
     scale: u32,
     count: usize,
@@ -133,7 +120,6 @@ impl Elements {
     }
 }
 
-/// Element `index` of a YMM register, of 8 bytes if `wide`, else 4.
 fn element(state: &State, register: usize, index: usize, wide: bool) -> u64 {
     let half = |half: usize| match half {
         0 => state.fpu.xmm[register].0,
@@ -159,8 +145,6 @@ fn set_element(state: &mut State, register: usize, index: usize, wide: bool, val
     };
 }
 
-/// A masked move or a gather, which where it faults has loaded the elements
-/// before and cleared their masks.
 pub(crate) fn elements(state: &mut State, memory: &Memory, detail: u64) -> Raise<()> {
     let elements = Elements::new(detail);
     let Elements { wide, mask, .. } = elements;
@@ -225,7 +209,6 @@ pub(crate) fn elements(state: &mut State, memory: &Memory, detail: u64) -> Raise
     Ok(())
 }
 
-/// VCVTPH2PS of the source's four low halves, or the high ones with `high`.
 extern "C" fn widen_halves(state: *mut u8, operands: u64, high: u64) -> u64 {
     let [_, _, source] = registers(state, operands);
     let mut raised = 0;
@@ -244,7 +227,6 @@ extern "C" fn widen_halves(state: *mut u8, operands: u64, high: u64) -> u64 {
     0
 }
 
-/// VCVTPS2PH into the four low halves.
 extern "C" fn narrow_singles(state: *mut u8, operands: u64, imm: u64) -> u64 {
     let [_, _, source] = registers(state, operands);
     // SAFETY: Generated code passes the vCPU's state.
@@ -274,7 +256,6 @@ extern "C" fn narrow_singles(state: *mut u8, operands: u64, imm: u64) -> u64 {
 }
 
 impl Lower<'_> {
-    /// `None` if the frontend or the mode lacks the instruction.
     pub(crate) fn vex(&mut self, instruction: &Instruction) -> Option<()> {
         let set = |bits: u64| self.mode & bits == bits;
         if !set(V3 | PROTECTED) || set(VIRTUAL) {
@@ -344,7 +325,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The instructions without a legacy form.
     fn avx(&mut self, instruction: &Instruction, mnemonic: Mnemonic) -> Option<()> {
         use Mnemonic as M;
         let imm = instruction.immediate8();
@@ -504,8 +484,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// `lower` on the registers at `fields`, for a 256-bit operation on their
-    /// upper halves first.
     fn each_half<const N: usize>(
         &mut self,
         instruction: &Instruction,
@@ -542,8 +520,6 @@ impl Lower<'_> {
         self.block.set(field + 8, value);
     }
 
-    /// The byte indices of the 32-bit elements that each lane of `control`,
-    /// masked, names.
     fn word_indices(&mut self, dst: u32, control: u32, mask: u64) {
         let constant = scratch(3);
         self.fill(constant, mask << 32 | mask);

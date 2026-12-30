@@ -1,5 +1,3 @@
-//! A guest's view of the machine: registers, guest memory, the FIFO or
-//! command buffers, and the surfaces and transfers the suites share.
 use crate::{
     extension::Channel,
     machine::{Machine, Options, Pointer, Shape},
@@ -12,29 +10,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The render target's size.
 pub const W: u32 = 8;
 pub const H: u32 = 8;
-/// Where the suites map the SVGA3 registers and VRAM, and the SVGA2 ports.
 const REGISTERS: u64 = 0xf100_0000;
 const VRAM: u64 = 0xe000_0000;
 const FIFO: u64 = 0xf000_0000;
 const PORTS: u64 = 0xc000;
-/// A command buffer's header and its commands.
 const HEADER: u64 = 0x20_0000;
 const COMMANDS: u64 = 0x21_0000;
-/// GMR 11's two pages, through which surface transfers pass.
 pub const TRANSFER: u64 = 0xa0_0000;
 const GMR: u32 = 11;
-/// The SVGA2 FIFO's command area.
 const FIFO_MIN: u32 = 0x48c;
 const FIFO_MAX: u32 = 0x2_0000;
 
-/// A command buffer the device completed with an error.
 #[derive(Debug)]
 pub struct Rejected(pub [u32; 2]);
 
-/// Waits up to ten seconds for `ready`.
 pub fn wait(mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !ready() {
@@ -43,12 +34,10 @@ pub fn wait(mut ready: impl FnMut() -> bool) {
     }
 }
 
-/// Little-endian bytes of 32-bit words.
 pub fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
 
-/// 32-bit words of little-endian bytes.
 pub fn words(bytes: &[u8]) -> Vec<u32> {
     bytes
         .as_chunks::<4>()
@@ -61,9 +50,7 @@ pub fn words(bytes: &[u8]) -> Vec<u32> {
 pub struct Guest {
     machine: Arc<Machine>,
     pub svga3: bool,
-    /// Whether the device offers command buffers.
     pub objects: bool,
-    /// The extension channel commands go through, once negotiated.
     pub(crate) ring: RefCell<Option<Channel>>,
 }
 
@@ -73,7 +60,6 @@ impl Drop for Guest {
     }
 }
 
-/// Why no machine of `options` starts, if none does.
 pub fn refusal(options: Options) -> Option<String> {
     Machine::new(options).err()
 }
@@ -90,8 +76,6 @@ impl Guest {
         }
     }
 
-    /// The cursor head 0 shows: its size and hotspot with its pixels, and
-    /// its position and visibility.
     pub fn cursor(&self) -> (Option<Shape>, Option<Pointer>) {
         let host = &self.machine.host;
         (
@@ -100,12 +84,10 @@ impl Guest {
         )
     }
 
-    /// Saves the machine's state and ends it.
     pub fn save(self) -> State {
         State::save(&self.machine).expect("saving the device")
     }
 
-    /// A machine that continues from `state`.
     pub fn restore(state: &State, options: Options) -> Self {
         assert_eq!(
             thufur_svga_device::Device::saved_memory(&state.stream),
@@ -153,13 +135,11 @@ impl Guest {
         self.machine.hold().port_write(port, value, 4);
     }
 
-    /// Writes PCI configuration of the SVGA function in `slot`.
     pub fn pci_write(&self, slot: u32, offset: u32, value: u32) {
         self.outl(0xcf8, 0x8000_0000 | slot << 11 | offset);
         self.outl(0xcfc, value);
     }
 
-    /// The slot of the SVGA function.
     pub fn slot(&self) -> u32 {
         let id = if self.svga3 { 0x0406_15ad } else { 0x0405_15ad };
         (0..32)
@@ -188,7 +168,6 @@ impl Guest {
         }
     }
 
-    /// A 3D capability.
     pub fn cap(&self, index: u32) -> u32 {
         self.reg(52, index);
         if self.svga3 {
@@ -198,8 +177,6 @@ impl Guest {
         }
     }
 
-    /// Decodes the BARs, enables the device at 8x8 and maps GMR 11 over
-    /// [`TRANSFER`].
     pub fn configure(&self) {
         let slot = self.slot();
         let bars: &[(u32, u64)] = if self.svga3 {
@@ -228,16 +205,12 @@ impl Guest {
         self.map_transfer(2);
     }
 
-    /// Points GMR 11 at `pages` pages from [`TRANSFER`].
     pub fn map_transfer(&self, pages: u32) {
         self.write(0x11_0000, &bytes(&[(TRANSFER >> 12) as u32, pages, 0, 0]));
         self.reg(41, GMR);
         self.reg(42, 0x110);
     }
 
-    /// Runs `commands` as one SVGA3 command buffer, or packet once the
-    /// extension is negotiated, for DX context `dx` if any, and waits for
-    /// its completion.
     pub fn submit(&self, commands: &[u32], context: u64, dx: Option<u32>) -> Result<(), Rejected> {
         if let Some(channel) = self.ring.borrow_mut().as_mut() {
             return channel.run(self, commands, dx.unwrap_or(0));
@@ -283,7 +256,6 @@ impl Guest {
         }
     }
 
-    /// Runs `commands` through the FIFO or a command buffer.
     pub fn fifo(&self, commands: &[u32]) {
         if self.svga3 {
             self.submit(commands, 0, None)
@@ -295,8 +267,6 @@ impl Guest {
         wait(|| self.read32(FIFO + 12) == next && self.get(22) == 0);
     }
 
-    /// Writes `commands` to the FIFO and moves NEXT past them, as a driver
-    /// does before it rings or without ringing at all; NEXT's new value.
     pub fn post(&self, commands: &[u32]) -> u32 {
         let mut data = bytes(commands).into_iter().peekable();
         let mut next = self.read32(FIFO + 8);
@@ -313,23 +283,19 @@ impl Guest {
         next
     }
 
-    /// The fence the FIFO last passed.
     pub fn fifo_fence(&self) -> u32 {
         self.read32(FIFO + 24)
     }
 
-    /// Runs one 3D command.
     pub fn send(&self, command: u32, words: &[u32]) {
         self.fifo(&command3d(command, words));
     }
 
-    /// Runs one 3D command of DX context `cid`.
     pub fn send_dx(&self, cid: u32, command: u32, words: &[u32]) {
         self.submit(&command3d(command, words), 0, Some(cid))
             .unwrap_or_else(|error| panic!("command {command} rejected: {error:?}"));
     }
 
-    /// Asserts that the device rejects one 3D command.
     pub fn rejects(&self, command: u32, words: &[u32], dx: Option<u32>) {
         assert!(
             self.submit(&command3d(command, words), 0, dx).is_err(),
@@ -337,7 +303,6 @@ impl Guest {
         );
     }
 
-    /// Defines a surface of one level.
     pub fn define(&self, sid: u32, format: u32, width: u32, height: u32, flags: u32) {
         self.send(
             1040,
@@ -345,8 +310,6 @@ impl Guest {
         );
     }
 
-    /// Uploads `data` into level 0 of surface `sid`, or with none, reads it
-    /// back through bytes of 0xa5.
     pub fn dma(
         &self,
         sid: u32,
@@ -358,7 +321,6 @@ impl Guest {
         self.dma_level(sid, 0, width, height, pixel, data)
     }
 
-    /// `dma` of mip `level`.
     pub fn dma_level(
         &self,
         sid: u32,
@@ -371,7 +333,6 @@ impl Guest {
         self.dma_image(sid, [0, level, 0], width, height, pixel, data)
     }
 
-    /// `dma` of the image at `[layer, level, slice]`.
     pub fn dma_image(
         &self,
         sid: u32,
@@ -393,7 +354,6 @@ impl Guest {
         self.read(TRANSFER, size)
     }
 
-    /// What `head` shows as RGB rows, once its scanout passes finish.
     pub fn screen(&self, head: u32) -> (u32, u32, Vec<u8>) {
         let mut held = self.machine.hold();
         held.device().scanout_drain();
@@ -401,14 +361,10 @@ impl Guest {
         held.frame(head).expect("a head")
     }
 
-    /// Has the displays publish at a slow pace, as while the host shows none
-    /// of them, or at the guest's again.
     pub fn desktop_paced(&self, paced: bool) {
         self.machine.hold().device().desktop_paced(paced);
     }
 
-    /// Whether the guest turned `head` off, which its black picture alone
-    /// does not say.
     pub fn off(&self, head: u32) -> bool {
         self.machine.hold().off(head)
     }

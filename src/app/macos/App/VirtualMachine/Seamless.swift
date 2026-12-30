@@ -1,13 +1,7 @@
 import AppKit
 import Combine
 
-/// Seamless mode for one machine: each guest window becomes a window of the
-/// app that shows the head the guest captures it to, or else its crop of the
-/// head's surface, so nothing is copied.
-/// Each guest head fills one Mac display's visible frame, in the order of
-/// both lists, so a head pixel has one place on the Mac and the pointer
-/// keeps its absolute coordinates. The console hides while the guest lists
-/// its windows and returns when it cannot, as on its secure desktop.
+/// Maps each guest head to a Mac display's visible frame in list order so pointer coordinates stay absolute.
 @MainActor
 final class SeamlessController: NSObject, NSWindowDelegate {
   let id: String
@@ -19,8 +13,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   private var updates: AnyCancellable?
   private var observers: [NSObjectProtocol] = []
   private var keyUpMonitor: Any?
-  /// Follow the Mac's pointer where no guest window takes it, for as long as
-  /// one lets the pointer through.
+  /// Active only while a guest window lets the pointer through.
   private var pointerMonitors: [Any] = []
   private var buttons: UInt8 = 0
   private var keys = GuestKeys()
@@ -31,41 +24,27 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   private var placing = false
   private var zooming: Set<UInt64> = []
   private var press: (id: UInt64, frame: GuestWindow.Frame, grab: NSPoint)?
-  /// The window the guest is moving with the pointer, which follows the
-  /// Mac's pointer directly rather than waiting for each new guest frame.
+  /// Tracked locally so a dragged window follows the Mac pointer directly instead of waiting for guest frames.
   private var drag: (id: UInt64, grab: NSPoint)?
-  /// Where a dragged window was let go, which the guest's window should take:
-  /// an app that moves its own window, as CloudMusic does, falls behind the
-  /// pointer. The window stays there until the guest's list settles.
+  /// Holds the drop target until the guest's window list settles; apps that move their own window lag behind the pointer.
   private var dropped: (id: UInt64, frame: GuestWindow.Frame, sent: Bool, until: Date)?
-  /// Since a click on a notification-area icon in the launcher: the
-  /// icon, the menu its program opened, once it came, until when it may come
-  /// and the windows there before it. It shows over the launcher while the
-  /// app stays in the background, and the launcher closes once it goes.
+  /// Tracks a menu opened from a launcher tray click so it stays above the launcher in the background.
   private var trayMenu: (icon: UInt32, window: UInt64?, until: Date, before: Set<UInt64>)?
   var openTrayMenu: (icon: UInt32, window: UInt64?)? { trayMenu.map { ($0.icon, $0.window) } }
-  /// A window the user asked for from outside the app and is waiting for: the
-  /// guest's focused window then, and how long to wait.
+  /// Window requested from outside the app; activates the app only once a new focused window arrives.
   private var awaited: (front: UInt64?, until: Date)?
-  /// The windows that have come forward, or that were there when the list
-  /// began. Each comes forward once, however often it reappears.
+  /// Tracks windows already brought forward so reappearing ones don't steal focus again.
   private var known: Set<UInt64>?
   /// Windows brought forward that stay first until the guest's list says so.
   private var raising: [UInt64: Date] = [:]
   private var hold: GuestHold?
-  /// The window whose program holds the pointer while the Mac's pointer is
-  /// held in it, hidden, its motion moving the guest's.
   private var holder: UInt64?
-  /// Where the guest's pointer is while a program holds it, which the Mac's
-  /// takes up once the hold ends.
+  /// Guest pointer position during a hold, used to warp the Mac pointer on release.
   private var guestPointer: GuestPosition?
   /// The user let go of a held pointer, which stays free until they click.
   private var declined = false
-  /// Waits for the console to leave full screen before the guest's windows
-  /// show, as hiding a full-screen window leaves its Space behind, empty.
+  /// Waits for the console to leave full screen first; hiding a full-screen window leaves an empty Space.
   private var leavingFullScreen: NSObjectProtocol?
-  /// The console was in full screen, which it returns to when seamless mode
-  /// ends while the machine runs.
   private var restoresFullScreen = false
 
   init(model: AppModel, id: String) {
@@ -169,8 +148,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     checkHold()
   }
 
-  /// Follows the guest's desktop: its window list and pointer, or the end of
-  /// seamless mode once the guest can no longer take part.
   func update(_ desktop: GuestDesktop) {
     guard leavingFullScreen == nil else { return }
     follow(desktop.pointer)
@@ -201,10 +178,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     raiseTrayMenu()
   }
 
-  /// Takes the first menu or popup to come after a click on a
-  /// notification-area icon for its menu, or the first owned top-most window,
-  /// as a browser's menu such as Steam's is, and closes the launcher once it
-  /// has gone, as when the user picked from it.
+  /// Matches the first new menu, popup, or owned topmost window (e.g. Steam's browser menu) to the tray click.
   private func followTrayMenu() {
     guard let menu = trayMenu else { return }
     if let window = menu.window {
@@ -221,23 +195,18 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  /// Shows the notification area's menu over the launcher, even while the
-  /// app is in the background.
   private func raiseTrayMenu() {
     guard let id = trayMenu?.window, let window = windows[id] else { return }
     window.orderFrontRegardless()
   }
 
-  /// Closes the menu a click on a notification-area icon opened,
-  /// as a click elsewhere in the guest would, as the launcher closes.
   func dismissTray() {
     guard trayMenu != nil else { return }
     trayMenu = nil
     model?.input(.trayDismiss, id: id)
   }
 
-  /// Moves the guest's window to where the user let it go, unless the guest
-  /// placed it otherwise, as when Windows snaps it to a size of its own.
+  /// Snaps the guest window to the drop target unless the guest resized it (e.g. Windows Snap).
   private func settleDrop() {
     guard let drop = dropped else { return }
     guard Date.now < drop.until, let guest = listed.first(where: { $0.id == drop.id }),
@@ -254,17 +223,13 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  /// The Mac display that shows `head`: heads by number, displays as the
-  /// Mac lists them, the menu bar's first.
   private func screen(head: UInt32) -> NSScreen? {
     let heads = frame?.heads.map(\.id).sorted() ?? [0]
     guard let index = heads.firstIndex(of: head), index < NSScreen.screens.count else { return nil }
     return NSScreen.screens[index]
   }
 
-  /// A head's size in its pixels, and the Mac points each pixel takes: one
-  /// scale for both axes, so a guest window keeps its shape whatever mode
-  /// the guest settled on.
+  /// Uses one scale for both axes so guest windows keep their aspect ratio regardless of guest mode.
   private func scale(head: UInt32, on screen: NSScreen) -> (CGSize, CGFloat)? {
     let area = screen.visibleFrame
     let size =
@@ -307,10 +272,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       width: CGFloat(box.width) * scale, height: CGFloat(box.height) * scale)
   }
 
-  /// Shows a guest window's part of its surface, its own head's or else the
-  /// desktop's, rounded as the guest rounds it. Windows outlines a rounded
-  /// window with a pixel of its own, which macOS's shadow takes over, so the
-  /// picture leaves that pixel out and keeps the scale of the rest.
+  /// Insets rounded windows by 1 px so Windows' own border doesn't double up with macOS's shadow.
   private func showPicture(_ guest: GuestWindow, in window: SeamlessWindow) {
     guard let screen = screen(head: guest.head),
       let (size, scale) = scale(head: guest.head, on: screen)
@@ -385,9 +347,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     for window in gone.values { close(window) }
   }
 
-  /// A window that lets the pointer through until it is over the window's
-  /// picture, as a desktop pet's does, only learns that from the guest's
-  /// pointer, which the Mac's moves only over the app's windows.
+  /// Transparent click-through windows (e.g. desktop pets) need global pointer moves to learn when the cursor enters their opaque area.
   private func watchPointer(_ on: Bool) {
     guard on == pointerMonitors.isEmpty else { return }
     guard on else {
@@ -411,10 +371,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     pointerMonitors = [elsewhere, inApp].compactMap { $0 }
   }
 
-  /// Whether a window has a picture to show. As a crop, one the pointer passes
-  /// through would show what lies behind it, and a borderless one the size of
-  /// its head, as a desktop pet's may be, would cover the Mac with the guest's
-  /// desktop.
+  /// Hides overlays and full-head borderless crops (e.g. desktop pets) that would cover the Mac with the guest desktop.
   private func shows(_ guest: GuestWindow) -> Bool {
     guard own(guest) == nil else { return true }
     // A window waits for its picture, and one that has a picture keeps it.
@@ -426,16 +383,12 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     return guest.frame.width < head.width || guest.frame.height < head.height
   }
 
-  /// Expects a window the user asked for from outside the app, which takes
-  /// the app forward only once it comes.
   func expectWindow() {
     awaited = (listed.first { $0.focused }?.id, .now + 15)
   }
 
-  /// Brings each new window to the very front, alone, and has the guest do the
-  /// same, as Windows keeps a new window of a background process behind the
-  /// foreground. It takes the keyboard only if the user is in the app already or
-  /// is waiting for it, not from another app they are typing in.
+  /// Brings new windows forward because Windows places new windows of background processes behind
+  /// the foreground; steals keyboard focus only if the app is active or awaiting a window.
   private func follow(arrived: [GuestWindow]) {
     let expected = awaited.map { Date.now < $0.until } ?? false
     for guest in arrived.reversed() {
@@ -461,10 +414,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     takeFront(window)
   }
 
-  /// Activates the app with this window alone: activation brings forward the
-  /// main and key windows, so it must be both first. A polite request from the
-  /// background is declined, and only a window the user asked for or pressed
-  /// gets here.
+  /// Makes the window main and key before activating so macOS brings only this window forward.
   func takeFront(_ window: SeamlessWindow) {
     window.orderFrontRegardless()
     window.makeMain()
@@ -483,11 +433,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     return window
   }
 
-  /// Stacks the windows as the guest does, front-most first, moving only
-  /// those out of order, so the rest stay where they are among other apps'
-  /// windows. The guest takes the pointer by its own stacking, so the order
-  /// kept is the one on screen, which AppKit changes itself as a click brings
-  /// a window forward; the guest does so too as the click reaches it.
+  /// Moves only out-of-order windows so the rest keep their z-order relative to other apps' windows.
   private func restack() {
     raising = raising.filter { $0.value > .now }
     let shown = raisedFirst(
@@ -523,8 +469,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  /// The head that shows only this window, once it has a picture: its window
-  /// head, or its own display head while it holds that in full screen.
   private func own(_ guest: GuestWindow) -> DisplayHead? {
     guest.surface.flatMap { id in
       frame?.windows.first { $0.id == id }
@@ -603,8 +547,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
   /// The guest may have kept a size of its own.
   func windowDidEndLiveResize(_ notification: Notification) { place() }
 
-  /// Takes a window the guest maximized or restored to its new frame as the
-  /// Mac zooms a window, its picture stretching meanwhile.
   private func zoom(_ window: SeamlessWindow, to rect: NSRect, id: UInt64) {
     zooming.insert(id)
     NSAnimationContext.runAnimationGroup { context in
@@ -618,8 +560,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  /// A move the Mac made, as Stage Manager or tiling does, moves the
-  /// guest's window too.
   private func moved(_ notification: Notification) {
     guard !placing, let window = notification.object as? SeamlessWindow, let guest = window.guest,
       !zooming.contains(guest.id),
@@ -628,7 +568,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     send(frame, of: guest.id)
   }
 
-  /// A window's frame on the Mac, in its guest head's pixels.
   private func guestFrame(of window: NSWindow, on head: UInt32) -> GuestWindow.Frame? {
     guard let screen = screen(head: head), let (_, scale) = scale(head: head, on: screen)
     else { return nil }
@@ -645,9 +584,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     control(window, .frame(frame))
   }
 
-  /// Brings one guest window forward from outside the app, leaving the
-  /// machine's other windows where they are. A minimized one has no window
-  /// here until the guest restores it.
   func bringForward(_ id: UInt64) {
     control(id, .activate)
     guard let window = windows[id] else {
@@ -657,9 +593,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     takeFront(window)
   }
 
-  /// Clicks an icon of the guest's notification area. Its program shows what
-  /// it opens, such as its menu, where the guest's place for `point` is, or
-  /// else at the top of the first head; a window it opens comes forward.
   func trayClick(_ icon: UInt32, _ click: TrayClick, at point: NSPoint) {
     let first = frame?.heads.first
     let place =
@@ -771,11 +704,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     return windows.values.contains { $0.windowNumber == number && covers($0, point) }
   }
 
-  /// Whether the guest is to know of the Mac's pointer at `point`: over a
-  /// guest window that nothing of the Mac's covers there, or away from them
-  /// all, where the last one it was over learns that it left. While a program
-  /// holds the guest's pointer, the Mac's away from the guest's windows is the
-  /// Mac's alone, as its moves would turn a game's camera.
+  /// Suppresses pointer moves outside guest windows during a pointer hold so they don't rotate a game camera.
   private func reachesGuest(_ point: NSPoint) -> Bool {
     if overWindow(point) { return true }
     guard hold == nil else { return false }
@@ -789,13 +718,10 @@ final class SeamlessController: NSObject, NSWindowDelegate {
       .contains { $0.intValue == front.windowNumber } ?? false
   }
 
-  /// Whether a window may be transparent in places: one with its own picture
-  /// and no frame to resize it by.
   private func mayBeClear(_ guest: GuestWindow) -> Bool {
     own(guest) != nil && (guest.kind == .overlay || !guest.resizable && !guest.maximized)
   }
 
-  /// Whether `window` shows anything at `point`.
   private func covers(_ window: SeamlessWindow, _ point: NSPoint) -> Bool {
     let frame = window.frame
     guard let guest = window.guest, NSMouseInRect(point, frame, false) else { return false }
@@ -805,9 +731,8 @@ final class SeamlessController: NSObject, NSWindowDelegate {
         x: (point.x - frame.minX) / frame.width, y: (frame.maxY - point.y) / frame.height))
   }
 
-  /// Lets the pointer through each window that is transparent under it, as
-  /// Windows does: macOS gives a window its layers' transparent parts too. A
-  /// held button stays with the window it was pressed in.
+  /// Toggles `ignoresMouseEvents` over transparent areas because macOS hit-tests transparent layers;
+  /// skips changes while a button is held.
   private func letPointerThrough() {
     let point = NSEvent.mouseLocation
     let held = NSEvent.pressedMouseButtons != 0
@@ -820,9 +745,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     }
   }
 
-  /// Whether the Mac's pointer is to be held in `window`: the key window,
-  /// whose program holds the guest's pointer inside it, unless the user let
-  /// it go.
   private func holds(_ window: SeamlessWindow?) -> Bool {
     guard let window, let guest = window.guest, let hold, !declined, NSApp.isActive,
       window.isKeyWindow, guest.kind == .normal, guest.head == hold.head
@@ -838,8 +760,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     if let holder, buttons == 0, !holds(windows[holder]) { endHold() }
   }
 
-  /// Ends a hold with the Mac's pointer where the guest's is, so the tablet
-  /// takes it up from there.
+  /// Warps the Mac pointer to the guest's position so absolute tablet input resumes seamlessly.
   private func endHold() {
     guard holder != nil else { return }
     holder = nil
@@ -857,7 +778,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     NSCursor.unhide()
   }
 
-  /// Lets go of a held pointer for Control-Option-R, if one is held.
   func releaseHold() -> Bool {
     guard holder != nil else { return false }
     declined = true
@@ -866,7 +786,6 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     return true
   }
 
-  /// The Mac's pressed buttons in the guest's bits: left, middle and right.
   private static var pressedButtons: UInt8 {
     let mac = NSEvent.pressedMouseButtons
     return (mac & 1 != 0 ? 1 : 0) | (mac & 4 != 0 ? 2 : 0) | (mac & 2 != 0 ? 4 : 0)
@@ -892,9 +811,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
     if overWindow(NSEvent.mouseLocation) { shownCursor.set() }
   }
 
-  /// The Mac's pointer over the guest's windows: the guest's shape, but the
-  /// arrow once the user let go of a held pointer, since the program that
-  /// holds it often hides its own.
+  /// Shows the arrow after the user releases a hold because holding programs often hide their cursor.
   private var shownCursor: NSCursor { hold != nil && declined ? .arrow : cursor }
 
   private func follow(_ shape: GuestPointer) {
@@ -913,8 +830,7 @@ final class SeamlessController: NSObject, NSWindowDelegate {
 }
 
 extension GuestPointer {
-  /// The Mac's nearest pointer. The Mac has no public wait pointer, so waits
-  /// show the arrow.
+  /// macOS has no public wait cursor, so `.wait` maps to `.arrow`.
   @MainActor fileprivate var cursor: NSCursor {
     switch self {
     case .arrow, .wait: .arrow

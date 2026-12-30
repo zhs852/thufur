@@ -1,5 +1,5 @@
-//! Stage 1 translation for the two EL1 address ranges. The guest's granule
-//! and block size determine which cached translations a TLBI covers.
+//! The guest's granule and block size determine which cached translations a
+//! TLBI covers.
 use super::*;
 
 const PA: u64 = (1 << 48) - 1;

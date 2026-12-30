@@ -1,4 +1,3 @@
-// FL11 through the real runtime, with a WARP reference.
 static void sm5_layered(bool warp)
 {
     ID3D11Device *device = nullptr;

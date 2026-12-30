@@ -1,5 +1,4 @@
-//! What the device asks of the backend's memory and display: images are
-//! never evicted or pinned here.
+//! Images are never evicted or pinned in the Vulkan backend.
 use super::{INVALID, Vulkan, copies};
 use crate::backend::*;
 use std::{ffi::c_void, ptr::NonNull};

@@ -1,6 +1,4 @@
-/* Draws and what runs beside them: geometry and its stages, captures,
- * queries, stream output and scanout. Part of internal.h,
- * which includes it after the context. */
+/* Included by internal.h after MetalContext. */
 #ifndef THUFUR_METAL_GEOMETRY_INTERNAL_H
 #define THUFUR_METAL_GEOMETRY_INTERNAL_H
 
@@ -182,7 +180,6 @@ int prepare_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
 id<MTLBuffer> table_space(MetalContext *r, size_t bytes, NSUInteger *offset);
 typedef struct ThufurRootBlock ThufurRootBlock;
 MetalDXTable *space_root_table(MetalContext *r, const ThufurRootBlock *block);
-/* Whether a recorded draw's pipelines are built, once they all are. */
 BOOL draw_built(id);
 BOOL draw_optional(MetalContext *, id);
 void draw_replay(id, id<MTLRenderCommandEncoder>);

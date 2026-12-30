@@ -22,9 +22,6 @@ use rspirv::dr::Operand;
 use rspirv::spirv::{self, Decoration, Scope, StorageClass, Word};
 use thufur_driver_protocol::dx12::descriptor;
 
-/// Where a buffer access lands: the words' variable, its storage class,
-/// how many words it has, the bytes of one structure (zero for raw) and
-/// whether it is bound at all.
 pub(super) struct Memory {
     pub(super) variable: Word,
     pub(super) class: StorageClass,
@@ -33,8 +30,6 @@ pub(super) struct Memory {
     pub(super) stride: u32,
     pub(super) typed: bool,
     pub(super) bound: Word,
-    /// A D3D12 typed buffer's element layout, its descriptor's elements
-    /// and their bytes apart.
     pub(super) codec: Option<Codec>,
 }
 
@@ -45,7 +40,6 @@ pub(super) struct Codec {
     pub(super) stride: Word,
 }
 
-/// The variables of a stage's memory, by key.
 #[derive(Default)]
 pub(in crate::spirv) struct Variables {
     /// The array of storage descriptors and the block type of an element.
@@ -256,9 +250,6 @@ impl Emitter<'_> {
         self.buffer_memory(position, stride, typed)
     }
 
-    /// A D3D12 buffer: through a descriptor in the heap, a root
-    /// descriptor's VA, or the root block's own constants. An unbound one
-    /// has no words.
     fn root_memory(&mut self, key: u32, element: Word) -> Result<Memory, Error> {
         use crate::dx::root::{RangeKind, Source};
         let bindings = self.p.dx.as_ref().ok_or_else(failure)?;
@@ -318,8 +309,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// The words a window holds from an address on, `room` bytes, at most
-    /// `limit`.
     fn fitting(&mut self, room: Word, limit: Word) -> Result<Word, Error> {
         let uint = self.t.uint;
         let ulong = self.b.type_int(64, 0);
@@ -339,9 +328,6 @@ impl Emitter<'_> {
         self.select(uint, less, words, limit)
     }
 
-    /// The buffer heap descriptor `index` views, if its kind is `wanted`:
-    /// its words' address, how many there are, whether it is bound and, for
-    /// a typed one, how its elements decode.
     fn described(
         &mut self,
         index: Word,
@@ -400,7 +386,6 @@ impl Emitter<'_> {
         Ok((address, words, bound, codec))
     }
 
-    /// Whether a buffer operand selects its SRV at run time.
     fn indexed_buffer(&self, resource: Register) -> bool {
         resource.kind() == KIND
             && (self.p.dx.as_ref())
@@ -408,8 +393,6 @@ impl Emitter<'_> {
                 .is_some_and(|b| b.indexed)
     }
 
-    /// An SRV buffer a dynamic array index selects, raw or of structures
-    /// `stride` bytes long, which its descriptor must match.
     fn indexed_memory(&mut self, resource: Register, stride: u32) -> Result<Memory, Error> {
         if self.root().is_none() {
             self.b
@@ -448,8 +431,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// `bufinfo` of an SRV buffer a dynamic array index selects: a raw
-    /// one's bytes or a structured or typed one's elements.
     fn indexed_info(&mut self, resource: Register) -> Result<Word, Error> {
         let (uint, boolean) = (self.t.uint, self.t.boolean);
         if self.root().is_none() {
@@ -492,8 +473,6 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, count)
     }
 
-    /// `ConstantLoadIndexed`: row `index + offset.y` of the constant buffer
-    /// a dynamic array index, `bank + offset.x`, selects; zero past it.
     pub(in crate::spirv) fn constant_load_indexed(
         &mut self,
         sources: &[Option<Word>; 5],
@@ -559,8 +538,6 @@ impl Emitter<'_> {
         self.select(self.t.vec4, inside, value, zero)
     }
 
-    /// `ld` of a D3D12 typed SRV buffer: element `element`, decoded as its
-    /// descriptor's layout says.
     pub(super) fn typed_view_load(&mut self, a: Register, element: Word) -> Result<Word, Error> {
         let bindings = self.p.dx.as_ref().ok_or_else(failure)?;
         let resource = bindings.resources.get(a.index()).ok_or_else(failure)?;
@@ -665,7 +642,6 @@ impl Emitter<'_> {
         self.b.i_add(self.t.uint, None, a, b).map_err(|_| failure())
     }
 
-    /// The structures a structured buffer holds whole.
     fn elements(&mut self, m: &Memory) -> Result<Word, Error> {
         if m.stride == 0 {
             return Ok(m.words);
@@ -676,9 +652,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// The first word an access addresses, and whether its structure is
-    /// inside the buffer: for raw memory a byte offset, for structured a
-    /// structure and a byte offset in it, for typed an element.
     pub(super) fn first_word(
         &mut self,
         m: &Memory,
@@ -711,8 +684,6 @@ impl Emitter<'_> {
         Ok((self.add_u(base, offset)?, inside))
     }
 
-    /// `ld_raw`, `ld_structured` and typed loads: the components the
-    /// resource's swizzle names, zero outside the buffer.
     pub(in crate::spirv) fn memory_load(
         &mut self,
         i: &Instruction,
@@ -783,8 +754,6 @@ impl Emitter<'_> {
         self.shuffle(self.t.vec4, value, value, &lanes)
     }
 
-    /// `store_raw`, `store_structured` and typed stores: each component the
-    /// destination's mask writes, where it is inside the buffer.
     pub(in crate::spirv) fn memory_store(
         &mut self,
         i: &Instruction,
@@ -824,8 +793,6 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    /// Where element `element` of a D3D12 typed buffer starts, as a word
-    /// and a bit in it, its bytes, and whether all of them are inside.
     fn codec_element(
         &mut self,
         m: &Memory,
@@ -867,7 +834,6 @@ impl Emitter<'_> {
         Ok((word, bit, bytes, valid))
     }
 
-    /// An element of a D3D12 typed buffer, decoded; zero outside it.
     fn codec_load(&mut self, m: &Memory, codec: Codec, element: Word) -> Result<Word, Error> {
         let uint = self.t.uint;
         let (word, bit, bytes, valid) = self.codec_element(m, codec, element)?;
@@ -893,9 +859,8 @@ impl Emitter<'_> {
         self.select(self.t.vec4, valid, value, nothing)
     }
 
-    /// Encodes and stores an element of a D3D12 typed buffer where it is
-    /// inside it. Elements narrower than a word share theirs with their
-    /// neighbours, so they take their bits with atomics.
+    /// Elements narrower than a word share a word with neighbours, so they
+    /// update their bits atomically.
     fn codec_store(
         &mut self,
         m: &Memory,
@@ -949,8 +914,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// The elements of a written typed buffer's view, and whether the
-    /// device bound it.
     fn texel_count(
         &mut self,
         key: u32,
@@ -964,8 +927,6 @@ impl Emitter<'_> {
         Ok((count, self.memory_bound(key)?))
     }
 
-    /// A typed store to a buffer the stage only writes: all four lanes,
-    /// which the view's format converts, where the element is inside it.
     fn texel_store(
         &mut self,
         key: u32,
@@ -992,7 +953,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// `bufinfo` of a buffer: its bytes when raw, otherwise its elements.
     pub(in crate::spirv) fn memory_info(&mut self, i: &Instruction) -> Result<Word, Error> {
         let key = i.operands[1].index() as u32;
         if let Some(&texels) = self.dx.memory.texels.get(&key) {
@@ -1022,8 +982,7 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, count)
     }
 
-    /// An atomic operation on a word of a buffer or of group-shared memory,
-    /// relaxed as D3D's are; its result is the word it found, in every lane.
+    /// D3D atomics are relaxed and broadcast the prior value to every lane.
     pub(in crate::spirv) fn memory_atomic(
         &mut self,
         i: &Instruction,
@@ -1068,8 +1027,6 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, found)
     }
 
-    /// D3D's atomic `op` on the word at `pointer`, relaxed: the word it
-    /// found. A compare-exchange stores `exchange` where it finds `value`.
     pub(super) fn atomic_word(
         &mut self,
         op: Opcode,
@@ -1144,8 +1101,6 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, found)
     }
 
-    /// `sync`: a fence on the memory its flags name, and with the group
-    /// flag a barrier all the group's threads reach.
     pub(in crate::spirv) fn memory_barrier(&mut self, i: &Instruction) -> Result<(), Error> {
         let mut semantics = spirv::MemorySemantics::empty();
         if i.token & 0x1000 != 0 {
@@ -1176,8 +1131,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// `ConstantLoad`: the vector at a constant buffer's offset plus an
-    /// index, zero past the bound range.
     pub(in crate::spirv) fn constant_load(
         &mut self,
         i: &Instruction,

@@ -1,9 +1,3 @@
-//! The DX path the Windows UMD takes: SM4 draws with textures and constant
-//! buffers, occlusion queries and predication, stream output, the native
-//! extension's gate on SM5, the images an SM5 stage keeps between draws, a
-//! depth comparison, early returns, vertex buffer formats, triangle fans,
-//! compute with UAV atomics, wave operations, and Metal-to-Metal restore with
-//! a query still counting.
 use thufur_device_host::{
     Extension, FETCHED, Guest, H, Options, PASSED, Pipeline, W, bytes, command3d, floats,
     fullscreen, sm4, words,
@@ -12,7 +6,6 @@ use thufur_device_host::{
 const INVALID: u32 = u32::MAX;
 const RGBA8_UINT: u32 = 70;
 const R16_UINT: u32 = 89;
-/// SVGA blend factors.
 const ZERO: u8 = 1;
 const ONE: u8 = 2;
 const BLEND_FACTOR: u8 = 12;
@@ -26,7 +19,6 @@ const TIMESTAMP: u32 = 1;
 const PIPELINE_STATISTICS: u32 = 3;
 const PREDICATE: u32 = 4;
 const STREAM_STATISTICS: u32 = 5;
-/// A query result that the GPU completed.
 const SUCCEEDED: u32 = 1;
 const TEXELS: [[u8; 4]; 4] = [
     [0, 0, 255, 255],
@@ -45,8 +37,6 @@ const LOAD: &str = "
     ld o0.xyzw, r0.xyzw, t0.xyzw
     ret
 ";
-/// Each pixel samples the texel one to its right, which clamps at the edge,
-/// with implicit gradients and an immediate offset.
 const OFFSET: &str = "
     ps_4_0
     dcl_sampler s0, mode_default
@@ -76,7 +66,6 @@ const INDEXED: &str = "
     mov o0.xyzw, cb0[r0.x + 0].xyzw
     ret
 ";
-/// Vertex output streams without a GS or a position.
 const STREAMED: &str = "
     vs_4_0
     dcl_input_sgv v0.x, vertex_id
@@ -84,7 +73,6 @@ const STREAMED: &str = "
     mov o1.xyzw, l(1.0, 2.0, 3.0, 4.0)
     ret
 ";
-/// An SM5 instruction, which needs the native extension.
 const COUNTBITS: &str = "
     ps_5_0
     dcl_output o0.xyzw
@@ -97,7 +85,6 @@ const COUNTBITS: &str = "
     movc o0.xyzw, r0.xxxx, l(0, 1.0, 0, 1.0), l(1.0, 0, 0, 1.0)
     ret
 ";
-/// Each thread stores its ID after the counter it increments.
 const COUNTED: &str = "
     cs_5_0
     dcl_globalflags refactoringAllowed
@@ -110,9 +97,6 @@ const COUNTED: &str = "
     atomic_iadd u0, l(0, 0, 0, 0), l(1)
     ret
 ";
-/// One 32-lane SIMD group: each lane stores its index, the group's sum, the
-/// value lane `31 - t` holds and its exclusive prefix count, then a ballot,
-/// its quad neighbour and, in the odd lanes alone, its index and their count.
 const WAVES: &str = "
     cs_5_0
     dcl_globalflags refactoringAllowed
@@ -138,8 +122,6 @@ const WAVES: &str = "
     store_structured u0.xyzw, vThreadID.x, l(16), r1.xyzw
     ret
 ";
-/// Green where the wave agrees on a uniform value, quad neighbours trade what
-/// they hold and no covered lane is a helper, red otherwise.
 const WAVE_PIXEL: &str = "
     ps_5_0
     dcl_output o0.xyzw
@@ -186,7 +168,6 @@ const FIRST_LOOP_PIXEL: &str = "
     mov o0.xyzw, l(0, 1.0, 0, 1.0)
     ret
 ";
-/// A full-screen triangle with one additional system value.
 const VIEWPORT_VERTEX: &str = fullscreen!(
     "v0",
     "dcl_output_siv o1.x, viewport_array_index",
@@ -202,7 +183,6 @@ const QUAD_VERTEX: &str = "
     mov o0.xyzw, r0.xxxx
     ret
 ";
-/// A 64-bit atomic operation past the last one.
 const WAVE_UNKNOWN: &str = "
     cs_5_0
     dcl_uav_raw u0
@@ -211,9 +191,6 @@ const WAVE_UNKNOWN: &str = "
     atomic64_unknown r0.xy, u0, l(0), l(1, 0, 0, 0)
     ret
 ";
-/// Derivatives in compute, as shader model 6.6 has them: a group 4 threads
-/// wide and 4 high takes 2x2 quads, and each thread stores the X and Y
-/// derivatives of `2x + 10y`, its flat index and its position.
 const SQUARE_QUADS: &str = "
     cs_5_0
     dcl_uav_structured u0, 32
@@ -247,9 +224,6 @@ const ROW_QUADS: &str = "
     store_structured u0.xy, vThreadIDInGroupFlattened.x, l(16), r1.xyxx
     ret
 ";
-/// Sampling in compute, as shader model 6.6 has it: threads a quarter of the
-/// texture apart give a level of detail of 1 on an 8x8 texture, and the
-/// implicit and biased samples compile without a fragment's derivatives.
 const COMPUTE_SAMPLING: &str = "
     cs_5_0
     dcl_sampler s0, mode_default
@@ -297,12 +271,10 @@ const NO_QUADS: &str = "
     ret
 ";
 
-/// The ID of `COUNTED` padded with `NOP`s to `PADDED_BYTES`, more than the
-/// 256 KiB of traditional bytecode.
+/// Exceeds the 256 KiB traditional bytecode limit.
 const PADDED: u32 = 12;
 const PADDED_BYTES: u32 = 68 * 4096;
 const NOP: u32 = 0x0100_003a;
-/// A color and a different second source for dual-source blending.
 const DUAL: &str = "
     ps_4_0
     dcl_output o0.xyzw
@@ -311,7 +283,6 @@ const DUAL: &str = "
     mov o1.xyzw, l(0.5, 0.25, 0.5, 1.0)
     ret
 ";
-/// Compares cb0[0].x with each texel's depth through a comparison sampler.
 const COMPARE: &str = "
     ps_5_0
     dcl_constantbuffer cb0[1], immediateIndexed
@@ -327,8 +298,6 @@ const COMPARE: &str = "
     mov o0.zw, r0.zzzz
     ret
 ";
-/// Returns red from a branch, green from inside a loop, and otherwise runs
-/// to the end; what follows a return in the loop or after it would recolor.
 const RETURNS: &str = "
     ps_4_0
     dcl_input_ps_siv linear noperspective v0.xy, position
@@ -352,9 +321,7 @@ const RETURNS: &str = "
     ret
 ";
 const SENTINEL: u32 = 0xdead_beef;
-/// The full-screen triangle, carrying half of green in register 1.
 const CARRIED: &str = fullscreen!("v0", "dcl_output o1.xyzw", "mov o1.xyzw, l(0, 0.5, 0, 0.5)");
-/// A triangle over the target, green for instance 0 and red for any other.
 const IDENTIFIED: &str = fullscreen!(
     "v0",
     "dcl_input_sgv v1.x, instance_id
@@ -362,9 +329,6 @@ const IDENTIFIED: &str = fullscreen!(
     "movc o1.xyzw, v1.xxxx, l(1.0, 0, 0, 1.0), l(0, 1.0, 0, 1.0)"
 );
 
-/// Two instances re-emit the triangle, reading its vertices through a
-/// relative index: the first in red, the second, drawn over it, in twice
-/// the colour the vertex shader carried.
 const INSTANCED: &str = "
     gs_5_0
     dcl_input_siv v[3][0].xyzw, position
@@ -395,7 +359,6 @@ const INSTANCED: &str = "
     ret
 ";
 
-/// The corners of the target, by vertex ID, as one quad patch.
 const CORNERS: &str = "
     vs_4_0
     dcl_input_sgv v0.x, vertex_id
@@ -410,8 +373,6 @@ const CORNERS: &str = "
     mov o1.xyzw, l(0, 0.5, 0, 0.5)
     ret
 ";
-/// Four fork instances write the edge factors through a relative register,
-/// and the join phase writes the inside ones.
 const HULL: &str = "
     hs_5_0
     hs_decls
@@ -441,7 +402,6 @@ const HULL: &str = "
     mov o5.x, l(3.0)
     ret
 ";
-/// Each control point doubles its colour, read through a relative point.
 const CONTROL: &str = "
     hs_control_point_phase
     dcl_input vOutputControlPointID
@@ -455,8 +415,6 @@ const CONTROL: &str = "
     add o1.xyzw, v[r0.x + 0][1].xyzw, v[r0.x + 0][1].xyzw
     ret
 ";
-/// Places each domain point bilinearly between the corners, in the first
-/// point's colour scaled by an edge factor over three.
 const DOMAIN: &str = "
     ds_5_0
     dcl_input_control_point_count 4
@@ -479,8 +437,6 @@ const DOMAIN: &str = "
     ret
 ";
 
-/// Two triangles splitting the target along a diagonal, A B C then A C D,
-/// repeating every six vertices.
 const QUAD: &str = "
     vs_4_0
     dcl_input_sgv v0.x, vertex_id
@@ -495,7 +451,6 @@ const QUAD: &str = "
     mov o0.zw, l(0, 0, 0.5, 1.0)
     ret
 ";
-/// Direct2D's coverage pixel shader.
 const COVERAGE: &str = "
     ps_5_0
     dcl_input vCoverage
@@ -518,19 +473,16 @@ fn options() -> Options {
     }
 }
 
-/// Defines query `qid` of `kind` with its result at `offset`.
 fn query(p: &Pipeline, qid: u32, kind: u32, offset: u32) {
     p.send(1165, &[qid, kind, 0]);
     p.send(1167, &[qid, p.results()]);
     p.send(1168, &[qid, offset]);
 }
 
-/// A 32-bit query's state and value.
 fn result(p: &Pipeline, offset: u64) -> [u32; 2] {
     words(&p.result(offset, 8)).try_into().unwrap()
 }
 
-/// The corners of the target counterclockwise from its lower left.
 const SQUARE: &str = "
     vs_4_0
     dcl_input_sgv v0.x, vertex_id
@@ -564,7 +516,6 @@ fn corner(p: &Pipeline) {
     p.draw();
 }
 
-/// A texture of four quadrants, `turn` places along in `TEXELS`.
 fn quadrants(turn: usize) -> Vec<u8> {
     (0..W * H)
         .flat_map(|i| {
@@ -574,7 +525,6 @@ fn quadrants(turn: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Draws, and expects the target to show `texels`.
 fn shows(p: &Pipeline, texels: &[u8]) {
     p.draw();
     for (i, pixel) in p.read().into_iter().enumerate() {
@@ -584,8 +534,6 @@ fn shows(p: &Pipeline, texels: &[u8]) {
     }
 }
 
-/// A texture loaded texel by texel, then a constant buffer's colour, also
-/// when only the buffer's contents change between draws.
 fn resources(p: &Pipeline) {
     let g = p.guest;
     let texels = quadrants(0);
@@ -595,7 +543,6 @@ fn resources(p: &Pipeline) {
     p.send(1149, &[0, 2, 2]);
     p.shader(2, 2, LOAD, 2);
     shows(p, &texels);
-    // A point sampler that clamps.
     let clamp = 3 | 3 << 8 | 3 << 16;
     p.send(
         1199,
@@ -643,7 +590,6 @@ fn resources(p: &Pipeline) {
     p.send(1150, &[9, 2]);
     p.send(1202, &[10]);
     p.send(1202, &[11]);
-    // An A8 glyph mask supplies coverage in alpha and no color.
     g.define(79, 32, W, H, 64);
     g.dma(79, W, H, 1, Some(&[128; (W * H) as usize]));
     p.send(1185, &[3, 79, 32, 3, 0, 0, 1, 1]);
@@ -671,10 +617,6 @@ fn resources(p: &Pipeline) {
     p.send(1150, &[1, 2]);
 }
 
-/// A stage that only reads keeps its images between draws. A second draw,
-/// after a state command that leaves them bound, shows them again; one after
-/// the texture changes shows its new texels, and one after another view
-/// takes the slot shows that view.
 fn kept(p: &Pipeline) {
     let g = p.guest;
     p.send(1149, &[0, 2, 2]);
@@ -690,8 +632,6 @@ fn kept(p: &Pipeline) {
     p.send(1185, &[4, 83, 2, 3, 0, 0, 1, 1]);
     p.send(1149, &[0, 2, 4]);
     shows(p, &quadrants(2));
-    // Two draws encoded into one open pass, each through its own view, each
-    // show theirs.
     p.clear(RED);
     p.viewport(0, 0, W / 2, H);
     p.draw();
@@ -711,8 +651,6 @@ fn kept(p: &Pipeline) {
     p.filled(GREEN);
 }
 
-/// The draws of one batch blend in order, one sampling what an earlier one
-/// drew sees it, and a query counts those it spans.
 fn batched(p: &Pipeline) {
     const TEXTURE: u32 = 99;
     p.guest.define(TEXTURE, 2, W, H, 64);
@@ -834,7 +772,6 @@ fn compared(p: &Pipeline) {
     assert!(cleared.chunks(2).all(|texel| texel == first));
 }
 
-/// The vertices it takes, in viewport 1.
 const VIEWPORTED: &str = "
     gs_4_0
     dcl_input_siv v[3][0].xyzw, position
@@ -855,7 +792,6 @@ const VIEWPORTED: &str = "
     ret
 ";
 
-/// A geometry shader's viewport index picks the right half of two.
 fn viewports(p: &Pipeline) {
     let half = (W / 2) as f32;
     let mut words = vec![0];
@@ -874,8 +810,6 @@ fn viewports(p: &Pipeline) {
     p.viewport(0, 0, W, H);
 }
 
-/// A layer index draws into a view of more than one layer: an array's layer,
-/// or a volume's slice, leaving the other cleared.
 fn layered(p: &Pipeline) {
     let g = p.guest;
     g.send(1267, &[90, 0, 0, 25, 1, 1, 0, 0, 0, W, H, 1, 2, 0]);
@@ -907,8 +841,6 @@ fn layered(p: &Pipeline) {
     g.send(1098, &[91]);
 }
 
-/// A view of a buffer's elements 2 to 5 as a render target, cleared and
-/// then drawn into, leaving the elements around it.
 fn buffer_target(p: &Pipeline) {
     let g = p.guest;
     // BUFFER with SVGA3D_SURFACE_BIND_RENDER_TARGET.
@@ -932,7 +864,6 @@ fn buffer_target(p: &Pipeline) {
     g.send(1098, &[92]);
 }
 
-/// A geometry shader between the vertex and pixel shaders.
 fn geometry(p: &Pipeline) {
     // At 8x8, a snapped offset of (-8, 7) moves clip coordinates by
     // (-1/8, -7/64). Read the position through an indexed varying.
@@ -992,8 +923,6 @@ fn tessellation(p: &Pipeline) {
     }
 }
 
-/// A shader that returns early stops there: the two left columns return
-/// from a branch, the next two from inside a loop, and the rest run on.
 fn returns(p: &Pipeline) {
     p.shader(8, 2, RETURNS, 3);
     p.draw();
@@ -1010,12 +939,6 @@ fn returns(p: &Pipeline) {
     p.filled(GREEN);
 }
 
-/// A draw from a vertex buffer decodes each element format: floats of one
-/// and four components, the missing ones at their defaults, halves,
-/// normalized bytes and words of both signs, BGRA, the packed 10-10-10-2 and
-/// 11-11-10 formats, and integers. The element sits past the start of a
-/// vertex wider than itself. An indexed draw and an instanced one then pick
-/// their elements through the index buffer and by instance.
 fn vertices(p: &Pipeline) {
     let g = p.guest;
     let floats32 = |values: &[f32]| bytes(&floats(values));
@@ -1069,10 +992,6 @@ fn vertices(p: &Pipeline) {
         p.send(1157, &[INVALID]);
         p.send(1192, &[0]);
     }
-    // Three vertices of different colours: the first one drawn decides a
-    // flat-shaded triangle, so an index buffer that starts at the last vertex
-    // shows its colour, and of two instances the later one covers the
-    // earlier, with its own element or, stepping every two, the first.
     let colours = [
         [0.25, 0.5, 0.75, 2.0],
         [0.5, 0.25, 1.0, 0.125],
@@ -1112,8 +1031,6 @@ fn vertices(p: &Pipeline) {
     p.filled(GREEN);
 }
 
-/// CAP2's commands: a zeroed surface's update, staging copies that write their
-/// destination back to its memory object, and frame-typed screen updates.
 fn cap2(p: &Pipeline) {
     let g = p.guest;
     assert_eq!(g.get(17) >> 31, 1, "CAP2 is not advertised");
@@ -1139,12 +1056,10 @@ fn cap2(p: &Pipeline) {
     let written = g.read(page * 4096, (W * H * 16) as usize);
     assert!(written.chunks(16).all(|pixel| pixel == green));
     p.clear(RED);
-    // A box of one pixel at (1, 1) from (0, 0), read back; other pixels stay.
     p.send(1283, &[84, 0, p.target, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1]);
     let row = u64::from(W) * 16;
     assert_eq!(g.read(page * 4096 + row + 16, 16), bytes(&floats(&RED)));
     assert_eq!(g.read(page * 4096, 16), green);
-    // No write-back, and an unknown flag.
     g.write(page * 4096, &[0; 16]);
     p.send(
         1283,
@@ -1163,8 +1078,6 @@ fn cap2(p: &Pipeline) {
     g.send(1126, &[0, screen, 0, 0]);
     g.send(1266, &[0, 0, 0, W, H, 1]);
     assert_eq!(g.screen(0).2[..3], [0x30, 0x20, 0x10]);
-    // Without an image, an update blackens its rectangle on top of what the
-    // GPU showed.
     g.send(1126, &[0, u32::MAX, 0, 0]);
     g.send(1266, &[0, 0, 0, 1, 1, 1]);
     assert_eq!(g.screen(0).2[..6], [0, 0, 0, 0x30, 0x20, 0x10]);
@@ -1176,8 +1089,6 @@ fn cap2(p: &Pipeline) {
     g.send(1125, &[0]);
 }
 
-/// Binds blend state `id`, which replaces the target with the source scaled
-/// by `factor`, and `color` as the blend color.
 fn scaling(p: &Pipeline, id: u32, factor: u8, color: [f32; 4]) {
     let mut descriptor = [0u8; 100];
     descriptor[4..12].copy_from_slice(&[1, factor, ZERO, ADD, factor, ZERO, ADD, 15]);
@@ -1196,9 +1107,6 @@ fn scaling(p: &Pipeline, id: u32, factor: u8, color: [f32; 4]) {
     p.send(1162, &binding);
 }
 
-/// The blend color by its own wire number, also changed alone and with the
-/// state redefined under its ID; a real second source by its own wire
-/// number, and that factor refused for a shader with no second output.
 fn blending(p: &Pipeline) {
     let color = [0.25, 0.5, 0.75, 1.0];
     p.clear(RED);
@@ -1233,16 +1141,12 @@ fn blending(p: &Pipeline) {
     p.send(1202, &[4]);
 }
 
-/// Occlusion counts, and an empty predicate skipping predicated work.
-/// Logic operations combine an integer target with what is written to it,
-/// within the channels' bits.
 fn logic(p: &Pipeline) {
     const TARGET: u32 = 95;
     p.guest.define(TARGET, RGBA8_UINT, W, H, 64);
     p.send(1187, &[1, TARGET, RGBA8_UINT, 3, 0, 0, 1]);
     p.send(1161, &[INVALID, 1]);
     p.shader(5, 2, UINT_PIXEL, 5);
-    // XOR and OR run again in the coverage check.
     for (id, op, expected) in [
         (21, 3, [0x0f, 0xcc, 0x55, 0xf0]),
         (22, 7, [0x3f, 0xee, 0x55, 0xfe]),
@@ -1287,11 +1191,6 @@ fn logic(p: &Pipeline) {
     p.send(1202, &[5]);
 }
 
-/// Direct2D's antialiasing: sixteen forced samples into a 16-bit integer
-/// target, each primitive's coverage combined by XOR or OR. The diagonal's
-/// two triangles split every pixel's samples between them, and a draw of
-/// more primitives than one group of slots holds shades each primitive once
-/// per pixel.
 fn coverage(p: &Pipeline) {
     const TARGET: u32 = 97;
     const OR: u8 = 8;
@@ -1299,7 +1198,6 @@ fn coverage(p: &Pipeline) {
     p.guest.define(TARGET, R16_UINT, W, H, 64);
     p.send(1187, &[2, TARGET, R16_UINT, 3, 0, 0, 1]);
     p.send(1161, &[INVALID, 2]);
-    // Solid without culling, depth clipping, and sixteen forced samples.
     p.send(1288, &[1, 3 | 1 << 8, 0, 0, 0, 1, 1f32.to_bits(), 0, 16]);
     p.send(1164, &[1]);
     p.shader(12, 1, QUAD, 6);
@@ -1330,7 +1228,6 @@ fn coverage(p: &Pipeline) {
             .map(|pixel| u16::from_le_bytes(*pixel))
             .collect::<Vec<_>>()
     };
-    // Each sample of every pixel falls in exactly one of the two triangles.
     assert!(masks(XOR, 6).iter().all(|&mask| mask == 0xffff));
     let upper = masks(XOR, 3);
     assert_eq!((upper[0], upper[63]), (0xffff, 0), "{upper:x?}");
@@ -1350,12 +1247,6 @@ fn coverage(p: &Pipeline) {
     p.send(1202, &[13]);
 }
 
-/// Target-independent rasterization under additive blending: 8 and 16 forced
-/// samples into a single-sample float target. Each primitive
-/// shades a pixel once where it covers any sample, so the diagonal's pixels,
-/// which both triangles cover in part, take both and every other pixel one.
-/// The value is the sample count and the last sample's offset in the pixel, as
-/// both an input and the rasterizer give it.
 fn forced_blend(p: &Pipeline) {
     const TARGET: u32 = 98;
     /// The single-channel float surface, and the view's DX format.
@@ -1433,8 +1324,6 @@ fn forced_blend(p: &Pipeline) {
     p.send(1202, &[14]);
 }
 
-/// Occlusion counts, pipeline statistics and timestamps around a draw, and
-/// an empty predicate skipping predicated work.
 fn queries(p: &Pipeline) {
     query(p, 0, OCCLUSION, 0);
     p.send(1169, &[0]);
@@ -1499,7 +1388,6 @@ fn queries(p: &Pipeline) {
     p.send(1172, &[INVALID, 0]);
     p.draw();
     p.filled(GREEN);
-    // Double begins and idle ends reject.
     p.send(1169, &[0]);
     p.rejects(1169, &[0]);
     p.send(1170, &[0]);
@@ -1508,8 +1396,6 @@ fn queries(p: &Pipeline) {
     p.send(1166, &[1]);
 }
 
-/// A point on each of two streams: stream 0's captured into one buffer,
-/// stream 1's captured into another and rasterized.
 const STREAMS: &str = "
     gs_5_0
     dcl_input_siv v[3][0].xyzw, position
@@ -1532,7 +1418,6 @@ const STREAMS: &str = "
     ret
 ";
 
-/// A geometry shader captures two streams and rasterizes the second.
 fn streams(p: &Pipeline) {
     let g = p.guest;
     let sids = [67, 68];
@@ -1588,7 +1473,6 @@ fn streams(p: &Pipeline) {
     }
 }
 
-/// Three points of a VS output captured with rasterization off.
 fn stream_output(p: &Pipeline) {
     let (g, sid) = (p.guest, 31);
     let table = p.mob + 13;
@@ -1627,7 +1511,6 @@ fn stream_output(p: &Pipeline) {
     p.filled(GREEN);
 }
 
-/// A compute dispatch of two groups storing thread IDs and counting them.
 fn compute(p: &Pipeline) {
     let g = p.guest;
     let mut initial = [SENTINEL; 18];
@@ -1645,8 +1528,6 @@ fn compute(p: &Pipeline) {
     expected.extend(0..16);
     expected.push(SENTINEL);
     assert_eq!(words(&g.dma(32, 72, 1, 1, None)), expected);
-    // The same shader padded past the traditional bytecode limit, which a
-    // bind takes from its own memory object and a restore must take back.
     let mut padded = sm4::assemble(COUNTED);
     let ret = padded.pop().unwrap();
     padded.resize(PADDED_BYTES as usize / 4 - 1, NOP);
@@ -1659,10 +1540,6 @@ fn compute(p: &Pipeline) {
     g.send(1203, &[p.cid, PADDED, mob, 0]);
 }
 
-/// Indirect draws read their counts from a buffer, plain and indexed, and
-/// count instance IDs from zero whatever instance they start at; an
-/// indirect dispatch runs the groups its buffer names, and none where a
-/// count is past D3D's limit.
 fn indirect(p: &Pipeline) {
     let g = p.guest;
     g.send(1267, &[40, 0, 64, 37, 1, 1, 0, 0, 0, 64, 1, 1, 0, 0]);
@@ -1705,10 +1582,6 @@ fn indirect(p: &Pipeline) {
     }
 }
 
-/// Typed UAVs in a compute shader: an RGBA8 texture and an RGBA8 buffer
-/// store through their views' format, the buffer's last thread past its
-/// view and dropped, and the last face of an R32_UINT cube sums a texel it
-/// loads into another with atomics.
 const TYPED: &str = "
     cs_5_0
     dcl_globalflags refactoringAllowed
@@ -1731,7 +1604,6 @@ const TYPED: &str = "
 
 fn typed_uavs(p: &Pipeline) {
     let g = p.guest;
-    // Bound as UAVs: RGBA8 4x4, an R32_UINT cube of 2x2 and a 64-byte buffer.
     for (sid, cube, format, width, height) in
         [(60, 0, 68, 4, 4), (61, 1, 77, 2, 2), (62, 0, 37, 64, 1)]
     {
@@ -1779,9 +1651,6 @@ fn typed_uavs(p: &Pipeline) {
     p.send(1268, &[0, 0]);
 }
 
-/// A compute shader stores each thread's number plus one at its slice of
-/// a UAV of a volume's slices 1 and 2, which the volume's slices 0 and 3
-/// lie outside of.
 const SLICES: &str = "
     cs_5_0
     dcl_globalflags refactoringAllowed
@@ -1831,8 +1700,6 @@ fn generated(p: &Pipeline) {
     p.send(1186, &[8]);
 }
 
-/// A copy between four-sample surfaces keeps their samples, whose resolve
-/// finds the clear.
 fn multisample_copy(p: &Pipeline) {
     let g = p.guest;
     for (sid, samples) in [(64, 4), (65, 4), (66, 1)] {
@@ -1846,7 +1713,6 @@ fn multisample_copy(p: &Pipeline) {
     p.send(1240, &[66, 0, 65, 0, 68]);
     assert_eq!(g.dma(66, 2, 2, 4, None), [51, 102, 153, 255].repeat(4));
     p.send(1188, &[4]);
-    // The shader sees four samples in the copy and one in its target.
     let query = "ps_4_1
         dcl_resource_texture2dms (float,float,float,float) t0
         dcl_output o0.xyzw
@@ -1868,9 +1734,6 @@ fn multisample_copy(p: &Pipeline) {
     }
 }
 
-/// Multisample surfaces' samples, uploaded and read back bit for bit, which
-/// the save then carries: a color surface's texels, and a depth surface's
-/// words with distinct depths and stencils.
 fn multisample_state(g: &Guest) -> [(u32, Vec<u8>); 2] {
     let color: Vec<u8> = (0..64).collect();
     // A shader writes a multisample depth as a float, which reaches the same
@@ -1900,9 +1763,6 @@ fn green_pipeline(guest: &Guest) -> Pipeline<'_> {
     p
 }
 
-/// VMware SVGA II with guest-backed objects, as a PC board gives Linux: it
-/// offers them and DX, draws through command buffers its ports submit, and
-/// shows a cursor a memory object holds.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn svga2_objects() {
@@ -1918,8 +1778,6 @@ fn svga2_objects() {
     let p = green_pipeline(&guest);
     p.draw();
     p.filled(GREEN);
-    // A cursor in a memory object, an alpha header and its pixels, placed
-    // by the CURSOR4 registers on SUBMIT.
     let pixels = [0xff00_00ff, 0x8000_ff00, 0x40ff_0000, 0];
     let mut cursor = vec![1, 1, 0, 2, 2, 0, 0, 16];
     cursor.extend(pixels);
@@ -1944,11 +1802,8 @@ fn pipeline() {
     let p = green_pipeline(&guest);
     p.draw();
     p.filled(GREEN);
-    // Drawn straight, with no geometry shader to pass it on, a vertex
-    // shader's viewport index is refused, and the pipeline keeps drawing; a
-    // layer index reaches the rasterizer, layer 1 of a single layer drawing
-    // layer 0 as D3D does with an index out of range. Negative distances
-    // at all three vertices leave the clear color untouched.
+    // Without a GS, viewport_array_index is rejected; out-of-range
+    // rendertarget_array_index clamps to layer 0 per D3D.
     for (semantic, value, drawn) in [
         ("viewport_array_index", "1", RED),
         ("rendertarget_array_index", "1", GREEN),
@@ -2076,7 +1931,6 @@ fn compute_pipeline(guest: &Guest) -> (Pipeline<'_>, Extension<'_>) {
     (p, extension)
 }
 
-/// Wave operations in a compute and a pixel shader against one 32-lane group.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn waves() {
@@ -2126,7 +1980,6 @@ fn waves() {
     }
 }
 
-/// Derivatives use four lanes regardless of the size of a wave.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn compute_derivatives() {
@@ -2154,7 +2007,6 @@ fn compute_derivatives() {
         }
     }
 
-    // Sampling in compute: the unclamped level of detail is 1.
     guest.define(86, 88, W, H, 64);
     guest.dma(86, W, H, 2, Some(&[0x40; (W * H * 2) as usize]));
     p.send(1185, &[5, 86, 88, 3, 0, 0, 1, 1]);
@@ -2182,7 +2034,6 @@ fn compute_derivatives() {
         assert_eq!(lane[1], 1.0f32.to_bits(), "compute sampling thread {t}");
     }
 
-    // A literal table reads by row.
     p.shader(13, 6, LOOKUP, 6);
     p.send(1253, &[1, 1, 1]);
     let stored = words(&guest.dma(33, 1024, 1, 1, None));

@@ -483,7 +483,6 @@ impl Drop for RuntimeDirectory {
     }
 }
 
-/// Creates a directory only this user can open.
 pub(crate) fn private_directory(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     let created =

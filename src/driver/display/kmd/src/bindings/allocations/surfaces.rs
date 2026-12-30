@@ -1,4 +1,4 @@
-//! U2 native definitions retain IDs across eviction and adapter recovery.
+//! Native definitions retain IDs across eviction and adapter recovery.
 use super::*;
 use crate::protocol::node::Node;
 use crate::{
@@ -74,7 +74,6 @@ pub(super) unsafe fn define(
     }
 }
 
-/// Defines an allocation at its creating open, with its owner in the same packet.
 pub(super) fn define_owned(
     execution: &Owner,
     a: &Allocation,

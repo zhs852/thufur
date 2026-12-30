@@ -1,5 +1,3 @@
-//! Running a machine in this process: a bundle from the command line, in a
-//! window or headless, or the app's machine as its worker.
 use crate::{
     bundle::{self, ResourceArgs},
     discard,
@@ -37,15 +35,9 @@ fn frontend() -> control::Frontend {
     }
 }
 
-/// The running machine's requests, which the next signal quits.
 static QUIT: Mutex<Option<mpsc::Sender<Envelope>>> = Mutex::new(None);
 
-/// Quits the machine of this run when the terminal interrupts this process
-/// or something asks it to end, so that it stops as from the monitor's
-/// `quit` and its disks close in order; a second signal ends the process at
-/// once. The first call, which blocks the signals, comes before any thread
-/// starts, since threads inherit the blocked signals; a later run of the
-/// same process only takes the signals over.
+/// Must be called before spawning threads so they inherit the blocked signal mask.
 fn quit_on_signals(requests: mpsc::Sender<Envelope>) {
     *QUIT.lock().unwrap_or_else(PoisonError::into_inner) = Some(requests);
     static WATCH: Once = Once::new();
@@ -95,10 +87,8 @@ fn watch() {
 /// The identity of the request a signal makes, which answers to no one.
 const SIGNAL: u64 = u64::MAX;
 
-/// Where a run sends the firmware's log: to the serial port's connection,
-/// or nowhere without one, since the firmware mirrors its whole console
-/// there, terminal codes and all. The app's worker has none: the guest's
-/// output is not the machine's log.
+/// Sends firmware output to the serial connection or a sink, since firmware
+/// mirrors its raw console with terminal codes.
 fn firmware_log(port: Option<&Arc<Port>>) -> control::Log {
     match port {
         Some(port) => {
@@ -116,8 +106,6 @@ fn result(exit: Exit) -> Result<(), String> {
     }
 }
 
-/// Tells the terminal what needs the user: notices, the machine's reports
-/// and failed requests. The machine's states go to the monitor only.
 fn report(event: &Event) {
     match event {
         Event::Notice(text) => eprintln!("thufur: {text}"),
@@ -166,10 +154,6 @@ pub struct Options {
     pub pcap: Option<PathBuf>,
 }
 
-/// Runs the bundle at `path` until the guest powers off or the machine is
-/// quit, in a window unless `headless`. A headless run whose guest shut down
-/// to have a firmware setting changed changes it in the bundle and starts
-/// the machine again.
 pub fn run(path: &Path, mut options: Options, resources: &ResourceArgs) -> Result<(), String> {
     // The app's workers inherit the limit its manager raised; a run here
     // starts from the shell's, too few for the user network's sockets.
@@ -191,8 +175,6 @@ pub fn run(path: &Path, mut options: Options, resources: &ResourceArgs) -> Resul
     Ok(())
 }
 
-/// Runs the bundle once, returning the firmware setting its guest asked to
-/// start again with, if it shut down for one.
 fn run_once(
     path: &Path,
     options: Options,
@@ -275,8 +257,6 @@ fn run_once(
         None => (Arc::new(|event| report(&event)), Arc::new(|_| {})),
     };
     let _socket = monitor.as_ref().and_then(Monitor::socket);
-    // A removable disk the guest ejected leaves the bundle, as in the app,
-    // unless the run leaves the bundle as it was.
     let events: control::Events = if discard {
         events
     } else {
@@ -290,8 +270,6 @@ fn run_once(
             events(event)
         })
     };
-    // This run's Thufur Tools session: on the host's pasteboard and the
-    // shared items for the window, and on the monitor without one.
     let items: Vec<thufur_guest::folders::Item> = match opened.sharing.enabled {
         true => opened
             .sharing
@@ -313,10 +291,7 @@ fn run_once(
         firmware: false,
     };
     let own = if (guest_tools || vmport) && headless {
-        // A headless run's monitor can ask for the guest's windows, and
-        // hears of its player.
-        // It also restarts the machine with a firmware setting changed,
-        // which a discarded run could not keep.
+        // Discarded runs cannot persist firmware setting changes across restarts.
         let policy = Policy {
             windows: true,
             media: true,
@@ -384,8 +359,6 @@ fn run_once(
             .flatten();
         return result(exit).map(|()| restart);
     }
-    // The window shows the primary head, and that head's pointer as the
-    // host's.
     input.takes_pointer();
     let primary = Arc::new(AtomicU32::new(0));
     let frames = Arc::<window::Frames>::default();
@@ -429,8 +402,6 @@ fn run_once(
     result(exit).map(|()| None)
 }
 
-/// Runs the flat image at `image` on the minimal x86 board until it powers
-/// off or the machine is quit; its console is standard output.
 pub fn flat(
     image: PathBuf,
     cpus: u32,

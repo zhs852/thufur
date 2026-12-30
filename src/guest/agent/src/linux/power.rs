@@ -1,6 +1,3 @@
-//! Shutting the guest down or restarting it as its user would, through
-//! systemd-logind on the system bus, which asks the user through polkit
-//! where its rules want that.
 use thufur_guest_protocol::message::Power;
 use zbus::blocking::{Connection, Proxy, fdo::DBusProxy};
 
@@ -8,7 +5,6 @@ const LOGIND: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 
-/// Whether systemd-logind listens on the system bus.
 pub fn available() -> bool {
     Connection::system()
         .and_then(|connection| {

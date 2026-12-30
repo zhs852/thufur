@@ -1,5 +1,4 @@
-//! The host battery a machine follows, which a host's `Watch` says changed:
-//! on macOS by a notification; elsewhere each check reads it again.
+//! macOS watches battery changes via notifications; other hosts poll on each check.
 pub(crate) use thufur_config::host::battery::{State, read};
 
 pub(crate) struct Connection {
@@ -15,7 +14,6 @@ impl Connection {
         })
     }
 
-    /// Sends the host battery's status when it changed, or with `force`.
     pub(crate) fn update(
         &mut self,
         force: bool,

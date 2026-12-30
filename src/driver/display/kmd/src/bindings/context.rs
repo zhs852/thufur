@@ -1,4 +1,3 @@
-//! Context metadata, plus a read-only ring query in diagnostic builds.
 use super::{execution, objects, raw::*};
 use crate::protocol::{
     context::*,
@@ -7,9 +6,6 @@ use crate::protocol::{
 };
 use core::slice;
 
-/// Shows the allocation opened on the escaping device as a window head. The
-/// OS retains the device, so no handle comes from the private bytes.
-///
 /// # Safety
 /// As for [`escape`], which checked the private buffer and its size.
 unsafe fn window(adapter: HANDLE, args: &DXGKARG_ESCAPE) -> Result<(), NTSTATUS> {
@@ -40,8 +36,6 @@ unsafe fn window(adapter: HANDLE, args: &DXGKARG_ESCAPE) -> Result<(), NTSTATUS>
     }
 }
 
-/// Answers how large a D3D12 texture is in the segment.
-///
 /// # Safety
 /// As for [`escape`], which checked the private buffer and its size.
 unsafe fn placed(adapter: HANDLE, args: &DXGKARG_ESCAPE) -> Result<(), NTSTATUS> {
@@ -71,9 +65,6 @@ unsafe fn placed(adapter: HANDLE, args: &DXGKARG_ESCAPE) -> Result<(), NTSTATUS>
     }
 }
 
-/// Answers how many pipelines the device still builds, which a driver that
-/// sent a scan waits for in its own thread.
-///
 /// # Safety
 /// As for [`escape`], which checked the private buffer and its size.
 unsafe fn building(adapter: HANDLE, args: &DXGKARG_ESCAPE) -> Result<(), NTSTATUS> {

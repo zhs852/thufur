@@ -1,5 +1,3 @@
-//! Surfaces: their slots, names, releases and what each is charged of the
-//! backend's storage and the CPU's bytes.
 use crate::{
     base::*,
     guest::{cache_id, wire::SurfaceEntry},
@@ -20,8 +18,6 @@ impl Surface {
         cache_id(slot, self.format)
     }
 
-    /// Bytes the backend's storage of the surface is charged; `shared` for
-    /// a buffer whose bytes a native buffer holds.
     pub fn backend_bytes(&self, shared: bool) -> u64 {
         if self.realization_missing || self.cache {
             return 0;
@@ -116,8 +112,7 @@ impl Surface {
     }
 }
 
-/// `bytes` zero bytes for a surface's CPU storage, if memory allows: pages
-/// the system zeroes when they are first touched.
+/// Uses `alloc_zeroed` so the OS demand-zeroes pages on first touch.
 pub fn zeroed_storage(bytes: u64) -> Option<Box<[u8]>> {
     let bytes = usize::try_from(bytes).ok()?;
     if bytes == 0 {
@@ -137,13 +132,10 @@ impl State {
         u64::from(self.graphics_memory_mb) << 20
     }
 
-    /// The largest buffer or memory object the device admits.
     pub fn resource_limit(&self) -> u32 {
         thufur_svga::resource_limit(self.graphics_bytes())
     }
 
-    /// Whether `added` bytes replacing `replaced` fit what the frame buffer
-    /// leaves of the graphics memory.
     pub fn resource_fits(&mut self, replaced: u64, added: u64) -> bool {
         let budget = self.graphics_bytes();
         let framebuffer = self.framebuffer_bytes();
@@ -174,7 +166,6 @@ impl State {
         trace_vmware_3d_pixel_stats(operation, sid, pixels.len() as u32, crc, rgb, alpha);
     }
 
-    /// Bytes the backend's storage of the surface in `slot` is charged.
     fn surface_backend_bytes(&self, slot: u32) -> u64 {
         let shared = self.buffer(slot).handle().is_some();
         self.surface(slot).backend_bytes(shared)
@@ -184,7 +175,6 @@ impl State {
         self.surface(slot).cpu_bytes(self.storage(slot))
     }
 
-    /// The backend bytes a definition replacing the surface in `slot` frees.
     pub(super) fn replaced_bytes(&self, slot: u32) -> u64 {
         if self.surface(slot).defined {
             self.surface_backend_bytes(slot)
@@ -193,8 +183,6 @@ impl State {
         }
     }
 
-    /// Whether a surface's image is the backend's alone: it is no buffer
-    /// with bytes here, and no CPU mips stand for it.
     pub(super) fn backend_image(&self, slot: u32) -> bool {
         !self.buffer(slot).is_some()
             && (self.mips(slot).is_none() || self.surface(slot).luminance_texture)
@@ -219,8 +207,8 @@ impl State {
         }
     }
 
-    /// Asks the residency interface to replace `old` CPU bytes by `new`:
-    /// `Some(true)` holds a replacement to finish, `Some(false)` needed none.
+    /// Returns `Some(true)` when the caller must call `cpu_finish`,
+    /// `Some(false)` when no reservation was needed.
     pub fn cpu_reserve(&mut self, old: u64, new: u64) -> Option<bool> {
         if old == 0 && new == 0 {
             return Some(false);
@@ -238,8 +226,6 @@ impl State {
         self.cpu_replacing = false;
     }
 
-    /// Runs `work` while the residency interface holds a replacement of
-    /// `old` CPU bytes by `new`, which stands only if `work` succeeds.
     pub fn cpu_replace<T, E: From<&'static CStr>>(
         &mut self,
         old: u64,
@@ -255,7 +241,6 @@ impl State {
         result
     }
 
-    /// Releases a surface's storage and charges, keeping its definition.
     fn release(&mut self, slot: u32) {
         let surface = *self.surface(slot);
         self.surface_mut(slot).paging_invalidated = false;
@@ -273,8 +258,6 @@ impl State {
         if surface.defined {
             self.resource_bytes -= self.surface_backend_bytes(slot);
         }
-        // The CPU bytes go with what held them; a native buffer is the
-        // backend's to release.
         let storage = mem::take(self.storage_mut(slot));
         if storage.buffer.is_some() {
             self.buffer_bytes -= u64::from(surface.width);
@@ -293,7 +276,6 @@ impl State {
         }
     }
 
-    /// Releases every surface and forgets their names.
     pub fn surfaces_clear(&mut self) {
         self.d3d12_clear();
         for slot in 0..self.surface_capacity() {
@@ -311,7 +293,6 @@ impl State {
         trace_vmware_3d_color_mips(c"clear-all", u32::MAX, 0, 0, self.resource_bytes);
     }
 
-    /// Zeroed surface slots for a load, which names them afresh.
     pub fn surfaces_allocate(&mut self, capacity: u32) -> Option<()> {
         let mut surfaces = Vec::new();
         surfaces.try_reserve_exact(capacity as usize).ok()?;
@@ -332,8 +313,7 @@ impl State {
         self.surface_ids.contains_key(&guest_id)
     }
 
-    /// The slot of a surface the guest may reach by name. Slots above the
-    /// renderer's range hold CPU metadata, never backend IDs.
+    /// Slots above the renderer's range hold CPU metadata, never backend IDs.
     pub fn surface_lookup(&mut self, guest_id: u32) -> Option<u32> {
         if guest_id == u32::MAX || !self.extension_access(THUFUR_EXT_OBJECT_SURFACE, guest_id) {
             return None;
@@ -341,8 +321,6 @@ impl State {
         self.surface_ids.get(&guest_id).copied()
     }
 
-    /// Whether a slot holds a surface with storage, realizing it if needed,
-    /// and marks it used.
     pub fn surface_resident(&mut self, slot: u32) -> bool {
         let resident = self.defined(slot).is_some()
             && self.extension_access(THUFUR_EXT_OBJECT_SURFACE, self.surface(slot).guest_id)
@@ -363,20 +341,17 @@ impl State {
         true
     }
 
-    /// The slot of a resident surface the guest names.
     pub fn surface_slot(&mut self, guest_id: u32) -> Option<u32> {
         self.surface_lookup(guest_id)
             .filter(|&slot| self.surface_resident(slot))
     }
 
-    /// The guest's name for a defined surface's slot.
     pub fn surface_guest(&self, slot: u32) -> Option<u32> {
         self.defined(slot).map(|surface| surface.guest_id)
     }
 
-    /// Drops a surface's storage, keeping its definition and every binding:
-    /// only the storage is a cache. Paging follows older GPU users, and the
-    /// backend also retires encoded storage.
+    /// Keeps the definition and bindings: only storage is cached, and the
+    /// backend retires encoded storage.
     pub fn surface_unrealize(&mut self, slot: u32) -> bool {
         let surface = *self.surface(slot);
         if surface.realization_missing {
@@ -424,9 +399,8 @@ impl State {
         true
     }
 
-    /// Unrealizes the surfaces copies invalidated. Copy invalidation never
-    /// enters an unrelated draw worker's monitor: storage stays charged and
-    /// strongly owned until the next safe render frontend turn.
+    /// Copy invalidation never enters an unrelated draw worker's monitor, so
+    /// storage stays charged and owned until the next render frontend turn.
     pub fn paging_release(&mut self) -> bool {
         if self.paging_invalidations.is_empty() {
             return true;
@@ -445,7 +419,6 @@ impl State {
         true
     }
 
-    /// Grows the surface array to hold `slot`.
     pub(crate) fn surface_reserve(&mut self, slot: u32) -> bool {
         let old = self.surface_capacity();
         if slot < old {
@@ -467,9 +440,8 @@ impl State {
         true
     }
 
-    /// The slot a definition of `guest_id` takes, with the slot its old
-    /// definition holds. A replacement keeps its slot; buffers spare the
-    /// backend's scarce image IDs.
+    /// Replacements keep their slot; buffers allocate above `image_capacity`
+    /// to spare scarce backend image IDs.
     pub(super) fn definition_slot(
         &mut self,
         guest_id: u32,
@@ -502,8 +474,6 @@ impl State {
         self.surface_reserve(slot).then_some((slot, old))
     }
 
-    /// Installs a definition and what it holds in `slot`, releasing the one
-    /// it replaces.
     pub(super) fn surface_commit(
         &mut self,
         slot: u32,
@@ -540,7 +510,6 @@ impl State {
         }
     }
 
-    /// A destruction from the FIFO.
     pub fn surface_destroy(&mut self, payload_bytes: u32) {
         let mut sid = u32::MAX;
         for i in 0..payload_bytes / 4 {
@@ -628,8 +597,6 @@ impl State {
         trace_vmware_3d_surface_destroy(sid);
     }
 
-    /// Shares a resident buffer's bytes with the backend as a native buffer,
-    /// which a parked draw or GPU encoding may retain.
     pub fn stream_buffer(&mut self, slot: u32) -> R {
         if !self.surface_resident(slot) {
             return Err(c"buffer allocation is not resident");
@@ -663,7 +630,6 @@ impl State {
             if surface.cache {
                 residency.update(surface.cache_id(slot), 0);
             }
-            // The backend holds the bytes now: the CPU copy goes.
             s.storage_mut(slot).buffer = shared;
             Ok(())
         })?;

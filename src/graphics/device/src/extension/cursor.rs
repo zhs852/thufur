@@ -1,4 +1,3 @@
-//! The cursor registers of the extension's displays.
 use crate::{CursorImage, base::*};
 use std::ffi::c_int;
 use thufur_driver_protocol::registers as ext;
@@ -32,8 +31,6 @@ impl State {
         }
     }
 
-    /// Defines the cursor from a shape in guest memory: a header with the
-    /// hot spot inside the image, then alpha or masked pixels.
     fn cursor_shape_define(&mut self, address: u64) -> bool {
         let mut header = [0; ext::CURSOR_HEADER_BYTES];
         if address == 0 || address & 3 != 0 || !self.extension_read_bytes(address, &mut header) {

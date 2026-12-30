@@ -1,17 +1,14 @@
-//! qcow2 images, from the published format specification: version 3 read and
-//! written, version 2 read for import. Reads cover normal, zero, unallocated
-//! and zlib-compressed clusters and extended L2 subclusters; writes go in
-//! place to clusters the active image owns alone and copy every other cluster
-//! to a newly allocated one, so [internal snapshots](snapshot) stay intact.
+//! qcow2 images (version 3 read/write, version 2 read-only): writes go in place
+//! only to clusters the active image owns alone and copy every other cluster to
+//! a newly allocated one, so [internal snapshots](snapshot) stay intact.
 //! Refcount counts references per L1 tree: a data cluster in an L2 table two
 //! trees share counts twice.
 //!
-//! Metadata is cached and written back on flush in dependency order: new
-//! refcounts, then L2 tables and the L1 table, then the refcount decrements
-//! of clusters they stopped referencing, each kind ordered before the next
-//! refers to it. A crash can leak clusters but never leaves a reference to a
-//! free or shared cluster, and a freed cluster is reused, or its storage
-//! punched out, only once nothing on disk points to it.
+//! Metadata is written back on flush in dependency order: new refcounts, then
+//! L2 tables and the L1 table, then refcount decrements of dropped clusters. A
+//! crash can leak clusters but never leaves a reference to a free or shared
+//! cluster, and a freed cluster is reused or punched out only once nothing on
+//! disk points to it.
 mod snapshot;
 
 use super::{Block, Unflushed};
@@ -30,8 +27,6 @@ use thufur_platform::FileExt;
 const MAGIC: u32 = 0x5146_49fb;
 const HEADER_V2: usize = 72;
 const HEADER_V3: usize = 104;
-/// Incompatible features: the dirty and corrupt bits, which make an image
-/// refused, and extended L2 entries, the only one implemented.
 const INCOMPATIBLE_DIRTY: u64 = 1 << 0;
 const INCOMPATIBLE_CORRUPT: u64 = 1 << 1;
 const INCOMPATIBLE_EXTENDED_L2: u64 = 1 << 4;
@@ -75,12 +70,10 @@ fn read_table(file: &File, offset: u64, count: usize) -> io::Result<Vec<u64>> {
     Ok(bytes.chunks(8).map(|entry| be64(entry, 0)).collect())
 }
 
-/// Subclusters `first..=last` as a bitmap.
 fn span(first: u64, last: u64) -> u32 {
     (u64::MAX >> (63 - (last - first)) << first) as u32
 }
 
-/// How a new image lays out its clusters.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub cluster_bits: u32,
@@ -89,7 +82,6 @@ pub struct Layout {
 }
 
 impl Default for Layout {
-    /// 64 KiB clusters with 2 KiB subclusters.
     fn default() -> Self {
         Self {
             cluster_bits: 16,
@@ -98,7 +90,6 @@ impl Default for Layout {
     }
 }
 
-/// Where one guest cluster's data lives.
 #[derive(Clone, Copy)]
 enum Cluster {
     /// A host cluster, or 0 for none, with the subclusters that hold data
@@ -135,19 +126,16 @@ struct Inner {
     /// The clusters the L1 table occupies, which may exceed its entries.
     l1_clusters: u64,
     l1_dirty: bool,
-    /// L2 tables by host offset, loaded on first use and kept.
     l2: HashMap<u64, Table>,
     refcount_table: Vec<u64>,
     refcount_table_offset: u64,
     refcount_table_dirty: bool,
-    /// Refcount blocks by host offset, 16-bit entries.
     refcounts: HashMap<u64, Table>,
     /// Clusters to release once the tables that dropped them are on disk.
     released: Vec<u64>,
     /// The first host cluster that may be free.
     free: u64,
     snapshots: Vec<Snapshot>,
-    /// Where the snapshot table lives and the clusters it occupies.
     snapshots_offset: u64,
     snapshots_clusters: u64,
     /// The next free byte of the host cluster compressed clusters are being
@@ -161,13 +149,11 @@ pub struct Qcow2 {
     cluster_bits: u32,
     extended: bool,
     inner: Mutex<Inner>,
-    /// Whether data or metadata written under `inner` awaits a flush.
     unflushed: Unflushed,
 }
 
 pub struct Info {
     pub size: u64,
-    /// Host bytes the file occupies.
     pub allocated: u64,
     pub cluster_size: u64,
     pub extended: bool,
@@ -179,8 +165,6 @@ impl Qcow2 {
         header.len() >= 4 && be32(header, 0) == MAGIC
     }
 
-    /// Creates an empty version 3 image of `size` bytes, whole sectors: the
-    /// header, one refcount table cluster and block, then the L1 table.
     pub fn create(path: &Path, size: u64, layout: Layout) -> io::Result<()> {
         if size == 0 || !size.is_multiple_of(512) {
             return Err(invalid("a qcow2 image holds whole sectors"));
@@ -321,8 +305,6 @@ impl Qcow2 {
         })
     }
 
-    /// Grows the image to `size` bytes, moving the L1 table when it outgrows
-    /// its clusters.
     pub fn resize(&self, size: u64) -> io::Result<()> {
         let mut inner = self.inner.lock().unwrap();
         if self.read_only {
@@ -343,9 +325,6 @@ impl Qcow2 {
         file::full_sync(&self.file)
     }
 
-    /// Writes the active L1 table and then the header fields that describe
-    /// it and the image's size, moving the table to new clusters when it no
-    /// longer fits its own.
     fn place_l1(&self, inner: &mut Inner, size: u64) -> io::Result<()> {
         let clusters = (inner.l1.len() as u64 * 8).div_ceil(self.cluster());
         let old = (inner.l1_offset, inner.l1_clusters);
@@ -375,7 +354,6 @@ impl Qcow2 {
         1 << self.cluster_bits
     }
 
-    /// 64-bit words per L2 entry.
     fn stride(&self) -> usize {
         if self.extended { 2 } else { 1 }
     }
@@ -460,9 +438,7 @@ impl Qcow2 {
         Ok(())
     }
 
-    /// Drops one reference to host cluster `index`, which nothing on disk
-    /// refers to through it any more; a cluster left unreferenced is freed and
-    /// its storage punched out.
+    /// Caller must ensure nothing on disk still refers to this reference.
     fn unreference(&self, inner: &mut Inner, index: u64) -> io::Result<()> {
         self.adjust(inner, index, -1)?;
         if self.refcount(inner, index)? == 0 {
@@ -501,10 +477,8 @@ impl Qcow2 {
         Ok(self.refcount(inner, index)? == 0)
     }
 
-    /// Moves the refcount table to twice its size just past the clusters it
-    /// covers, with a new block there counting the table and itself. Blocks
-    /// it refers to are written first and the header switches last, so the
-    /// old table stays valid until then.
+    /// Blocks the new refcount table refers to are written before the header
+    /// switches, so the old table stays valid on a crash.
     fn grow_refcount_table(&self, inner: &mut Inner) -> io::Result<()> {
         let cluster = self.cluster();
         let per_block = cluster / 2;
@@ -567,8 +541,6 @@ impl Qcow2 {
         Ok(start << self.cluster_bits)
     }
 
-    /// The L2 entry for guest cluster `index`, as a descriptor and, with
-    /// extended entries, its subcluster bitmap.
     fn entry(&self, inner: &mut Inner, index: u64) -> io::Result<Cluster> {
         let l1 = (index / self.l2_entries()) as usize;
         let l2_offset = inner.l1.get(l1).copied().unwrap_or(0) & OFFSET_MASK;
@@ -639,8 +611,6 @@ impl Qcow2 {
         }
     }
 
-    /// Points guest cluster `index` at `cluster`, in an L2 table the active
-    /// image owns.
     fn set(&self, inner: &mut Inner, index: u64, cluster: Cluster) -> io::Result<()> {
         let l2 = self.writable_l2(inner, index)?;
         let (entry, bitmap) = self.encode(cluster);
@@ -661,7 +631,6 @@ impl Qcow2 {
             } => {
                 let sub = self.subcluster();
                 let mut done = 0;
-                // Runs of subclusters that alike hold data or not.
                 while done < data.len() {
                     let position = within + done as u64;
                     let present = bits >> (position / sub) & 1 != 0;
@@ -718,8 +687,6 @@ impl Qcow2 {
         }
     }
 
-    /// The L2 table for guest cluster `index`, owned by the active image
-    /// alone, allocating or copying it as needed.
     fn writable_l2(&self, inner: &mut Inner, index: u64) -> io::Result<u64> {
         let l1 = (index / self.l2_entries()) as usize;
         let entry = *inner
@@ -751,8 +718,6 @@ impl Qcow2 {
         Ok(new)
     }
 
-    /// Writes `data` at `within` in the guest cluster at `guest`. Subclusters
-    /// that held no data read as zero around it.
     fn write_cluster(
         &self,
         inner: &mut Inner,
@@ -796,10 +761,8 @@ impl Qcow2 {
             Cluster::Plain { data, zero, .. } => (data | touched, zero & !touched),
             Cluster::Compressed { .. } => (span(0, self.subclusters() - 1), 0),
         };
-        // The subclusters from the first to the last that will hold data.
         let first = u64::from(bits.trailing_zeros()) * sub;
         let last = (32 - u64::from(bits.leading_zeros())).min(self.subclusters()) * sub;
-        // A write that is all the cluster will hold goes out as it came.
         let merged = if touched == bits && within.is_multiple_of(sub) && end.is_multiple_of(sub) {
             None
         } else {
@@ -826,8 +789,6 @@ impl Qcow2 {
         )
     }
 
-    /// Forgets the whole subclusters of the guest cluster at `guest` that
-    /// `within..end` covers, releasing the host cluster once none holds data.
     fn discard_cluster(
         &self,
         inner: &mut Inner,
@@ -911,7 +872,6 @@ impl Qcow2 {
         self.file.write_all_at(&bytes, offset)
     }
 
-    /// Writes dirty refcount blocks, or with `l2` dirty L2 tables.
     fn write_dirty(&self, tables: &mut HashMap<u64, Table>, l2: bool) -> io::Result<bool> {
         let mut wrote = false;
         for (&offset, table) in tables.iter_mut().filter(|(_, table)| table.dirty) {
@@ -921,8 +881,6 @@ impl Qcow2 {
         Ok(wrote)
     }
 
-    /// Writes the refcount blocks and table, ordered before whatever comes
-    /// next; whether there was any.
     fn write_refcounts(&self, inner: &mut Inner) -> io::Result<bool> {
         let mut wrote = self.write_dirty(&mut inner.refcounts, false)?;
         if inner.refcount_table_dirty {

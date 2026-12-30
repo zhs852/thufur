@@ -1,5 +1,3 @@
-//! What the library shows of a machine in words, and the operations the app
-//! runs on one, as the manager takes them.
 use crate::i18n::{gettext, gettext_f};
 use std::path::PathBuf;
 use thufur_manager::{
@@ -30,7 +28,6 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// The request of an operation that takes nothing but the machine.
     pub fn request(self, id: Uuid) -> Option<Request> {
         Some(match self {
             Self::Start => Request::Start { id },
@@ -56,14 +53,12 @@ impl Operation {
         )
     }
 
-    /// Whether it copies the machine's package, which shows its progress.
     pub fn transfers(self) -> bool {
         matches!(self, Self::Duplicate | Self::Move)
     }
 
-    /// What the machine shows while it runs. Shutting down shows nothing of
-    /// its own: it only presses the power button, and the guest shows what
-    /// it does until it powers off.
+    /// Shutting down returns `None`: it only presses the power button, and the
+    /// guest shows its own UI.
     pub fn activity(self) -> Option<&'static str> {
         Some(match self {
             Self::Start | Self::Restore => gettext("Starting…"),
@@ -78,7 +73,6 @@ impl Operation {
     }
 }
 
-/// Where a library item is: a machine, or a package that could not be read.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Key {
     Machine(Uuid),
@@ -121,7 +115,6 @@ pub fn architecture(architecture: Architecture) -> &'static str {
     }
 }
 
-/// Why a machine that could run on KVM is translated, and what helps.
 pub fn obstacle(obstacle: Obstacle) -> &'static str {
     match obstacle {
         Obstacle::Absent | Obstacle::Off => gettext(

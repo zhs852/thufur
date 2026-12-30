@@ -90,7 +90,6 @@ float4 thufur_image_read(texture2d_array<float> image, uint2 position,
     return image.read(position, layer, level);
 }
 
-/* An integer view's texel as the bits a register holds. */
 template <typename T>
 float4 thufur_image_read(texture2d<T> image, uint2 position, uint level,
                          uint layer)

@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// A disk's size, which the app carries in whole MiB and the user reads and types in GB, as GiB,
-/// with at most two decimals.
+/// Converts between whole MiB and GiB (shown with up to two decimals).
 enum DiskSize {
-  /// The size of `gigabytes` GB rounded to two decimals, then to the nearest MiB.
   static func mib(gigabytes: Decimal) -> Int {
     let mib = round(round(gigabytes * 100, .plain) * 1024 / 100, .plain)
     return NSDecimalNumber(decimal: mib).intValue
   }
 
-  /// `mib` in GB to two decimals: the nearest value, or the smallest that is not less with `atLeast`.
   static func gigabytes(mib: Int, atLeast: Bool = false) -> Decimal {
     let nearest = round(Decimal(mib) * 100 / 1024, .plain) / 100
     return atLeast && Self.mib(gigabytes: nearest) < mib ? nearest + Decimal(1) / 100 : nearest
@@ -46,7 +43,6 @@ struct DiskSizeField: View {
 struct DiskEditor: View {
   @ObservedObject var model: AppModel
   let id: String?
-  /// The entry of the disk whose size to read, which a new disk has none of.
   let disk: String?
   /// The sizes it takes, in MiB.
   let range: ClosedRange<Int>

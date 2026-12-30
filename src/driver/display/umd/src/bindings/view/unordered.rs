@@ -1,4 +1,3 @@
-//! Buffer UAVs share view lifetimes, renaming and cotable publication.
 use super::*;
 use core::ptr;
 

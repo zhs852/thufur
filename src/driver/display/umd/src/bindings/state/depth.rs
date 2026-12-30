@@ -1,8 +1,6 @@
-//! Encode depth and front/back stencil operations without copying SDK padding.
 use super::super::raw::*;
 use super::{State, define, destroy, device};
 
-/// A depth and stencil state, however its API spells it.
 pub(in crate::bindings) struct Depth {
     pub enable: bool,
     pub write: i32,
@@ -16,7 +14,6 @@ pub(in crate::bindings) struct Depth {
     pub faces: [[i32; 4]; 2],
 }
 
-/// A depth state's definition, with its ID left to fill.
 pub(in crate::bindings) fn words(d: &Depth) -> Result<[u32; 5], HRESULT> {
     if d.write > 1 || d.enable && !(1..=8).contains(&d.function) {
         return Err(THUFUR_INVALIDARG);

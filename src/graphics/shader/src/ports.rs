@@ -1,4 +1,3 @@
-//! Guest register read ports and canonical compiler-owned source moves.
 use crate::bytecode::{Instruction, Opcode, Operand, Stage};
 
 #[derive(Clone, Copy, Eq, PartialEq)]

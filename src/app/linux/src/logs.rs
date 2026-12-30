@@ -1,5 +1,3 @@
-//! The logs window: the app's records, or one machine's, oldest first, with
-//! the chosen record's whole text below them.
 use crate::{app::App, i18n::gettext, i18n::gettext_f, shortcuts};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
@@ -80,15 +78,12 @@ pub struct Logs {
     count: gtk::Label,
     menu: gio::SimpleActionGroup,
     records: RefCell<Vec<Record>>,
-    /// The records the search leaves, by their place in `records`.
     shown: RefCell<Vec<usize>>,
-    /// The row whose text shows: the one the user chose last.
     last: Cell<Option<u32>>,
     loading: Cell<bool>,
 }
 
 impl Logs {
-    /// The app's logs with no `id`, or a machine's.
     pub fn new(app: &Rc<App>, id: Option<Uuid>, subtitle: &str) -> Rc<Self> {
         let search = gtk::SearchEntry::builder()
             .placeholder_text(gettext("Search logs…"))
@@ -334,7 +329,6 @@ impl Logs {
         self.window.insert_action_group("logs", Some(&self.menu));
     }
 
-    /// Reads the logs again, as they may have grown since they were shown.
     pub fn load(self: &Rc<Self>) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -458,8 +452,6 @@ impl Logs {
         texts.join("\n")
     }
 
-    /// Saves every run's log, redacted as the manager shares it, in one
-    /// file of JSON lines.
     fn export(self: &Rc<Self>) {
         let filter = gtk::FileFilter::new();
         filter.set_name(Some(gettext("JSON Lines")));

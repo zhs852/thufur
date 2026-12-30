@@ -1,6 +1,3 @@
-//! A board's drives as the runtime and the control protocol reach them: the
-//! disks on its controller, which a save flushes and a machine snapshot
-//! records, and the optical and floppy drives, whose media a request changes.
 use super::{open, runtime::Disks};
 use crate::{
     Error, Result,
@@ -51,7 +48,7 @@ impl Storage {
     }
 }
 
-/// The controller's disks, and the floppy disk, which keeps no snapshots.
+/// Floppy disks are excluded from snapshots.
 pub(super) struct Drives {
     pub storage: Storage,
     pub floppy: Option<Arc<Fdc>>,
@@ -68,7 +65,7 @@ impl Disks for Drives {
     }
 }
 
-/// The optical drive, and the removable disk, which only the guest ejects.
+/// Removable disks can only be ejected by the guest, not swapped via `change`.
 pub(super) struct Media(pub Storage);
 
 impl Disc for Media {
@@ -94,7 +91,6 @@ impl Disc for Media {
     }
 }
 
-/// The floppy drive, whose disk is written in place.
 pub(super) struct Floppy(pub Arc<Fdc>);
 
 impl Diskette for Floppy {

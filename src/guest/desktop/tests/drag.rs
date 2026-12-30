@@ -1,5 +1,3 @@
-//! Folder drags and the shared folder's changes over a real host session and a
-//! socket-connected test agent.
 use std::{
     fs,
     io::{Cursor, Read, Write},
@@ -21,7 +19,6 @@ use thufur_desktop::{DragEvent, Event, Tools};
 use thufur_guest::{Policy, folders};
 use thufur_platform::LocalStream;
 
-/// What the guest saw, and the files it offers by place.
 #[derive(Default)]
 struct Guest {
     offers: Vec<Offer>,
@@ -58,7 +55,6 @@ impl Desktop for Shared {
 
 type Connected = Arc<Mutex<Agent<Shared>>>;
 
-/// Connects an agent to the session at `socket` and carries bytes both ways.
 fn connect(socket: &Path, guest: Shared) -> Connected {
     let features = [Feature::DRAG, Feature::FOLDERS].map(|feature| Capability {
         feature,
@@ -90,7 +86,6 @@ fn connect(socket: &Path, guest: Shared) -> Connected {
     agent
 }
 
-/// Fetches `item` of the host's `offer` and waits for its bytes.
 fn fetch(agent: &Connected, guest: &Shared, offer: u32, item: Item) -> Vec<u8> {
     let bytes = Bytes::new(usize::MAX);
     let stream = agent
@@ -150,7 +145,6 @@ fn folders_cross_the_view_each_way() {
     wait(|| tools.agent());
     let mut vmport = LocalStream::connect(root.join("v.sock")).unwrap();
 
-    // The host's folder into the guest.
     let at = Position {
         head: 0,
         x: 10,
@@ -177,7 +171,6 @@ fn folders_cross_the_view_each_way() {
     );
     assert_eq!(fetch(&agent, &guest, offer, Item::File(2)), big);
 
-    // The guest's folder out to the host, once the host asked.
     tools.drag(DragEvent::Query(at));
     let files = vec![
         Entry {

@@ -1,5 +1,3 @@
-//! A copy or an import that can take minutes: how far it is, and the user's
-//! word to stop it.
 use crate::Updates;
 use serde::Serialize;
 use std::{
@@ -16,7 +14,6 @@ use thufur_platform::{FileExt, create_sparse, data_range};
 
 pub const CANCELLED: &str = "The operation was cancelled.";
 
-/// The steps the frontend hears of, from none done to all.
 const STEPS: u64 = 1000;
 
 #[derive(Clone, Copy, Serialize)]
@@ -31,13 +28,11 @@ pub struct Transfer {
     total: AtomicU64,
     step: AtomicU64,
     cancelled: AtomicBool,
-    /// The import running now, which a cancellation ends.
     import: Mutex<Option<Child>>,
     updates: Option<Arc<Updates>>,
 }
 
 impl Transfer {
-    /// A transfer whose steps wake the frontend through `updates`.
     pub fn new(updates: Arc<Updates>) -> Self {
         Self {
             updates: Some(updates),
@@ -52,7 +47,6 @@ impl Transfer {
         }
     }
 
-    /// Stops the transfer at its next piece, and its import at once.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
         if let Some(import) = self.import.lock().unwrap().as_mut() {
@@ -60,13 +54,11 @@ impl Transfer {
         }
     }
 
-    /// Counts `bytes` more to do.
     pub fn expect(&self, bytes: u64) {
         self.total.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    /// Counts the size of the file at `path` as to do, which a file that
-    /// cannot be read leaves to the copy to report.
+    /// Ignores unreadable files so `copy` reports the error.
     pub fn expect_file(&self, path: &Path) -> u64 {
         let size = fs::metadata(path).map_or(0, |metadata| metadata.len());
         self.expect(size);
@@ -80,7 +72,6 @@ impl Transfer {
         Ok(())
     }
 
-    /// Counts `bytes` done, unless the transfer was cancelled.
     fn advance(&self, bytes: u64) -> Result<(), String> {
         self.check()?;
         self.show(self.done.fetch_add(bytes, Ordering::Relaxed) + bytes);
@@ -97,9 +88,6 @@ impl Transfer {
         }
     }
 
-    /// Copies the file `from` to the new file `to` with its permissions,
-    /// cloned where the volume can, else piece by piece without its holes,
-    /// which a disk's discards leave.
     pub fn copy(&self, from: &Path, to: &Path) -> Result<(), String> {
         self.check()?;
         let text = |error: io::Error| error.to_string();
@@ -120,8 +108,6 @@ impl Transfer {
         fs::set_permissions(to, permissions).map_err(text)
     }
 
-    /// Fills the new file `target` with `source`'s `size` bytes, leaving
-    /// its holes out.
     fn pieces(&self, source: &File, target: &File, size: u64) -> Result<(), String> {
         let text = |error: io::Error| error.to_string();
         target.set_len(size).map_err(text)?;
@@ -142,8 +128,7 @@ impl Transfer {
         Ok(())
     }
 
-    /// Runs `import`, which prints the bytes it has done and their total a
-    /// line at a time, as `bytes` of this transfer.
+    /// Expects `import` to print `<done> <total>` progress lines on stdout.
     pub fn import(&self, import: &mut Command, bytes: u64) -> io::Result<Output> {
         let mut child = import
             .stdout(Stdio::piped())
@@ -174,7 +159,6 @@ impl Transfer {
         Ok(output)
     }
 
-    /// `error`, or that the transfer was cancelled, which is why it failed.
     pub fn failure(&self, error: String) -> String {
         match self.check() {
             Ok(()) => error,
@@ -187,8 +171,6 @@ impl Transfer {
 mod tests {
     use super::*;
 
-    /// A file copied piece by piece keeps its bytes on both sides of a hole
-    /// and counts all of it done; cancelled, a transfer copies nothing.
     #[test]
     fn pieces_copy_around_a_hole_until_cancelled() {
         let folder = std::env::temp_dir().join(format!("thufur-transfer-{}", std::process::id()));

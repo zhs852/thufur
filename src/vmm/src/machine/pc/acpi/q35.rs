@@ -1,6 +1,3 @@
-//! The Q35 machine's ACPI tables: a DSDT with the PCIe host bridge, whose
-//! _PRT follows _PIC to the PIRQ links or straight to the I/O APIC's pins, a
-//! FADT over the ICH9 registers with the reset register, and the MCFG.
 use super::{Hpet, PM_BASE, Raw, SCI, assemble, described, isa_devices, link, routing};
 use crate::{
     device::system::{ich9, ioapic, power},
@@ -22,12 +19,10 @@ const ROUTES: [&str; ich9::LINES] = [
     "PRQA", "PRQB", "PRQC", "PRQD", "PRQE", "PRQF", "PRQG", "PRQH",
 ];
 const LPC_ADDRESS: u32 = 0x001f_0000;
-/// The reset control, and what asks for a reset.
 const RESET_REGISTER: u64 = 0xcf9;
 const RESET_VALUE: u8 = 0x0f;
 /// OVMF's 64-bit PCI window, from the first multiple of its size above RAM.
 const HIGH_WINDOW: u64 = 32 << 30;
-/// The top of the 32-bit PCI window, below the firmware and the chipset.
 const WINDOW_TOP: u64 = 0xfebf_ffff;
 
 fn dsdt(low_memory: u64, end_of_ram: u64, ecam: u64, tree: &Tree) -> Vec<u8> {
@@ -175,8 +170,6 @@ fn gas(bits: u8, address: u64) -> [u8; 12] {
     bytes
 }
 
-/// The ACPI 2.0 FADT, which has the reset register; the loader fills in the
-/// FACS and DSDT.
 fn fadt() -> Vec<u8> {
     const GPE: u32 = PM_BASE + 0x20;
     let mut body = vec![0; 244 - 36];
@@ -208,7 +201,6 @@ fn fadt() -> Vec<u8> {
     table(b"FACP", 3, &body)
 }
 
-/// The PCIe configuration window at `ecam`.
 fn mcfg(ecam: u64) -> Vec<u8> {
     let mut body = vec![0; 8];
     body.extend(ecam.to_le_bytes());
@@ -217,7 +209,6 @@ fn mcfg(ecam: u64) -> Vec<u8> {
     table(b"MCFG", 1, &body)
 }
 
-/// The fw_cfg files: the RSDP, the tables and the loader script.
 pub fn files(
     cpus: u32,
     low_memory: u64,

@@ -1,6 +1,3 @@
-//! Changes under the shared items, through FSEvents: each stream reports
-//! the directories whose entries changed, which the shared folder's guest
-//! then lists again.
 use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSString};
 use std::{
@@ -51,10 +48,8 @@ unsafe extern "C" {
     fn dispatch_queue_create(label: *const c_char, attributes: *const c_void) -> *mut c_void;
 }
 
-/// Where a stream's reports go: the changed directories' host paths.
 type Report = Box<dyn Fn(Vec<PathBuf>) + Send + Sync>;
 
-/// A watch on host paths, which ends when dropped.
 pub(crate) struct Watch {
     stream: *mut c_void,
 }
@@ -95,7 +90,6 @@ unsafe extern "C" fn changed(
 }
 
 impl Watch {
-    /// Watches `paths` and what lies below them.
     pub(crate) fn start(paths: &[PathBuf], report: Report) -> Option<Self> {
         let names: Vec<Retained<NSString>> = paths
             .iter()

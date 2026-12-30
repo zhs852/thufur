@@ -4,7 +4,6 @@ use crate::bytecode::*;
 use crate::program::{Program, Semantic};
 use std::fmt::Write;
 
-/// The program's indexable temporaries that are not constant tables.
 fn temporaries(p: &Program) -> impl Iterator<Item = (usize, usize)> {
     p.indexables()
         .filter(|(first, _)| table(p, *first).is_none())
@@ -72,8 +71,6 @@ fn array_index(p: &Program, operand: Operand) -> Result<(usize, usize, String), 
     Ok((first, count, at))
 }
 
-/// Reports a feedback instruction's access: mapped unless a sparse fetch says
-/// otherwise.
 pub(super) fn write_status(status: Operand, resident: Option<String>, text: &mut String) {
     let lane = b"xyzw"[status.mask().trailing_zeros() as usize] as char;
     let resident = resident.unwrap_or_else(|| "true".to_string());
@@ -425,7 +422,6 @@ pub(super) fn body(
         text.push_str("if (thufur_running) {\n");
         frames.last_mut().expect("the body's own block").0 += 1;
     };
-    // Ends a construct: what follows one that may have returned is guarded.
     let leave = |text: &mut String, frames: &mut Vec<(u32, bool)>| {
         if frames.len() > 1 && frames.pop().is_some_and(|frame| frame.1) {
             guard(text, frames);

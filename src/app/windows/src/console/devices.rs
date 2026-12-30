@@ -1,4 +1,3 @@
-//! The console's drives and USB devices, changed while the machine runs.
 use super::{Console, Message, Question};
 use crate::{
     app::shared,
@@ -14,7 +13,6 @@ use thufur_manager::{MachineView, Request, session::Status};
 use uuid::Uuid;
 use windows_reactor::*;
 
-/// The session's answer to `Peripherals` and `ChangeMedia`.
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Peripherals {
     disks: Vec<Disk>,
@@ -29,14 +27,10 @@ struct Disk {
     removable: bool,
 }
 
-/// What the user picked for a drive.
 #[derive(Clone)]
 pub enum Media {
     Image(PathBuf),
-    /// An image of a floppy disk or a disc, to be chosen.
-    Choose {
-        floppy: bool,
-    },
+    Choose { floppy: bool },
     Eject,
 }
 
@@ -60,7 +54,6 @@ impl Peripherals {
         }
     }
 
-    /// The first optical drive, which takes the Thufur Tools image.
     pub fn optical(&self) -> Option<String> {
         let mut drives = self.removable().filter(|disk| disk.device != FLOPPY);
         drives.next().map(|disk| disk.device.clone())
@@ -103,7 +96,6 @@ impl Peripherals {
         items
     }
 
-    /// The drive and what is to become of it that a menu item's `key` names.
     pub fn picked(&self, key: &str) -> Option<(String, Media)> {
         let (action, device) = key.split_once(':')?;
         let disk = self.removable().find(|disk| disk.device == device)?;
@@ -182,7 +174,6 @@ impl Console {
     }
 }
 
-/// Asks for an image to insert into the drive `device`.
 fn choose(device: String, floppy: bool, context: &ComponentContext<Console>) {
     let _ = context.run_window(move |window| {
         let (title, kind, suffixes): (_, _, &[&str]) = if floppy {
@@ -202,13 +193,10 @@ fn choose(device: String, floppy: bool, context: &ComponentContext<Console>) {
     });
 }
 
-/// Whether the machine's devices can change now.
 pub fn changeable(view: &MachineView) -> bool {
     matches!(view.state.status, Status::Running | Status::Paused) && !view.state.ves_ready
 }
 
-/// This PC's USB devices with the machine each is on, and those this machine
-/// still holds after this PC lost them.
 fn usb_devices(view: &MachineView) -> Vec<(u64, String, Option<Uuid>)> {
     let machines = shared().manager.views();
     let mut devices: Vec<(u64, String, Option<Uuid>)> = (shared().usb.lock().unwrap().iter())
@@ -226,7 +214,6 @@ fn usb_devices(view: &MachineView) -> Vec<(u64, String, Option<Uuid>)> {
     devices
 }
 
-/// What gives the machine `device`, or takes it off.
 pub fn toggle_usb(view: &MachineView, device: u64) -> Option<Request> {
     let id = view.machine.config.id;
     if view.state.usb.iter().any(|held| held.id == device) {
@@ -242,9 +229,7 @@ pub fn toggle_usb(view: &MachineView, device: u64) -> Option<Request> {
     })
 }
 
-/// The devices, each checked while it is on this machine; one on another is
-/// left to that one. A check box shows a click at once, so `failures` makes
-/// it anew once a device could not change hands.
+/// `failures` re-keys checkboxes so a failed toggle reverts WinUI's immediate visual check.
 pub fn usb(view: &MachineView, failures: usize, context: &ViewContext<Console>) -> View {
     let id = view.machine.config.id;
     let devices = usb_devices(view);

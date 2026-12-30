@@ -1,4 +1,3 @@
-// Real ClearView conversions, array ranges, predicates and query isolation.
 struct ClearViewFormat {
     DXGI_FORMAT resource, view;
     UINT unit;

@@ -1,5 +1,3 @@
-//! The app's copy in the user's language, from the gettext catalogs the
-//! build embeds; English is the messages themselves.
 use gtk::glib;
 use std::sync::OnceLock;
 
@@ -9,7 +7,6 @@ type Catalog = &'static [(&'static str, &'static str)];
 
 static CATALOG: OnceLock<Option<Catalog>> = OnceLock::new();
 
-/// `message` in the user's language.
 pub fn gettext(message: &'static str) -> &'static str {
     let Some(catalog) = *CATALOG.get_or_init(catalog) else {
         return message;
@@ -19,8 +16,6 @@ pub fn gettext(message: &'static str) -> &'static str {
         .map_or(message, |at| catalog[at].1)
 }
 
-/// `message` in the user's language, as `context` reads it: a message
-/// whose English other uses share, but whose translations differ.
 pub fn pgettext(context: &'static str, message: &'static str) -> &'static str {
     let key = format!("{context}\u{4}{message}");
     let Some(catalog) = *CATALOG.get_or_init(catalog) else {
@@ -31,8 +26,6 @@ pub fn pgettext(context: &'static str, message: &'static str) -> &'static str {
         .map_or(message, |at| catalog[at].1)
 }
 
-/// `message` in the user's language, each `{name}` in it replaced by its
-/// value in `values`.
 pub fn gettext_f(message: &'static str, values: &[(&str, &str)]) -> String {
     fill(gettext(message), values)
 }
@@ -61,8 +54,6 @@ fn fill(text: &str, values: &[(&str, &str)]) -> String {
     filled
 }
 
-/// The catalog of the first of the user's languages that has one; none for
-/// English, or a language with none.
 fn catalog() -> Option<Catalog> {
     for name in glib::language_names() {
         let name = name.as_str().split(['.', '@']).next().unwrap_or_default();

@@ -1,4 +1,3 @@
-// Native D3D9/10/11 API workloads. Clear colors identify presented frames.
 #include <Windows.h>
 #include <d3d9.h>
 #include <d3d11.h>
@@ -178,8 +177,6 @@ static void messages()
         DispatchMessageW(&msg);
     }
 }
-// The back buffer read through GetRenderTargetData holds the green triangle
-// and the blue indexed one over the frame's clear color.
 static void check9(IDirect3DDevice9 *device, DWORD clear)
 {
     IDirect3DSurface9 *back = nullptr, *copy = nullptr;
@@ -200,8 +197,6 @@ static void check9(IDirect3DDevice9 *device, DWORD clear)
     back->Release();
     require(drawn ? S_OK : E_FAIL);
 }
-// A D3D9Ex render target shared with a second device, as WPF's D3DImage
-// shares one: the opener copies it into its back buffer and reads it back.
 static void share9(HWND hwnd)
 {
     IDirect3D9Ex *api = nullptr;
@@ -255,9 +250,6 @@ static void share9(HWND hwnd)
     }
     require(pixel == 0x0080ff ? S_OK : E_FAIL);
 }
-// A windowed D3D9Ex flip-model swap chain, which Windows presents through
-// shared back buffers DWM composes; the last frame reads back through a
-// GPU-only shared buffer.
 static void flip9(HWND hwnd)
 {
     IDirect3D9Ex *api = nullptr;
@@ -358,7 +350,6 @@ static void run9(HWND hwnd)
     device->Release();
     api->Release();
 }
-// Native D3D depth views exercise derived sampling and current GPU contents.
 static void memory_views(ID3D11Device *device, ID3D11DeviceContext *context)
 {
     const char source[] =

@@ -161,7 +161,6 @@ void forget_surface(void *opaque, uint32_t slot)
     }
 }
 
-/* A descriptor for a reserved texture: one plane, not a volume, one sample. */
 static MTLTextureDescriptor *tiled_descriptor(uint32_t format, uint32_t width,
                                               uint32_t height, uint32_t depth,
                                               uint32_t kind, uint32_t mips,

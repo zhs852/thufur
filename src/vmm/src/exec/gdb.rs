@@ -1,11 +1,7 @@
-//! The GDB remote stub for x86: `tcp:ADDRESS` or `unix:PATH`, for
-//! one debugger at a time, stopping every vCPU together. A flat image's boot
-//! vCPU waits for the debugger before its first instruction; on a board that
-//! runs on its own, connecting stops the guest. While a breakpoint is set
-//! or a step runs, the translator takes one instruction per translation, so
-//! a stop always lands on an instruction; otherwise the guest runs at full
-//! speed, and a debugger's interrupt stops it at a block boundary. Memory is
-//! read through the stopped vCPU's own translation.
+//! While a breakpoint is set or a step runs, the translator takes one
+//! instruction per translation, so a stop always lands on an instruction;
+//! otherwise the guest runs at full speed and a debugger's interrupt stops it
+//! at a block boundary. Memory is read through the stopped vCPU's translation.
 use super::{Stopper, x86::X86Vm};
 use crate::{Error, Result};
 use mio::{Events, Interest, Poll, Token, Waker, event::Source};
@@ -68,10 +64,8 @@ const TARGET: &str = concat!(
     r#"<reg name="cr4" bitsize="64" type="int64"/><reg name="efer" bitsize="64" type="int64"/>"#,
     r#"</feature></target>"#,
 );
-/// Where the registers lie in a `g` packet: the x87 data registers, the x87
-/// control registers after them, and the XMM registers. A debugger may edit
-/// the general registers and these data registers, leaving the execution
-/// mode and control registers alone.
+/// Packet offsets in a `g` reply. A debugger may edit general and data
+/// registers, leaving execution mode and control registers alone.
 const SEGMENTS_AT: usize = 8 * 17 + 4;
 const ST_AT: usize = SEGMENTS_AT + 4 * 6;
 const CONTROL_AT: usize = ST_AT + 10 * 8;
@@ -213,7 +207,6 @@ impl Drop for Debugger {
 trait Stream: Read + Write + Source + Send {}
 impl<S: Read + Write + Source + Send> Stream for S {}
 
-/// Serves the debugger connecting at `address` on a thread of its own.
 pub(super) fn serve<T: Target>(address: &str, debugger: Arc<Debugger>, vm: Arc<T>) -> Result<()> {
     let failed = |e: io::Error| Error::Config(format!("the debugger's {address}: {e}"));
     let mut poll = Poll::new().map_err(failed)?;
@@ -309,14 +302,12 @@ struct Session<'a, T> {
     stream: Box<dyn Stream>,
     debugger: Arc<Debugger>,
     vm: Arc<T>,
-    /// The vCPU the debugger looks at.
     thread: usize,
     ack: bool,
     /// Whether addresses are physical (`Qqemu.PhyMemMode`), to read another
     /// process's memory.
     physical: bool,
     passing: bool,
-    /// What arrived while the guest ran.
     ahead: VecDeque<u8>,
 }
 

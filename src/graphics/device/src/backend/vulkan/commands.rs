@@ -1,6 +1,3 @@
-//! The command buffer the backend records into, the submissions the GPU
-//! still runs, and the staging they use. One timeline semaphore numbers the
-//! submissions, which complete in order; each keeps what it uses until then.
 use super::{
     builds::{Build, Layout},
     context::Context,
@@ -10,7 +7,6 @@ use super::{
 use ash::vk;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::Arc};
 
-/// An object recorded commands use, kept until they ran.
 pub enum Retired {
     Staging(Staging),
     View(vk::ImageView),
@@ -25,8 +21,6 @@ pub enum Retired {
     Definition(u64),
 }
 
-/// What objects the device holds release, for the backend to retire at
-/// its next chance.
 pub type Released = Rc<RefCell<Vec<Retired>>>;
 
 impl From<Image> for Retired {
@@ -99,11 +93,7 @@ impl Retired {
     }
 }
 
-/// Draw data, written by the host or the pass before an indirect
-/// dispatch: submissions fill one chunk after another, and a full chunk is
-/// filled again once the last of them completes.
 const CHUNK: usize = 4 << 20;
-/// The empty chunks kept for later submissions.
 const SPARE_CHUNKS: usize = 8;
 const STREAM: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
     vk::BufferUsageFlags::VERTEX_BUFFER.as_raw()
@@ -112,7 +102,6 @@ const STREAM: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
         | vk::BufferUsageFlags::INDIRECT_BUFFER.as_raw(),
 );
 
-/// The descriptor sets one pool holds, and its descriptors of each kind.
 const SETS: u32 = 512;
 const POOL_SIZES: [vk::DescriptorPoolSize; 8] = [
     vk::DescriptorPoolSize {
@@ -153,7 +142,6 @@ const POOL_SIZES: [vk::DescriptorPoolSize; 8] = [
 // may use while it alone does.
 unsafe impl Send for Staging {}
 
-/// A host-visible buffer, mapped while it lives.
 pub struct Staging {
     pub buffer: vk::Buffer,
     /// Null for a buffer placed in memory it does not own.
@@ -175,8 +163,6 @@ impl Staging {
         unsafe { std::slice::from_raw_parts_mut(self.data, self.bytes) }
     }
 
-    /// Copies `pieces` in from `at`, each at a multiple of `align`: where
-    /// each went, and the end.
     fn fill(&mut self, pieces: &[&[u8]], mut at: usize, align: usize) -> (Vec<u64>, usize) {
         let bytes = self.bytes_mut();
         let offsets = pieces.iter().map(|piece| {
@@ -193,19 +179,15 @@ impl Staging {
 /// oldest, which bounds the memory they hold.
 const IN_FLIGHT: usize = 32;
 
-/// A command buffer with what its commands use, reused once they ran.
 #[derive(Default)]
 struct Recorder {
     buffer: vk::CommandBuffer,
     retired: Vec<Retired>,
-    /// The chunks these commands filled up.
     chunks: Vec<Staging>,
     pools: Vec<vk::DescriptorPool>,
-    /// The descriptor pool being allocated from.
     filling: usize,
 }
 
-/// Work on the queue that signals `value` once done.
 struct Submission {
     value: u64,
     /// None for a sparse binding.
@@ -220,21 +202,16 @@ pub struct Commands {
     recording: bool,
     in_flight: VecDeque<Submission>,
     spare: Vec<Recorder>,
-    /// The chunk being filled, with the bytes of it used, and empty ones.
     chunk: Option<(Staging, usize)>,
     chunks: Vec<Staging>,
-    /// The value the newest submission signals, and the last one found
-    /// complete.
     submitted: u64,
     completed: u64,
     /// A sparse binding's value, which the next submission waits for:
     /// barriers do not order bindings.
     bound: Option<u64>,
-    /// The rendering left open for draws that may follow in it.
     open: Option<Shared>,
 }
 
-/// What a rendering draws into: draws into the same may share it.
 #[derive(PartialEq, Eq)]
 pub struct Shared {
     pub colors: Vec<Option<Target>>,
@@ -250,7 +227,6 @@ pub struct Shared {
 pub type Target = (vk::Image, vk::Format, [u32; 3]);
 
 impl Shared {
-    /// Whether draws write `image`, or a plane of it.
     pub fn holds(&self, image: &Image) -> bool {
         let mut targets = self.colors.iter().chain([&self.depth]).flatten();
         targets.any(|&(target, ..)| {
@@ -273,7 +249,6 @@ impl Recorder {
         })
     }
 
-    /// Frees what the commands used and readies the rest for new ones.
     fn reset(&mut self, device: &ash::Device) {
         // SAFETY: The commands completed or never started.
         unsafe {
@@ -345,8 +320,6 @@ impl Commands {
         }
     }
 
-    /// The command buffer, recording, for commands that run after all
-    /// before them.
     pub fn record(&mut self, device: &ash::Device) -> vk::CommandBuffer {
         self.close(device);
         let buffer = self.current.buffer;
@@ -363,8 +336,6 @@ impl Commands {
         buffer
     }
 
-    /// The command buffer inside a rendering of `shared`, for draws that need
-    /// no order past that of their attachments. It stays open for the next.
     pub fn render(
         &mut self,
         device: &ash::Device,
@@ -380,7 +351,6 @@ impl Commands {
         self.current.buffer
     }
 
-    /// Ends the open rendering, so what follows waits for its draws.
     pub fn close(&mut self, device: &ash::Device) {
         if self.open.take().is_some() {
             // SAFETY: The buffer is recording inside the rendering.
@@ -388,34 +358,26 @@ impl Commands {
         }
     }
 
-    /// Keeps an object until the commands recorded so far have run.
     pub fn retire(&mut self, retired: impl Into<Retired>) {
         self.current.retired.push(retired.into());
     }
 
-    /// The value that signals once everything submitted so far ran.
     pub fn submitted(&self) -> u64 {
         self.submitted
     }
 
-    /// The value that signals once everything recorded so far ran.
     pub fn recorded(&self) -> u64 {
         self.submitted + u64::from(self.recording)
     }
 
-    /// Calls `job` on the waiter's thread once the GPU reaches `value`, with
-    /// whether it did.
     pub fn after(&self, value: u64, job: impl FnOnce(bool) + Send + 'static) {
         self.waiter.push(value, job);
     }
 
-    /// Waits until the jobs given to `after` ran.
     pub fn settle(&self) {
         self.waiter.settle();
     }
 
-    /// Submits what was recorded without waiting for it, saying whether
-    /// anything was. After a failure all of it is dropped.
     pub fn submit(&mut self, context: &Context) -> Result<bool, vk::Result> {
         if !self.recording {
             return Ok(false);
@@ -445,7 +407,6 @@ impl Commands {
         }
     }
 
-    /// Queues the current recorder's commands, returning the next recorder.
     fn queue(&mut self, context: &Context) -> Result<Recorder, vk::Result> {
         let device = &context.device;
         let next = match self.spare.pop() {
@@ -483,8 +444,6 @@ impl Commands {
         }
     }
 
-    /// Queues a sparse binding after the work submitted before it and
-    /// before all submitted later.
     pub fn bind_sparse(
         &mut self,
         context: &Context,
@@ -514,7 +473,6 @@ impl Commands {
         Ok(())
     }
 
-    /// Waits until the GPU reaches `value`.
     pub fn wait(&self, device: &ash::Device, value: u64) -> Result<(), vk::Result> {
         let (semaphores, values) = ([self.timeline], [value]);
         let info = vk::SemaphoreWaitInfo::default()
@@ -524,35 +482,27 @@ impl Commands {
         unsafe { device.wait_semaphores(&info, u64::MAX) }
     }
 
-    /// Whether nothing submitted still runs.
     pub fn quiet(&self) -> bool {
         self.in_flight.is_empty()
     }
 
-    /// The value of the oldest submission in flight.
     pub fn oldest(&self) -> Option<u64> {
         self.in_flight.front().map(|submission| submission.value)
     }
 
-    /// Whether everything up to `value` ran.
     pub fn ran(&self, value: u64) -> bool {
         value <= self.completed
     }
 
-    /// The value to wait for before submitting more, if too much is in
-    /// flight.
     pub fn crowded(&self) -> Option<u64> {
         self.oldest().filter(|_| self.in_flight.len() >= IN_FLIGHT)
     }
 
-    /// The value the GPU reached; an error if it failed for good.
     pub fn reached(&self, device: &ash::Device) -> Result<u64, vk::Result> {
         // SAFETY: The device and the semaphore are live.
         unsafe { device.get_semaphore_counter_value(self.timeline) }
     }
 
-    /// Frees what the submissions up to `reached` used, or all of them if
-    /// the device was lost.
     pub fn reclaim(&mut self, device: &ash::Device, reached: Option<u64>) {
         self.completed = reached.unwrap_or(self.completed);
         while (self.oldest()).is_some_and(|value| reached.is_none_or(|reached| value <= reached)) {
@@ -580,8 +530,6 @@ impl Commands {
         recorder.reset(device);
     }
 
-    /// Copies `pieces` into stream memory, each at a multiple of `align`,
-    /// returning the buffer and each piece's offset in it.
     pub fn upload(
         &mut self,
         context: &Context,
@@ -614,7 +562,6 @@ impl Commands {
         Ok((chunk.buffer, offsets))
     }
 
-    /// A descriptor set of `layout` for the commands of this submission.
     pub fn descriptors(
         &mut self,
         device: &ash::Device,
@@ -646,7 +593,6 @@ impl Commands {
         }
     }
 
-    /// Frees everything once the GPU is idle.
     pub fn destroy(&mut self, context: &Context) {
         let device = &context.device;
         let _ = self.submit(context);
@@ -741,7 +687,6 @@ impl Staging {
         }
     }
 
-    /// A buffer bound to memory it does not own, which `data` maps.
     pub fn over(buffer: vk::Buffer, data: *mut u8, bytes: usize) -> Self {
         Self {
             buffer,
@@ -751,9 +696,6 @@ impl Staging {
         }
     }
 
-    /// A buffer over `bytes` of host-mapped memory at `offset`, which
-    /// `data` maps and which outlives the buffer; imported memory names its
-    /// `handles`.
     #[allow(clippy::too_many_arguments)]
     pub fn placed(
         context: &Context,

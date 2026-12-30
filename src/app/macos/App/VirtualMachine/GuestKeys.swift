@@ -1,13 +1,11 @@
 import AppKit
 
-/// The Mac's modifier keys as the guest's: AppKit reports a change of the
-/// flags, and the guest needs each key's own press and release.
+/// Translates AppKit modifier flag changes into individual guest key press/release events.
 struct GuestKeys {
   private var modifiers: Set<UInt16> = []
 
   mutating func reset() { modifiers.removeAll() }
 
-  /// The guest key events, by Mac key code, that a change of the flags makes.
   mutating func flagsChanged(_ event: NSEvent) -> [(code: Int, down: Bool)] {
     let flag: NSEvent.ModifierFlags
     switch event.keyCode {

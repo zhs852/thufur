@@ -1,5 +1,3 @@
-//! Block backends: qcow2 disks and raw images read and written in place,
-//! and conversion between the image formats.
 pub mod image;
 pub mod qcow2;
 
@@ -13,7 +11,6 @@ use std::{
 };
 use thufur_platform::FileExt;
 
-/// Opens a qcow2 image, or any other file as raw.
 pub fn open(path: &Path, read_only: bool) -> io::Result<Box<dyn Block>> {
     let mut magic = [0; 4];
     let read = File::open(path)?.read_at(&mut magic, 0)?;
@@ -29,7 +26,6 @@ pub trait Block: Send + Sync {
     fn read_only(&self) -> bool;
     fn read(&self, offset: u64, data: &mut [u8]) -> io::Result<()>;
     fn write(&self, offset: u64, data: &[u8]) -> io::Result<()>;
-    /// Makes every write so far durable, through the drive's cache.
     fn flush(&self) -> io::Result<()>;
 
     /// Lets the backend forget `len` bytes at `offset`, which then read as
@@ -55,8 +51,8 @@ pub trait Block: Send + Sync {
 struct Unflushed(AtomicBool);
 
 impl Unflushed {
-    /// Something was written. Called once the write is in the file, or
-    /// under the lock a flush takes too.
+    /// Must be called after the write reaches the file, or under the lock a
+    /// flush also takes.
     fn wrote(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -72,7 +68,6 @@ impl Unflushed {
     }
 }
 
-/// A raw image file, sparse on APFS.
 pub struct Raw {
     file: File,
     len: u64,
@@ -134,14 +129,10 @@ impl Block for Raw {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Format {
     Qcow2,
-    /// qcow2 with every cluster that deflating shrinks stored deflated.
     CompressedQcow2,
     Raw,
 }
 
-/// Copies `source` into a new image at `path`, leaving out zero ranges: a
-/// qcow2 image allocates no cluster for them and a raw image stays sparse.
-/// `progress` hears how many of the source's bytes are done.
 pub fn convert(
     source: &dyn Block,
     path: &Path,
@@ -168,7 +159,6 @@ pub fn convert(
         for offset in (0..size).step_by(CHUNK as usize) {
             let chunk = &mut data[..CHUNK.min(size - offset) as usize];
             source.read(offset, chunk)?;
-            // Zero clusters within a chunk stay unallocated too.
             for (at, piece) in chunk.chunks(cluster as usize).enumerate() {
                 let at = offset + at as u64 * cluster;
                 if piece.iter().all(|&byte| byte == 0) {
@@ -212,7 +202,6 @@ mod tests {
         unflushed.flush(sync).unwrap();
         unflushed.flush(sync).unwrap();
         assert_eq!(runs.get(), 1);
-        // A flush that fails leaves the writes owed.
         unflushed.wrote();
         let failed = unflushed.flush(|| Err(io::ErrorKind::Other.into()));
         failed.unwrap_err();

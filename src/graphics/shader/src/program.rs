@@ -1,4 +1,3 @@
-//! Semantic register metadata shared by the native shader emitters.
 use crate::bytecode::*;
 use crate::calls::Routines;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +52,6 @@ pub(crate) fn comparison_literals(code: &[Instruction]) -> BTreeMap<usize, [u32;
         .collect()
 }
 
-/// A parsed DX pixel program's profile.
 pub fn dx_pixel_profile(p: &Program) -> u32 {
     let flag = |set: bool, bit: u32| if set { bit } else { 0 };
     let discards = p.code.iter().any(|i| {

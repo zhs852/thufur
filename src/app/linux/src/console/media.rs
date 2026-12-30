@@ -1,5 +1,3 @@
-//! The console's removable drives: what each holds, the images it offers,
-//! and inserting and ejecting them while the machine runs.
 use crate::{app::App, i18n::gettext};
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -12,7 +10,6 @@ use std::{
 use thufur_manager::{MachineView, Request, session::Status};
 use uuid::Uuid;
 
-/// The session's answer to `Peripherals` and `ChangeMedia`.
 #[derive(Deserialize, PartialEq)]
 struct Peripherals {
     disks: Vec<Disk>,
@@ -31,16 +28,12 @@ pub struct Media {
     app: Weak<App>,
     id: Uuid,
     window: glib::WeakRef<adw::ApplicationWindow>,
-    /// Sections of the console's Disks submenu, which this fills: the
-    /// fixed disks, listed only, and the removable drives.
     pub fixed: gio::Menu,
     pub drives: gio::Menu,
-    /// The `media` actions its items name.
     pub group: gio::SimpleActionGroup,
     shown: RefCell<Option<Peripherals>>,
     enabled: Cell<bool>,
     asking: Cell<bool>,
-    /// Told when the drives shown change.
     pub shown_changed: RefCell<Option<Box<dyn Fn()>>>,
 }
 
@@ -60,8 +53,6 @@ impl Media {
         })
     }
 
-    /// Follows whether the drives can change now, asking what they hold
-    /// the first time they can.
     pub fn follow(self: &Rc<Self>, app: &App, view: &MachineView) {
         let enabled = matches!(view.state.status, Status::Running | Status::Paused)
             && !view.state.ves_ready
@@ -146,8 +137,6 @@ impl Media {
         });
     }
 
-    /// Whether action `name` applies to what its drive holds now: only a
-    /// drive that holds something ejects it.
     fn allows(&self, name: &str) -> bool {
         let Some(index) = name.strip_prefix("eject-") else {
             return true;
@@ -262,7 +251,6 @@ impl Media {
         }
     }
 
-    /// The first optical drive, which takes the Thufur Tools image.
     pub fn drive(&self) -> Option<String> {
         let shown = self.shown.borrow();
         let disks = shown.iter().flat_map(|p| p.disks.iter());

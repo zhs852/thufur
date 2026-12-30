@@ -1,9 +1,6 @@
-//! The fixed-function stages D3D9 runs around a legacy program: clip
-//! planes, point expansion and sprites after the vertex program, fog after
-//! the pixel program. Three varyings follow the program's: the fog
-//! coordinate, the program's position before adaptation, and the sprite
-//! coordinate, whose W is 1 on a sprite. Fog follows the Metal library's
-//! `thufur_apply_fog`, and points the device's `point_quad`.
+//! D3D9 fixed-function varyings (fog, pre-adaptation position, sprite with
+//! W = 1 on sprites); fog matches `thufur_apply_fog` and points match
+//! `point_quad`.
 use super::{
     Emitter, FIXED_FOG, FIXED_FOG_COLOR, FIXED_FOG_MATRIX, FIXED_PLANES, FIXED_POINT, Linkage,
     RUN_LAST_PIXEL, RUN_POINTS, RUN_SPRITES, RUN_UNBIASED, failure, stages::output,
@@ -47,10 +44,6 @@ impl Emitter<'_> {
         Ok(op!(self.i_not_equal(self.t.boolean, None, masked, zero)))
     }
 
-    /// After the vertex program: the fixed-function varyings and clip
-    /// distances from the program's `position`, then the position to adapt,
-    /// a point's quad corner when the run expands points, and the block's
-    /// adaptation for the run.
     pub(super) fn vertex_fixed(
         &mut self,
         linkage: &Linkage,
@@ -254,8 +247,6 @@ impl Emitter<'_> {
         Ok((adapted, clip))
     }
 
-    /// Before the pixel program: a sprite's coordinates replace the X and Y
-    /// of the texture coordinates it reads.
     pub(super) fn point_sprite(&mut self, linkage: &Linkage) -> Result<(), Error> {
         let p = self.p;
         let coordinates: Vec<_> = p
@@ -291,9 +282,6 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    /// After the pixel program: fog blends color 0's RGB toward the fog
-    /// color by a factor from the fog coordinate, the window depth or the
-    /// eye distance, as the mode's bits choose.
     pub(super) fn fog(&mut self, linkage: &Linkage) -> Result<(), Error> {
         let (float, boolean, vec4) = (self.t.float, self.t.boolean, self.t.vec4);
         let variable = self.fixed_varying(linkage, FOG, StorageClass::Input);

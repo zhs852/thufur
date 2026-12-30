@@ -1,14 +1,3 @@
-//! The Windows backend: the carrier through WinUSB, the clipboard through a
-//! message-only window, drags through OLE, the shared folder through Cloud
-//! Files, the player through SMTC, the windows, taskbars and notification
-//! area for seamless mode, the guest's names on its network, the service
-//! that starts the agent in the signed-in session, and the installer the
-//! image's Setup runs.
-//!
-//! `thufur-agent` takes `run` (the default) in a user's session, `service`
-//! from the service manager, `install` and `uninstall` with an optional
-//! `/quiet`, and runs as the image's Setup when its file is `setup.exe`,
-//! in any case.
 mod applications;
 mod capture;
 mod carrier;
@@ -46,8 +35,6 @@ use windows::Win32::UI::{
     WindowsAndMessaging::SetProcessDPIAware,
 };
 
-/// How often the agent looks for the carrier, or the driver's displays, while
-/// absent.
 const ABSENT: Duration = Duration::from_millis(500);
 
 pub fn main() -> ExitCode {
@@ -114,8 +101,6 @@ fn set_dpi_awareness(awareness: DPI_AWARENESS_CONTEXT) {
 
 pub(crate) type Shared = crate::runtime::Shared<desktop::Guest>;
 
-/// Runs the agent in this session: the clipboard window on its thread, and
-/// one epoch for each arrival of the carrier.
 fn run() -> Result<(), String> {
     let guest = desktop::Guest::default();
     let mut features = vec![

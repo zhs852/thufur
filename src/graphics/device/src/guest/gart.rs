@@ -1,8 +1,6 @@
-//! The GART: guest pages mapped into SVGA3's aperture.
 use crate::base::*;
 
 const PAGE: u32 = SVGA_GMR_PAGE_SIZE;
-/// An aperture page that maps nothing.
 const HOLE: u64 = u64::MAX;
 
 impl State {
@@ -19,7 +17,6 @@ impl State {
             return Err(c"GART mapping requires a defined memory object");
         };
         let pages = mob.bytes.div_ceil(PAGE) as usize;
-        // A range MOB is one entry; page-table MOBs have one per page.
         let addresses = mob.memory.ranges().iter().flat_map(|range| {
             (0..range.length)
                 .step_by(PAGE as usize)

@@ -1,10 +1,6 @@
-//! The ICH9 AHCI controller in AHCI-only mode: six ports, 32 command slots,
-//! 64-bit addressing and native command queuing. Setting a port's PxCI hands its commands
-//! to the drive's [I/O thread](crate::device::storage::worker), which runs them through the
-//! [ATA layer](crate::device::storage::ata), moving data through the command table's PRDT,
-//! and completes each under the controller's lock. A queued command leaves PxCI as the
-//! thread takes it, so the guest keeps issuing while the drive works, and completes
-//! through a Set Device Bits FIS.
+//! ICH9 AHCI controller (AHCI-only mode). Queued (NCQ) commands clear PxCI as
+//! the drive's I/O thread takes them so the guest can keep issuing, and
+//! complete via a Set Device Bits FIS.
 use crate::device::{
     pci::{self, Bar, Context, Dma, Identity, Link, PciDevice},
     reply,
@@ -88,19 +84,15 @@ pub struct Ahci {
     memory: Dma,
     link: Arc<Link>,
     drives: [Option<Drive>; PORTS],
-    /// One I/O thread per attached drive.
     workers: [Option<Worker>; PORTS],
     state: Mutex<State>,
 }
 
-/// An issued command as its slot describes it.
 struct Command {
-    /// The command header, whose PRDBC reports the bytes moved.
     header: u64,
     registers: Registers,
     packet: [u8; 16],
     entries: Vec<(u64, usize)>,
-    /// A queued command's tag, its bit in PxSACT.
     tag: Option<u32>,
 }
 
@@ -126,7 +118,6 @@ fn queued(registers: &mut Registers) -> Option<u32> {
 /// Forced unit access, in a queued command's device register.
 const FUA: u8 = 1 << 7;
 
-/// A command's PRDT as one guest buffer.
 struct Prdt<'a> {
     memory: &'a Dma,
     entries: &'a [(u64, usize)],
@@ -167,8 +158,6 @@ impl Regions for Prdt<'_> {
 }
 
 impl Ahci {
-    /// Finishes the commands given to the drives' threads and makes every
-    /// disk's written data durable.
     pub fn flush(&self) -> std::io::Result<()> {
         self.workers.iter().flatten().for_each(Worker::drain);
         self.drives.iter().flatten().try_for_each(Drive::flush)
@@ -228,7 +217,6 @@ impl Ahci {
         self.link.interrupt(state.ghc & GHC_IE != 0 && pending);
     }
 
-    /// Posts a D2H Register FIS with the port's task file and `count`.
     fn post(&self, port: &Port, count: u16, lba: u64, device: u8) {
         if port.cmd & CMD_FRE == 0 {
             return;
@@ -243,7 +231,6 @@ impl Ahci {
         let _ = self.memory.write_slice(&fis, GuestAddress(port.fb + D2H));
     }
 
-    /// The signature a device reset reports, posted as a D2H FIS.
     fn signal_reset(&self, port: &mut Port, drive: &Drive) {
         port.tfd = TFD_READY;
         port.sig = drive.signature();
@@ -251,8 +238,6 @@ impl Ahci {
         self.post(port, sig as u16, u64::from(sig >> 8), 0);
     }
 
-    /// Reads issued `slot`, or fails or performs it at once: a slot that
-    /// cannot be read fails, and a control FIS resets the device.
     fn fetch(&self, port: &mut Port, drive: &Drive, slot: u32) -> Option<Command> {
         let mut header = [0u8; 16];
         let mut fis = [0u8; 0x50];
@@ -312,8 +297,7 @@ impl Ahci {
         })
     }
 
-    /// Runs `command` on the drive, outside the controller's lock: its
-    /// completion and the bytes moved.
+    /// Runs outside the controller's lock.
     fn execute(&self, drive: &Drive, command: &Command) -> (ata::Completion, u32) {
         let mut prdt = Prdt {
             memory: &self.memory,
@@ -369,7 +353,6 @@ impl Ahci {
         }
     }
 
-    /// Runs a port's issued slots on its drive's thread until none is left.
     fn serve(&self, index: usize) {
         let Some(drive) = &self.drives[index] else {
             return;
@@ -403,7 +386,6 @@ impl Ahci {
         }
     }
 
-    /// Gives a started port's issued slots to its drive's thread.
     fn issue(&self, index: usize, port: &mut Port) {
         let Some(worker) = &self.workers[index] else {
             port.ci = 0;
@@ -498,15 +480,12 @@ impl Ahci {
     }
 }
 
-/// The drives by port; the first holds the disk and the second the optical
-/// drive on the machines Thufur creates.
 impl PciDevice for Ahci {
     type Options = [Option<Drive>; PORTS];
     const IDENTITY: Identity = Identity {
         vendor: 0x8086,
         device: 0x2922,
         revision: 0x02,
-        // Mass storage, SATA, AHCI 1.0.
         class: 0x01_06_01,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

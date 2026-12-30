@@ -1,4 +1,3 @@
-//! Borrowed native mip command storage; parsing stays in the safe module.
 use crate::mips::{self};
 
 #[unsafe(no_mangle)]

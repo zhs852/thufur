@@ -1,4 +1,3 @@
-//! Loop-back clobbers, including bounded calls and excluding literal-zero bodies.
 use super::{Effects, boolean};
 use crate::bytecode::{Instruction, Opcode};
 use crate::calls::Routines;

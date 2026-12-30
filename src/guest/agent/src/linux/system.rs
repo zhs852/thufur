@@ -1,6 +1,3 @@
-//! The guest's names on Linux: the system as `/etc/os-release` names it,
-//! and the host name and addresses, read as the agent starts and again
-//! whenever the kernel announces an address or link change over netlink.
 use super::desktop::AGENT;
 use rustix::{
     io::Errno,
@@ -15,7 +12,6 @@ use std::{
 };
 use thufur_guest_protocol::message::Network;
 
-/// The system as people name it, as `openSUSE Tumbleweed`.
 pub fn product() -> String {
     let release = fs::read_to_string("/etc/os-release")
         .or_else(|_| fs::read_to_string("/usr/lib/os-release"))
@@ -32,7 +28,6 @@ pub fn product() -> String {
         .unwrap_or_else(|| "Linux".into())
 }
 
-/// Reports the network now and whenever an address or link changes.
 pub fn start() {
     report();
     let _ = thread::Builder::new().name("network".into()).spawn(|| {
@@ -78,7 +73,6 @@ fn report() {
     }
 }
 
-/// The addresses of the interfaces that are up and running.
 fn addresses() -> Vec<IpAddr> {
     let mut found = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();

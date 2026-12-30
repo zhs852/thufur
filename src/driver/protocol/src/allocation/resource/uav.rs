@@ -1,11 +1,8 @@
-//! FL11 typed UAV component layouts, shared by view admission and clear packing.
-
 /// D3D11.3 functional spec 5.3.9.5 permits raw R32 UAVs of these typeless images.
 pub fn uav_cast(resource: u32, view: u32) -> bool {
     matches!(resource, 64 | 67 | 72 | 75 | 114 | 116) && matches!(view, 34 | 77 | 78 | 131)
 }
 
-/// Physical formats used by the castable typeless resources.
 pub fn uav_cast_storage(format: u32) -> bool {
     matches!(super::storage_format(format), 1 | 2 | 34 | 35 | 68 | 126)
 }

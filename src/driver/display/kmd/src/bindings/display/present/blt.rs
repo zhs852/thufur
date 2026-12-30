@@ -1,4 +1,3 @@
-//! Validate OS allocation references and compile clipped copies, scaled or not.
 use super::super::super::{allocations, objects, raw::*};
 use crate::{
     aperture,
@@ -9,8 +8,8 @@ use crate::{
     },
 };
 
-/// The Present's two rectangles as the packet's. A copy whose destination
-/// starts left of or above its allocation loses that edge on both sides.
+/// A copy whose destination starts left of or above its allocation loses that
+/// edge on both sides.
 fn mapping(args: &DXGKARG_PRESENT) -> Result<(Rect, Rect), NTSTATUS> {
     let size = |r: &RECT| {
         let width = r.right.checked_sub(r.left).filter(|&n| n > 0)?;
@@ -39,7 +38,6 @@ fn mapping(args: &DXGKARG_PRESENT) -> Result<(Rect, Rect), NTSTATUS> {
     Ok((rect(source, (width, height)), rect(destination, to)))
 }
 
-/// A sub-rectangle as the packet's, inside both allocations.
 fn rectangle(
     p: &Blt,
     source: Description,
@@ -89,7 +87,7 @@ pub(super) unsafe fn build(context: HANDLE, args: &mut DXGKARG_PRESENT) -> Resul
             return Err(THUFUR_ILLEGAL_INSTRUCTION);
         }
         let (from, to) = mapping(args)?;
-        // A2: a system image is reached through its GPU virtual address.
+        // System images are reached through their GPU virtual address.
         let address =
             |entry: &DXGK_PRESENTALLOCATIONINFO, d: Description| -> Result<(u64, bool), NTSTATUS> {
                 if entry.PhysicalAdapterIndex != 0 {

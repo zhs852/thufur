@@ -1,4 +1,3 @@
-//! Copies between buffers, textures and tiles, and resolves.
 use super::super::super::{format, raw::*};
 use super::super::resource::Resource;
 use super::{List, list, resource_of, split};
@@ -35,7 +34,6 @@ unsafe fn pitched(layout: &D3D12DDIARG_PLACED_RESOURCE) -> &Pitched {
     unsafe { &*layout.pLayout.cast::<Pitched>() }
 }
 
-/// A texel's address within a pitched footprint.
 fn address(base: u64, p: &Pitched, [x, y, z]: [u32; 3]) -> [u32; 2] {
     let block = format::block_extent(p.Format);
     let offset = u64::from(z) * u64::from(p.SlicePitch)
@@ -174,9 +172,8 @@ pub(in super::super) unsafe extern "system" fn copy_texture(
     }
 }
 
-/// Copies tiles to or from a buffer, rows of whole tiles in order. Packed
-/// levels lie one after another under their first tile, the only one that holds
-/// anything here.
+/// Packed levels lie one after another under their first tile, the only one
+/// that holds anything here.
 pub(in super::super) unsafe extern "system" fn copy_tiles(
     t: D3D12DDI_HCOMMANDLIST,
     resource: D3D12DDI_HRESOURCE,

@@ -1,4 +1,3 @@
-// Explicit eviction and overcommit preserve independently checked page data.
 #include "kmt-workload.h"
 #include <shellapi.h>
 

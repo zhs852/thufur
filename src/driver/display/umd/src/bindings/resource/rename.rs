@@ -1,4 +1,3 @@
-//! Bounded CPU-write allocation versions, reused only after retirement.
 use super::super::raw::*;
 use super::{Resource, Storage, allocate, device, metadata};
 use crate::protocol::registers::PAGE_BYTES;

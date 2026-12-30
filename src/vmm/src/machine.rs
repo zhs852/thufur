@@ -1,7 +1,3 @@
-//! Machines: the memory map, devices and wiring of each platform. Each
-//! board is a module over one catalog: the optional
-//! [`Pci`] devices below run on every board, each in the slot [`layout`]
-//! gives it.
 mod acpi;
 pub mod arm;
 mod drives;
@@ -44,18 +40,14 @@ use std::{
 };
 pub use thufur_vmm_protocol::{Boot, NetworkModel, SharedFolder, SoundModel};
 
-/// An optional PCI device of the catalog with its options.
 #[derive(Clone)]
 pub enum Pci {
-    /// The display adapter the front end's registered adapters built.
     Display(Arc<dyn Card>),
     Network(NetworkModel, Nic),
-    /// A sound card and the microphone its inputs record from.
     Sound(SoundModel, Option<Arc<Microphone>>),
     SharedFolder(SharedFolder),
 }
 
-/// The slot a board gives the first device of each class.
 #[derive(Clone, Copy)]
 pub struct Slots {
     pub display: u8,
@@ -75,8 +67,6 @@ impl Pci {
     }
 }
 
-/// Places `devices` in order: each in its class's slot while that is free,
-/// then every other in the lowest slot still free.
 fn layout(devices: Vec<Pci>, slots: Slots, free: impl Fn(u8) -> bool) -> Result<Vec<(u8, Pci)>> {
     let mut taken: [bool; 32] = std::array::from_fn(|slot| !free(slot as u8));
     let mut placed: Vec<_> = devices
@@ -110,8 +100,6 @@ fn device_path<D: Platform>(base: u64) -> String {
     format!("/{}@{base:x}", D::NAME)
 }
 
-/// Places `device` at `base` on `bus`: its windows, its section at
-/// `/NAME@base` and its description.
 fn place<D: Platform>(bus: &Bus, tree: &mut Tree, base: u64, device: &Arc<D>) -> Result<()> {
     for (offset, size, window) in device.windows() {
         bus.insert(base + offset, size, window)?;
@@ -123,19 +111,14 @@ fn place<D: Platform>(bus: &Bus, tree: &mut Tree, base: u64, device: &Arc<D>) ->
     Ok(())
 }
 
-/// The images on a board's storage controller.
 struct Images<'a> {
-    /// The hard disks in order, the system disk first.
     disks: &'a [PathBuf],
-    /// The removable disk, with its image or empty.
     removable: Option<Option<&'a Path>>,
     optical: Option<&'a Path>,
 }
 
-/// The drives of `images` by position: the optical drive, which always
-/// exists, at `optical`, the hard disks at `disks` in order and the
-/// removable disk after them. Each serial numbers its drive's position from
-/// one, so a disk keeps its identity while it keeps its position.
+/// Serials number each drive's position from one so a disk keeps its identity
+/// while it keeps its position.
 fn drives(images: Images, disks: &[usize], optical: usize) -> Result<Vec<(usize, Drive)>> {
     let count = images.disks.len() + usize::from(images.removable.is_some());
     if count > disks.len() {
@@ -161,8 +144,6 @@ fn drives(images: Images, disks: &[usize], optical: usize) -> Result<Vec<(usize,
     Ok(drives)
 }
 
-/// The Thufur Tools carrier for the session at `socket`, on `port` of the
-/// USB controller at `controller` in the tree.
 fn tools(
     socket: PathBuf,
     usb: (impl Ports + 'static, usize, Speed),
@@ -177,8 +158,6 @@ fn tools(
     Ok(carrier::Running(carrier))
 }
 
-/// The firmware's `bootorder` file: the OpenFirmware path of each boot
-/// device in order, which SeaBIOS and EDK2 both take.
 fn bootorder(boot: &[Boot], path: impl Fn(Boot) -> Option<String>) -> (String, Vec<u8>) {
     let paths: Vec<_> = boot.iter().filter_map(|&device| path(device)).collect();
     let mut file = paths.join("\n").into_bytes();
@@ -186,30 +165,21 @@ fn bootorder(boot: &[Boot], path: impl Fn(Boot) -> Option<String>) -> (String, V
     ("bootorder".into(), file)
 }
 
-/// A network adapter's address and the network behind it.
 #[derive(Clone)]
 pub struct Nic {
     pub mac: [u8; 6],
     pub network: Network,
-    /// Where the adapter's frames are recorded, across the session's
-    /// machines.
     pub capture: Option<Arc<Capture>>,
 }
 
-/// The network behind an adapter.
 #[derive(Clone)]
 pub enum Network {
     User(user::Config),
-    /// A network outside this process: the socket to bind and the one to send to.
-    Socket {
-        local: PathBuf,
-        peer: PathBuf,
-    },
+    Socket { local: PathBuf, peer: PathBuf },
 }
 
-/// Whether the system says it is VMware's: with the backdoor port's guest
-/// RPC and no display of Thufur's identity, so that VMware Tools in the
-/// guest, whose service starts only on VMware, run, also without a display.
+/// VMware Tools' service starts only on a VMware system identity, even without
+/// a display.
 pub(crate) fn vmware_system(vmport: bool, devices: &[Pci]) -> bool {
     vmport
         && !devices.iter().any(
@@ -217,7 +187,6 @@ pub(crate) fn vmware_system(vmport: bool, devices: &[Pci]) -> bool {
         )
 }
 
-/// Attaches `D` at `slot` and starts the network behind it.
 fn adapter<D: PciDevice + NetworkAdapter + 'static>(
     pci: &mut PciBus,
     tree: &mut Tree,
@@ -248,20 +217,16 @@ fn adapter<D: PciDevice + NetworkAdapter + 'static>(
     Ok((backend, adapter))
 }
 
-/// What the catalog's devices leave a board.
 #[derive(Default)]
 struct Catalog {
     display: Option<Arc<dyn display::Adapter>>,
-    /// The networks behind the adapters, which stop with the machine.
+    /// Held so the network backends stop with the machine.
     networks: Vec<Arc<dyn Backend>>,
     adapters: Vec<Arc<dyn NetworkAdapter>>,
     paced: Vec<Arc<dyn Paced>>,
-    /// The rings the sound cards play into.
     outputs: Vec<Arc<Ring>>,
 }
 
-/// Attaches `devices` where [`layout`] places them around the board's own
-/// functions; a display maps its memory through `guest`.
 fn attach(
     pci: &mut PciBus,
     tree: &mut Tree,
@@ -332,9 +297,7 @@ mod tests {
 
     #[test]
     fn devices_keep_their_class_slot_and_extras_take_the_lowest_free() {
-        // A card keeps its slot whatever else is present.
         assert_eq!(slots(vec![sound()], |slot| slot != 0), [5]);
-        // The board's own functions sit in 0, 2 and 3.
         let free = |slot| !matches!(slot, 0 | 2 | 3);
         assert_eq!(slots(vec![sound(), sound(), sound()], free), [5, 1, 4]);
         assert!(layout(vec![sound(); 2], SLOTS, |slot| slot == 5).is_err());

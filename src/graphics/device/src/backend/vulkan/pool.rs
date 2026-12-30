@@ -1,31 +1,21 @@
-//! A ring of queries whose results come back as the submissions that ran
-//! them complete.
 use ash::vk;
 use std::collections::VecDeque;
 
-/// A query by its pool and its index there.
 pub type Query = (vk::QueryPool, u32);
 
-/// Queries, each counting for an owner. Entries without a query mark a
-/// place among them. The host resets them, as commands could only outside a
-/// rendering.
+/// Queries are host-reset because Vulkan forbids cmd_reset_query_pool inside dynamic rendering.
 pub struct Pool<T> {
     pool: vk::QueryPool,
     count: u32,
     entries: VecDeque<(T, bool)>,
-    /// The queries in `entries`, and the index the next one takes.
     held: u32,
     next: u32,
-    /// The value of each submission in flight and its entries, if any, then
-    /// the entries of the commands being recorded.
     sealed: VecDeque<(u64, usize)>,
     open: usize,
 }
 
-/// What an entry came to once its submission completed.
 pub enum Outcome<R> {
     Counted(R),
-    /// The submission or the read failed.
     Failed,
     Mark,
 }
@@ -65,7 +55,6 @@ impl<T> Pool<T> {
         self.held + queries <= self.count
     }
 
-    /// A query for the commands being recorded, which `room` promised.
     pub fn push(&mut self, owner: T) -> Query {
         assert!(self.room(1), "a draw makes room for its queries first");
         let index = self.next;
@@ -76,7 +65,6 @@ impl<T> Pool<T> {
         (self.pool, index)
     }
 
-    /// Takes back the last query, which nothing recorded.
     pub fn pop(&mut self) {
         self.entries.pop_back();
         self.next = (self.next + self.count - 1) % self.count;
@@ -84,8 +72,6 @@ impl<T> Pool<T> {
         self.open -= 1;
     }
 
-    /// Marks the place after every query so far, handing the owner back if
-    /// there is none.
     pub fn mark(&mut self, owner: T) -> Option<T> {
         match self.sealed.back_mut() {
             _ if self.open != 0 => self.open += 1,
@@ -96,7 +82,6 @@ impl<T> Pool<T> {
         None
     }
 
-    /// The commands recorded so far were submitted, to signal `value`.
     pub fn seal(&mut self, value: u64) {
         if self.open != 0 {
             self.sealed
@@ -104,8 +89,6 @@ impl<T> Pool<T> {
         }
     }
 
-    /// The entries of the submissions up to `reached`, which completed if
-    /// they `ran`.
     pub fn collect<R: Copy + Default>(
         &mut self,
         device: &ash::Device,

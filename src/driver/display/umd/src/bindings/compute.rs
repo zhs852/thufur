@@ -1,4 +1,3 @@
-//! Compute dispatch retains only its independent stage and UAV bindings.
 use super::{device, raw::*, resource::Storage, stage, view};
 use crate::protocol::allocation::resource::INDIRECT_ARGUMENTS;
 

@@ -1,9 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Run a firmware build script in its container. The image is named by digest
-# and its packages come from Debian's archive as it stood when the image was
-# made, so every build runs the same tools and two builds of one tree give
-# the same firmware.
+# Pinned by digest and Debian snapshot timestamp so firmware builds are reproducible.
 set -eu
 image=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 snapshot=20261123T000000Z

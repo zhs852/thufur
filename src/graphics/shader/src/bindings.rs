@@ -1,5 +1,3 @@
-//! What a DX shader binds: its constant buffers' ranges, its resources and
-//! samplers, its storage, and the registers of its system values.
 use crate::{
     bytecode::{Error, ErrorKind},
     program,
@@ -29,14 +27,10 @@ pub struct ShaderBindings {
     pub resources: [ResourceBinding; crate::dx::RESOURCE_BINDINGS],
     pub storage_count: u32,
     pub indexed_shapes: u32,
-    /// Whether the shader resolves its bindings through a root block.
     pub root_bound: u32,
-    /// A pixel shader's profile.
     pub pixel_profile: u32,
 }
 
-/// The bindings of DX shader `tokens` for `stage`, or why the bytecode is
-/// outside the supported domain.
 pub fn dx(tokens: &[u8], stage: u32) -> Result<ShaderBindings, Error> {
     if tokens.len() < 8 || !tokens.len().is_multiple_of(4) {
         return Err(Error {

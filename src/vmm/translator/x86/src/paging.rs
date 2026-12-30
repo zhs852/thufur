@@ -1,7 +1,3 @@
-//! The page walks: none while CR0.PG is clear, 32-bit tables with 4-MiB
-//! pages under CR4.PSE, PAE's three levels and long mode's four, with user,
-//! supervisor and no-execute pages, the accessed and dirty bits and reserved
-//! bits. A page fault is its vector above its error code.
 use crate::{
     State,
     msr::canonical,
@@ -23,18 +19,14 @@ const DIRTY: u64 = 1 << 6;
 const LARGE: u64 = 1 << 7;
 const GLOBAL: u64 = 1 << 8;
 const NO_EXECUTE: u64 = 1 << 63;
-/// The bits above the physical address width, reserved in any 64-bit entry.
 const BEYOND: u64 = 0x000f_ff00_0000_0000;
-/// A page fault's error code for a reserved bit and for a fetch.
 const RESERVED: u64 = 1 << 3;
 const FETCH: u64 = 1 << 4;
 
-/// One walk's access, which forms its fault.
 struct Walk {
     write: bool,
     user: bool,
     fetch: bool,
-    /// Whether a supervisor write obeys read-only pages.
     protect: bool,
 }
 
@@ -61,10 +53,6 @@ impl Walk {
     }
 }
 
-/// Where linear `address` leads for `access` as CPL 3 reaches it where
-/// `user`, else as the supervisor does: the physical address, whether the
-/// page is global and its size; the tables gain their accessed and dirty
-/// bits. Bit 63 forbids fetches under EFER.NXE and is reserved without it.
 pub fn walk(
     state: &State,
     memory: &Memory,
@@ -87,8 +75,6 @@ pub fn walk(
     })
 }
 
-/// The walk under paging, with the leaf entry and the log2 of its page's
-/// size.
 fn entries(
     state: &State,
     memory: &Memory,
@@ -125,8 +111,6 @@ fn entries(
     }
 }
 
-/// The walk of 64-bit entries from `table`, at `level` of them above the
-/// page table.
 fn wide(
     memory: &Memory,
     address: u64,
@@ -168,9 +152,6 @@ fn wide(
     }
 }
 
-/// The walk of 32-bit entries, whose 4-MiB pages reach above 4 GiB through
-/// the directory entry's bits 13 to 20; an entry another vCPU changes before
-/// its bits are set is read again.
 fn narrow(
     state: &State,
     memory: &Memory,
@@ -216,8 +197,6 @@ fn narrow(
     }
 }
 
-/// Sets the accessed and, for a write, dirty bits of the 32-bit `entry` at
-/// `at`, unless another vCPU changed it since it was read.
 fn mark(memory: &Memory, at: u64, entry: u64, write: bool) -> bool {
     let updated = entry | ACCESSED | if write { DIRTY } else { 0 };
     updated == entry || memory.update32(at, entry as u32, updated as u32) != Some(false)

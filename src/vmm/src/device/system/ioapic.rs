@@ -1,6 +1,3 @@
-//! The I/O APIC: 24 pins, each with its redirection entry, delivering into
-//! the local APICs. A level-triggered pin stays in service until the local
-//! APIC's EOI for its vector reaches [`Ioapic::eoi`].
 use crate::{
     Result,
     bus::Device,
@@ -36,7 +33,6 @@ pub struct State {
     select: u8,
     id: u32,
     entries: Vec<u64>,
-    /// Requests waiting for service, and each pin's level.
     irr: u32,
     levels: u32,
     #[serde(skip)]
@@ -118,8 +114,6 @@ impl Ioapic {
         self.service(&mut state);
     }
 
-    /// Drives `pin`, which holds a request while it is high if its entry is
-    /// level-triggered, and takes one from a rising edge if not.
     pub fn set(&self, pin: usize, level: bool) {
         let mut state = self.state.lock().unwrap();
         let mask = 1 << pin;
@@ -133,8 +127,6 @@ impl Ioapic {
         self.service(&mut state);
     }
 
-    /// The local APICs finished `vector`, which frees the level-triggered
-    /// pins that delivered it.
     pub fn eoi(&self, vector: u8) {
         let mut state = self.state.lock().unwrap();
         for entry in &mut state.entries {

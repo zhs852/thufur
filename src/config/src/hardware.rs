@@ -301,7 +301,6 @@ impl Config {
         self.network.model.unwrap_or(default)
     }
 
-    /// Preserve the chipset when the target architecture and firmware allow it.
     pub fn select(&mut self, architecture: Architecture, uefi: bool) {
         let capabilities = self.capabilities();
         let board = capabilities.board(architecture);
@@ -331,7 +330,6 @@ impl Config {
         self.drop_unrecommended();
     }
 
-    /// Fall back to defaults for devices without guest drivers.
     pub fn drop_unrecommended(&mut self) {
         let recommended = self.capabilities().recommended;
         if (self.audio.model).is_some_and(|card| !recommended.sound_cards.contains(&card)) {

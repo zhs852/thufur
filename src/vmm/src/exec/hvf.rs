@@ -1,7 +1,4 @@
-//! Hypervisor.framework backend for ARM64 guests. The interrupt controller is
-//! the in-kernel GICv3 (macOS 15) or the VMM's [software GIC](crate::device::system::gic);
-//! the stage-2 granule is 4 KiB (macOS 26) or 16 KiB. The process may hold one
-//! VM at a time.
+//! Hypervisor.framework allows one VM per process.
 mod ffi;
 mod vcpu;
 
@@ -41,7 +38,7 @@ fn check(call: &'static str, code: ffi::hv_return_t) -> Result<()> {
     }
 }
 
-/// A vCPU's PSCI power state. vCPU 0 starts on and the others off.
+/// vCPU 0 starts on and the others off.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Power {
     #[default]
@@ -64,8 +61,6 @@ struct CpuState {
     handover: Option<vcpu::El2Config>,
 }
 
-/// One vCPU as other threads see it: its power state, the wakeup that ends a
-/// WFI or power-off wait, and its Hypervisor.framework ID once created.
 #[derive(Default)]
 struct Cpu {
     state: Mutex<CpuState>,
@@ -84,7 +79,6 @@ impl Cpu {
         }
     }
 
-    /// Waits in WFI until a kick, `ready` or the timeout.
     fn idle(&self, ready: impl Fn() -> bool, timeout: Option<Duration>) {
         let mut state = self.state.lock().unwrap();
         if !state.woken && !ready() {
@@ -208,8 +202,6 @@ impl Hvf {
     }
 }
 
-/// Sets the guest's access to `bytes` at guest address `base`: read and
-/// execute, and write when `writable`.
 fn protect(base: u64, bytes: u64, writable: bool) -> Result<()> {
     let write = if writable { ffi::HV_MEMORY_WRITE } else { 0 };
     let flags = ffi::HV_MEMORY_READ | ffi::HV_MEMORY_EXEC | write;
@@ -219,12 +211,10 @@ fn protect(base: u64, bytes: u64, writable: bool) -> Result<()> {
     })
 }
 
-/// The in-kernel GIC API; present whenever a VM uses it.
 fn kernel_gic() -> &'static ffi::Gic {
     ffi::optional().gic.as_ref().unwrap()
 }
 
-/// Creates the in-kernel GIC and returns its SPI range.
 fn create_gic(distributor: u64, redistributors: u64) -> Result<Range<u32>> {
     let api = kernel_gic();
     // SAFETY: The configuration object is released once after its last use.

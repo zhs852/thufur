@@ -1,4 +1,3 @@
-//! The title bar's search, which goes to a machine by its name.
 use super::{Item, Library, Message, pages::package_name};
 use crate::{i18n::tr, keys::VK_RETURN};
 use std::rc::Rc;
@@ -32,7 +31,6 @@ impl Library {
         }
     }
 
-    /// The names that hold `text`.
     fn matches(&self, text: &str) -> Vec<String> {
         let text = text.trim().to_lowercase();
         if text.is_empty() {
@@ -44,7 +42,6 @@ impl Library {
             .collect()
     }
 
-    /// Shows the item called `name`, or the next one if several are.
     pub(super) fn show_named(&mut self, name: String, context: &ComponentContext<Self>) {
         let items = self.items();
         let shown = (items.iter()).position(|item| Some(item) == self.selected.as_ref());

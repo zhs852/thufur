@@ -1,5 +1,3 @@
-// FL10.1 admission and execution through the real runtime, with a WARP
-// reference.
 static const char sm41Triangle[] =
     "float4 vs(uint id:SV_VertexID):SV_Position{"
     "float2 p[3]={float2(-1,-1),float2(-1,3),float2(3,-1)};"

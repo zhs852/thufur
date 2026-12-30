@@ -49,8 +49,6 @@ final class WindowView: NSView {
   var excludeFromWindowMenu = false
   var consoleID: String?
   var confirmation: Binding<Operation?>?
-  /// The console view in `view`, by default the key window's, or the
-  /// hidden console of a machine whose guest window is key.
   static func console(in view: NSView? = keyContent) -> WindowView? {
     guard let view else { return nil }
     if let view = view as? WindowView, view.consoleID != nil { return view }

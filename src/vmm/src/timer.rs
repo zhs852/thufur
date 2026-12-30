@@ -1,9 +1,5 @@
-//! The timer queue of the x86 machines' devices: one thread runs each armed
-//! [`Timer`]'s callback once the virtual clock reaches its deadline, so
-//! timers stop while the machine is paused: the thread sleeps until the
-//! first deadline, or while the clock is stopped until the clock says it
-//! moves again. Callbacks run outside the queue's lock, so a device may take
-//! its own lock in one and arm its timer again under it.
+//! Guest-clock timer queue. Callbacks run outside the queue's lock so devices
+//! can take their own lock and re-arm a timer inside a callback.
 use crate::{clock::Clock, host::alarm::Alarm};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -16,7 +12,7 @@ type Callback = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 struct State {
-    /// Deadlines in nanoseconds of guest time, by time and timer.
+    /// `(deadline_ns, timer_id)` in guest time.
     armed: BTreeMap<(u64, u64), Callback>,
     deadlines: HashMap<u64, u64>,
     next: u64,
@@ -60,7 +56,6 @@ impl Queue {
         })
     }
 
-    /// A timer that runs `callback`, unarmed.
     pub fn timer(&self, callback: impl Fn() + Send + Sync + 'static) -> Timer {
         let mut state = self.shared.state.lock().unwrap();
         state.next += 1;
@@ -104,7 +99,6 @@ fn run(shared: &Shared) {
     }
 }
 
-/// One deadline at a time on a [`Queue`].
 pub struct Timer {
     shared: Arc<Shared>,
     id: u64,
@@ -112,8 +106,7 @@ pub struct Timer {
 }
 
 impl Timer {
-    /// Runs the callback once guest time reaches `at` nanoseconds, replacing
-    /// any earlier deadline.
+    /// Fires at `at` ns of guest time, replacing any earlier deadline.
     pub fn arm(&self, at: u64) {
         let mut state = self.shared.state.lock().unwrap();
         if let Some(old) = state.deadlines.insert(self.id, at) {
@@ -153,12 +146,10 @@ mod tests {
         let timer = queue.timer(move || fired.send(()).unwrap());
         let millisecond = clock::ticks(Duration::from_millis(1));
         let wait = Duration::from_secs(10);
-        // Stopped short of the deadline, the clock never reaches it.
         timer.arm(1_000_000);
         fires.recv_timeout(Duration::from_millis(20)).unwrap_err();
         clock.pause_at(millisecond);
         fires.recv_timeout(wait).unwrap();
-        // A deadline armed while stopped is met once the clock runs.
         timer.arm(2_000_000);
         clock.resume();
         fires.recv_timeout(wait).unwrap();

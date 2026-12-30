@@ -1,14 +1,10 @@
-//! What draws may do with a surface: render to it, sample it or attach its
-//! depth and stencil, with the sampling storage it needs made ready.
 use crate::base::*;
 use std::ffi::CStr;
 use thufur_svga::{format, mips, pixels, sampling};
 
-/// The most a pixel-statistics readback copies.
 const STATS_BYTES: u64 = 256 << 20;
 
 impl State {
-    /// Whether a resident image is a color render target.
     pub fn color_surface(&mut self, sid: u32) -> bool {
         sid < self.image_capacity && self.surface_resident(sid) && {
             let surface = self.surface(sid);
@@ -18,7 +14,6 @@ impl State {
         }
     }
 
-    /// Whether a color target is a single 32-bit BGRA image.
     pub fn pixel_surface(&mut self, sid: u32) -> bool {
         self.color_surface(sid) && {
             let surface = self.surface(sid);
@@ -28,7 +23,6 @@ impl State {
         }
     }
 
-    /// Whether draws may sample a resident surface.
     pub fn sample_surface(&mut self, sid: u32) -> bool {
         if !self.surface_resident(sid) {
             return false;
@@ -58,8 +52,6 @@ impl State {
         }
     }
 
-    /// The format draws sample a compressed format as: itself where the
-    /// backend samples it natively, or its decoded format.
     pub fn compressed_sampling_format(&self, format: u32) -> u32 {
         if self.mip_storage().compressed(format) != 0 {
             format
@@ -68,8 +60,6 @@ impl State {
         }
     }
 
-    /// Makes a sampled surface's backend copy current: depth comparison
-    /// storage, or the image byte formats are decoded into.
     pub fn byte_texture_sync(&mut self, sid: u32, dx: bool) -> bool {
         if dx
             && self.defined(sid).is_some_and(|surface| {
@@ -142,8 +132,6 @@ impl State {
         true
     }
 
-    /// Uploads a surface's CPU mips to the backend texture `texture` as
-    /// `format` samples them.
     pub fn byte_texture_upload(&self, sid: u32, texture: u32, format: u32) -> bool {
         let surface = self.surface(sid);
         let Some(pixels) = self.mips(sid) else {
@@ -201,7 +189,6 @@ impl State {
         true
     }
 
-    /// Traces a color target's pixel statistics, read back whole.
     pub fn surface_stats(&mut self, operation: &CStr, sid: u32) {
         if !tracing_vmware_3d_pixel_stats() || !self.pixel_surface(sid) {
             return;

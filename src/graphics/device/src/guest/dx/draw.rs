@@ -1,4 +1,3 @@
-//! DX draws, as the device's common draw words.
 use crate::base::*;
 use crate::guest::wire::*;
 use thufur_svga::{geometry::tessellation, pixels};
@@ -60,7 +59,6 @@ fn primitive_count(topology: u32, vertices: u32) -> Option<u32> {
     })
 }
 
-/// The vertices of one primitive, for the draw a preparation runs.
 pub(super) fn primitive_vertices(topology: u32) -> u32 {
     match topology {
         11.. => topology - 10,
@@ -72,8 +70,7 @@ pub(super) fn primitive_vertices(topology: u32) -> u32 {
     }
 }
 
-/// The width of an index of a bound format; an unbound buffer reads zeros
-/// as 32-bit indices.
+/// Unbound index buffers read zeros as 32-bit indices.
 fn index_width(buffer: u32, format: u32) -> u32 {
     match (buffer, format) {
         (INVALID, _) | (_, INDEX_32) => 4,
@@ -82,7 +79,6 @@ fn index_width(buffer: u32, format: u32) -> u32 {
     }
 }
 
-/// Whether a list's indices hold a cut, which primitive IDs may count.
 fn holds_cut(indices: &[u8], width: u32) -> bool {
     indices
         .chunks_exact(width as usize)
@@ -100,8 +96,6 @@ struct Draw {
 }
 
 impl State {
-    /// The vertex count of DRAW_AUTO: what stream output wrote to vertex
-    /// buffer zero.
     fn auto_vertices(&mut self, cid: u32) -> R<u32> {
         let binding = self.dx(cid).state.vertex_buffers[0];
         let slot = self
@@ -296,7 +290,6 @@ impl State {
             selected += 1;
         }
         for n in 0..generated as usize {
-            // Generated IDs read the vertex index or, per instance, its number.
             let instance = n == usize::from(vertex_id);
             let at = selected + n;
             let declaration = &mut words[3 + at * DECLARATION_WORDS..];
@@ -365,9 +358,8 @@ impl State {
         drawn.and(deselected)
     }
 
-    /// The index buffer of a draw, and whether its cuts restart primitives
-    /// natively: not where primitive IDs count discarded list primitives
-    /// and a pixel shader reads them, which needs the indices scanned.
+    /// Disables native cut restart when a pixel shader reads primitive IDs that
+    /// count discarded list primitives.
     fn index_fetch(
         &mut self,
         cid: u32,

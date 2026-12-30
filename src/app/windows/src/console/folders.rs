@@ -1,4 +1,3 @@
-//! The folders a running machine shares, changed over its console.
 use super::{Console, Message};
 use crate::{
     i18n::{tr, tr_f},
@@ -29,8 +28,7 @@ pub fn edit(config: &mut Config, edit: Edit) {
     }
 }
 
-/// Whether the sharing can change now. Sharing that a guest cannot use can
-/// still be turned off.
+/// Sharing that a guest cannot use can still be turned off.
 pub fn changeable(view: &MachineView) -> bool {
     let unsupported = (view.state.tools.as_ref()).is_some_and(|tools| !tools.folders);
     super::devices::changeable(view) && (!unsupported || view.machine.config.sharing.enabled)

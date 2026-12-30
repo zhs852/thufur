@@ -1,4 +1,3 @@
-//! Immutable command allocations, retired through a monitored fence.
 use super::{device, raw::*};
 use crate::batch::{Batch, Error};
 use core::{
@@ -35,7 +34,6 @@ struct Temporary {
 pub(super) struct Execution {
     pending: Batch,
     slots: Vec<Slot>,
-    /// How many of the slots have their allocation, address and mapping.
     ready: usize,
     presents: [presentation::Present; 3],
     object: u32,
@@ -49,7 +47,6 @@ pub(super) struct Execution {
     objects: objects::Objects,
     pipelines: pipelines::Pipelines,
     pub(super) pipeline_statistics: u32,
-    /// Rename versions this device holds beyond each resource's first.
     pub(super) versions: usize,
     pub(super) ring: Option<super::resource::Ring>,
     pub(super) house: super::resource::House,
@@ -145,7 +142,6 @@ impl Execution {
                     && present.references.binary_search(&allocation).is_ok()
             }))
     }
-    /// Whether the batch being built names the allocation.
     pub(super) fn names(&self, allocation: u32) -> bool {
         self.pending.allocations.binary_search(&allocation).is_ok()
     }
@@ -346,7 +342,6 @@ impl Execution {
         // load is performed through this otherwise read-only CPU mapping.
         unsafe { (*self.value).load(Ordering::Acquire) }
     }
-    /// The serial the pending batch will receive.
     pub(super) fn next_serial(&self) -> u64 {
         self.serial + 1
     }

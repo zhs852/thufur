@@ -1,8 +1,3 @@
-//! The machine's saved state: one Zstd stream holding a magic, the format
-//! version and the postcard-encoded header (the clock, the vCPUs and the backend's
-//! interrupt controller, and every device's section by its path in the
-//! machine tree), then RAM and the memory devices save after it. RAM
-//! layout, vCPU count and the tree must match the machine restoring it.
 use super::{arm, device_path, pc};
 use crate::{
     Error, Result,
@@ -19,20 +14,16 @@ use std::{
 use thufur_vmm_protocol::{Machine, Platform};
 
 const MAGIC: &[u8; 8] = b"THUFURVM";
-/// The version of the format this build writes and reads: the stream's
-/// layout and every section's encoding. A later version adds a migration
-/// from every released one beside it.
+/// Saved-state format version; bumping requires a migration from every
+/// released version.
 pub const FORMAT: u32 = 1;
 
-/// What the vCPU threads resume from: their states and the VM's, each
-/// encoded by the backend's own type, captured while they existed.
 #[derive(Deserialize, Serialize)]
 pub(super) struct Resume<V = Vec<u8>> {
     pub vcpus: Vec<Vec<u8>>,
     pub vm: V,
 }
 
-/// A saved machine apart from its RAM; written from a borrowed [`Resume`].
 #[derive(Deserialize, Serialize)]
 pub(super) struct Saved<R = Resume> {
     pub ram: u64,
@@ -41,7 +32,6 @@ pub(super) struct Saved<R = Resume> {
     pub sections: Vec<(String, Vec<u8>)>,
 }
 
-/// Writes the machine, with `memory` after its RAM.
 pub(super) fn write(
     path: &Path,
     saved: &Saved<&Resume>,
@@ -171,8 +161,6 @@ impl Image {
     }
 }
 
-/// The memory a saved machine holds after its RAM, read in the order it
-/// was written.
 pub(super) struct Tail {
     stream: zstd::stream::read::Decoder<'static, BufReader<File>>,
 }

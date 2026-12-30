@@ -1,4 +1,3 @@
-//! Screen presentation, readback and GMR framebuffer planning.
 use super::{BYTE_BUDGET, Layout, Plan, RECTS, Rect};
 use std::{ffi::CStr, mem::MaybeUninit};
 

@@ -1,7 +1,4 @@
-//! Batches and the engines' completion timelines. Both engines record on
-//! the one queue, in the order the device submits their work; ending a
-//! batch or a host submission queues what was recorded, and a sealed token
-//! completes with it.
+//! Both engines record on a single queue in submission order.
 use super::{
     INVALID, RENDERER, Vulkan,
     reads::{Display, Read, Wakeup},
@@ -10,18 +7,14 @@ use crate::backend::*;
 use std::{ffi::c_void, slice};
 use thufur_svga::transfer;
 
-/// An engine's timeline. The copy engine's holds the value its last copy
-/// signals, and lends the staging that the read it started lands in.
 pub(super) struct Node {
     pub engine: u32,
     pub last: u64,
     pub pixels: Vec<u8>,
     pub read: Option<Read>,
-    /// The bytes of `pixels` that `read` fills.
     pub bytes: usize,
 }
 
-/// A sealed submission: the value it signals, or the backend's error.
 struct Token(Result<u64, i32>);
 
 impl Vulkan {

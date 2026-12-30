@@ -1,4 +1,3 @@
-//! Native query cotables and fence-owned result MOBs.
 use crate::bindings::{device, execution::Kernel, raw::*, resource};
 use core::{mem::size_of, ptr};
 

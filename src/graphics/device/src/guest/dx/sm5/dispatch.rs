@@ -1,4 +1,3 @@
-//! Compute dispatches and the arguments indirect draws and dispatches read.
 use super::*;
 
 impl State {
@@ -19,9 +18,8 @@ impl State {
         self.dx_dispatch_counted(cmd, w, None)
     }
 
-    /// A dispatch; an indirect one with `count`, an ExecuteIndirect count's
-    /// surface, offset and this command's index, runs only while the index
-    /// is under the count, which the GPU reads.
+    /// With `count` (`[surface, offset, index]`), runs only while `index` is
+    /// below the GPU-read count.
     pub fn dx_dispatch_counted(&mut self, cmd: u32, w: &[u32], count: Option<[u32; 3]>) -> R {
         let indirect = cmd == SVGA_3D_CMD_DX_DISPATCH_INDIRECT;
         let valid = if indirect {

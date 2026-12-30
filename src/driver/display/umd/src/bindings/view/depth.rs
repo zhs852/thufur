@@ -1,4 +1,3 @@
-//! Typed depth mip views, including read-only aspect validation.
 use super::super::raw::*;
 use super::{Range, Storage, View, define, device};
 use core::mem::size_of;

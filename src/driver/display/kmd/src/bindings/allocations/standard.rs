@@ -1,5 +1,4 @@
-//! Standard WDDM surfaces use the same validated private description as buffers.
-//! CDD's shadow and staging surfaces are CPU images in cached system pages (A2).
+//! CDD's shadow and staging surfaces are CPU images in cached system pages.
 use super::*;
 
 pub(in crate::bindings) unsafe extern "C" fn standard(

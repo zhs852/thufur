@@ -1,5 +1,3 @@
-//! What the translator takes from the host's operating system: memory that
-//! generated code runs from, and the processor features that code may use.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -20,9 +18,6 @@ pub struct Mapping {
     pub size: usize,
 }
 
-/// Runs `write`, which changes `len` bytes at `start`, then makes them
-/// visible to instruction fetch on every processor.
-///
 /// # Safety
 /// `start..start + len` lies in a [`Mapping`], and `write` writes
 /// only there.
@@ -32,17 +27,12 @@ pub unsafe fn write(_: *mut u8, _: usize, write: impl FnOnce()) {
     write();
 }
 
-/// An optional Arm processor feature generated code may use.
 #[cfg(target_arch = "aarch64")]
 #[derive(Clone, Copy, Debug)]
 pub enum Feature {
-    /// FPCR's alternate floating-point handling.
     Afp,
-    /// LDAPR.
     Lrcpc,
-    /// The large-system atomics.
     Lse,
-    /// Unaligned LDAPR and STLR within 16 bytes.
     Lse2,
 }
 

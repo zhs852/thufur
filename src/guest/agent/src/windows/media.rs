@@ -1,9 +1,3 @@
-//! The guest's player through the System Media Transport Controls: the
-//! session Windows names as current, its track, artwork, state and
-//! timeline, sent when they change, and the host's commands carried out on
-//! it. A player can set its artwork after its title, so a change of the
-//! session's properties looks at the artwork again. A system without the
-//! session manager, before Windows 10 1809, announces no media controls.
 use super::desktop::AGENT;
 use std::{
     sync::{
@@ -32,21 +26,15 @@ use windows::{
     core::HSTRING,
 };
 
-/// How often the player is looked at.
 const POLL: Duration = Duration::from_millis(500);
-/// Artwork larger than this stays out.
 const MAX_ARTWORK: u64 = 4 << 20;
 /// FILETIME's epoch before Unix's, in 100-nanosecond ticks.
 const EPOCH: i64 = 116_444_736_000_000_000;
 
 static COMMANDS: OnceLock<Mutex<mpsc::Sender<MediaCommand>>> = OnceLock::new();
-/// Set as an epoch starts: the new host has heard nothing yet, and offers
-/// from before are gone.
 static RESEND: AtomicBool = AtomicBool::new(false);
-/// Set when the watched session's properties change.
 static PROPERTIES: AtomicBool = AtomicBool::new(false);
 
-/// Sends the player and its artwork again, as for a new epoch.
 pub(crate) fn resend() {
     RESEND.store(true, Ordering::SeqCst);
 }
@@ -60,7 +48,6 @@ pub(crate) fn command(command: MediaCommand) {
     }
 }
 
-/// Starts the media thread, returning whether the session manager exists.
 pub fn start() -> bool {
     let (ready, available) = mpsc::channel();
     let (sender, commands) = mpsc::channel();
@@ -77,14 +64,12 @@ pub fn start() -> bool {
     started.is_ok() && available.recv().unwrap_or(false)
 }
 
-/// What the host last heard, but for the position's age.
 #[derive(PartialEq)]
 struct Sent {
     player: Option<Player>,
     updated: i64,
 }
 
-/// A session whose property changes are being heard.
 struct Watched {
     session: Session,
     app: HSTRING,
@@ -144,12 +129,12 @@ fn run(manager: &Manager, commands: &mpsc::Receiver<MediaCommand>) {
         let Some((shared, _)) = AGENT.get() else {
             continue;
         };
-        // New artwork is offered for the host to fetch.
         let current = player
             .as_ref()
             .map(|p| (p.title.clone(), p.artist.clone(), p.album.clone()));
         if let (Some(session), Some(player)) = (&session, player.as_mut()) {
             let changed = PROPERTIES.swap(false, Ordering::SeqCst);
+            // Some players publish the artwork after the title.
             if changed || current != track {
                 track.clone_from(&current);
                 let image = artwork(session);
@@ -180,7 +165,6 @@ fn run(manager: &Manager, commands: &mpsc::Receiver<MediaCommand>) {
         if player.is_none() {
             track = None;
         }
-        // The age grows with each look; when the position was true does not.
         let heard = player.clone().map(|mut player| {
             player.position_us = player.position_us.map(|(position, _)| (position, 0));
             player
@@ -190,6 +174,7 @@ fn run(manager: &Manager, commands: &mpsc::Receiver<MediaCommand>) {
             updated,
         };
         if sent.as_ref() != Some(&next) {
+            // Age changes even when the timeline hasn't moved.
             shared.with(|agent| agent.media(player));
             sent = Some(next);
         }
@@ -203,7 +188,6 @@ fn now() -> i64 {
     EPOCH + (since.as_nanos() / 100) as i64
 }
 
-/// The session's player, and when its timeline last changed.
 fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
     let properties = session.TryGetMediaPropertiesAsync()?.join()?;
     let info = session.GetPlaybackInfo()?;
@@ -235,7 +219,6 @@ fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
     let end = timeline.EndTime()?.Duration;
     let position = timeline.Position()?.Duration;
     let updated = timeline.LastUpdatedTime()?.UniversalTime;
-    // Microseconds from 100-nanosecond ticks.
     let micros = |ticks: i64| (ticks.max(0) / 10) as u64;
     let timed = end > start;
     let player = Player {
@@ -266,7 +249,6 @@ fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
     Ok((Some(player), updated))
 }
 
-/// The current track's artwork and its media type.
 fn artwork(session: &Session) -> Option<(String, Vec<u8>)> {
     let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
     let stream = properties

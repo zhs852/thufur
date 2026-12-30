@@ -85,8 +85,6 @@ static void copy_plan(ThufurStreamPlan *to, const ThufurStreamPlan *from)
                          : offsetof(ThufurStreamPlan, components));
 }
 
-/* Copies what a geometry draw reads: the geometry stage's constants only
- * with one bound, and stream plans as copy_plan does. */
 void geometry_copy(ThufurGeometryDraw *to, const ThufurGeometryDraw *from)
 {
 #define RANGE(first, end)                                                      \

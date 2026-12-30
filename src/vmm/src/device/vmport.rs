@@ -1,14 +1,6 @@
-//! VMware's backdoor port beyond the display's own calls: its version, the
-//! host's time for a guest's time sync, a PC's clock rates, and the message
-//! channels of its guest RPC. The port parses only the channels' framing; each complete
-//! message goes to the session that serves the RPC, which answers an RPCI
-//! request at once and queues commands for a TCLO channel, as
-//! [`Relay`] describes. Without a session every request fails.
-//!
-//! Nothing of the channels is saved: after a restore the guest's next call
-//! names a channel the port does not know, fails, and the guest opens it
-//! again. A guest that restarts leaves its channels open, so a full table
-//! gives up the channel used longest ago.
+//! Nothing of the RPC channels is saved: after a restore the guest's next call
+//! fails and the guest reopens its channel. A rebooted guest leaves old
+//! channels open, so a full table evicts the least-recently-used channel.
 use std::{
     collections::{HashMap, VecDeque},
     io::ErrorKind,
@@ -33,7 +25,6 @@ const MESSAGE: u32 = 30;
 const GET_TIME_FULL: u32 = 46;
 const GET_TIME_FULL_WITH_LAG: u32 = 55;
 
-/// The steps of a message channel, in the call's high ECX word.
 const OPEN: u16 = 0;
 const SEND_SIZE: u16 = 1;
 const SEND_PAYLOAD: u16 = 2;
@@ -44,7 +35,6 @@ const CLOSE: u16 = 6;
 
 const SUCCESS: u32 = 0x0001;
 const DO_RECEIVE: u32 = 0x0002;
-/// The protocols a channel opens for, and the flag asking for cookies.
 const RPCI: u32 = 0x4943_5052;
 const TCLO: u32 = 0x4f4c_4354;
 const COOKIE: u32 = 0x8000_0000;
@@ -54,14 +44,9 @@ const COOKIE: u32 = 0x8000_0000;
 const CHANNELS: usize = 32;
 /// The largest message either way; a copy-paste packet is under 64 KiB.
 const MAX_MESSAGE: usize = 256 * 1024;
-/// Commands a TCLO channel holds until the guest polls.
 const MAX_COMMANDS: usize = 256;
-/// How long a request waits for the session's reply.
 const REPLY_WAIT: Duration = Duration::from_millis(500);
-/// How often the connection's thread looks for the session, and checks that
-/// the port still exists.
 const ABSENT: Duration = Duration::from_millis(300);
-/// A reply when no session answers.
 const NO_REPLY: &[u8] = b"0 Unknown command";
 
 pub struct Vmport(Arc<Shared>);
@@ -76,9 +61,7 @@ struct Shared {
 struct State {
     channels: Vec<Option<Channel>>,
     next_cookie: u32,
-    /// A count of calls, which says when each channel was last used.
     clock: u64,
-    /// The session's replies, by channel, until their requests take them.
     replies: HashMap<u16, Vec<u8>>,
 }
 
@@ -86,23 +69,18 @@ struct Channel {
     used: u64,
     commands: bool,
     cookies: Option<(u32, u32)>,
-    /// The message the guest sends, and its announced size.
     incoming: Vec<u8>,
     expected: usize,
-    /// The message the guest takes, and how much of it it took.
     outgoing: Option<(Vec<u8>, usize)>,
-    /// The session's commands for a TCLO channel.
     queue: VecDeque<Vec<u8>>,
 }
 
-/// A channel's message that the session hears of.
 enum Complete {
     Request(Vec<u8>),
     Result(Vec<u8>),
 }
 
 impl Vmport {
-    /// The port, relaying its guest RPC to the session at `session`.
     pub fn new(config: &protocol::Vmport) -> Arc<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -278,7 +256,6 @@ impl Drop for Vmport {
     }
 }
 
-/// The host's time as seconds and microseconds since 1970 in UTC.
 fn now() -> (u64, u64) {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -287,8 +264,6 @@ fn now() -> (u64, u64) {
 }
 
 impl State {
-    /// Opens a channel, giving up the one used longest ago when all are
-    /// open; its number, cookies and whether it took that one's place.
     fn open(&mut self, protocol: u32) -> Option<(u16, (u32, u32), bool)> {
         if !matches!(protocol & !COOKIE, RPCI | TCLO) {
             return None;
@@ -342,7 +317,6 @@ impl Channel {
         Ok(self.complete())
     }
 
-    /// Takes up to four more bytes of the guest's message.
     fn take(&mut self, word: u32) -> Result<Option<Complete>, ()> {
         let left = self.expected - self.incoming.len();
         if left == 0 {
@@ -371,10 +345,8 @@ impl Shared {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Sends `message` to the session. A session that takes none for
-    /// [`REPLY_WAIT`] is cut off, as the vCPU sending waits meanwhile and a
-    /// message sent in part leaves the stream unusable; the connection's
-    /// thread then connects again.
+    /// Disconnects on send failure/timeout so a stalled session cannot block
+    /// the vCPU or leave a partial frame on the stream.
     fn relay(&self, message: &Relay) -> bool {
         let mut stream = self.stream.lock().unwrap_or_else(|p| p.into_inner());
         let Some(connected) = stream.as_ref() else {
@@ -422,14 +394,11 @@ impl Shared {
                     channel.queue.push_back(text);
                 }
             }
-            // The rest go from the port to the session.
             _ => {}
         }
     }
 }
 
-/// Connects to the session while the port exists, telling each new
-/// connection which channels are open.
 fn connections(this: &Weak<Shared>, path: &PathBuf) {
     loop {
         let Some(shared) = this.upgrade() else {
@@ -517,9 +486,6 @@ mod tests {
         (r[2] >> 16) as u32
     }
 
-    /// A TCLO channel takes the session's commands as the guest polls, four
-    /// bytes a call, and an RPCI request without a session fails with a reply
-    /// the guest can read; a wrong cookie names no channel.
     #[test]
     fn channels_carry_messages_four_bytes_a_call() {
         let port = Vmport::new(&protocol::Vmport { session: None });
@@ -562,7 +528,6 @@ mod tests {
         assert_eq!(status(&call(&port, CLOSE, id, 0, (0, 0))), SUCCESS);
         assert_eq!(status(&call(&port, RECEIVE_SIZE, id, 0, (0, 0))), 0);
 
-        // A guest that restarted opens more than the table holds.
         for _ in 0..CHANNELS {
             assert_eq!(
                 status(&call(&port, OPEN, 0, RPCI | COOKIE, (0, 0))),
@@ -572,8 +537,6 @@ mod tests {
         assert_eq!(status(&call(&port, RECEIVE_SIZE, 0, 0, cookies)), 0);
     }
 
-    /// A session that stops reading is cut off instead of holding the
-    /// sending vCPU, and the port connects again.
     #[test]
     fn a_session_that_stops_reading_is_cut_off() {
         let path = std::env::temp_dir().join(format!("thufur-vmport-{}", std::process::id()));

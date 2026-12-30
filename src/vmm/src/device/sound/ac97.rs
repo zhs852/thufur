@@ -1,10 +1,3 @@
-//! The Intel 82801AA AC'97 audio controller with its fixed identity: the
-//! codec's mixer in the first I/O BAR and three bus-master channels (PCM
-//! in, PCM out and microphone) in the second, each walking a ring of 32 buffer
-//! descriptors. PCM out moves 16-bit stereo at the codec's rate on the
-//! virtual clock, and so does PCM in, from the host's microphone on a
-//! machine that has one; otherwise it stays still, as the microphone box
-//! always does.
 pub mod codec;
 
 use crate::device::{
@@ -25,7 +18,6 @@ use codec::Codec;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-/// The mixer and bus-master I/O BARs.
 const MIXER_SIZE: u64 = 0x100;
 const BUS_MASTER_SIZE: u64 = 0x40;
 
@@ -35,24 +27,19 @@ const ENTRIES: u8 = 32;
 const GLOBAL_CONTROL: u64 = 0x2c;
 const GLOBAL_STATUS: u64 = 0x30;
 const SEMAPHORE: u64 = 0x34;
-/// Global status: the boxes' interrupts, PCM in, PCM out and microphone,
-/// and the primary codec's ready bit.
 const BOX_INTERRUPTS: [u32; 3] = [1 << 5, 1 << 6, 1 << 7];
 const CODEC_READY: u32 = 1 << 8;
 
-/// Channel status bits.
 const HALTED: u16 = 1 << 0;
 const LAST_VALID: u16 = 1 << 1;
 const LAST_VALID_INTERRUPT: u16 = 1 << 2;
 const COMPLETION: u16 = 1 << 3;
 const FIFO_ERROR: u16 = 1 << 4;
-/// Channel control bits.
 const RUN: u8 = 1 << 0;
 const RESET: u8 = 1 << 1;
 const LAST_VALID_ENABLE: u8 = 1 << 2;
 const FIFO_ERROR_ENABLE: u8 = 1 << 3;
 const COMPLETION_ENABLE: u8 = 1 << 4;
-/// A buffer descriptor's interrupt-on-completion flag.
 const DESCRIPTOR_INTERRUPT: u16 = 1 << 15;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -65,7 +52,6 @@ struct Channel {
     remaining: u16,
     prefetched: u8,
     control: u8,
-    /// The current buffer's next address and its flags.
     address: u32,
     flags: u16,
 }
@@ -138,7 +124,6 @@ struct Inner {
     recording: Pace,
 }
 
-/// What a box moves between guest memory and the host.
 enum Data<'a> {
     Play(&'a mut Voice),
     Record(&'a [u8]),
@@ -174,24 +159,19 @@ impl Ac97 {
         })
     }
 
-    /// The ring PCM out plays into.
     pub fn output(&self) -> Arc<Ring> {
         Arc::clone(&self.ring)
     }
 
-    /// Woken when the guest starts a channel.
     pub fn wake(&self) -> &Wake {
         &self.wake
     }
 
-    /// Moves what PCM out and PCM in owe by the current time; returns
-    /// whether one runs.
     pub fn advance(&self) -> bool {
         let recording = self.record();
         self.play_out() || recording
     }
 
-    /// Records what PCM in owes from the microphone; returns whether it runs.
     fn record(&self) -> bool {
         let Some(microphone) = &self.microphone else {
             return false;
@@ -226,7 +206,6 @@ impl Ac97 {
         true
     }
 
-    /// Plays what PCM out owes; returns whether it runs.
     fn play_out(&self) -> bool {
         let now = self.clock.nanoseconds();
         let mut inner = self.inner.lock().unwrap();
@@ -255,7 +234,6 @@ impl Ac97 {
         running
     }
 
-    /// Loads the descriptor the box's current index names.
     fn fetch(&self, entry: &mut Channel) {
         let at = u64::from(entry.list) + 8 * u64::from(entry.current);
         let words: [u32; 2] = self.memory.read_obj(GuestAddress(at)).unwrap_or([0; 2]);
@@ -264,7 +242,6 @@ impl Ac97 {
         entry.flags = (words[1] >> 16) as u16;
     }
 
-    /// Moves to the next descriptor, or halts after the last valid one.
     fn next(&self, entry: &mut Channel) {
         if entry.current == entry.last {
             entry.status |= HALTED | LAST_VALID | LAST_VALID_INTERRUPT;
@@ -275,7 +252,6 @@ impl Ac97 {
         self.fetch(entry);
     }
 
-    /// Moves `bytes` of 16-bit stereo between the box's buffers and `data`.
     fn transfer(&self, entry: &mut Channel, mut bytes: usize, mut data: Data) {
         let mut buffer = [0u8; 4096];
         let mut done = 0;
@@ -421,7 +397,6 @@ fn bus_master_layout(offset: u64) -> (u64, u64) {
     }
 }
 
-/// The mixer's register holding byte `offset`: each is 16 bits.
 fn mixer_layout(offset: u64) -> (u64, u64) {
     (offset & !1, 2)
 }
@@ -451,7 +426,6 @@ impl Device for Window {
             });
         } else {
             inner.saved.semaphore = false;
-            // A byte write keeps the register's other half.
             write_split(offset, data, mixer_layout, |base, value, mask| {
                 let old = u32::from(inner.saved.codec.read(base as usize));
                 inner
@@ -465,14 +439,12 @@ impl Device for Window {
     }
 }
 
-/// The microphone PCM in records from, if any.
 impl PciDevice for Ac97 {
     type Options = Option<Arc<Microphone>>;
     const IDENTITY: Identity = Identity {
         vendor: 0x8086,
         device: 0x2415,
         revision: 0x01,
-        // Multimedia audio.
         class: 0x04_01_00,
         subsystem_vendor: 0x8086,
         subsystem: 0x0000,

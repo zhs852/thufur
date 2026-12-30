@@ -1,6 +1,3 @@
-//! The device test host: the SVGA device library on a diskless machine of RAM
-//! and one PCI function, which the suites drive as a guest would, through
-//! memory, port and PCI accesses.
 mod dx;
 mod extension;
 mod guest;
@@ -20,7 +17,6 @@ use thufur_svga_device::{Origin, Report};
 
 static REPORTS: Mutex<Vec<Report>> = Mutex::new(Vec::new());
 
-/// What the devices of this process and their backend have reported.
 pub fn reports() -> Vec<Report> {
     REPORTS.lock().unwrap().clone()
 }

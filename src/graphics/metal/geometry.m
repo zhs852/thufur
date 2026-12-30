@@ -41,7 +41,6 @@ void bind_vertex_textures(id<MTLComputeCommandEncoder> compute, MetalShader *vs,
     }
 }
 
-/* Run the vertex shader in compute when the draw needs its outputs. */
 int prepare_geometry(MetalContext *r, MetalShader *vs, uint32_t vertexCount,
                      const float *values, size_t packedBytes,
                      const float *uniforms, uint32_t booleans,

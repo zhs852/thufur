@@ -1,6 +1,5 @@
-//! The app's agent socket: where it lives, and binding and connecting to it
-//! by its name in its directory when a long home folder makes the whole path
-//! longer than a socket address holds.
+//! Binds and connects by filename in the parent directory when the full path
+//! exceeds `sun_path`.
 #[cfg(not(target_os = "macos"))]
 use libc::__errno_location as errno;
 #[cfg(target_os = "macos")]
@@ -27,9 +26,6 @@ use std::{
 /// The App Group the app and its MCP helper share.
 pub const GROUP: &str = "Q6778FGCPH.moe.zhs.thufur";
 
-/// The socket the app serves agents on while it allows them, where the
-/// app, its helper and `thufur mcp` all reach it; `THUFUR_AGENTS` names
-/// another.
 pub fn agents() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("THUFUR_AGENTS") {
         return Some(path.into());
@@ -98,10 +94,8 @@ pub fn connect(path: &Path) -> io::Result<UnixStream> {
 
 type Call = unsafe extern "C" fn(c_int, *const libc::sockaddr, libc::socklen_t) -> c_int;
 
-/// A new socket that `call` binds or connects to `path`'s name in its
-/// directory. A forked child enters the directory and makes the call on the
-/// socket both processes share, so this process's working directory, which
-/// its other threads rely on, never changes.
+/// Forks a child to `chdir` and bind/connect by filename without changing this
+/// process's working directory.
 fn by_name(path: &Path, call: Call) -> io::Result<OwnedFd> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "not a socket path");
     let name = path.file_name().ok_or_else(invalid)?;
@@ -157,7 +151,6 @@ mod tests {
     use rustix::io::{FdFlags, fcntl_getfd};
     use std::io::{Read, Write};
 
-    /// A socket deeper than a socket address holds still binds and connects.
     #[test]
     fn long_path() {
         let root = std::env::temp_dir().join(format!("thufur-socket-{}", std::process::id()));

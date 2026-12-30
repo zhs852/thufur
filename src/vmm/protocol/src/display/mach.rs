@@ -1,19 +1,9 @@
-//! The display's Mach messages. A frame or pointer message moves an
-//! IOSurface's port in one descriptor, a frame's send-once reply comes back
-//! as an acknowledgement of its sequence once the manager's last reader lets
-//! it go, and a bare header wakes a blocked receiver. Beside them are the
-//! Mach rights, dispositions, options and results the messages use, the
-//! calls both ends make, and [`Port`], a right that releases itself.
 #![allow(unsafe_code)]
 use std::ffi::{CStr, c_char};
 
-/// A head's picture.
 pub const FRAME_MESSAGE: i32 = 0x4452_5046;
-/// A head the guest removed, with no surface.
 pub const HEAD_REMOVED: i32 = 0x4452_5052;
-/// The reply that returns a frame's surface to the sender.
 pub const FRAME_ACK: i32 = 0x4452_5041;
-/// A header alone that wakes a blocked receiver.
 pub const DISPLAY_WAKE: i32 = 0x4452_5057;
 /// A head's pointer image, its hot spot in `x` and `y` and whether the guest
 /// shows it in `primary`.
@@ -140,7 +130,6 @@ impl Port {
         (name != 0).then_some(Self(name))
     }
 
-    /// The send right to the service registered as `service`.
     pub fn look_up(service: &CStr) -> Result<Self, i32> {
         let mut name = 0;
         // SAFETY: The service is a live C string and the output a live local.

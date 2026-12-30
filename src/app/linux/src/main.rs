@@ -1,4 +1,3 @@
-//! Thufur on Linux: GTK 4 and libadwaita over the manager.
 #[cfg(target_os = "linux")]
 mod actions;
 #[cfg(target_os = "linux")]

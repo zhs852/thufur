@@ -1,6 +1,5 @@
-//! The render backend as the device calls it, one trait an interface. Handles
-//! are the backend's own and opaque here; records are the C headers' and live
-//! through the call that takes them.
+//! Backend handles are opaque; C header records are borrowed only for the
+//! duration of the call.
 use crate::base::*;
 use std::{ffi::c_void, ptr::NonNull, rc::Rc};
 use thufur_svga::{draw, queries, transfer};
@@ -12,19 +11,15 @@ pub(crate) mod vulkan;
 
 pub type Handle = *mut c_void;
 
-/// What the backend made of work one of its workers may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Done,
     /// A worker has the work; the backend wakes the device once it is done.
     Pending,
-    /// The backend's error, a negative number.
     Failed(i32),
 }
 
 impl Status {
-    /// The status a backend call returned: zero, positive while pending, or
-    /// a negative error.
     pub fn of(status: i32) -> Self {
         match status {
             0 => Self::Done,
@@ -33,7 +28,6 @@ impl Status {
         }
     }
 
-    /// The status as trace points and saved loads report it.
     pub fn code(self) -> i32 {
         match self {
             Self::Done => 0,
@@ -47,20 +41,17 @@ impl Status {
     }
 }
 
-/// What the backend's draw queue holds off the device thread.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Queue {
     Empty,
     // The Vulkan backend queues no draws off the device thread yet.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Running,
-    /// A queued draw waits for the device thread.
     Blocked,
 }
 
 pub type Wake = extern "C" fn(*mut c_void);
 
-/// A backend object this device holds one reference to, released with it.
 pub struct Owned {
     handle: Handle,
     release: extern "C" fn(Handle),
@@ -82,7 +73,6 @@ impl Drop for Owned {
     }
 }
 
-/// The backend's image workspace, lent until dropped.
 pub struct Workspace {
     backend: Rc<dyn Backend>,
     data: NonNull<u8>,
@@ -116,8 +106,7 @@ impl Drop for Workspace {
     }
 }
 
-/// A render backend: every interface the device calls, entered only by the
-/// thread that holds the device.
+/// Entered only by the thread that holds the device.
 pub trait Backend:
     Completion
     + Segments
@@ -158,12 +147,10 @@ impl State {
         self.render.as_deref().expect("the backend is open")
     }
 
-    /// The open backend, for what outlives a borrow of the device.
     pub fn shared_backend(&self) -> Rc<dyn Backend> {
         Rc::clone(self.render.as_ref().expect("the backend is open"))
     }
 
-    /// The backend's image workspace, or `None` while it is lent.
     pub fn workspace(&self) -> Option<Workspace> {
         let data = self.image_workspace().lend()?;
         Some(Workspace {
@@ -172,7 +159,6 @@ impl State {
         })
     }
 
-    /// Runs `fill` over the workspace, or returns `None` while it is busy.
     pub fn workspace_with<T>(&self, fill: impl FnOnce(&mut [u8]) -> T) -> Option<T> {
         self.workspace().map(|mut workspace| fill(&mut workspace))
     }
@@ -307,11 +293,8 @@ pub trait Completion {
 
     fn release(&self, token: Handle);
 
-    /// A node's completion timeline, resuming after `serial`.
     fn node(&self, node: u32, serial: u64) -> Handle;
 
-    /// Seals the node's submission into a token, calling `wake` with `data`
-    /// once it completes.
     fn seal(&self, node: Handle, token: &mut Handle, wake: Option<Wake>, data: *mut c_void)
     -> bool;
 }
@@ -323,10 +306,8 @@ pub trait Segments {
 
     fn create(&self, bytes: u64) -> Option<(Handle, *mut u8)>;
 
-    /// Writes the pixels `part` of an image into the segment at `offset`,
-    /// rows `pitch` apart, on the GPU: the image's rectangle `to` takes the
-    /// rectangle `from` of a surface, scaled when their sizes differ. Zero
-    /// once encoded.
+    /// Copies `from` of a surface into `to` of `part` in the segment (scaling
+    /// if sizes differ). Returns zero once encoded.
     #[allow(clippy::too_many_arguments)]
     fn store(
         &self,
@@ -339,9 +320,8 @@ pub trait Segments {
         pitch: u32,
     ) -> i32;
 
-    /// Copies rows of a buffer made by `buffer`, from `offset`, `pitch`
-    /// apart in slices `slice` apart, into a box of one image of a surface,
-    /// on the GPU: zero once encoded.
+    /// Copies rows from a `buffer`-created buffer into a surface image box on
+    /// the GPU. Returns zero once encoded.
     #[allow(clippy::too_many_arguments)]
     fn load(
         &self,
@@ -375,8 +355,6 @@ pub trait Spaces {
     /// the texture maps a tile again.
     fn unmapped_tiles_linger(&self) -> bool;
 
-    /// The protocol's `FORMAT_*` features a D3D12 resource of an SVGA3D
-    /// format has.
     fn format_features(&self, format: u32) -> u64;
 
     fn create(&self, segment: Handle) -> Option<Handle>;
@@ -413,7 +391,6 @@ pub trait Spaces {
         samples: u32,
     ) -> R;
 
-    /// Whether a D3D10/11 definition's textures now sit at a segment offset.
     #[allow(clippy::too_many_arguments)]
     fn settle(
         &self,
@@ -429,7 +406,6 @@ pub trait Spaces {
         atomic_views: bool,
     ) -> bool;
 
-    /// The bytes and alignment a placed surface takes.
     #[allow(clippy::too_many_arguments)]
     fn placed_size(
         &self,
@@ -477,7 +453,6 @@ pub trait Spaces {
 
     fn fill(&self, space: Handle, va: u64, bytes: u64, pattern: &[u8], unit: u32) -> R;
 
-    /// Waits for everything queued so far.
     fn finish(&self) -> R;
 
     #[allow(clippy::too_many_arguments)]
@@ -501,7 +476,6 @@ pub trait Copies {
 
     fn poll(&self, node: Handle) -> i32;
 
-    /// Fills segment bytes with a 32-bit value on the copy engine.
     fn fill_segment(
         &self,
         node: Handle,
@@ -511,10 +485,8 @@ pub trait Copies {
         value: u32,
     ) -> i32;
 
-    /// The bytes stream output has filled a buffer with, read by copies.
     fn fill(&self, buffer: Handle) -> Option<u64>;
 
-    /// Staging the copy engine lends for a readback of `bytes` bytes.
     fn read_buffer(&self, completion: Handle, bytes: usize) -> Option<std::ptr::NonNull<u8>>;
 
     /// Starts reading all planes of a completed copy source: done
@@ -573,9 +545,7 @@ pub mod format_support {
     pub const VOLUME: u32 = 1 << 7;
     pub const VERTEX: u32 = 1 << 8;
     pub const MULTISAMPLE: u32 = 1 << 9;
-    /// Levels filtered from the first, as mipmap generation makes them.
     pub const GENERATED: u32 = 1 << 10;
-    /// Sampled views filter linearly.
     pub const FILTERED: u32 = 1 << 11;
 }
 
@@ -590,7 +560,6 @@ pub trait Formats {
         u32::MAX
     }
 
-    /// Whether draws fetch vertices of a `THUFUR_VERTEX_*` kind.
     fn fetches(&self, _kind: u32) -> bool {
         true
     }
@@ -631,7 +600,6 @@ pub trait MipStorage {
     ) -> i32;
 
     #[allow(clippy::too_many_arguments)]
-    /// Clears rectangles of slices of a level with an encoded `pixel`.
     fn clear(
         &self,
         slot: u32,
@@ -646,7 +614,6 @@ pub trait MipStorage {
 
     fn upload(&self, slot: u32, face: u32, level: u32, data: &[u8]) -> i32;
 
-    /// Uploads the plan's regions of a level from staging `fill` writes.
     #[allow(clippy::too_many_arguments)]
     fn upload_regions(
         &self,
@@ -667,7 +634,6 @@ pub trait Mipmaps {
 
     fn read(&self, slot: u32, face: u32, level: u32, data: &mut [u8]) -> i32;
 
-    /// The plan's regions of a level, packed in plan order.
     fn read_regions(
         &self,
         slot: u32,
@@ -712,7 +678,6 @@ pub trait Multisample {
 
     fn counts(&self, format: u32) -> u32;
 
-    /// Rows of a multisample image's samples.
     fn transfer(
         &self,
         slot: u32,
@@ -795,15 +760,12 @@ pub trait Residency {
         data: *mut c_void,
     ) -> bool;
 
-    /// Names the callback that evicts a cached realization from `device`.
     fn configure(&self, evict: extern "C" fn(*mut c_void, u32) -> i32, device: *mut c_void) -> i32;
 
     fn buffer(&self, id: u32, bytes: u32, initial: Option<&[u8]>) -> Option<Buffer>;
 
-    /// Staging the display lends for a readback of `bytes` bytes.
     fn read_buffer(&self, bytes: usize) -> Option<std::ptr::NonNull<u8>>;
 
-    /// Regions of a completed display pass, one plan per plane.
     fn read(
         &self,
         slot: u32,
@@ -824,8 +786,6 @@ pub trait Stream {
 
     fn state(&self, context: Handle, state: &mut queries::StreamState) -> bool;
 
-    /// Binds the targets' buffers to a cursor, `buffers` taking the
-    /// native buffers bound.
     fn bind(&self, context: Handle, targets: &ThufurStreamTargets, buffers: &mut [Handle]) -> bool;
 
     fn sync(&self) -> bool;
@@ -844,7 +804,6 @@ pub trait Stream {
 
     fn buffer(&self, bytes: u32, initial: &[u8]) -> Option<Buffer>;
 
-    /// The bytes stream output has filled a buffer with.
     fn fill(&self, buffer: Handle) -> Option<u64> {
         let mut bytes = 0;
         self.filled(buffer, &mut bytes, false).then_some(bytes)
@@ -854,12 +813,10 @@ pub trait Stream {
         self.filled(buffer, &mut bytes, true)
     }
 
-    /// A new stream-output cursor at `state`.
     fn context(&self, state: &queries::StreamState) -> Option<Handle>;
 }
 
-/// The traditional interface's lines a backend draws: antialiased and
-/// stippled ones, and the widest aliased and antialiased line.
+/// `widths` holds the widest aliased and antialiased line.
 #[derive(Clone, Copy)]
 pub struct Lines {
     pub smooth: bool,
@@ -878,13 +835,10 @@ pub trait Targets {
         rectangles: &[ThufurClearRect],
     ) -> bool;
 
-    /// Clears several color targets with one depth and stencil attachment.
     fn clear_group(&self, group: &ThufurTargetClear) -> bool;
 
-    /// How many color targets a draw may write.
     fn maximum(&self) -> u32;
 
-    /// The lines draws may ask for, of those the device offers.
     fn lines(&self) -> Lines {
         Lines {
             smooth: true,
@@ -921,8 +875,6 @@ pub trait AsyncOps {
 
     fn queued(&self) -> Queue;
 
-    /// Defines a shader off the device thread, calling `wake` with `data`
-    /// once done.
     fn shader_define(
         &self,
         slot: u32,
@@ -932,9 +884,6 @@ pub trait AsyncOps {
         data: *mut c_void,
     ) -> Status;
 
-    /// Translates a definition a packet that has not started binds, beside
-    /// others, calling `wake` with `data` when a translation ends: pending
-    /// while it translates.
     fn shader_prefetch(
         &self,
         stage: u32,
@@ -943,8 +892,7 @@ pub trait AsyncOps {
         data: *mut c_void,
     ) -> Status;
 
-    /// Starts reading a plan's regions of a level, `bytes` bytes packed in
-    /// plan order, calling `wake` with `data` once done: done once started.
+    /// Returns `Status::Done` once the read has started.
     #[allow(clippy::too_many_arguments)]
     fn read_begin(
         &self,
@@ -958,27 +906,22 @@ pub trait AsyncOps {
         data: *mut c_void,
     ) -> Status;
 
-    /// Whether a started read finished, done with the backend's lent bytes.
     fn read_poll(&self) -> (Status, *const u8);
 
-    /// A draw a backend worker may run, calling `wake` with `data` once
-    /// done. `None` did nothing: the device runs the command again once
-    /// `AsyncBatch::poll` no longer waits.
+    /// `None` means nothing was queued; retry once `AsyncBatch::poll` no longer
+    /// waits.
     fn draw(&self, draw: &ThufurDraw, wake: Wake, data: *mut c_void) -> Option<Status>;
 }
 
 pub trait ImageWorkspace {
     fn bytes(&self) -> usize;
 
-    /// The workspace's bytes, or `None` while they are lent.
     fn lend(&self) -> Option<NonNull<u8>>;
 
-    /// Ends the lease `lend` began.
     fn release(&self);
 }
 
 pub trait SurfaceState {
-    /// The level's pixels of a depth surface, in the backend's words.
     fn read(&self, slot: u32, level: u32, data: &mut [u8]) -> i32;
 
     fn write(&self, slot: u32, level: u32, data: &[u8]) -> i32;
@@ -994,7 +937,6 @@ pub trait Renderer {
 
     fn readback(&self, slot: u32, pixels: &mut [u8]) -> bool;
 
-    /// Draws at once.
     fn draw(&self, draw: &ThufurDraw) -> Status;
 }
 
@@ -1004,36 +946,28 @@ pub trait AsyncGeometry {
 }
 
 pub trait ShaderModel5 {
-    /// Whether shaders and draws have the features FL11.1 requires.
     fn supports_fl11(&self) -> bool;
 
     /// A positive error means the compiler is busy and calls `wake` with `data` later.
     fn shader(&self, stage: u32, tokens: &[u8], wake: Option<Wake>, data: *mut c_void)
     -> Io<Owned>;
 
-    /// Whether the backend completes the device's fences itself.
     fn device_fences(&self) -> bool;
 
-    /// Runs a compute dispatch, whose records live through the call. A
-    /// positive error did nothing, as `AsyncOps::draw`'s `None`.
+    /// A positive error means nothing was queued (same retry contract as
+    /// `AsyncOps::draw`'s `None`).
     fn dispatch(&self, dispatch: &ThufurSM5Dispatch) -> Io;
 
-    /// A hidden UAV counter starting at `count`.
     fn counter(&self, count: u32) -> Io<Owned>;
 
-    /// Sets a counter once the work before it has used it.
     fn reset_counter(&self, counter: &Owned, value: u32) -> Io;
 
-    /// A counter's value, after the work that changes it completes.
     fn read_counter(&self, counter: &Owned) -> Io<u32>;
 
-    /// Copies a counter into four bytes of a buffer.
     fn copy_counter(&self, counter: &Owned, buffer: Handle, offset: u32) -> Io;
 
-    /// The buffers a traditional stage's shader declares.
     fn graphics_plan(&self, stage: u32, shader: u32, plan: &mut ThufurSM5GraphicsPlan) -> Io;
 
-    /// The buffers a traditional stage binds for a draw.
     fn graphics_bindings(&self, stage: u32, shader: u32, memory: &[ThufurSM5Memory]) -> Io<Owned>;
 
     fn image_bindings(
@@ -1044,11 +978,8 @@ pub trait ShaderModel5 {
         samplers: &[ThufurSM5Sampler],
     ) -> Io<Owned>;
 
-    /// What a hull or domain stage binds for a patch draw.
     fn tessellation_bindings(&self, bindings: &ThufurTessellationBindings) -> Io<Owned>;
 
-    /// The plan of an indirect draw, with the object that holds its
-    /// arguments when it draws anything.
     fn indirect_draw(
         &self,
         input: &ThufurIndirectDrawInput,

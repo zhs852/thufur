@@ -1,4 +1,3 @@
-//! A guest window's picture: the part of a frame that shows the window.
 use gtk::{gdk, glib, graphene, gsk, prelude::*, subclass::prelude::*};
 use std::cell::{Cell, RefCell};
 
@@ -87,13 +86,10 @@ impl Pane {
         glib::Object::new()
     }
 
-    /// Calls `resized` with the widget's size in points whenever GTK lays
-    /// it out.
     pub fn on_resize(&self, resized: impl Fn(i32, i32) + 'static) {
         *self.imp().resized.borrow_mut() = Some(Box::new(resized));
     }
 
-    /// Shows `part` of `texture`, each pixel taking `scale` points.
     pub fn show(&self, texture: &gdk::Texture, part: graphene::Rect, scale: f64, smooth: bool) {
         let imp = self.imp();
         let same = imp.texture.borrow().as_ref() == Some(texture)
@@ -125,14 +121,11 @@ impl Pane {
         })
     }
 
-    /// The widget's point (`x`, `y`) in the guest's pixels from the part's
-    /// corner.
     pub fn pixel(&self, x: f64, y: f64) -> Option<[f64; 2]> {
         let [across, down] = self.scale()?;
         Some([x / across, y / down])
     }
 
-    /// Where the pixel (`x`, `y`) from the part's corner shows, in points.
     pub fn point(&self, x: f64, y: f64) -> Option<[f64; 2]> {
         let [across, down] = self.scale()?;
         Some([x * across, y * down])

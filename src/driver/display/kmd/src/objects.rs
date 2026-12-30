@@ -1,4 +1,3 @@
-//! Bounded address-space/context ownership, independent of WDK pointers.
 #![forbid(unsafe_code)]
 use crate::{
     page_table::Root,
@@ -36,7 +35,6 @@ pub struct Context {
 pub struct Objects {
     processes: [Process; MAX_CONTEXTS as usize],
     contexts: [Option<Context>; MAX_CONTEXTS as usize],
-    /// Contexts with a traditional context beside their DX context.
     traditional: [u64; MAX_CONTEXTS as usize / 64],
     next_tag: u32,
 }
@@ -164,7 +162,6 @@ impl Objects {
             .is_some_and(|bits| bits & 1 << (id % 64) != 0)
     }
 
-    /// Snapshot one surviving context for a bounded restoration step.
     pub fn next_context(&self, from: u32) -> Option<(u32, Context)> {
         self.contexts
             .get(from as usize..)?

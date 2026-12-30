@@ -1,5 +1,5 @@
-//! Guest debugging on the vCPU thread. Software breakpoints live in RAM
-//! only between a continue and the next all-CPU stop.
+//! Software breakpoints live in RAM only between a continue and the next
+//! all-CPU stop.
 use super::{Kvm, KvmVcpu, failed};
 use crate::{
     Result,

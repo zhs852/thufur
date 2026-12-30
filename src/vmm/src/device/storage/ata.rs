@@ -1,8 +1,3 @@
-//! The ATA command layer that AHCI and PIIX IDE share: a hard disk with the
-//! 28- and 48-bit DMA command set and TRIM, a removable disk the guest can
-//! eject, and an ATAPI optical drive that passes packets to the
-//! [MMC model](crate::device::storage::scsi). Commands run to completion and
-//! move their data through the controller's [`Transfer`].
 use super::scsi;
 use crate::{
     Error, Result, block::Block, device::pci::Dma, memory::GuestAddress, snapshot::Snapshot,
@@ -17,21 +12,15 @@ const ERROR_ABORTED: u8 = 1 << 2;
 const ERROR_NO_MEDIUM: u8 = 1 << 1;
 const ERROR_WRITE_PROTECTED: u8 = 1 << 6;
 const SECTOR: usize = 512;
-/// The most bytes moved per backend call.
 const CHUNK: usize = 128 << 10;
 
-/// Moves command data between a drive and guest memory, as the controller's
-/// DMA engine does.
 pub trait Transfer {
     /// Appends `data` to the guest buffer; false when it does not fit or is
     /// unreachable.
     fn write_guest(&mut self, data: &[u8]) -> bool;
-    /// Fills `data` from the guest buffer's next bytes.
     fn read_guest(&mut self, data: &mut [u8]) -> bool;
 }
 
-/// A controller's guest buffer as regions of guest memory, which a DMA
-/// engine walks in order: its descriptor table.
 pub trait Regions {
     /// Walks the next `len` bytes, calling `each` with the guest memory,
     /// each region's address, where its bytes start in the data and how
@@ -59,8 +48,6 @@ impl<R: Regions> Transfer for R {
     }
 }
 
-/// The task-file registers of one command, from an H2D FIS or the IDE
-/// registers.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Registers {
     pub command: u8,
@@ -108,7 +95,6 @@ impl Drive {
         }
     }
 
-    /// The optical drive's command state, which saved state keeps.
     pub fn cdrom(&self) -> Option<&scsi::Cdrom> {
         match self {
             Self::Disk(_) | Self::Removable(_) => None,
@@ -137,7 +123,6 @@ impl Drive {
         }
     }
 
-    /// The signature a reset reports in the task-file registers.
     pub fn signature(&self) -> u32 {
         match self {
             Self::Disk(_) | Self::Removable(_) => 0x0000_0101,
@@ -166,8 +151,7 @@ impl Drive {
     }
 }
 
-/// Records the contents of every hard disk among `drives` as its internal
-/// snapshot `name`; a removable disk keeps none, as a floppy disk.
+/// Snapshots every hard disk in `drives`; removable disks are skipped.
 pub fn snapshot<'a>(drives: impl Iterator<Item = &'a Drive>, name: &str) -> std::io::Result<()> {
     let mut disks = drives.filter_map(|drive| match drive {
         Drive::Disk(disk) => Some(disk.block.snapshot(name)),
@@ -179,13 +163,10 @@ pub fn snapshot<'a>(drives: impl Iterator<Item = &'a Drive>, name: &str) -> std:
     first.and(disks.collect())
 }
 
-/// What a controller saves of the drive in one of its places: an optical
-/// drive's command state.
 pub fn save(drive: Option<&Drive>) -> Option<scsi::State> {
     drive.and_then(Drive::cdrom).map(Snapshot::save)
 }
 
-/// Restores what [`save`] gave, to the same kind of drive.
 pub fn restore(drive: Option<&Drive>, saved: Option<scsi::State>) -> Result<()> {
     match (saved, drive.and_then(Drive::cdrom)) {
         (Some(saved), Some(cdrom)) => cdrom.restore(saved),
@@ -367,7 +348,6 @@ impl Disk {
 /// drive and searches for an answer file, until the guest ejects it.
 pub struct Removable {
     medium: Mutex<Option<Disk>>,
-    /// What IDENTIFY reports once the medium is gone.
     empty: [u16; 256],
     ejected: Mutex<Option<scsi::Ejected>>,
 }

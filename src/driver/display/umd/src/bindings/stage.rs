@@ -1,4 +1,3 @@
-//! Stage resource and constant-window bindings retain source allocations for draws.
 use super::{
     device,
     execution::{Execution, Kernel},

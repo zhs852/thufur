@@ -1,10 +1,7 @@
-//! SVGA3D formats as Vulkan stores them.
 use crate::base::{SVGA3D_R8_UNORM, SVGA3D_R8G8_UNORM, THUFUR_VERTEX_TYPED};
 use ash::vk;
 use thufur_shader::spirv::dx::Numeric;
 
-/// The Vulkan format that holds an SVGA3D format's bits as they are, or
-/// `UNDEFINED`.
 pub fn color(format: u32) -> vk::Format {
     match format {
         1 | 2 => vk::Format::B8G8R8A8_UNORM,
@@ -70,7 +67,6 @@ pub fn color(format: u32) -> vk::Format {
     }
 }
 
-/// The sRGB format a view of `format` encodes through, if it has one.
 pub fn srgb(format: vk::Format) -> Option<vk::Format> {
     Some(match format {
         vk::Format::B8G8R8A8_UNORM => vk::Format::B8G8R8A8_SRGB,
@@ -83,8 +79,6 @@ pub fn srgb(format: vk::Format) -> Option<vk::Format> {
     })
 }
 
-/// How a format holds its values: as floats, or as unsigned or signed
-/// integers.
 pub fn numeric(format: vk::Format) -> Numeric {
     use vk::Format as F;
     match format {
@@ -113,7 +107,6 @@ pub fn numeric(format: vk::Format) -> Numeric {
     }
 }
 
-/// Whether a color format holds fixed-point values, which writes clamp.
 pub fn normalized(format: vk::Format) -> bool {
     numeric(format) == Numeric::Float
         && !matches!(
@@ -130,8 +123,6 @@ pub fn normalized(format: vk::Format) -> bool {
         )
 }
 
-/// The format of a vertex type, as `THUFUR_VERTEX_*` and the packed
-/// attribute types number them.
 pub fn vertex(kind: u32) -> vk::Format {
     use vk::Format as F;
     if kind & THUFUR_VERTEX_TYPED != 0 {
@@ -154,14 +145,11 @@ pub fn vertex(kind: u32) -> vk::Format {
     }
 }
 
-/// Whether an SVGA3D format's alpha bits are unused, reading as one.
 pub fn opaque(format: u32) -> bool {
     matches!(format, 1 | 4)
 }
 
-/// The Vulkan formats that can hold an SVGA3D depth format, best first,
-/// with the aspects they hold and the bytes of a texel in the backend's
-/// own words.
+/// Candidate Vulkan formats (best first), aspects, and saved-word texel size in bytes.
 pub fn depth(format: u32) -> Option<(&'static [vk::Format], vk::ImageAspectFlags, u32)> {
     const DEPTH: vk::ImageAspectFlags = vk::ImageAspectFlags::DEPTH;
     let both = DEPTH | vk::ImageAspectFlags::STENCIL;
@@ -205,7 +193,6 @@ pub fn depth_view(
     ))
 }
 
-/// Whether an SVGA3D format is block compressed.
 pub fn compressed(format: u32) -> bool {
     matches!(
         color(format),

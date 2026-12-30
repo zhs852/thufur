@@ -15,7 +15,6 @@ use rspirv::spirv::{self, Decoration, Dim, ImageOperands, StorageClass, Word};
 use std::collections::BTreeMap;
 use thufur_driver_protocol::dx12::{descriptor, view_class};
 
-/// How a texture argument's view is declared.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Shape {
     Buffer,
@@ -78,7 +77,6 @@ impl Shape {
         matches!(self, Self::Texture2DMs | Self::Texture2DMsArray)
     }
 
-    /// The lanes of a size query: an image's dimensions, then its layers.
     fn size_lanes(self) -> u32 {
         match self {
             Self::Buffer => 1,
@@ -88,12 +86,9 @@ impl Shape {
     }
 }
 
-/// How a stage uses a texture argument.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
-    /// Sampled or loaded through a view.
     View,
-    /// A UAV's image, read and written as storage in its view's format.
     Storage,
     /// A UAV's image that atomics also update, all of it as 32-bit
     /// unsigned words through an `R32_UINT` view.
@@ -145,8 +140,6 @@ fn numeric(returns: u8) -> Numeric {
     }
 }
 
-/// A UAV image argument's shape and numeric type, as its declaration
-/// gives them; a 1D image is 2D one texel high.
 fn storage(p: &Program, argument: usize, atomic: bool) -> Option<(Shape, Numeric, Access)> {
     let shape = match p.sampler_types.get(argument)? & 15 {
         2 => Shape::Texture2D,
@@ -168,7 +161,6 @@ fn uav(p: &Program, argument: usize) -> bool {
         .is_some_and(|r| r.index >= 128)
 }
 
-/// A shader's texture arguments, and the sampler slots it samples with.
 pub fn resources(p: &Program) -> Result<(Vec<Resource>, u16), Error> {
     // Under a root signature an argument is a register of the space, whose
     // descriptors may view any shape.
@@ -251,7 +243,6 @@ fn sampler(i: &Instruction) -> u32 {
     (i.token >> DX_SAMPLER_SHIFT) & (SAMPLER_COUNT - 1)
 }
 
-/// A declared view: its variable, image type and how it was declared.
 #[derive(Clone, Copy)]
 pub(in crate::spirv) struct Image {
     pub(super) variable: Word,
@@ -278,7 +269,6 @@ impl Image {
     }
 }
 
-/// The `view_class` of a shape a D3D12 view may have.
 fn heap_class(shape: Shape) -> Option<u32> {
     Some(match shape {
         Shape::Texture2D => view_class::PLANE,
@@ -419,7 +409,6 @@ impl Emitter<'_> {
         self.declare_memory(set)
     }
 
-    /// SAMPLE_INFO and SAMPLE_POS query either the rasterizer or an MS view.
     pub(super) fn sample_query(
         &mut self,
         i: &Instruction,
@@ -506,8 +495,6 @@ impl Emitter<'_> {
         self.load(self.t.vec4, address)
     }
 
-    /// A sample, load or size query of a texture argument, swizzled as the
-    /// argument says.
     pub(in crate::spirv) fn dx_resource(
         &mut self,
         i: &Instruction,
@@ -538,8 +525,6 @@ impl Emitter<'_> {
         self.shuffle(self.t.vec4, value, value, &lanes)
     }
 
-    /// The texel of a sparse fetch `fetch` makes as a struct of the given
-    /// type, keeping whether it found its tiles for the instruction's status.
     fn resident(
         &mut self,
         texel: Word,
@@ -562,9 +547,8 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// Writes whether a feedback instruction's fetch found its tiles: as
-    /// its sparse form said, or mapped where it has none, as a fetch from
-    /// what cannot be reserved and a load from memory are.
+    /// Non-sparse fetches (non-reservable shapes, memory loads) always report
+    /// mapped.
     pub(in crate::spirv) fn write_status(
         &mut self,
         i: &Instruction,
@@ -586,7 +570,6 @@ impl Emitter<'_> {
         self.write(&written, value, guard)
     }
 
-    /// Picks `lanes` of a float vector into a vector of `count` lanes.
     fn narrow(&mut self, value: Word, lanes: &[u32]) -> Result<Word, Error> {
         let ty = match lanes.len() {
             1 => return self.lane(self.t.float, value, lanes[0]),
@@ -597,8 +580,6 @@ impl Emitter<'_> {
         self.shuffle(ty, value, value, lanes)
     }
 
-    /// `value`'s lanes with `y` in lane 1 and the rest moved up by one,
-    /// for a 1D view's row: X, Y, then layer.
     fn row(&mut self, value: Word, y: Word, lanes: u32) -> Result<Word, Error> {
         let ty = if lanes == 2 { self.t.vec2 } else { self.t.vec3 };
         let x = self.lane(self.t.float, value, 0)?;
@@ -875,8 +856,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// The four texels around the coordinates of the component the
-    /// instruction selects, or their comparisons with a reference.
     fn gather(
         &mut self,
         i: &Instruction,
@@ -987,9 +966,8 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, value)
     }
 
-    /// Texel coordinates in normalized ones where a D3D12 sampler's
-    /// parameters, word `shadow`, say it takes them unnormalized, as DDI
-    /// 0102 asks: the axes divided by the base level's size.
+    /// Converts unnormalized D3D12 sampler coordinates (DDI 0102, bit in
+    /// `shadow`) by dividing by base level size.
     fn normalized(
         &mut self,
         image: Image,
@@ -1078,7 +1056,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// Whether every lane of the unsigned `value` is below `limit`'s.
     pub(super) fn below(&mut self, value: Word, limit: Word, lanes: u32) -> Result<Word, Error> {
         let ty = match lanes {
             1 => self.t.boolean,
@@ -1097,8 +1074,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// `ld`: a texel by integer address, zero outside the view, its level
-    /// or, for a multisampled view, its samples.
     fn load_texel(
         &mut self,
         i: &Instruction,
@@ -1250,9 +1225,6 @@ impl Emitter<'_> {
         self.select(self.t.vec4, inside, texel, nothing)
     }
 
-    /// The value an argument's relative register holds, which selects a
-    /// D3D12 array's element: zero for any other argument. Only a rooted
-    /// program has one.
     pub(super) fn element(&mut self, argument: Register) -> Result<Word, Error> {
         let Some(token) = argument.relative else {
             return Ok(self.uint(0));
@@ -1265,8 +1237,8 @@ impl Emitter<'_> {
         self.lane(self.t.uint, value, 0)
     }
 
-    /// The view a sampling or load operand names. Under a root signature
-    /// with dynamic SRV arrays, every SRV register is an index into them.
+    /// Under a root signature with dynamic SRV arrays, every SRV register
+    /// indexes into them.
     fn view_image(&mut self, a: Register, shape: ResourceShape) -> Result<Image, Error> {
         let bindings = self.p.dx.as_ref().ok_or_else(failure)?;
         let indexed = bindings.indexed_shapes != 0
@@ -1320,7 +1292,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// An indexed SRV and its metadata, all zeros outside the stage's table.
     pub(super) fn stage_view(&mut self, a: Register) -> Result<(Word, Word), Error> {
         let mut slot = self.uint(a.index() as u32);
         if let Some(token) = a.relative {
@@ -1337,8 +1308,6 @@ impl Emitter<'_> {
         Ok((slot, self.select(self.t.uvec4, inside, view, none)?))
     }
 
-    /// A dynamic array index as the rewriter leaves it: the operand's
-    /// register plus the value its relative register holds.
     pub(super) fn packed_raw(&mut self, a: Register) -> Result<Word, Error> {
         let element = self.element(a)?;
         let slot = self.uint(a.index() as u32);
@@ -1380,9 +1349,6 @@ impl Emitter<'_> {
         self.bits_set(word, 1 << (argument % 32))
     }
 
-    /// `resinfo`: a view's size at a level and its levels, zero when the
-    /// view is unbound or the level past its last; as floats, their
-    /// reciprocals (infinite for zero), or unsigned integers.
     fn info(
         &mut self,
         i: &Instruction,

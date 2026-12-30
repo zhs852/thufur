@@ -4,7 +4,6 @@ import XCTest
 
 @MainActor
 final class TransferTests: NativeAppTestCase {
-  /// A disk import shows how far it is and, stopped, leaves no machine and no error.
   func testAStoppedImportLeavesNoMachine() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString)

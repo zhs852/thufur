@@ -1,7 +1,3 @@
-//! Structured flow: each IF, LOOP, REP and SM4 loop or switch opens a
-//! construct that its END closes; a BREAK leaves the innermost loop or
-//! switch and a CONTINUE goes on with the innermost loop. What follows an
-//! unconditional branch starts an unreachable block of its own.
 use super::{Emitter, failure};
 use crate::bytecode::{Error, Instruction, Opcode};
 use rspirv::dr::Operand;
@@ -17,14 +13,11 @@ pub(super) enum Frame {
         header: Word,
         next: Word,
         merge: Word,
-        /// The iteration of LOOP and REP, which SM4 loops lack.
         counter: Option<Word>,
-        /// The loop register to restore, for LOOP.
         saved: Option<Word>,
     },
     Switch {
         merge: Word,
-        /// Each CASE and DEFAULT's block, in order, and how many began.
         cases: Vec<Word>,
         began: usize,
     },
@@ -48,7 +41,6 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    /// Where a BREAK goes: the end of the innermost loop or switch.
     fn break_target(frames: &[Frame]) -> Result<Word, Error> {
         frames
             .iter()
@@ -60,7 +52,6 @@ impl Emitter<'_> {
             .ok_or_else(failure)
     }
 
-    /// Where a CONTINUE goes: the next iteration of the innermost loop.
     fn continue_target(frames: &[Frame]) -> Result<Word, Error> {
         frames
             .iter()
@@ -72,7 +63,6 @@ impl Emitter<'_> {
             .ok_or_else(failure)
     }
 
-    /// Branches to `target` when `condition` holds.
     fn branch_when(&mut self, condition: Word, target: Word) -> Result<(), Error> {
         let (leave, merge) = (self.b.id(), self.b.id());
         self.b
@@ -86,14 +76,12 @@ impl Emitter<'_> {
         self.block(merge)
     }
 
-    /// Branches to `target`; what follows is unreachable.
     fn leave(&mut self, target: Word) -> Result<(), Error> {
         self.branch(target)?;
         let unreachable = self.b.id();
         self.block(unreachable)
     }
 
-    /// Whether an SM4 register's first lane is nonzero, or zero.
     fn test(&mut self, value: Option<Word>, nonzero: bool) -> Result<Word, Error> {
         let x = self.lane(self.t.float, value.ok_or_else(failure)?, 0)?;
         let bits = self
@@ -109,8 +97,6 @@ impl Emitter<'_> {
         .map_err(|_| failure())
     }
 
-    /// Opens a loop whose body begins at once; LOOP and REP test their
-    /// counter first.
     fn open_loop(&mut self, counter: Option<(Word, Word)>) -> Result<(Word, Word, Word), Error> {
         let (header, body, next, merge) = (self.b.id(), self.b.id(), self.b.id(), self.b.id());
         self.branch(header)?;
@@ -141,8 +127,6 @@ impl Emitter<'_> {
         Ok((header, next, merge))
     }
 
-    /// Opens a switch on `selector`'s first lane, naming a block for each
-    /// CASE and DEFAULT of `code`, which starts after the SWITCH.
     fn open_switch(
         &mut self,
         selector: Option<Word>,
@@ -179,7 +163,6 @@ impl Emitter<'_> {
         self.b
             .switch(selector, default.unwrap_or(merge), targets)
             .map_err(|_| failure())?;
-        // Instructions before the first CASE never run.
         let unreachable = self.b.id();
         self.block(unreachable)?;
         frames.push(Frame::Switch {
@@ -199,7 +182,6 @@ impl Emitter<'_> {
         self.compare(self.t.boolean, (i.token >> 16) & 7, left, right)
     }
 
-    /// Emits a flow instruction; false for any other.
     pub(super) fn flow(
         &mut self,
         i: &Instruction,
@@ -265,7 +247,6 @@ impl Emitter<'_> {
                 let (header, next, merge) = self.open_loop(Some((counter, count)))?;
                 if i.op == Loop {
                     let iteration = self.load(self.t.int, counter)?;
-                    // aL = i.y + iteration * i.z
                     let first = self.lane(self.t.int, integer, 1)?;
                     let step = self.lane(self.t.int, integer, 2)?;
                     let offset = self

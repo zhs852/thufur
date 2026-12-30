@@ -1,19 +1,10 @@
-//! Full-speed HID devices with one interrupt IN endpoint for each interface:
-//! a keyboard with the boot report and LEDs, and a pointer with three buttons
-//! whose first interface reports absolute positions and both wheels. On a
-//! board without a PS/2 mouse its second reports relative motion, which
-//! programs that hold the pointer read. The two are interfaces, not
-//! collections of one, because Linux makes one input device of an
-//! interface, and a device with both kinds of axes is a mouse to it, whose
-//! positions it ignores. The wheels report whole detents until the guest sets
-//! their resolution multipliers, as one that does not would take each part of
-//! a detent for a whole. A device says whether the guest reads its first
-//! interface, which a host without it captures the pointer for. The host's
-//! input queues reports,
-//! which each endpoint returns in order; between changes it has nothing to
-//! send. Motion folds into a queued report with the same buttons, so a guest
-//! polling slower than the host's pointer moves sees where it is now, not a
-//! backlog that grows as long as the motion lasts.
+//! Absolute and relative pointer axes are separate interfaces, not collections
+//! of one, because Linux turns each interface into one input device and ignores
+//! absolute positions on a device that also has relative axes. Wheels report
+//! whole detents until the guest sets their resolution multipliers so guests
+//! without high-res scroll do not treat sub-detents as full ticks. Motion
+//! merges into a queued report with matching buttons so slow-polling guests see
+//! the latest position rather than a growing backlog.
 use super::{Descriptors, IN, Reply, Setup, Speed, Standard, UsbDevice, Wake, reply};
 use crate::{Result, device::Detents, snapshot::Snapshot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -23,7 +14,6 @@ use std::{
 };
 use thufur_vmm_protocol::DETENT;
 
-/// Told whether the guest reads a device's first interface.
 pub type Reading = Arc<dyn Fn(bool) + Send + Sync>;
 
 const GET_REPORT: u8 = 0x01;
@@ -34,9 +24,7 @@ const SET_IDLE: u8 = 0x0a;
 const SET_PROTOCOL: u8 = 0x0b;
 const HID: u8 = 0x21;
 const REPORT: u8 = 0x22;
-/// A feature report's type, in the high byte of a report request's value.
 const FEATURE: u16 = 3;
-/// Reports kept for a guest that is not polling.
 const QUEUE: usize = 64;
 /// The bytes of an interface in the configuration descriptor: its own, its
 /// HID descriptor and its endpoint.
@@ -51,9 +39,7 @@ pub trait Model: Clone + Default + DeserializeOwned + Send + Serialize + 'static
     const SERIAL: &'static str;
     /// Interface subclass and protocol.
     const BOOT: (u8, u8);
-    /// The report `interface` would send now.
     fn report(&self, interface: usize) -> Vec<u8>;
-    /// The interface that reports the last change.
     fn active(&self) -> usize {
         0
     }
@@ -77,9 +63,7 @@ pub struct State<M> {
     report_protocol: bool,
     idle: u8,
     model: M,
-    /// Reports with the interface each is from.
     queue: VecDeque<(usize, Vec<u8>)>,
-    /// Whether the guest polled the first interface since the last reset.
     reading: bool,
 }
 
@@ -98,9 +82,7 @@ impl<M: Model> Default for Hid<M> {
             // HID 1.11 with one report descriptor.
             interfaces.extend([9, HID, 0x11, 0x01, 0, 1, REPORT]);
             interfaces.extend((report.len() as u16).to_le_bytes());
-            // Its endpoint IN, interrupt, 8 bytes every millisecond, as fast as
-            // a full-speed device goes: a frame shows the pointer where it
-            // was at most a poll before.
+            // Interrupt IN, 8 bytes, 1 ms interval (fastest full-speed poll).
             interfaces.extend([7, 5, 0x81 + number, 3, 8, 0, 1]);
         }
         Self {
@@ -124,8 +106,6 @@ impl<M: Model> Default for Hid<M> {
 }
 
 impl<M: Model> Hid<M> {
-    /// Calls `reading` with whether the guest reads the first interface,
-    /// now and whenever that changes.
     pub fn on_reading(&self, reading: Reading) {
         reading(self.reading());
         *self.reading.lock().unwrap() = Some(reading);
@@ -141,8 +121,6 @@ impl<M: Model> Hid<M> {
         }
     }
 
-    /// Changes the model and queues its report if that changed it or
-    /// `always`.
     fn update(&self, always: bool, change: impl FnOnce(&mut M)) {
         {
             let mut guard = self.state.lock().unwrap();
@@ -178,7 +156,6 @@ impl<M: Model> Hid<M> {
         if let Some(result) = state.standard.handle(&self.descriptors, setup, data) {
             return result;
         }
-        // Requests to an interface name it in the index.
         let interface = usize::from(setup.index);
         let report = *M::INTERFACES.get(interface)?;
         match (setup.request_type, setup.request) {
@@ -216,7 +193,6 @@ impl<M: Model> Hid<M> {
         }
     }
 
-    /// Takes the next report for interrupt IN `endpoint`, if any.
     fn next_report(&self, endpoint: u8, data: &mut [u8]) -> Option<usize> {
         let mut state = self.state.lock().unwrap();
         if state.standard.configuration == 0 {
@@ -288,7 +264,6 @@ impl<M: Model> Snapshot for Hid<M> {
     }
 }
 
-/// The keys held down, as HID keyboard usages.
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Keys {
     modifiers: u8,
@@ -327,7 +302,6 @@ impl Model for Keys {
 }
 
 impl Keyboard {
-    /// Presses or releases the key with HID keyboard `usage`.
     pub fn key(&self, usage: u8, down: bool) {
         self.update(false, |keys| {
             if let 0xe0..=0xe7 = usage {
@@ -347,8 +321,6 @@ impl Keyboard {
     }
 }
 
-/// The pointer position, buttons and pending wheel and relative motion;
-/// with `WITH_MOUSE`, it has the interface for the motion.
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Pointer<const WITH_MOUSE: bool> {
     /// The buttons held, and above them a [`fine`] bit for each wheel, which
@@ -362,12 +334,10 @@ pub struct Pointer<const WITH_MOUSE: bool> {
     relative: bool,
     dx: i16,
     dy: i16,
-    /// The vertical and horizontal turns short of a detent.
     #[serde(skip)]
     turned: [Detents; 2],
 }
 
-/// The pointer's interfaces.
 const ABSOLUTE: usize = 0;
 const RELATIVE: usize = 1;
 
@@ -384,7 +354,6 @@ pub type Tablet = Hid<Pointer<false>>;
 /// A tablet with a mouse interface, where the board has no other mouse.
 pub type TabletMouse = Hid<Pointer<true>>;
 
-/// The report descriptor of a mouse whose X and Y the items given describe.
 macro_rules! pointer {
     ($($axes:literal),* $(,)?) => {
         &[
@@ -458,8 +427,6 @@ impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
         (self.wheel, self.pan, self.dx, self.dy) = (0, 0, 0, 0);
     }
 
-    /// With the same buttons, the tablet's later position stands, and the
-    /// mouse's motion and both wheels add up while they fit.
     fn merge(interface: usize, older: &mut [u8], newer: &[u8]) -> bool {
         if older[0] != newer[0] {
             return false;
@@ -485,7 +452,6 @@ impl<const WITH_MOUSE: bool> Model for Pointer<WITH_MOUSE> {
         true
     }
 
-    /// Each wheel's multiplier in two bits, set or not.
     fn feature(&self, interface: usize) -> Option<u8> {
         let set = |axis| u8::from(self.buttons & fine(interface, axis) != 0);
         Some(set(0) | set(1) << 2)
@@ -553,7 +519,6 @@ impl<const WITH_MOUSE: bool> Pointer<WITH_MOUSE> {
         self.buttons = self.buttons & !BUTTONS | buttons & BUTTONS;
     }
 
-    /// What a turn of the wheel on `axis` reports, in the units the guest set.
     fn turn(&mut self, axis: usize, turn: i16) -> i16 {
         match self.buttons & fine(self.active(), axis) != 0 {
             true => turn,
@@ -563,8 +528,6 @@ impl<const WITH_MOUSE: bool> Pointer<WITH_MOUSE> {
 }
 
 impl TabletMouse {
-    /// Moves the mouse by `dx` and `dy` with `buttons` held, in as many reports
-    /// as the motion takes.
     pub fn motion(&self, dx: i32, dy: i32, buttons: u8) {
         self.hand_over(true);
         let (mut dx, mut dy) = (dx, dy);
@@ -602,19 +565,13 @@ mod tests {
             reports,
             [
                 absolute(1),
-                // The press moves to the mouse, which takes the motion in
-                // reports of 16 bits a part.
                 absolute(0),
                 relative([1, 0xff, 0x7f, 0xfe, 0xff, 0, 0]),
-                // The mouse scrolls with its own wheel, in the report it
-                // has not sent yet.
                 relative([1, 3, 0, 0, 0, 1, 0]),
                 relative([0, 0, 0, 0, 0, 0, 0]),
-                // The tablet's first report is at its new position.
                 (ABSOLUTE, vec![0, 11, 0, 20, 0, 0, 0]),
             ]
         );
-        // Each endpoint returns its own interface's reports, in order.
         tablet.state.lock().unwrap().standard.configuration = 1;
         let mut report = [0; 8];
         assert_eq!(tablet.transfer(IN | 2, &mut report), Reply::Done(7));
@@ -648,7 +605,6 @@ mod tests {
         tablet.scroll(20, -DETENT);
         assert_eq!(wheels(), [(1, 1, -1)]);
 
-        // The wheel alone, so the pan still counts detents.
         assert_eq!(
             tablet.control(&request(0x21, SET_REPORT), &mut [0b0001]),
             Reply::Done(1)
@@ -660,7 +616,6 @@ mod tests {
             [(1, -7, 1), (1, -120, 0), (1, -120, 0), (1, -50, 0)]
         );
 
-        // The guest's choice outlives a save, and a reset takes it back.
         let restored = TabletMouse::default();
         restored.restore(tablet.save()).unwrap();
         let feature = |tablet: &TabletMouse| {
@@ -683,7 +638,6 @@ mod tests {
         }));
         tablet.state.lock().unwrap().standard.configuration = 1;
         let mut report = [0; 8];
-        // The mouse interface alone is not the tablet.
         tablet.transfer(IN | 2, &mut report);
         tablet.transfer(IN | 1, &mut report);
         tablet.transfer(IN | 1, &mut report);

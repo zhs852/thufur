@@ -1,7 +1,3 @@
-//! The monitor: requests one line at a time from
-//! standard input or a Unix socket, each answered with one line of JSON once
-//! the machine has carried it out, and the machine's state changes as JSON
-//! lines between them.
 use crate::tools::{Report, Session};
 use serde_json::{Map, Value, json};
 use std::{
@@ -24,7 +20,6 @@ use thufur_platform::{LocalStream, SocketFile, listen};
 use thufur_vmm::control::Events;
 use thufur_vmm_protocol::{Battery, Envelope, Event, Request};
 
-/// What `thufur help run` lists after the options.
 pub const HELP: &str = "\
 Monitor requests (--monitor), one per line, each answered with a line of JSON:
   power, reset, quit             Press the power button, reset, quit
@@ -109,7 +104,6 @@ impl Replies {
         send(self.client.as_deref(), value);
     }
 
-    /// Answers the lines at the front that wait for no request.
     fn flush(&mut self) {
         while let Some(line) = self.lines.pop_front_if(|line| line.last.is_none()) {
             send(line.client.as_deref(), answer(line.reply));
@@ -117,9 +111,6 @@ impl Replies {
     }
 }
 
-/// Starts reading `monitor`, sending its requests to the machine and the
-/// clipboard's to the Thufur Tools session, and returns the events callback
-/// that answers them and the session's report.
 pub fn serve(
     monitor: &Monitor,
     requests: Sender<Envelope>,
@@ -208,7 +199,6 @@ fn answer(reply: Answer) -> Value {
     }
 }
 
-/// Sends each line's requests; a line with none is answered in its turn.
 fn read(
     input: impl BufRead,
     replies: &Mutex<Replies>,
@@ -259,9 +249,7 @@ fn read(
                 let bytes = session()?.get_file(&from, Box::new(file))?;
                 Ok(fields(json!({"bytes": bytes})))
             }),
-            // As the app's Shut Down, the guest's tools first, Thufur's or
-            // else VMware's, where the power button might only put it to
-            // sleep, and else the power button or, to restart, a reset.
+            // Prefer guest tools since the power button may only sleep the guest.
             None if matches!(line.trim(), "shutdown" | "reboot") => {
                 let restart = line.trim() == "reboot";
                 let asked = tools.get().is_some_and(|tools| tools.guest_power(restart));
@@ -356,9 +344,7 @@ fn read(
         }
         for request in batch {
             *id += 1;
-            // A key's press and release, with any modifiers around them, go
-            // back to back; the pace follows each release of a key that is
-            // not a modifier.
+            // Pace only after non-modifier key releases (usage < 0xe0) so chords stay atomic.
             let pace = matches!(request, Request::Key { usage, down: false } if usage < 0xe0);
             let _ = requests.send(Envelope { id: *id, request });
             if pace {
@@ -376,7 +362,6 @@ fn answered(answer: QueryAnswer) -> Map<String, Value> {
     })
 }
 
-/// A capture's head, without which the window cannot be seen on its own.
 fn captured(answer: QueryAnswer) -> Answer {
     match answer {
         QueryAnswer::Captured(Some(head)) => Ok(fields(json!({"head": head}))),
@@ -394,8 +379,6 @@ fn clipboard_answer(clipboard: Clipboard) -> Map<String, Value> {
     })
 }
 
-/// A command for the guest's player: play, pause, toggle, stop, next,
-/// previous or seek with microseconds.
 fn media_command(text: &str) -> Result<thufur_guest::protocol::message::MediaCommand, String> {
     use thufur_guest::protocol::message::MediaCommand;
     Ok(match text.split_once(' ').unwrap_or((text, "")) {
@@ -412,7 +395,6 @@ fn media_command(text: &str) -> Result<thufur_guest::protocol::message::MediaCom
     })
 }
 
-/// A program the monitor runs, with where and, in seconds, for how long.
 struct Program {
     program: String,
     arguments: Vec<String>,
@@ -420,11 +402,8 @@ struct Program {
     timeout: u64,
 }
 
-/// Seconds a program runs before it is ended, unless told otherwise.
 const TIMEOUT: u64 = 300;
 
-/// A program and its arguments: words, a JSON array of strings, or a JSON
-/// object with `program`, `arguments`, `directory` and `timeout`.
 fn program(text: &str) -> Result<Program, String> {
     let text = text.trim();
     let strings = |value: &Value| -> Result<Vec<String>, String> {
@@ -468,8 +447,6 @@ fn program(text: &str) -> Result<Program, String> {
     })
 }
 
-/// A notification-area click: the icon, `left`, `right` or `double`, and
-/// where on which head its program shows what it opens.
 fn tray_click(text: &str) -> Result<(u32, TrayClick, Position), String> {
     let wrong = || format!("not a tray click: {text}");
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -494,7 +471,6 @@ fn tray_click(text: &str) -> Result<(u32, TrayClick, Position), String> {
     ))
 }
 
-/// Two paths: a JSON array of two strings, or two words.
 fn two_paths(text: &str) -> Result<(String, String), String> {
     let text = text.trim();
     let paths: Vec<String> = match text.starts_with('[') {
@@ -607,7 +583,6 @@ fn command(line: &str, send: &mut impl FnMut(Request)) -> Result<(), String> {
             path: PathBuf::from(rest.trim()),
             head: 0,
         }),
-        // A head by number, for the heads that show one guest window.
         "screenshot-head" => {
             let (head, path) = rest
                 .trim()
@@ -682,8 +657,6 @@ fn command(line: &str, send: &mut impl FnMut(Request)) -> Result<(), String> {
                 horizontal,
             });
         }
-        // Megabytes the host would like back, of which the guest returns
-        // what it can, or `auto` for as much as the host is short.
         "reclaim" => send(Request::Reclaim(match rest.trim() {
             "auto" => None,
             megabytes => Some(
@@ -701,8 +674,6 @@ fn command(line: &str, send: &mut impl FnMut(Request)) -> Result<(), String> {
     Ok(())
 }
 
-/// The text of `clipboard TEXT`: the rest of the line, or a JSON string
-/// for text with line breaks.
 fn clipboard(text: &str) -> Result<String, String> {
     match text.starts_with('"') {
         true => serde_json::from_str(text).map_err(|e| format!("clipboard text: {e}")),
@@ -710,8 +681,6 @@ fn clipboard(text: &str) -> Result<String, String> {
     }
 }
 
-/// Presses and releases a key, with left shift held if `shift`; the reader
-/// paces key changes so the guest sees each one.
 fn tap(send: &mut impl FnMut(Request), usage: u8, shift: bool) {
     const SHIFT: u8 = 0xe1;
     let mut key = |usage, down| send(Request::Key { usage, down });
@@ -725,8 +694,6 @@ fn tap(send: &mut impl FnMut(Request), usage: u8, shift: bool) {
     }
 }
 
-/// A battery status: `none`, or a percentage with `:ac`, `:charging` or
-/// `:critical` unless it runs on battery.
 fn parse_battery(text: &str) -> Option<Battery> {
     if text == "none" {
         return Some(Battery {

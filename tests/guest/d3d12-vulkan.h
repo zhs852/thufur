@@ -1,5 +1,3 @@
-// What a Vulkan driver over D3D12 asks for beyond the core.
-/// A pipeline state stream, its subobjects aligned as d3dx12 lays them out.
 struct Stream {
     alignas(8) unsigned char bytes[1024] = {};
     size_t used = 0;
@@ -25,8 +23,6 @@ struct Stream {
     }
 };
 
-/// Counts the pixels of a 16x16 RGBA8 target the work so far changed from
-/// opaque black, within its `width` by `width` corner.
 static unsigned covered(ID3D12Resource *target, UINT width = 16)
 {
     ID3D12Resource *staging = buffer(D3D12_HEAP_TYPE_READBACK, 256 * 16,
@@ -55,9 +51,6 @@ static unsigned covered(ID3D12Resource *target, UINT width = 16)
     return count;
 }
 
-/// Positions by vertex ID, which a draw's start vertex does not offset: a
-/// quad's fan over the left half, two strips about a cut, and vertex 65535,
-/// which only a strip without cuts reaches.
 static const char *const PLACED_VS = R"(
 float4 main(uint id : SV_VertexID) : SV_Position {
     float2 at[10] = {float2(-1, -1), float2(-1, 1), float2(0, 1),
@@ -68,12 +61,6 @@ float4 main(uint id : SV_VertexID) : SV_Position {
 }
 )";
 
-/// DDI 0102's Vulkan-compatibility features, where the runtime reports
-/// them: options, sample-frequency shading without targets, fans, strip cuts
-/// set by the pipeline and the list, independent stencil faces, float and
-/// dynamic depth bias, non-normalized and integer-border samplers in a heap
-/// of 4000, A4B4G4R4, anisotropic filtering with a point mip, targets of
-/// different sizes and narrow quadrilateral lines.
 static void vulkan_compat()
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS19 o19 = {};
@@ -113,9 +100,6 @@ static void vulkan_compat()
     D3D12_VIEWPORT viewport = {0, 0, 16, 16, 0, 1};
     D3D12_RECT scissor = {0, 0, 16, 16};
 
-    // Sample-frequency shading at every count with no outputs, and a
-    // pixel-frequency shader once a pixel at four, each pixel's samples and
-    // invocations counted in a UAV.
     D3D12_ROOT_PARAMETER uav = {};
     uav.ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
     ID3D12RootSignature *uav_root =
@@ -169,7 +153,6 @@ void main(float4 p : SV_Position, uint mask : SV_Coverage) {
             char name[64];
             snprintf(name, sizeof(name), "no-output-%s-%u",
                      ps == &per_sample ? "samples" : "pixels", count);
-            // Pixel (5, 5): its mask and invocation count.
             ID3D12Resource *staging = buffer(D3D12_HEAP_TYPE_READBACK, 4096,
                                              D3D12_RESOURCE_STATE_COPY_DEST);
             transition(words, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -184,8 +167,6 @@ void main(float4 p : SV_Position, uint mask : SV_Coverage) {
         }
     }
 
-    // A fan over the left half; strips about index 65535 cut by the
-    // pipeline, by the list, and not at all.
     D3D12_ROOT_SIGNATURE_DESC empty_desc = {
         0, nullptr, 0, nullptr,
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
@@ -230,8 +211,6 @@ float4 main() : SV_Target { return float4(1, 1, 1, 1); }
     }
     printf("strip-cut,%u,%u,%u\n", strips[0], strips[1], strips[2]);
 
-    // Front faces keep the low nibble of their reference, back faces the
-    // high one, by their own write masks.
     auto faces_vs = compile(R"(
 float4 main(uint id : SV_VertexID) : SV_Position {
     float2 at[6] = {float2(-1, -1), float2(-1, 1), float2(0, -1),
@@ -300,7 +279,6 @@ float4 main(uint id : SV_VertexID) : SV_Position {
            stencil_bytes[256 * 8 + 12]);
     planes->Unmap(0, nullptr);
 
-    // A fractional depth bias, from the pipeline and from the list.
     auto mid_vs = compile(R"(
 float4 main(uint id : SV_VertexID) : SV_Position {
     float2 uv = float2((id << 1) & 2, id & 2);
@@ -393,11 +371,8 @@ float4 main(uint id : SV_VertexID) : SV_Position {
         planes->Unmap(0, nullptr);
     }
 
-    // Samplers: non-normalized at the last slot of a heap of 4000 and as a
-    // static sampler of root signature 1.2, an integer border, A4B4G4R4
-    // loaded and gathered, and an anisotropic filter with a point mip. The
-    // runtime takes sampler flags only from shader model 6.7 on; below it
-    // the same samplers run without them.
+    // The runtime accepts sampler flags only from SM 6.7 on; below it the same
+    // samplers run unflagged.
     const bool flagged = model >= D3D_SHADER_MODEL_6_7;
     ID3D12Device11 *device11 = nullptr;
     T(device->QueryInterface(IID_PPV_ARGS(&device11)));
@@ -572,7 +547,6 @@ RWByteAddressBuffer o : register(u0);
     read_buffer(flagged ? "vulkan-sampling" : "vulkan-sampling-unflagged",
                 results, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 21);
 
-    // Two targets of different sizes, drawn within the smaller.
     auto two = compile(R"(
 struct Out { float4 a : SV_Target0; float4 b : SV_Target1; };
 Out main() { Out o = {float4(1, 0, 0, 1), float4(0, 1, 0, 1)}; return o; }
@@ -603,7 +577,6 @@ Out main() { Out o = {float4(1, 0, 0, 1), float4(0, 1, 0, 1)}; return o; }
     unsigned first = covered(big.target);
     printf("mismatched-targets,%u,%u\n", first, covered(quarter, 8));
 
-    // A narrow quadrilateral line across row 7.
     auto line_vs = compile(R"(
 float4 main(uint id : SV_VertexID) : SV_Position {
     return float4(id == 0 ? -0.8125 : 0.8125, 0.0625, 0.5, 1);

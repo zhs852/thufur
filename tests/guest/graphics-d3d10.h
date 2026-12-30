@@ -1,4 +1,3 @@
-// Exercise the D3D10 runtime independently of D3D11 feature-level selection.
 #include <d3d10_1.h>
 
 static void d3d10_workload(bool warp, bool sm41 = false)

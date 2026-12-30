@@ -1,10 +1,6 @@
-//! Diagnostics of rejected commands: a window of the FIFO's recent
-//! commands and, once per distinct failure, a report of the command, its
-//! context and its shaders.
 use crate::{base::*, report, svga3d::commands::diagnostic_shader};
 use std::{fmt::Write, sync::atomic::Ordering};
 
-/// The words a window keeps of each command.
 const WINDOW: usize = 16;
 
 /// `value` as C's `%#x` prints it: zero bare.
@@ -16,7 +12,6 @@ fn hex(value: u64) -> String {
     }
 }
 
-/// Words as comma-separated hex.
 fn hex_words(words: impl Iterator<Item = u32>) -> String {
     words
         .map(|word| format!("{word:08x}"))
@@ -25,7 +20,6 @@ fn hex_words(words: impl Iterator<Item = u32>) -> String {
 }
 
 impl State {
-    /// The FIFO word `index` words past `start`, wrapping in the ring.
     fn fifo_at(&self, start: u32, index: u32) -> u32 {
         let span = self.fifo_max.wrapping_sub(self.fifo_min);
         let at = start
@@ -37,8 +31,6 @@ impl State {
         self.fifo_register(offset >> 2).load(Ordering::Relaxed)
     }
 
-    /// Records the command at `offset`, `words` queued, before decoding it
-    /// at about `now`.
     pub fn diagnostic_record(&mut self, offset: u32, words: u32, now: i64) {
         let slot = self.diagnostic_next as usize;
         self.diagnostic_reason.clear();
@@ -59,15 +51,12 @@ impl State {
         self.diagnostic_count = (self.diagnostic_count + 1).min(ring);
     }
 
-    /// The vertex declarations of a DRAW_PRIMITIVES command `words` long, if
-    /// they fit it.
     fn diagnostic_declarations(&self, start: u32, words: u32) -> Option<u32> {
         let declarations = self.fifo_at(start, 3);
         (declarations <= THUFUR_ATTRIBUTES && declarations <= (words - 5) / 9)
             .then_some(declarations)
     }
 
-    /// Reports the command that failed last, once per distinct failure.
     pub fn diagnostic_error(&mut self) {
         let ring = self.diagnostic.len() as u32;
         let recent = self.diagnostic[((self.diagnostic_next + ring - 1) % ring) as usize];
@@ -191,7 +180,6 @@ impl State {
                 hex_words(window.data[..captured as usize].iter().copied()),
             );
         }
-        // The reason leads, as the command's words alone do not say it.
         let message = match self.diagnostic_reason.as_str() {
             "" => format!("SVGA command {cmd} diagnostic"),
             reason => format!("SVGA command {cmd} diagnostic: {reason}"),
@@ -199,8 +187,6 @@ impl State {
         report::error(message, Some(detail));
     }
 
-    /// The slot of a failed command's context, DX when it is the context
-    /// commands run on.
     fn diagnostic_context_slot(&self, cid: u32) -> Option<u32> {
         let kind = if self.command_dx_context == cid {
             ContextKind::Dx
@@ -210,7 +196,6 @@ impl State {
         self.context_slot(cid, kind, false)
     }
 
-    /// Reports a context's targets, shaders, constants and sampler state.
     fn diagnostic_context(&self, slot: u32, detail: &mut String) {
         let c = self.context(slot);
         let cid = c.guest_id;
@@ -297,7 +282,6 @@ impl State {
     }
 }
 
-/// FIFO words `range` past `start` as comma-separated hex.
 fn words_of(s: &State, start: u32, range: std::ops::Range<u32>) -> String {
     hex_words(range.map(|i| s.fifo_at(start, i)))
 }

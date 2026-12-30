@@ -1,7 +1,3 @@
-//! The SVGA2 and SVGA3 paths that Windows XP-era drivers take: capabilities,
-//! surface transfers, fixed-function and SM3 draws, wide and antialiased
-//! lines, presentation, screen objects and Metal-to-Metal restore, also of
-//! the format 1 SVGA3 state.
 #[path = "../../paths.rs"]
 pub mod paths;
 use std::fs;
@@ -9,9 +5,7 @@ use thufur_device_host::{Guest, H, Options, State, W, bytes, reports, wait};
 
 const VRAM: u64 = 0xe000_0000;
 const TRANSFER: u64 = 0xa0_0000;
-/// The texture's quadrants, as A8R8G8B8.
 const TEXELS: [u32; 4] = [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_ffff];
-/// What fixed-function modulation multiplies each B, G, R, A channel by.
 const DIFFUSE: [u32; 4] = [51, 102, 204, 128];
 const IDENTITY: [u32; 16] = {
     let mut matrix = [0; 16];
@@ -86,7 +80,6 @@ fn options(svga3: bool) -> Options {
     }
 }
 
-/// Capabilities the VMware drivers rely on.
 fn capabilities(guest: &Guest) {
     for (cap, value) in [
         (18, 16),
@@ -129,8 +122,6 @@ fn capabilities(guest: &Guest) {
     }
 }
 
-/// Defines the context, target, texture and a triangle covering the target,
-/// and returns its draw and vertices.
 fn textured_triangle(guest: &Guest) -> (Vec<u32>, Vec<u8>) {
     guest.define(20, 2, W, H, 64);
     guest.define(21, 2, 2, 2, 32);
@@ -178,7 +169,6 @@ fn textured_triangle(guest: &Guest) -> (Vec<u32>, Vec<u8>) {
     (triangle(), vertices)
 }
 
-/// The triangle's draw from its vertex and index surfaces.
 fn triangle() -> Vec<u32> {
     let mut draw = vec![1, 3, 1];
     for (format, usage, offset) in [(3, 0, 0), (1, 5, 16), (4, 10, 24)] {
@@ -188,8 +178,6 @@ fn triangle() -> Vec<u32> {
     draw
 }
 
-/// Asserts that `pixels` show the texture, modulated by the diffuse colour
-/// unless a shader program drew them.
 fn textured(pixels: &[u8], programmed: bool) {
     for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (i as u32 % W, i as u32 / W);
@@ -207,8 +195,6 @@ fn textured(pixels: &[u8], programmed: bool) {
     }
 }
 
-/// Draws into the target, then presents it to the host and reads it back
-/// into VRAM.
 fn draw_frame(guest: &Guest, draw: &[u32], programmed: bool) {
     guest.send(1057, &[1, 1, 0, 0, 0]);
     guest.send(1063, draw);
@@ -228,7 +214,6 @@ fn draw_frame(guest: &Guest, draw: &[u32], programmed: bool) {
     assert_eq!(guest.read(VRAM, size), opaque);
 }
 
-/// Binds the SM3 programs; SVGA3 first rejects malformed pixel shaders.
 fn programs(guest: &Guest) {
     if guest.svga3 {
         let incomplete: Vec<u32> = PS
@@ -257,9 +242,6 @@ fn programs(guest: &Guest) {
 /// Triangles whose vertices, 65538, are more than 65535.
 const REPEATS: u32 = 21846;
 
-/// A pixel the shader leaves without color keeps the target's: drawn over the
-/// textured frame with no depth or stencil writes, only the right half turns
-/// red.
 fn unwritten_color(guest: &Guest, draw: &[u32]) {
     guest.send(1059, &[&[1, 1, 2][..], &RIGHT_ONLY].concat());
     guest.send(1061, &[1, 2, 1]);
@@ -366,7 +348,6 @@ fn lines(guest: &Guest) {
     guest.send(1049, &[1, 98, 1f32.to_bits(), 89, 0]);
 }
 
-/// A vertex program's depth comparison.
 fn vertex_comparison(guest: &Guest, draw: &[u32]) {
     guest.define(26, 8, 1, 1, 32);
     guest.dma(26, 1, 1, 2, Some(&0x8000u16.to_le_bytes()));
@@ -384,8 +365,6 @@ fn vertex_comparison(guest: &Guest, draw: &[u32]) {
     guest.send(1061, &[1, 2, 0]);
 }
 
-/// Defines screen 0 with `flags`, its root at (-3, -2) and a backing store
-/// in VRAM.
 fn define_screen(guest: &Guest, flags: u32) {
     guest.fifo(&[
         34,
@@ -402,7 +381,6 @@ fn define_screen(guest: &Guest, flags: u32) {
     ]);
 }
 
-/// Defines screen 0 and checks a blit through it.
 fn screen_object(guest: &Guest) -> Vec<u8> {
     let base: Vec<u8> = [0x56, 0x34, 0x12, 0xff].repeat((W * H) as usize);
     define_screen(guest, 3);
@@ -426,7 +404,6 @@ fn screen_object(guest: &Guest) -> Vec<u8> {
     base
 }
 
-/// Asserts that blitting screen 0 back to the GMRFB gives `expected`.
 fn blitted(guest: &Guest, expected: &[u8]) {
     guest.write(VRAM + 0x1000, &vec![0; expected.len()]);
     guest.fifo(&[38, 0, 0, 0, 0, W, H, 0]);
@@ -436,8 +413,6 @@ fn blitted(guest: &Guest, expected: &[u8]) {
 fn lifecycle(svga3: bool) {
     let guest = Guest::new(options(svga3));
     guest.configure();
-    // A rejected register write is reported for the machine's log, untraced,
-    // and leaves the mode as it was.
     guest.reg(2, u32::MAX);
     assert!(
         reports()
@@ -525,8 +500,6 @@ fn lifecycle(svga3: bool) {
     // command buffer completes only if the device accepts it.
     guest.send(1069, &[20, 0x0280_7000, 0x40, 0, 0, W, H, 0, 0, 0, W, H]);
     if !svga3 {
-        // A FIFO command's diagnostic names why it was rejected, which its
-        // words alone do not say.
         guest.fifo(&[1041, 8, 99, 0]);
         let diagnostic = "SVGA command 1041 diagnostic: invalid destroy length";
         assert!(
@@ -535,16 +508,12 @@ fn lifecycle(svga3: bool) {
             reports()
         );
     }
-    // A screen the guest blanks or deactivates is off, which a black
-    // screen never says.
     for (flags, off) in [(3 | 8, true), (3 | 16, true), (3, false)] {
         define_screen(&guest, flags);
         assert_eq!(guest.off(0), off, "flags {flags:#x}");
     }
 }
 
-/// A backend that does not load is the device's error to report, and the
-/// half-made device goes without freeing what it never allocated.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_backend_that_does_not_load_is_reported() {
@@ -572,11 +541,6 @@ fn svga3() {
     lifecycle(true);
 }
 
-/// The SVGA3 device's format 1 state, saved once its programs drew the
-/// textured triangle: restored, the target and the texture read back
-/// through the backend, and the restored context draws the frame again
-/// over a cleared target. Before the first release,
-/// `THUFUR_WRITE_FIXTURES` saves it anew first, at zstd's level 19.
 #[test]
 #[ignore = "needs a backend: make check"]
 fn a_format_1_svga3_device_continues() {

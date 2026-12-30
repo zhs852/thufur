@@ -1,6 +1,3 @@
-//! `thufur`: Thufur's command line. It runs one machine bundle per process
-//! in place, creates and checks bundles, works on disk images, and serves
-//! the app as its VMM worker.
 mod about;
 mod bundle;
 mod discard;

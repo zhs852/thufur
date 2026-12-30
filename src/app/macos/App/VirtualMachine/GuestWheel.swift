@@ -1,6 +1,5 @@
 import AppKit
 
-/// The Mac's scrolling as turns of the guest's wheel.
 struct GuestWheel {
   /// Parts of a detent, 120 to one, away from the user and to the right.
   struct Turn: Encodable, Equatable, Sendable {

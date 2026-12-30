@@ -1,5 +1,3 @@
-//! Hosts whose desktop this crate does not reach itself: the pasteboard and
-//! Now Playing are what the front end supplies, empty without.
 #[cfg(not(windows))]
 use std::{fs::File, io, path::Path};
 
@@ -7,8 +5,6 @@ pub mod pasteboard {
     use std::sync::OnceLock;
     use thufur_guest::protocol::MAX_CLIPBOARD;
 
-    /// The representations the host and the model share, by the same media
-    /// types.
     pub(crate) const TYPES: [(&str, &str); 4] = [
         ("text/plain;charset=utf-8", "text/plain;charset=utf-8"),
         ("text/html", "text/html"),
@@ -16,12 +12,9 @@ pub mod pasteboard {
         ("image/png", "image/png"),
     ];
 
-    /// The host's clipboard, which a front end supplies from its toolkit.
-    /// Each machine's session calls it from a thread of its own.
+    /// Called from each session's own thread.
     pub trait HostClipboard: Send + Sync {
-        /// A number that changes whenever the clipboard's content does.
         fn change_count(&self) -> i64;
-        /// The media types the clipboard holds.
         fn types(&self) -> Vec<String>;
         /// The clipboard's bytes of `kind`, `None` past `limit` bytes.
         fn read(&self, kind: &str, limit: usize) -> Option<Vec<u8>>;
@@ -33,8 +26,7 @@ pub mod pasteboard {
 
     static SUPPLIED: OnceLock<Box<dyn HostClipboard>> = OnceLock::new();
 
-    /// Lets the sessions reach `pasteboard`; only the first one supplied
-    /// counts.
+    /// Registers the host clipboard; subsequent calls are ignored.
     pub fn supply(pasteboard: Box<dyn HostClipboard>) {
         let _ = SUPPLIED.set(pasteboard);
     }
@@ -67,16 +59,14 @@ pub mod now_playing {
     use std::sync::OnceLock;
     pub use thufur_guest::protocol::message::{MediaCommand, Playback, Player, Repeat, commands};
 
-    /// The host's media controls, which a front end supplies. The sessions
-    /// call it from threads of their own.
+    /// Called from each session's own thread.
     pub trait NowPlaying: Send + Sync {
         fn update(&self, update: Update, commands: Commands);
     }
 
     static SUPPLIED: OnceLock<Box<dyn NowPlaying>> = OnceLock::new();
 
-    /// Lets the sessions reach `now_playing`; only the first one supplied
-    /// counts.
+    /// Registers the host media controls; subsequent calls are ignored.
     pub fn supply(now_playing: Box<dyn NowPlaying>) {
         let _ = SUPPLIED.set(now_playing);
     }
@@ -101,7 +91,6 @@ pub(crate) fn received(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens a file or folder to change its attributes.
 #[cfg(not(windows))]
 pub(crate) fn attributes(path: &Path) -> io::Result<File> {
     File::open(path)

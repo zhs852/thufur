@@ -1,5 +1,3 @@
-//! Hand-written Metal libraries the backend compiles next to the generated
-//! shaders.
 use std::ffi::CStr;
 
 macro_rules! library {
@@ -15,8 +13,6 @@ const fn nul_terminated(source: &'static str) -> &'static CStr {
     }
 }
 
-/// Stream-output expansion: vertex pulling, fetch and primitive assembly.
 pub const STREAM: &CStr = library!("stream", "pull-value", "pull", "fetch", "assemble");
 pub const INDIRECT_HEADER: &CStr = library!("indirect-header");
-/// Indirect draw and dispatch argument admission.
 pub const INDIRECT: &CStr = library!("indirect-header", "indirect");

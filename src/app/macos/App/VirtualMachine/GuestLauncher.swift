@@ -1,18 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// What the menu bar's item opens in seamless mode, where the guest's taskbar
-/// does not show: its running windows and its applications. The panel takes
-/// the keyboard without activating the app, so the app's other windows stay
-/// where they are until the user picks something.
+/// Non-activating panel so the app's other windows stay put until the user picks something.
 @MainActor
 final class GuestLauncher: NSObject, NSWindowDelegate {
   static let shared = GuestLauncher()
   private static let size = CGSize(width: 844, height: 578)
-  /// The room around the glass for its shadow, which a window's own shadow
-  /// would trace as a chamfered box round corners this large: the shadow's
-  /// blur and offset fade out within it, where a narrower one cut them off at
-  /// the panel's edge.
+  /// Extra margin for the custom shadow; macOS's own window shadow clips large corner radii.
   private static let margin: CGFloat = 64
   /// Just under the guest's menus and popups, which show over the launcher,
   /// and over everything else of the app's.
@@ -103,10 +97,7 @@ final class GuestLauncher: NSObject, NSWindowDelegate {
     }
   }
 
-  /// Closes the launcher, and with it a menu of the guest's that a click on
-  /// one of its notification-area icons opened, as a click elsewhere in the
-  /// guest would; a menu that went by itself, as the user picked from it,
-  /// closes the launcher without that.
+  /// Pass `dismissingTray: false` when closing because the guest's tray menu already dismissed itself.
   func close(dismissingTray: Bool = true) {
     guard let panel else { return }
     self.panel = nil
@@ -123,9 +114,7 @@ final class GuestLauncher: NSObject, NSWindowDelegate {
     panel.close()
   }
 
-  /// Closes the guest's open tray menu for a press or key in the launcher or
-  /// its popover; whether the event carries on, which only a key other than
-  /// Escape does, as a Mac menu takes the press that closes it.
+  /// Returns whether the event should continue; clicks and Escape are consumed to dismiss the tray menu.
   private func dismissTrayMenu(for event: NSEvent) -> Bool {
     guard let panel, let window = event.window, window === panel || window.parent === panel,
       let (model, id) = machine, model.trayMenu(id: id)?.window != nil
@@ -134,9 +123,7 @@ final class GuestLauncher: NSObject, NSWindowDelegate {
     return event.type == .keyDown && event.keyCode != 53
   }
 
-  /// The launcher goes as another window takes the keyboard, but not for a
-  /// press in a guest's menu over it, which closes the launcher once the menu
-  /// goes, nor for its own popover.
+  /// Keeps the launcher open when focus moves to a guest tray menu or its own popover.
   func windowDidResignKey(_ notification: Notification) {
     if let event = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown].contains(event.type),
       let window = event.window as? SeamlessWindow,
@@ -177,8 +164,7 @@ private struct LauncherView: View {
   @State private var showsHidden = false
 
   private static let searchLimit = 32
-  /// The icons the header holds at most, which leaves the search field over
-  /// 400 points, and each one's side.
+  /// Leaves the search field over 400 points wide.
   private static let headerIcons = 8
   private static let trayButton: CGFloat = 28
   private static let column: CGFloat = 112.5
@@ -194,12 +180,9 @@ private struct LauncherView: View {
     let all = contents.applications[id] ?? []
     return search.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(search) }
   }
-  /// The notification area's icons that Windows shows on its taskbar, as
-  /// many as the header holds.
   private var shownIcons: [GuestTrayIcon] {
     Array((contents.trayIcons[id] ?? []).filter(\.promoted).prefix(Self.headerIcons))
   }
-  /// The rest, as Windows keeps them behind its Show Hidden Icons button.
   private var hiddenIcons: [GuestTrayIcon] {
     let shown = Set(shownIcons.map(\.id))
     return (contents.trayIcons[id] ?? []).filter { !shown.contains($0.id) }
@@ -221,8 +204,6 @@ private struct LauncherView: View {
             if text.count > Self.searchLimit { search = String(text.prefix(Self.searchLimit)) }
             showsHidden = false
           }
-        // The guest's notification area as its taskbar shows it: the hidden
-        // icons' button, then the icons the user keeps on the taskbar.
         HStack(spacing: 2) {
           if !hiddenIcons.isEmpty {
             Button {
@@ -319,8 +300,6 @@ private struct LauncherView: View {
     }
   }
 
-  /// The hidden icons in a small grid, in a popover from their button, as
-  /// Windows shows them over its taskbar.
   private var hiddenIconsGrid: some View {
     let count = min(hiddenIcons.count, 6)
     let columns = Array(repeating: GridItem(.fixed(Self.trayButton), spacing: 4), count: count)
@@ -386,11 +365,8 @@ private struct TrayButton: View {
   }
 }
 
-/// Draws a tray icon and turns presses into the taskbar's clicks, at the
-/// icon's middle on the Mac's screens: a press, a second press, and a
-/// secondary or Control press. After a press the launcher goes, so that the
-/// window the guest's program opens shows, once a second press can no longer
-/// follow; a secondary press opens a menu, which shows over the launcher.
+/// Delays dismissing the launcher after a primary click until a double-click can no longer
+/// follow; secondary clicks keep it open for the tray menu.
 private struct TrayClickArea: NSViewRepresentable {
   let icon: GuestTrayIcon
   let dismiss: () -> Void

@@ -1,12 +1,9 @@
-//! Recording a legacy draw: its records grouped into runs of triangles,
-//! points and lines, each run drawn in passes under its own state.
 use super::{INVALID, Vulkan, commands::Shared, error, queries::Counted};
 use crate::backend::*;
 use ash::vk;
 use std::slice;
 use thufur_shader::spirv;
 
-/// What a run of records draws.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     Triangles,
@@ -24,7 +21,6 @@ pub struct Run {
     pub count: u32,
 }
 
-/// A draw's records of three vertices, grouped where they draw alike.
 pub fn runs(markers: Option<&[u8]>, records: u32) -> Result<Vec<Run>, i32> {
     let Some(markers) = markers else {
         return Ok(vec![Run {
@@ -68,7 +64,6 @@ pub fn runs(markers: Option<&[u8]>, records: u32) -> Result<Vec<Run>, i32> {
     Ok(runs)
 }
 
-/// A target's attachment, loaded and stored in the general layout.
 pub fn attachment(view: vk::ImageView) -> vk::RenderingAttachmentInfo<'static> {
     vk::RenderingAttachmentInfo::default()
         .image_view(view)
@@ -77,7 +72,6 @@ pub fn attachment(view: vk::ImageView) -> vk::RenderingAttachmentInfo<'static> {
         .store_op(vk::AttachmentStoreOp::STORE)
 }
 
-/// A comparison function as SVGA numbers it.
 pub fn compare(function: u32) -> vk::CompareOp {
     vk::CompareOp::from_raw(function as i32 - 1)
 }
@@ -86,7 +80,6 @@ pub fn compare(function: u32) -> vk::CompareOp {
 /// reference, and read and write masks.
 pub type Face = [u32; 7];
 
-/// The front and back faces' stencil state; one-sided state is the front's.
 pub fn faces(ds: &ThufurDepthStencilState) -> (Face, Face) {
     let front = [
         ds.stencil_func,
@@ -140,7 +133,6 @@ pub unsafe fn stencil(
     }
 }
 
-/// One pass over a run.
 pub struct Pass {
     /// The main pipeline, and the uncolored pass's if the draw splits.
     pub pipelines: (vk::Pipeline, Option<vk::Pipeline>),
@@ -154,7 +146,6 @@ pub struct Pass {
     pub step: u32,
 }
 
-/// A legacy draw's prepared pieces, ready to record.
 pub struct Recording<'a> {
     pub d: &'a ThufurDraw,
     pub plan: &'a draw::Plan,
@@ -171,7 +162,6 @@ pub struct Recording<'a> {
     pub area: vk::Extent2D,
     pub scissor: vk::Rect2D,
     pub counted: Counted,
-    /// The rendering the draw may share.
     pub shared: Option<Shared>,
 }
 

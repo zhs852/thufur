@@ -1,6 +1,3 @@
-//! Virtual PC and Hyper-V VHD images, fixed or dynamic. A fixed image is
-//! the disk followed by a 512-byte footer; a dynamic one adds a block table
-//! whose blocks each start with a bitmap of the sectors that hold data.
 use super::{Source, be32, be64, invalid, read_vec, split, unsupported};
 use std::{fs::File, io};
 use thufur_platform::FileExt;
@@ -88,7 +85,6 @@ impl Source for Vhd {
             }
             let start = u64::from(entry) * 512;
             self.file.read_exact_at(piece, start + bitmap + within)?;
-            // Sectors whose bit is clear hold no data and read as zero.
             let present = read_vec(&self.file, start, *bitmap)?;
             split(within, piece, 512, |sector, _, part| {
                 if present[(sector / 8) as usize] & 0x80 >> (sector % 8) == 0 {

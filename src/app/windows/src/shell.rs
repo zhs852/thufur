@@ -86,7 +86,6 @@ pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
-/// The app's hold on being the only one in this session.
 pub struct Instance(OwnedHandle);
 
 impl Instance {
@@ -123,20 +122,17 @@ impl Instance {
     }
 }
 
-/// Where a packaged app's command `name` keeps its path from version to
-/// version; nothing when the app is not packaged.
+/// Stable path across packaged app versions; `None` when unpackaged.
 pub fn execution_alias(name: &str) -> Option<PathBuf> {
     package_family()?;
     let data = known_folder(&FOLDERID_LocalAppData)?;
     Some(data.join(r"Microsoft\WindowsApps").join(name))
 }
 
-/// The packaged app's identity.
 pub fn app_id() -> Option<String> {
     Some(format!("{}!App", package_family()?))
 }
 
-/// `milliseconds` since 1970 as the user writes a date and time.
 pub fn local_time(milliseconds: f64) -> Option<String> {
     const EPOCH: u64 = 11_644_473_600_000;
     let ticks = (milliseconds as u64 + EPOCH) * 10_000;

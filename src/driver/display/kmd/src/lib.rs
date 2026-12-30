@@ -1,4 +1,3 @@
-//! Display miniport core and Windows ABI boundary.
 #![cfg_attr(target_os = "windows", no_std)]
 pub use thufur_driver_protocol as protocol;
 pub mod allocation;

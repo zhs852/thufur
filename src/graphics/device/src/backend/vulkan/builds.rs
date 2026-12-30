@@ -1,8 +1,6 @@
-//! Pipelines built off the device thread, which drivers take milliseconds
-//! to seconds for. A draw that meets one still building asks the device to
-//! run its command again once `AsyncBatch::poll` finds it built, so nothing
-//! holds the device's lock meanwhile. A pipeline too large to come soon is
-//! waited for only briefly, and draws go without it until it is built.
+//! Builds pipelines off the device thread so driver compilation does not hold
+//! the device lock. Draws retry via `AsyncBatch::poll` while a pipeline builds,
+//! or skip it once its patience expires.
 use super::{Vulkan, error, pipelines};
 use crate::backend::Status;
 use ash::vk;
@@ -14,13 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What a draw or dispatch fails with while its pipelines build.
 pub const BUILDING: i32 = 1;
 
 /// The bytecode a desktop's or toolkit's pipelines stay below.
 pub const SMALL: usize = 24 << 10;
 
-/// A pipeline layout, kept while a build uses it.
 pub struct Layout {
     device: Arc<ash::Device>,
     pub handle: vk::PipelineLayout,
@@ -33,14 +29,12 @@ impl Drop for Layout {
     }
 }
 
-/// A stage and what writes its SPIR-V, which takes milliseconds for a large
-/// program.
+/// Deferred SPIR-V emission so large programs translate off the device thread.
 pub type Source = (
     vk::ShaderStageFlags,
     Box<dyn FnOnce() -> Result<Vec<u32>, i32> + Send>,
 );
 
-/// Shader modules, by their stages.
 pub struct Modules<'a> {
     device: &'a ash::Device,
     pub stages: Vec<(vk::ShaderStageFlags, vk::ShaderModule)>,
@@ -70,8 +64,6 @@ impl Drop for Modules<'_> {
     }
 }
 
-/// A pipeline, or its build under way. Whoever drops it last, a build or
-/// the commands that used it, destroys it.
 pub struct Build {
     device: Arc<ash::Device>,
     made: OnceLock<Result<vk::Pipeline, i32>>,
@@ -113,17 +105,12 @@ pub struct Builds {
     device: Arc<ash::Device>,
     jobs: Shared,
     threads: Vec<JoinHandle<()>>,
-    /// Draws wait for every pipeline.
     sync: bool,
-    /// What the command to run again waits for, and whether it waits
-    /// however long that takes.
     waited: RefCell<Vec<Arc<Build>>>,
     kept: Cell<bool>,
-    /// What preparations started.
     prepared: RefCell<Vec<Arc<Build>>>,
 }
 
-/// Runs jobs, small ones first, until the builds stop.
 fn work(shared: &Shared, large: bool) {
     let (jobs, more) = &**shared;
     loop {
@@ -173,7 +160,6 @@ impl Builds {
         Ok(builds)
     }
 
-    /// Ends the builds under way and drops the rest.
     pub fn stop(&mut self) {
         *self.jobs.0.lock().unwrap() = Jobs {
             stopped: true,
@@ -194,7 +180,6 @@ impl Builds {
         })
     }
 
-    /// Runs `job` on a thread of the builds', before large ones if `small`.
     pub fn run(&self, small: bool, job: impl FnOnce() + Send + 'static) {
         let mut jobs = self.jobs.0.lock().unwrap();
         if small {
@@ -207,9 +192,7 @@ impl Builds {
         self.jobs.1.notify_all();
     }
 
-    /// Starts building a pipeline from `sources`, whose programs take
-    /// `code` bytes. Draws wait for a `prepared` one less long, as they come
-    /// well after it.
+    /// Prepared pipelines get shorter patience because draws arrive well after preparation.
     pub fn start(
         &self,
         code: usize,
@@ -240,7 +223,6 @@ impl Builds {
         build
     }
 
-    /// The pipeline, or null while it builds, which `admit` answers for.
     pub fn need(&self, build: &Arc<Build>) -> Result<vk::Pipeline, i32> {
         build.get().unwrap_or_else(|| {
             self.waited.borrow_mut().push(build.clone());
@@ -248,14 +230,12 @@ impl Builds {
         })
     }
 
-    /// The pipelines that preparations started and draws would wait for.
     pub fn preparing(&self) -> usize {
         let mut prepared = self.prepared.borrow_mut();
         prepared.retain(|build| build.made.get().is_none());
         prepared.iter().filter(|build| build.awaited()).count()
     }
 
-    /// Whether the command to run again still waits.
     pub fn waiting(&self) -> bool {
         let mut waited = self.waited.borrow_mut();
         waited.retain(|build| build.awaited() || self.kept.get() && build.made.get().is_none());
@@ -264,9 +244,6 @@ impl Builds {
 }
 
 impl Vulkan {
-    /// Whether a draw goes on with the pipelines it needed: not in a
-    /// preparation, nor past the patience of one still building unless the
-    /// draw must be `kept`. Fails with `BUILDING` while it waits.
     pub(super) fn admit(&self, kept: bool) -> Result<bool, i32> {
         let mut waited = self.builds.waited.borrow_mut();
         if self.preparing.get() {
@@ -285,7 +262,6 @@ impl Vulkan {
         Err(BUILDING)
     }
 
-    /// Runs `draw`, waiting here for its pipelines.
     pub(super) fn built(&self, draw: impl Fn() -> Result<(), i32>) -> i32 {
         loop {
             match draw() {
@@ -302,7 +278,6 @@ impl Vulkan {
         }
     }
 
-    /// Runs `draw`, for the device to repeat while its pipelines build.
     pub(super) fn draws(&self, draw: impl FnOnce() -> Result<(), i32>) -> Option<Status> {
         match draw() {
             Ok(()) => Some(Status::Done),

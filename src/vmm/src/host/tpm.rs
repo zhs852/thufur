@@ -1,7 +1,4 @@
-//! The TPM 2.0 engine: libtpms in process, its permanent state in a file the
-//! machine names, written in full and atomically whenever the TPM changes
-//! it. libtpms keeps one TPM per process, which is one per VM here; the
-//! engine holds it until dropped.
+//! libtpms supports only one TPM per process, guarded by the static `STATE`.
 use crate::{Error, Result};
 use std::{
     ffi::{CStr, c_char, c_int, c_uchar, c_void},
@@ -60,7 +57,6 @@ struct Storage {
 }
 
 static STATE: Mutex<Option<Storage>> = Mutex::new(None);
-/// The locality of the command being executed.
 static LOCALITY: AtomicU8 = AtomicU8::new(0);
 
 fn path(name: *const c_char) -> Option<PathBuf> {
@@ -202,7 +198,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Starts the TPM, manufacturing a new one only if the file is missing.
     pub fn start(state: PathBuf) -> Result<Self> {
         let engine = Self::prepare(state, None)?;
         // SAFETY: This engine owns the library and its callbacks.
@@ -237,7 +232,6 @@ impl Engine {
         }
     }
 
-    /// The volatile state, for a saved VM.
     pub fn save(&self) -> Result<Vec<u8>> {
         let (mut buffer, mut len) = (ptr::null_mut(), 0u32);
         // SAFETY: libtpms allocates the buffer with malloc.
@@ -265,8 +259,6 @@ impl Engine {
     }
 }
 
-/// A response header carrying only `code`, for a command the library
-/// could not answer.
 fn failure(code: u32) -> Vec<u8> {
     let mut response = vec![0x80, 0x01, 0, 0, 0, 10];
     response.extend(code.max(FAIL).to_be_bytes());

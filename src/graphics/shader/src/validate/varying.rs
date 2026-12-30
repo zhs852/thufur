@@ -1,4 +1,3 @@
-//! Defined varying-copy lanes shared by admission, emission and stage linkage.
 use crate::bytecode::Instruction;
 use std::collections::BTreeMap;
 

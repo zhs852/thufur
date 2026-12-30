@@ -26,7 +26,6 @@ use thufur_vmm_protocol::{FileError, FileRelay, Relay};
 struct Shared<D> {
     session: Mutex<Session<D>>,
     changed: Condvar,
-    /// The current connection, gone between epochs.
     stream: Mutex<Option<LocalStream>>,
     vmport: Mutex<Option<LocalStream>>,
     files: Mutex<Option<LocalStream>>,
@@ -67,7 +66,6 @@ impl<D> Shared<D> {
             .clear();
     }
 
-    /// Takes `stream` as the connection in `slot`, unless the channel closed.
     fn connect(&self, slot: &Mutex<Option<LocalStream>>, stream: LocalStream) -> bool {
         let mut slot = slot.lock().unwrap_or_else(|p| p.into_inner());
         let open = !self.closed.load(Ordering::Relaxed);
@@ -79,7 +77,6 @@ impl<D> Shared<D> {
 }
 
 impl<D: Desktop> Shared<D> {
-    /// Ends the current connection on `fault`, waking its reader.
     fn fail(&self, fault: Fault) {
         self.lock().fail(fault);
         if let Some(stream) = self
@@ -92,8 +89,6 @@ impl<D: Desktop> Shared<D> {
         }
     }
 
-    /// Has the front end log `fault`, unless it logged one within [`QUIET`]
-    /// or the fault is a guest's ordinary change of agents.
     fn report(&self, fault: &Fault, logged: &mut Option<Instant>) {
         if *fault == Fault::Successor || logged.is_some_and(|at| at.elapsed() < QUIET) {
             return;
@@ -103,14 +98,12 @@ impl<D: Desktop> Shared<D> {
     }
 }
 
-/// How long a listener that cannot accept waits to try again.
 const RETRY: Duration = Duration::from_millis(100);
 
 /// How long after a logged fault no other is logged: a guest can fault each
 /// time its carrier returns, a few times a second.
 const QUIET: Duration = Duration::from_secs(60);
 
-/// Runs `work`, turning a panic into the fault it ends the connection on.
 fn guarded<R>(work: impl FnOnce() -> R) -> Result<R, Fault> {
     panic::catch_unwind(AssertUnwindSafe(work)).map_err(|panic| Fault::Panic(message(&*panic)))
 }
@@ -166,7 +159,6 @@ impl<D> Channel<D> {
 }
 
 impl<D: Desktop + Send + 'static> Channel<D> {
-    /// Listens at `path` for the carrier and serves each connection.
     pub fn listen(path: &Path, desktop: D, policy: Policy) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             session: Mutex::new(Session::new(desktop, policy)),
@@ -185,19 +177,14 @@ impl<D: Desktop + Send + 'static> Channel<D> {
         Ok(channel)
     }
 
-    /// Serves the backdoor port's guest RPC at `path` as well; each
-    /// connection starts it over.
     pub fn serve_vmport(&self, path: &Path) -> io::Result<()> {
         self.serve(path, "vmport", vmport)
     }
 
-    /// Serves the virtio-fs device's requests for the shared folder.
     pub fn serve_files(&self, path: &Path) -> io::Result<()> {
         self.serve(path, "files", files)
     }
 
-    /// Serves each connection at `path` in turn with `connection`, until
-    /// the channel closes.
     fn serve(
         &self,
         path: &Path,
@@ -233,9 +220,7 @@ impl<D: Desktop + Send + 'static> Channel<D> {
         Ok(())
     }
 
-    /// Runs `work` on the session, then sends what it produced. A panic in
-    /// `work` ends the connection before it goes on to the caller, since
-    /// the session may be left halfway.
+    /// A panic in `work` faults the connection before unwinding, since the session may be left inconsistent.
     pub fn with<R>(&self, work: impl FnOnce(&mut Session<D>) -> R) -> R {
         let result = panic::catch_unwind(AssertUnwindSafe(|| work(&mut self.shared().lock())));
         if let Err(panic) = &result {
@@ -319,8 +304,6 @@ impl<D: Desktop + Send + 'static> Channel<D> {
 /// How long an ended program has to answer.
 const ENDING: Duration = Duration::from_secs(10);
 
-/// Serves one connection until it ends or the session faults, returning the
-/// fault. The session restarts as the connection arrives and as it ends.
 fn epoch<D: Desktop + Send + 'static>(
     shared: &Arc<Shared<D>>,
     stream: LocalStream,
@@ -416,9 +399,6 @@ fn writing<D: Desktop>(shared: &Shared<D>) {
     }
 }
 
-/// Serves one connection of the backdoor port until it ends, answering each
-/// of its messages at once and sending what else the session produces; it
-/// ends early only on a panic, which it returns.
 fn vmport<D: Desktop + Send + 'static>(
     shared: &Arc<Shared<D>>,
     stream: LocalStream,
@@ -494,8 +474,7 @@ fn write_vmport<D: Desktop>(shared: &Shared<D>) {
     }
 }
 
-/// Answers the shared folder's device, taking the server under the session's
-/// lock and doing the I/O outside it.
+/// Takes the file server under the session lock so disk I/O runs outside it.
 fn files<D: Desktop>(shared: &Arc<Shared<D>>, stream: LocalStream) -> Option<Fault> {
     let writer = stream.try_clone().ok()?;
     if !shared.connect(&shared.files, writer) {
@@ -526,8 +505,6 @@ fn files<D: Desktop>(shared: &Arc<Shared<D>>, stream: LocalStream) -> Option<Fau
     None
 }
 
-/// Takes the backdoor port's connection and shuts it down, ending its reader
-/// and writer.
 fn end_vmport<D>(shared: &Shared<D>) {
     if let Some(stream) = shared
         .vmport
@@ -539,9 +516,7 @@ fn end_vmport<D>(shared: &Shared<D>) {
     }
 }
 
-/// Sends `output` on the backdoor port's connection; false once it is gone.
-/// The session's lock is never held here, so the writer may look at the
-/// connection under it.
+/// Must be called without holding the session lock.
 fn send<D: Desktop>(shared: &Shared<D>, output: &[Relay]) -> bool {
     let stream = shared.vmport.lock().unwrap_or_else(|p| p.into_inner());
     let Some(stream) = stream.as_ref() else {

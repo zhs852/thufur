@@ -1,4 +1,3 @@
-//! UAV clears validate the whole view before the adapter submits a GPU fill.
 use super::{buffer_view, device_storage_format, resources::words};
 use std::ffi::CStr;
 use thufur_driver_protocol::allocation::resource::{
@@ -128,8 +127,6 @@ fn integral(format: TypedUavFormat, values: [f32; 4]) -> [u32; 4] {
 mod tests {
     use super::*;
 
-    /// A surface and view as the guest defines them: `format`'s 4x4 image
-    /// with BIND_UAV and a 2D view of `view_format`'s first mip and layer.
     fn defined(format: u32, view_format: u32) -> ([u8; 64], [u8; 32]) {
         let mut surface = [0u32; 16];
         surface[0] = format;

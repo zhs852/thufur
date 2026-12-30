@@ -9,8 +9,7 @@ const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
 /// Without it Windows opens no folder.
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 
-/// Marks a file as coming from another computer, which Windows checks as it
-/// opens; a volume without streams keeps no mark.
+/// Writes a Mark-of-the-Web stream; errors are ignored for volumes without alternate data streams.
 pub(crate) fn received(path: &Path) -> io::Result<()> {
     if path.is_file() {
         let mut stream = path.as_os_str().to_owned();

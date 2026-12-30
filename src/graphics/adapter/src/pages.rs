@@ -7,9 +7,6 @@ use thufur_vmm::{
     report::{self, Source},
 };
 
-/// The segment's pages, which the library lends once the guest negotiates
-/// it and the guest maps at the BAR's address while the BAR decodes, with
-/// its writes logged.
 pub struct Pages {
     guest: Arc<dyn Guest>,
     state: Mutex<PagesState>,
@@ -17,7 +14,6 @@ pub struct Pages {
 
 #[derive(Default)]
 struct PagesState {
-    /// The host pages and their length, once there are any.
     host: Option<(usize, u64)>,
     log: Option<Arc<Log>>,
     address: Option<u64>,
@@ -55,7 +51,6 @@ impl Pages {
         state.log = None;
     }
 
-    /// Where the pages are now: their guest address, length and host pages.
     pub(crate) fn placed(&self) -> Option<(u64, u64, *mut u8)> {
         let state = self.state.lock().unwrap();
         let (host, bytes) = state.host?;
@@ -66,8 +61,6 @@ impl Pages {
         self.state.lock().unwrap().log.clone()
     }
 
-    /// Runs `action` on the log with the protection changes it asks for
-    /// applied to the current mapping, if any.
     pub(crate) fn with_log<T>(&self, action: impl FnOnce(&Log, Option<Protect>) -> T) -> Option<T> {
         let state = self.state.lock().unwrap();
         let log = state.log.as_ref()?;
@@ -94,8 +87,6 @@ impl Pages {
         Ok(())
     }
 
-    /// The lent pages as memory at address zero, to save or restore while
-    /// the adapter is held.
     pub(crate) fn memory(&self) -> Result<Option<Memory>> {
         let host = self.state.lock().unwrap().host;
         host.map(|(host, bytes)| raw(host, bytes, 0)).transpose()

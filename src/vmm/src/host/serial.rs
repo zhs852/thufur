@@ -1,6 +1,4 @@
-//! A machine's serial port as the host sees it: where the guest's bytes go
-//! and where the host's come from. One port serves every machine of a
-//! session, so what is typed into it reaches the machine that runs now.
+//! Shared across machines in a session so host input routes to the active one.
 use std::{
     io::{self, Read, Write},
     sync::{Arc, Mutex, Weak},
@@ -8,7 +6,6 @@ use std::{
 };
 
 pub trait Receiver: Send + Sync {
-    /// Takes bytes from the host into the receive FIFO.
     fn receive(&self, bytes: &[u8]);
 }
 
@@ -18,7 +15,6 @@ pub struct Port {
 }
 
 impl Port {
-    /// A port that sends what the guest transmits to `output`.
     pub fn new(output: Box<dyn Write + Send>) -> Arc<Self> {
         Arc::new(Self {
             output: Mutex::new(output),
@@ -26,13 +22,10 @@ impl Port {
         })
     }
 
-    /// Sends what the guest transmits to `output` from now on.
     pub fn connect(&self, output: Box<dyn Write + Send>) {
         *self.output.lock().unwrap() = output;
     }
 
-    /// Gives what `input` yields to the machine's UART, on a thread of its
-    /// own, until it ends.
     pub fn listen(self: &Arc<Self>, mut input: impl Read + Send + 'static) -> io::Result<()> {
         let port = Arc::clone(self);
         let read = move || {
@@ -52,7 +45,6 @@ impl Port {
         *self.receiver.lock().unwrap() = Some(receiver);
     }
 
-    /// What a UART transmits into.
     pub fn writer(self: &Arc<Self>) -> Box<dyn Write + Send> {
         Box::new(Writer(Arc::clone(self)))
     }

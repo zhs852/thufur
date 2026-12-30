@@ -1,5 +1,3 @@
-//! The guest's displays: the sizes they are offered, and what the console
-//! says over one that shows nothing.
 use super::{Console, Message, send};
 use crate::{app::shared, i18n::tr, monitor};
 use std::time::Duration;
@@ -13,14 +11,11 @@ pub(super) const REFRESH: u32 = 60_000;
 /// guest's change of mode or a reset leaves it.
 const GRACE: Duration = Duration::from_secs(1);
 
-/// What the guest's screen shows, which the console says once it has been
-/// dark for a while.
 #[derive(Clone, Default, PartialEq)]
 pub(super) enum Signal {
     #[default]
     On,
     None,
-    /// The guest turned these heads off.
     Off(Vec<u32>),
 }
 
@@ -58,9 +53,8 @@ impl Console {
         }
     }
 
-    /// Tells the guest the size of its displays: the window's when it
-    /// follows that, or else the monitor's, once, since a size told anew
-    /// would replace the one chosen in the guest.
+    /// Sends the monitor's size only once when not auto-resizing so it doesn't
+    /// overwrite a resolution chosen in the guest.
     pub(super) fn send_size(&mut self) {
         let on = self.ready && !self.seamless.on();
         let Some(view) = self.view.as_ref().filter(|_| on) else {
@@ -113,8 +107,7 @@ impl Console {
         self.sized = true;
     }
 
-    /// Says over the screen what it lacks, which still takes input, as a key
-    /// may wake the guest.
+    /// Leaves input enabled so a key or click can wake the guest.
     pub(super) fn notices(&self, view: &MachineView) -> Vec<KeyedView> {
         let notice = |text: &str, detail: Option<&String>| {
             let line = |text: &str| {

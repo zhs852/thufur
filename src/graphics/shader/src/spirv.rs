@@ -1,7 +1,3 @@
-//! SPIR-V for Vulkan from SM1 to SM3 programs. Every register is a private
-//! variable, flow nests as the tokens do, and routines are functions over
-//! the same registers. A vertex and a pixel program link by semantic, so
-//! each pair is translated together.
 use crate::bytecode::{Error, ErrorKind, Stage};
 use crate::program::{Program, Semantic};
 use rspirv::dr::{Builder, Operand};
@@ -83,7 +79,6 @@ pub const DX_SAMPLES: u32 = 1;
 pub const DX_CENTERED: u32 = 2;
 pub const DX_VERTEX_BASE: u32 = 3;
 
-/// The varyings shared by the stages and the pixel outputs the pipeline uses.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Linkage {
     pub varyings: Vec<Semantic>,
@@ -101,8 +96,6 @@ pub struct Linkage {
 }
 
 impl Linkage {
-    /// The varyings from `vertex`, or from a geometry shader's `stream`,
-    /// to `pixel`.
     pub fn new(
         vertex: &Program,
         pixel: &Program,
@@ -151,7 +144,6 @@ impl Linkage {
         }
     }
 
-    /// The location of fixed-function varying `k`, after the program's.
     fn fixed(&self, k: u32) -> u32 {
         self.varyings.len() as u32 + k
     }
@@ -164,7 +156,6 @@ impl Linkage {
     }
 }
 
-/// A packed float constant: a guest register, or a DEF's literal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Constant {
     Register(u16),
@@ -201,9 +192,8 @@ fn failure() -> Error {
     }
 }
 
-/// Translates a legacy vertex or pixel program for its linkage. Samplers
-/// whose bit is set in `compared` read depth images by comparing the
-/// coordinates' Z with the texel, as D3D9 samples a shadow map.
+/// Samplers with their bit set in `compared` sample depth images by comparing
+/// Z with the texel, as D3D9 samples a shadow map.
 pub fn translate(p: &Program, linkage: &Linkage, compared: u16) -> Result<Vec<u32>, Error> {
     if p.dx.is_some() || p.major >= 4 || !matches!(p.stage, Stage::Vertex | Stage::Fragment) {
         return Err(failure());
@@ -217,7 +207,6 @@ pub fn translate(p: &Program, linkage: &Linkage, compared: u16) -> Result<Vec<u3
     Ok(e.b.module().assemble())
 }
 
-/// The types every program uses.
 struct Types {
     void: Word,
     boolean: Word,
@@ -240,7 +229,6 @@ pub(crate) struct Emitter<'a> {
     uniforms: Vec<u16>,
     compared: u16,
     scalars: BTreeMap<(Word, u32), Word>,
-    /// Input and output variables, which the entry point lists.
     interface: Vec<Word>,
     r: registers::Registers,
     dx: dx::State,
@@ -317,7 +305,6 @@ impl<'a> Emitter<'a> {
         self.scalar(self.t.boolean, u32::from(value))
     }
 
-    /// A constant vector of four equal or given lanes.
     fn vector(&mut self, ty: Word, lanes: [Word; 4]) -> Word {
         self.b.constant_composite(ty, lanes)
     }
@@ -350,12 +337,10 @@ impl<'a> Emitter<'a> {
         id
     }
 
-    /// A private variable starting at `initial`.
     fn private(&mut self, ty: Word, initial: Word) -> Word {
         self.global(ty, StorageClass::Private, Some(initial))
     }
 
-    /// An interface variable of the entry point.
     fn interface(&mut self, ty: Word, class: StorageClass) -> Word {
         let variable = self.global(ty, class, None);
         self.interface.push(variable);
@@ -432,7 +417,6 @@ impl<'a> Emitter<'a> {
             .map_err(|_| failure())
     }
 
-    /// Four copies of a scalar.
     fn splat(&mut self, ty: Word, value: Word) -> Result<Word, Error> {
         self.b
             .composite_construct(ty, None, [value; 4])
@@ -454,7 +438,6 @@ impl<'a> Emitter<'a> {
         self.b.branch(label).map_err(|_| failure())
     }
 
-    /// Runs `then` in a block of its own when `condition` holds.
     fn when(
         &mut self,
         condition: Word,
@@ -473,7 +456,6 @@ impl<'a> Emitter<'a> {
         self.block(merge)
     }
 
-    /// Discards the fragment when `condition` holds.
     fn kill_when(&mut self, condition: Word) -> Result<(), Error> {
         let (yes, merge) = (self.b.id(), self.b.id());
         self.b

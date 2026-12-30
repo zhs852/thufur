@@ -1,7 +1,3 @@
-//! ArmVirt reaches the shell on each supported controller and page size.
-//! Typing `reset -s` over xHCI after restore exercises both keyboard input
-//! and PSCI shutdown, including on the diskless format 1 fixture.
-//! Requires `make firmware`.
 #![cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
 #[path = "../../../tests/paths.rs"]
 mod paths;
@@ -34,7 +30,6 @@ const ESCAPE: u8 = 0x29;
 const ENTER: u8 = 0x28;
 const TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 120 } else { 30 });
 
-/// Collects the firmware log.
 struct Watch(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Watch {
@@ -54,7 +49,6 @@ fn one_vm() -> MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The usages that type lowercase `text` with spaces and hyphens.
 fn usages(text: &str) -> Vec<u8> {
     text.bytes()
         .map(|byte| match byte {
@@ -76,7 +70,6 @@ fn summed(data: &[u8]) -> bool {
     data.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte)) == 0
 }
 
-/// A table at `address` with a valid checksum, by signature.
 fn table(ram: &Memory, address: u64) -> (String, Vec<u8>) {
     let len = u32::from_le_bytes(bytes(ram, address + 4, 4).try_into().unwrap());
     let data = bytes(ram, address, len as usize);
@@ -85,9 +78,8 @@ fn table(ram: &Memory, address: u64) -> (String, Vec<u8>) {
     (signature, data)
 }
 
-/// The address of the entry point that starts with `anchor` and whose first
-/// `len` bytes sum to zero. UEFI publishes entry points through its
-/// configuration table, so they need not sit on a 16-byte boundary.
+/// UEFI publishes entry points through its configuration table, so they need
+/// not sit on a 16-byte boundary.
 fn anchored(ram: &Memory, anchor: &[u8], len: usize) -> u64 {
     let chunk = 1 << 20;
     (RAM..RAM + MEMORY)
@@ -103,8 +95,6 @@ fn anchored(ram: &Memory, anchor: &[u8], len: usize) -> u64 {
         .unwrap_or_else(|| panic!("no {}", String::from_utf8_lossy(anchor)))
 }
 
-/// Finds the RSDP and returns the signatures the XSDT lists, checking every
-/// checksum and the FADT's DSDT pointer.
 fn installed(ram: &Memory) -> BTreeSet<String> {
     let rsdp = anchored(ram, b"RSD PTR ", 20);
     let rsdp = bytes(ram, rsdp, 36);
@@ -123,7 +113,6 @@ fn installed(ram: &Memory) -> BTreeSet<String> {
     signatures
 }
 
-/// The SMBIOS structure table the firmware installed.
 fn smbios(ram: &Memory) -> Vec<u8> {
     let entry = bytes(ram, anchored(ram, b"_SM3_", 0x18), 0x18);
     let len = u32::from_le_bytes(entry[12..16].try_into().unwrap());
@@ -259,7 +248,6 @@ fn boot<V: ArmVm>(host: Host, root: &Path) {
         "{host:?}: SMBIOS system information"
     );
     drop(machine);
-    // Every disk returns to the snapshot the saved state goes with.
     for disk in [&disk, &data] {
         let image = Qcow2::open(disk, false).unwrap();
         let snapshots = image.info().unwrap().snapshots;
@@ -267,7 +255,6 @@ fn boot<V: ArmVm>(host: Host, root: &Path) {
         image.apply_snapshot("prompt").unwrap();
     }
 
-    // The restored shell takes the command its prompt was waiting for.
     let start = Start {
         machine: thufur_vmm_protocol::Machine {
             guest: Guest::Other,
@@ -341,9 +328,6 @@ fn firmware_reaches_its_shell() {
     }
 }
 
-/// The format 1 machine of an ARM64 board with the devices a Windows machine
-/// carries, beside its firmware, at its shell: no disk, 128 MiB of RAM, the
-/// TPM, the battery, VMXNET3 on the user network and HDA.
 #[cfg(target_os = "macos")]
 fn format_1_board(fixture: &Path, root: &Path, restore: Option<std::path::PathBuf>) -> Start {
     Start {
@@ -397,8 +381,6 @@ fn format_1_board(fixture: &Path, root: &Path, restore: Option<std::path::PathBu
     }
 }
 
-/// Serves `start` with the requests `script` sends, 20 ms apart across a
-/// socket as they would come from the manager. Returns the exit and events.
 fn serve_script(
     start: Start,
     host: Host,
@@ -440,7 +422,6 @@ fn serve_script(
     (exit, events.try_iter().collect())
 }
 
-/// Types `text` and Enter on the xHCI keyboard.
 fn type_line(send: &dyn Fn(Request), text: &str) {
     for usage in usages(text).into_iter().chain([ENTER]) {
         for down in [true, false] {
@@ -449,8 +430,6 @@ fn type_line(send: &dyn Fn(Request), text: &str) {
     }
 }
 
-/// The ARM64 board's format 1 machine restores, every device's section read
-/// whole, and its shell powers off when told to.
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs make firmware"]

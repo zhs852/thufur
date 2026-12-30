@@ -12,7 +12,6 @@ pub(super) fn arguments(p: &Program, plain: &mut String, bound: &mut String, arg
     }
 }
 
-/// A member of the DX bindings: a table's field, or what resolves it in place.
 pub(super) fn member(p: &Program, name: &str) -> String {
     if super::heap::root(p).is_some() {
         format!("thufur_dx.{name}()")
@@ -50,7 +49,6 @@ pub(super) fn compared(p: &Program, resource: usize) -> bool {
         && p.code.iter().any(|i| compares(p, i, resource))
 }
 
-/// Whether an instruction is a comparison `compared` serves from `resource`.
 pub(super) fn compares(p: &Program, i: &Instruction, resource: usize) -> bool {
     i.op == crate::bytecode::Opcode::TexLdl
         && i.token & crate::bytecode::COMPARISON != 0

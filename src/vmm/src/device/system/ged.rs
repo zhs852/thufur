@@ -1,7 +1,3 @@
-//! The ACPI generic event device of hardware-reduced machines: an edge on its
-//! interrupt makes the guest's `_EVT` method read the event selector, which
-//! returns the pending events and clears them: the power button and the
-//! battery's changes.
 use crate::device::{Platform, reply};
 use crate::{
     Result,
@@ -22,9 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
 pub const SIZE: u64 = 4;
-/// The power button's bit in the event selector.
 const POWER_BUTTON: u32 = 1 << 1;
-/// The battery's bit, whose handler calls the battery's `BNOT`.
 pub const BATTERY: u32 = 1 << 2;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -45,7 +39,6 @@ impl Ged {
         }
     }
 
-    /// Presses the power button; the guest decides what it does.
     pub fn power_button(&self) {
         self.raise(POWER_BUTTON);
     }
@@ -84,9 +77,6 @@ impl Snapshot for Ged {
     }
 }
 
-/// The device at its base on interrupt line `line`, and whether a battery's
-/// events reach `\_SB.BAT0`: the generic event device, whose `_EVT` reads
-/// the selector and notifies the power button `PWRB` and the battery.
 pub struct Description {
     pub base: u64,
     pub line: u32,

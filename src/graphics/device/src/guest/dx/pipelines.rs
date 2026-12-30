@@ -1,5 +1,3 @@
-//! The pipelines a DX context's draws select, prepared from its bound state
-//! before the batch that marks them runs.
 use super::draw::primitive_vertices;
 use crate::base::*;
 use crate::guest::wire::*;
@@ -10,11 +8,8 @@ use thufur_driver_protocol::{
 };
 
 const COMPUTE: u32 = 5;
-/// The builds a scan keeps going.
 const BUILDING: i32 = 4;
 
-/// A scan of a render batch that has not started: where it stands, the marks
-/// it prepared, and the bindings it began from.
 pub struct Ahead {
     ticket: u64,
     cid: u32,
@@ -38,8 +33,6 @@ pub(super) fn command(data: &[u8], at: usize) -> Option<(u32, &[u8])> {
         .map(|payload| (cmd, payload))
 }
 
-/// What a scan follows: a PIPELINE_SCAN's payload when the batch begins with
-/// one, and whether it does, else the batch.
 fn scanned(data: &[u8]) -> (&[u8], bool) {
     match command(data, 0) {
         Some((ext::PIPELINE_SCAN, payload)) => (payload, true),
@@ -59,7 +52,6 @@ fn marks(data: &[u8]) -> bool {
 }
 
 impl State {
-    /// Runs what a pipeline lease prepares; `Ok` holds the backend's result.
     fn prepare(&mut self, cid: u32, lease: &ThufurPipelineLease) -> R<i32> {
         let mut result = self.pipelines().begin(lease);
         let mut reason = Ok(());
@@ -101,7 +93,6 @@ impl State {
         reason.map(|()| result)
     }
 
-    /// Prepares what a mark needs from the running context's bound state.
     fn prepare_needed(&mut self, cid: u32, needed: Needed) -> R<i32> {
         let lease = ThufurPipelineLease {
             context: cid,
@@ -114,9 +105,6 @@ impl State {
         outcome
     }
 
-    /// Scans a render batch before it starts and prepares the pipelines it
-    /// marks: `None` while the scan or the builds wait, else how many marks,
-    /// in order, it prepared.
     pub fn pipelines_ahead(&mut self, ticket: u64, cid: u32, batch: &[u8]) -> Option<u32> {
         self.command_waiting = false;
         let (data, sent) = scanned(batch);
@@ -179,8 +167,6 @@ impl State {
         Some(if sent { 0 } else { prepared })
     }
 
-    /// Follows the batch from where the scan stands; false when it cannot go
-    /// on.
     fn scan(&mut self, data: &[u8]) -> bool {
         let Some(&Ahead {
             cid, sent, mut at, ..
@@ -267,14 +253,10 @@ impl State {
         true
     }
 
-    /// How many prepared pipelines are still building, which a driver that
-    /// sent a scan waits for (REG_PIPELINES_BUILDING).
     pub fn pipelines_building(&mut self) -> u32 {
         u32::try_from(self.pipelines().built()).unwrap_or(0)
     }
 
-    /// Whether the backend works for the scan of batch `ticket`, which a
-    /// preemption must wait for.
     pub fn pipelines_working(&self, ticket: u64) -> bool {
         self.ahead
             .as_deref()
@@ -282,7 +264,6 @@ impl State {
             && (self.draw_pending || self.shader_pending != 0)
     }
 
-    /// Puts back what the scan of a batch a preemption dropped had bound.
     pub fn pipelines_dropped(&mut self, ticket: u64) {
         if self
             .ahead
@@ -293,8 +274,6 @@ impl State {
         }
     }
 
-    /// Puts back the bindings a scan began from, and ends a preparation it
-    /// left open.
     pub fn pipelines_restore(&mut self) {
         let Some(ahead) = self.ahead.take() else {
             return;
@@ -312,9 +291,7 @@ impl State {
         }
     }
 
-    /// A mark of the running batch; `prepared` when its scan prepared it.
-    /// Otherwise the pipeline is prepared where the batch stands. Returns a
-    /// fault, zero, or `u32::MAX` while the preparation waits.
+    /// Returns a fault, 0, or `u32::MAX` while preparation waits.
     pub fn pipeline_needed(&mut self, data: &[u8], prepared: bool) -> u32 {
         let Some(needed) = Needed::decode(data) else {
             return THUFUR_EXT_FAULT_COMMAND;
@@ -340,7 +317,6 @@ impl State {
         0
     }
 
-    /// Selects a pipeline a guest prepared for the running context.
     pub fn set_pipeline(&mut self, slot: u32) -> bool {
         let cid = self.command_dx_context;
         if !self.dx_exists(cid) || self.pipelines().select(cid, slot) != 0 {

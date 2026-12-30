@@ -1,18 +1,3 @@
-//! The x87 instructions: each is one helper on the state with its memory
-//! operand loaded by the IR first, so a fault leaves the unit unchanged; a
-//! store's helper gives the value and the status and tag words after it,
-//! which the IR commits once the store is done. The helpers keep the
-//! register stack with its tags, raise stack faults, give each masked
-//! exception its default result and, for an unmasked invalid operation,
-//! denormal or division by zero, keep the registers, the stack and the
-//! memory operand; an unmasked exception sets ES and B, and the next
-//! waiting instruction raises #MF, or with CR0.NE clear asserts FERR# once
-//! and goes on. Arithmetic is
-//! [`extended`](crate::extended)'s, exactly rounded; the transcendental
-//! instructions compute in binary64. Each instruction but the control ones
-//! records its address and opcode, and a memory operand's address, for
-//! FXSAVE, FNSTENV and FNSAVE, which with FLDENV and FRSTOR are system
-//! operations in the mode's 16- and 32-bit formats.
 use crate::{
     Gpr, Lower, State,
     extended::{self, Class, Control, DENORMAL, F80, INVALID, Outcome, PRECISION, ZERO_DIVIDE},
@@ -30,7 +15,6 @@ mod inline;
 
 pub const MATH_FAULT: u64 = 16;
 
-/// The helper's operations, in an operation's low byte.
 const LOAD: u64 = 1;
 const STORE: u64 = 2;
 const ARITHMETIC: u64 = 3;
@@ -41,8 +25,6 @@ const EXCHANGE: u64 = 7;
 const FREE: u64 = 8;
 const CONTROL: u64 = 9;
 
-/// Where an operand is: a stack register, memory in a format, or a
-/// constant.
 const REGISTER: u64 = 0;
 const SINGLE: u64 = 1;
 const DOUBLE: u64 = 2;
@@ -53,10 +35,6 @@ const QWORD: u64 = 6;
 const CONSTANT: u64 = 7;
 const BCD: u64 = 8;
 
-/// An operation's fields: its kind, its own code, a stack register, the
-/// format, how many registers it pops, whether ST(i) is the destination,
-/// a comparison's signaling or a store's truncation, and a comparison's
-/// EFLAGS.
 const fn operation(kind: u64, code: u64, index: u64, format: u64) -> u64 {
     kind | code << 8 | index << 16 | format << 20
 }
@@ -65,7 +43,6 @@ const REVERSE: u64 = 1 << 26;
 const FLAG: u64 = 1 << 27;
 const EFLAGS: u64 = 1 << 28;
 
-/// Arithmetic codes.
 const ADD: u64 = 0;
 const MUL: u64 = 1;
 const SUB: u64 = 2;
@@ -73,7 +50,6 @@ const SUBR: u64 = 3;
 const DIV: u64 = 4;
 const DIVR: u64 = 5;
 
-/// Unary codes.
 const CHS: u64 = 0;
 const ABS: u64 = 1;
 const SQRT: u64 = 2;
@@ -95,8 +71,6 @@ const INCSTP: u64 = 17;
 const DECSTP: u64 = 18;
 const NOP: u64 = 19;
 
-/// The status word's stack fault, summary and busy bits, its condition
-/// codes and its top.
 const STACK_FAULT: u64 = 1 << 6;
 const SUMMARY: u64 = 1 << 7 | 1 << 15;
 const C0: u64 = 1 << 8;
@@ -105,8 +79,8 @@ const C2: u64 = 1 << 10;
 const C3: u64 = 1 << 14;
 const TOP: u64 = 7 << 11;
 
-/// The constants FLD1, FLDL2T, FLDL2E, FLDPI, FLDLG2, FLDLN2 and FLDZ, to
-/// 128 bits with their exponents, which load rounded under the control.
+/// FLD1, FLDL2T, FLDL2E, FLDPI, FLDLG2, FLDLN2, FLDZ at 128-bit precision with
+/// unbiased exponents.
 const CONSTANTS: [(u128, i32); 7] = [
     (1 << 127, 0),
     (0xd49a_784b_cd1b_8afe_492b_f6ff_4daf_db4c, 1),
@@ -128,8 +102,6 @@ fn constant(index: u64, control: Control) -> Outcome {
     }
 }
 
-/// The unit as one operation changes it in place: the stack and words, the
-/// exceptions it raised and C1.
 struct Unit<'a> {
     fpu: &'a mut Fpu,
     control: Control,
@@ -157,7 +129,6 @@ impl Unit<'_> {
         self.c1 = overflow;
     }
 
-    /// ST(`index`), the indefinite with a stack fault where it is empty.
     fn read(&mut self, index: u64) -> F80 {
         if self.empty(index) {
             self.fault(false);
@@ -196,7 +167,6 @@ impl Unit<'_> {
         self.set_top((top + 1) & 7);
     }
 
-    /// A result's exceptions and C1.
     fn take(&mut self, outcome: Outcome) -> F80 {
         self.raised |= outcome.flags;
         self.c1 = outcome.up;
@@ -207,12 +177,10 @@ impl Unit<'_> {
         self.fpu.fsw = self.fpu.fsw & !(C0 | C2 | C3) | bits;
     }
 
-    /// Whether an unmasked exception keeps the unit's registers.
     fn kept(&self) -> bool {
         self.raised & !self.control.masks & (INVALID | DENORMAL | ZERO_DIVIDE) != 0
     }
 
-    /// The status word with this operation's flags and C1.
     fn status(&self, mut fsw: u64) -> u64 {
         fsw |= u64::from(self.raised);
         if self.stack_fault {
@@ -226,7 +194,6 @@ impl Unit<'_> {
     }
 }
 
-/// An operand in memory as a value: a float of a format, or an integer.
 fn memory(format: u64, operand: u64, scratch: [u64; 2]) -> Outcome {
     match format {
         BCD => Outcome {
@@ -272,7 +239,6 @@ fn memory(format: u64, operand: u64, scratch: [u64; 2]) -> Outcome {
     }
 }
 
-/// The comparison's condition codes, or EFLAGS's ZF, PF and CF.
 fn relation(order: Option<Ordering>, eflags: bool) -> u64 {
     let (zero, parity, carry) = match order {
         Some(Ordering::Greater) => (false, false, false),
@@ -289,7 +255,6 @@ fn relation(order: Option<Ordering>, eflags: bool) -> u64 {
         .fold(0, |all, (_, bit)| all | bit)
 }
 
-/// FXAM's class of ST(0), with its sign in C1.
 fn examine(unit: &mut Unit) {
     let bits = if unit.empty(0) {
         C3 | C0
@@ -308,8 +273,6 @@ fn examine(unit: &mut Unit) {
     unit.conditions(bits);
 }
 
-/// A binary64 function of ST(0), and of ST(1), with its result's
-/// exceptions: inexact always, invalid for a NaN from numbers.
 fn approximate(values: &[F80], function: impl Fn(&[f64]) -> f64) -> Outcome {
     let nan = values.iter().find(|value| {
         matches!(
@@ -358,8 +321,6 @@ fn approximate(values: &[F80], function: impl Fn(&[f64]) -> f64) -> Outcome {
     }
 }
 
-/// The trigonometric instructions' operand range, beyond which they set
-/// C2 and leave ST(0).
 fn reducible(value: F80) -> bool {
     !matches!(value.class(), Class::Normal | Class::Denormal) || (value.top & 0x7fff) < 16383 + 63
 }
@@ -475,7 +436,6 @@ fn unary(unit: &mut Unit, code: u64) {
     }
 }
 
-/// Runs one x87 operation on the state; returns EFLAGS's bits for FCOMI.
 extern "C" fn x87(state: *mut u8, operation: u64, operand: u64) -> u64 {
     // SAFETY: Generated code passes the vCPU's state.
     let state = unsafe { &mut *state.cast::<State>() };
@@ -626,9 +586,6 @@ extern "C" fn x87(state: *mut u8, operation: u64, operand: u64) -> u64 {
     returned
 }
 
-/// The ten bytes of FBSTP's packed decimal of integer `value`, with the sign
-/// of the value it came from, which may have rounded to zero, if 18 digits
-/// hold it.
 fn packed_decimal(value: u64, negative: bool) -> Option<[u64; 2]> {
     let mut magnitude = (value as i64).unsigned_abs();
     if magnitude >= 1_000_000_000_000_000_000 {
@@ -644,7 +601,6 @@ fn packed_decimal(value: u64, negative: bool) -> Option<[u64; 2]> {
     Some([all as u64, (all >> 64) as u64])
 }
 
-/// FBLD's value of the packed decimal `low` and `high`.
 fn from_decimal(low: u64, high: u64) -> F80 {
     let all = u128::from(high & 0xffff) << 64 | u128::from(low);
     let value = (0..18).rev().fold(0i64, |value, index| {
@@ -657,7 +613,6 @@ fn from_decimal(low: u64, high: u64) -> F80 {
     }
 }
 
-/// The tag word's two bits of each physical register.
 fn full_tags(fpu: &Fpu) -> u64 {
     (0..8).fold(0, |tags, physical| {
         let tag = match fpu.ftw >> physical & 1 {
@@ -675,9 +630,6 @@ fn full_tags(fpu: &Fpu) -> u64 {
     })
 }
 
-/// The environment's fields in the format of the operand size and the
-/// mode: 14 bytes of words or 28 of doublewords, real mode's holding wide
-/// addresses split around the opcode.
 fn environment_image(state: &State, wide: bool) -> Vec<u8> {
     let fpu = &state.fpu;
     let protected = crate::segment::protected(state);
@@ -712,8 +664,6 @@ fn environment_image(state: &State, wide: bool) -> Vec<u8> {
     image
 }
 
-/// FNSTENV or FNSAVE to `address`, in 32-bit format where `wide`; FNSTENV
-/// then masks every exception and FNSAVE initializes the unit.
 pub(crate) fn save(
     state: &mut State,
     memory: &Memory,
@@ -745,7 +695,6 @@ pub(crate) fn save(
     Ok(())
 }
 
-/// FLDENV or FRSTOR from `address`, in 32-bit format where `wide`.
 pub(crate) fn restore(
     state: &mut State,
     memory: &Memory,
@@ -801,7 +750,6 @@ pub(crate) fn restore(
     Ok(())
 }
 
-/// FNINIT.
 pub(crate) fn initialize(fpu: &mut Fpu) {
     (fpu.fcw, fpu.fsw, fpu.ftw, fpu.fop, fpu.fip, fpu.fdp) = (0x37f, 0, 0, 0, 0, 0);
 }
@@ -812,7 +760,6 @@ impl Lower<'_> {
         (index < 8).then_some(index as u64)
     }
 
-    /// The memory operand's format for the helper.
     fn format(instruction: &Instruction) -> Option<(u64, Type)> {
         Some(match instruction.memory_size() {
             MemorySize::Float32 => (SINGLE, Type::I32),
@@ -826,8 +773,6 @@ impl Lower<'_> {
         })
     }
 
-    /// Raises #MF at a waiting instruction while an unmasked exception is
-    /// pending.
     pub(crate) fn wait(&mut self) {
         let fsw = self.block.get(Type::I64, offset_of!(State, fpu.fsw) as u32);
         let summary = self.block.constant(Type::I64, 1 << 7);
@@ -846,8 +791,6 @@ impl Lower<'_> {
         self.block.check(pending, system::exception(MATH_FAULT));
     }
 
-    /// The memory operand's value for the helper: up to 64 bits as a
-    /// value, 80 in the scratch register.
     fn load_operand(
         &mut self,
         instruction: &Instruction,
@@ -866,7 +809,6 @@ impl Lower<'_> {
         Some((self.block.zext(Type::I64, value), address))
     }
 
-    /// Records the instruction's address and opcode, and its operand's.
     fn record(&mut self, instruction: &Instruction, address: Option<Value>) {
         let field = |offset: usize| offset as u32;
         let ip = self.block.constant(Type::I64, instruction.ip());
@@ -893,8 +835,6 @@ impl Lower<'_> {
         self.block.call(x87, operation, operand)
     }
 
-    /// The registers of a two-register form: ST(i) and whether it is the
-    /// destination; ST(1) where none is named.
     fn pair(instruction: &Instruction) -> Option<(u64, bool)> {
         let registers: Vec<u64> = (0..instruction.op_count())
             .filter(|&operand| instruction.op_kind(operand) == OpKind::Register)
@@ -909,8 +849,6 @@ impl Lower<'_> {
         })
     }
 
-    /// Stores ST(0) to memory in `format`, committing the status and tag
-    /// words after the store.
     fn store_x87(
         &mut self,
         instruction: &Instruction,
@@ -1115,8 +1053,6 @@ impl Lower<'_> {
         Some(())
     }
 
-    /// The helper's operation for an x87 instruction that computes, and
-    /// its memory operand's format.
     fn x87_operation(&self, instruction: &Instruction) -> Option<(u64, Option<(u64, Type)>)> {
         use Mnemonic as M;
         let mnemonic = instruction.mnemonic();
@@ -1245,8 +1181,6 @@ impl Lower<'_> {
     }
 }
 
-/// The system operation of FNSTENV, FNSAVE, FLDENV and FRSTOR, by its
-/// detail, whose third bit picks the 32-bit format.
 pub(crate) fn environment(
     state: &mut State,
     memory: &Memory,

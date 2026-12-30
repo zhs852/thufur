@@ -177,7 +177,6 @@ struct FocusRequest: Encodable, Sendable { var focused: Bool }
 
 struct DragRequest: Encodable, Sendable { var event: DragEvent }
 
-/// A point in a guest head's pixels.
 struct HeadPoint: Encodable, Sendable {
   var head: UInt32
   var x: Int

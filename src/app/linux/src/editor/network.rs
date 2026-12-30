@@ -1,5 +1,3 @@
-//! The network page, with the ports NAT forwards, and the integration
-//! page, whose settings Thufur Tools carry out in the guest.
 use super::{Editor, INTEGRATION, NETWORK, combo, expander, spin};
 use crate::{i18n::gettext, model, sharing};
 use adw::prelude::*;
@@ -125,7 +123,6 @@ impl Editor {
         row
     }
 
-    /// Asks the ports of a new mapping, or of mapping `index`.
     fn port(self: &Rc<Self>, index: Option<usize>) {
         let mapping = index.and_then(|index| {
             let draft = self.draft.borrow();
@@ -136,8 +133,6 @@ impl Editor {
             .as_ref()
             .and_then(|m| PROTOCOLS.iter().position(|&p| p == m.protocol));
         let protocol = combo(gettext("Protocol"), &labels, position.unwrap_or(0));
-        // A new mapping takes the first free port from 8080 to the guest's
-        // web port, as on macOS.
         let free = {
             let draft = self.draft.borrow();
             let used: Vec<u16> = (draft.config.network.port_mappings.iter())
@@ -214,7 +209,6 @@ impl Editor {
         group.add(&row);
         self.add(INTEGRATION, &group);
 
-        // Thufur Tools share the items, so only their machines share.
         if config.supports_guest_tools() {
             let group = adw::PreferencesGroup::new();
             let shared = expander(gettext("File Sharing"), config.sharing.enabled);
@@ -268,7 +262,6 @@ impl Editor {
         sharing::entry_row(entry, writable, move || remove(()))
     }
 
-    /// Adds the items the user chooses, read only, beside those shared.
     fn share(self: &Rc<Self>, kind: sharing::Kind) {
         let window = self.dialog.root().and_downcast::<gtk::Window>();
         let this = Rc::clone(self);

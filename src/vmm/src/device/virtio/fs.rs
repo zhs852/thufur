@@ -1,10 +1,7 @@
-//! virtio-fs: the shared folder as a FUSE file system the guest's kernel
-//! mounts by the tag `Thufur`. The device keeps what FUSE keeps, node ids
-//! and open handles, as paths below the folder, and asks the session for
-//! every operation by path ([`thufur_vmm_protocol::FileRequest`]), so the
-//! session's server decides what the guest may reach. Requests run one at a
-//! time on the device's thread, which holds the tables while it does, so a
-//! save finds none half done.
+//! virtio-fs keeps FUSE node IDs and open handles as paths and delegates every
+//! operation to the host session by path so the session enforces access
+//! control. Requests run one at a time while holding the work lock so snapshots
+//! never observe half-finished state.
 use super::{BAR_SIZE, Capabilities, Transport, identity};
 use crate::{
     Result,
@@ -26,12 +23,10 @@ use thufur_vmm_protocol::{
     MAX_FILE_BYTES, SharedFolder,
 };
 
-/// virtio's id for a file system device.
 const ID: u16 = 26;
 const TAG: &[u8] = b"Thufur";
 /// The high-priority queue, which carries forgets, and one request queue.
 const QUEUES: u16 = 2;
-/// How long the session has to answer before the request fails.
 const ANSWER: Duration = Duration::from_secs(10);
 /// How long the guest keeps names and attributes: no notice reaches it
 /// when the host changes them.
@@ -91,7 +86,6 @@ mod errno {
     pub const OPNOTSUPP: i32 = 95;
 }
 
-/// INIT flags the device takes up when the kernel offers them.
 const ASYNC_READ: u32 = 1;
 const ATOMIC_O_TRUNC: u32 = 1 << 3;
 const BIG_WRITES: u32 = 1 << 5;
@@ -108,8 +102,6 @@ const SET_MTIME: u32 = 1 << 5;
 const SET_MTIME_NOW: u32 = 1 << 8;
 const RENAME_NOREPLACE: u32 = 1;
 
-/// A node the guest's kernel knows, by the path it names and the lookups
-/// the kernel has yet to forget.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Node {
     path: String,
@@ -119,23 +111,19 @@ struct Node {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Handle {
     node: u64,
-    /// An open directory's entries, taken as it is first read.
     entries: Option<Vec<(String, bool)>>,
 }
 
-/// The tables FUSE keeps, saved with the machine.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct Tables {
     nodes: BTreeMap<u64, Node>,
     handles: BTreeMap<u64, Handle>,
     next: u64,
-    /// The transport's resets these tables belong to.
     resets: u32,
 }
 
 struct Work {
     tables: Tables,
-    /// Each named node's id, from the tables.
     named: HashMap<String, u64>,
 }
 
@@ -167,7 +155,6 @@ impl Work {
         self.tables.nodes.get(&node).map(|node| node.path.as_str())
     }
 
-    /// The id of the node at `path`, looked up once more.
     fn remember(&mut self, path: String) -> u64 {
         let id = match self.named.get(&path) {
             Some(&id) => id,
@@ -206,8 +193,6 @@ impl Work {
         }
     }
 
-    /// After a rename, the nodes below `from` name the same files at `to`,
-    /// and what `to` named before is gone.
     fn moved(&mut self, from: &str, to: &str) {
         self.unnamed(to);
         for node in self.tables.nodes.values_mut() {
@@ -229,7 +214,6 @@ impl Work {
     }
 }
 
-/// What follows `folder` in `path` when `path` is it or lies inside it.
 fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     path.strip_prefix(folder)
         .filter(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -242,8 +226,6 @@ fn join(parent: &str, name: &str) -> String {
     }
 }
 
-/// The session's end of the device: one request at a time over a socket,
-/// connected again when it is needed and was lost.
 struct Client {
     path: Option<PathBuf>,
     stream: Option<LocalStream>,
@@ -251,7 +233,6 @@ struct Client {
 }
 
 impl Client {
-    /// The session's answer, or `None` without a session.
     fn ask(&mut self, request: FileRequest) -> Option<std::result::Result<FileReply, FileError>> {
         if self.stream.is_none() {
             let stream = LocalStream::connect(self.path.as_ref()?).ok()?;
@@ -295,7 +276,6 @@ impl VirtioFs {
         self.woken.notify_one();
     }
 
-    /// Serves the queues while the device exists.
     fn run(this: &Weak<Self>) {
         loop {
             let Some(device) = this.upgrade() else {
@@ -336,7 +316,6 @@ impl VirtioFs {
     }
 }
 
-/// A request's fixed fields and the bytes after them.
 struct Request<'a> {
     opcode: u32,
     unique: u64,
@@ -354,7 +333,6 @@ fn u64_at(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
 }
 
-/// The NUL-terminated names after `at`.
 fn names(bytes: &[u8], at: usize) -> Option<Vec<&str>> {
     let names = bytes.get(at..)?.split(|&b| b == 0);
     let names: Vec<&str> = names
@@ -368,7 +346,6 @@ fn names(bytes: &[u8], at: usize) -> Option<Vec<&str>> {
         .then_some(names)
 }
 
-/// A reply's bytes: its header, then `payload`, or an error alone.
 fn reply(unique: u64, result: std::result::Result<Vec<u8>, i32>) -> Vec<u8> {
     let (error, payload) = match result {
         Ok(payload) => (0, payload),
@@ -398,7 +375,6 @@ fn errno(error: FileError) -> i32 {
 
 type Reply = std::result::Result<Vec<u8>, i32>;
 
-/// Asks the session; without one, the folder holds nothing.
 fn ask(client: &mut Client, request: FileRequest) -> std::result::Result<FileReply, i32> {
     match client.ask(request) {
         Some(answer) => answer.map_err(errno),
@@ -444,7 +420,6 @@ fn attributes(node: u64, entry: &FileEntry, request: &Request) -> Vec<u8> {
     bytes
 }
 
-/// The folder's top, which lists the items and takes no writes.
 fn root() -> FileEntry {
     FileEntry {
         name: String::new(),
@@ -461,7 +436,6 @@ fn valid() -> [u8; 12] {
     bytes
 }
 
-/// An entry reply for `entry` as node `node`.
 fn entry_out(node: u64, entry: &FileEntry, request: &Request) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(128);
     bytes.extend(node.to_le_bytes());
@@ -502,7 +476,6 @@ fn stat(work: &Work, client: &mut Client, node: u64) -> std::result::Result<File
     }
 }
 
-/// Looks up `path` and names it to the guest.
 fn found(work: &mut Work, client: &mut Client, path: String, request: &Request) -> Reply {
     let entry = match ask(client, FileRequest::Stat(path.clone()))? {
         FileReply::Entry(entry) => entry,
@@ -524,7 +497,6 @@ fn done(answer: std::result::Result<FileReply, i32>) -> Reply {
     answer.map(|_| Vec::new())
 }
 
-/// Answers one request; `None` for one that takes no reply.
 fn handle(work: &mut Work, client: &mut Client, bytes: &[u8], room: usize) -> Option<Vec<u8>> {
     let request = Request {
         opcode: u32_at(bytes, 4)?,
@@ -552,7 +524,6 @@ fn handle(work: &mut Work, client: &mut Client, bytes: &[u8], room: usize) -> Op
     None
 }
 
-/// The reply to a request that takes one; `None` for a malformed one.
 fn answer(work: &mut Work, client: &mut Client, request: &Request, room: usize) -> Option<Reply> {
     let body = request.body;
     Some(match request.opcode {
@@ -833,8 +804,6 @@ fn rename(
     Ok(Vec::new())
 }
 
-/// A directory's entries from `offset`, as many as fit `size` and the
-/// chain's room, each `offset` the next one's position.
 fn readdir(work: &mut Work, client: &mut Client, request: &Request, room: usize) -> Reply {
     let body = request.body;
     let (Some(handle), Some(offset), Some(size)) =
@@ -902,8 +871,6 @@ fn readdir(work: &mut Work, client: &mut Client, request: &Request, room: usize)
     Ok(out)
 }
 
-/// The fixed fields of the device's configuration: its tag, then its one
-/// request queue.
 fn config() -> Vec<u8> {
     let mut bytes = vec![0; 36];
     bytes[..TAG.len()].copy_from_slice(TAG);
@@ -913,7 +880,6 @@ fn config() -> Vec<u8> {
 
 impl PciDevice for VirtioFs {
     type Options = SharedFolder;
-    // Mass storage, other.
     const IDENTITY: Identity = identity(ID, 0x01_80_00);
     const CAPABILITIES: bool = true;
 
@@ -976,8 +942,6 @@ impl crate::bus::Device for Registers {
     }
 }
 
-/// The device's section: the transport and the tables, saved while the
-/// device's thread waits between requests.
 struct Saving(Arc<VirtioFs>);
 
 impl Section for Saving {

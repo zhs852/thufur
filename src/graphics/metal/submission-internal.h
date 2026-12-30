@@ -1,6 +1,4 @@
-/* Command buffers, the draw queue, render passes and their completion,
- * and profiling. Part of internal.h,
- * which includes it after the context. */
+/* Included by internal.h after MetalContext. */
 #ifndef THUFUR_METAL_SUBMISSION_INTERNAL_H
 #define THUFUR_METAL_SUBMISSION_INTERNAL_H
 
@@ -42,7 +40,6 @@ static inline BOOL defer_draw(MetalContext *r)
 uint64_t now_ns(void);
 uint64_t thread_ns(void);
 void profile_gpu(id<MTLCommandBuffer> command);
-/* Names an encoder for Metal System Trace while profiling. */
 extern BOOL metal_profiling;
 static inline void profile_name(id<MTLCommandEncoder> encoder, const char *name)
 {

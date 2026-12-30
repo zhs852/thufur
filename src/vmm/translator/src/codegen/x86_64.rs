@@ -47,12 +47,10 @@ const DI: Reg = 7;
 const R8: Reg = 8;
 const R9: Reg = 9;
 const R10: Reg = 10;
-/// Addresses: a TLB row, then the host address it gives.
 const PTR: Reg = 11;
 const R12: Reg = 12;
 const R13: Reg = 13;
 const R14: Reg = 14;
-/// The vCPU context, kept across calls.
 const CTX: Reg = 15;
 
 /// STMXCSR fills only the low half. Keep cumulative saturation above it.
@@ -64,10 +62,8 @@ enum Address {
 }
 
 pub const S0: Reg = AX;
-/// Where a helper's result is left.
 pub const RESULT: Reg = R10;
 pub const TEMPS: [Reg; 5] = [RESULT, R8, R9, SI, DI];
-/// The callee-saved registers besides the context's.
 pub const PINNED: [Reg; 5] = [BX, BP, R12, R13, R14];
 pub const OFFSETS: usize = i32::MAX as usize;
 pub const ARITHMETIC_PRESERVES_FLAGS: bool = false;

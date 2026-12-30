@@ -1,4 +1,3 @@
-//! The Vulkan device the backend renders with and its one queue.
 use ash::vk;
 pub use thufur_platform::vulkan::SHARED;
 use thufur_platform::vulkan::{Instance, shared_limit};
@@ -11,14 +10,10 @@ pub struct Context {
     pub queue: vk::Queue,
     pub memory: vk::PhysicalDeviceMemoryProperties,
     pub limits: vk::PhysicalDeviceLimits,
-    /// The bits of a timestamp the queue writes, zero if it writes none.
     pub timestamp_bits: u32,
     pub features: Features,
-    /// Stream output's commands, if the device captures vertices.
     pub transform_feedback: Option<ash::ext::transform_feedback::Device>,
-    /// Imports of host memory, if the device takes them.
     pub host_memory: Option<HostMemory>,
-    /// Whether other processes can take the device's memory as dma-bufs.
     #[cfg(target_os = "linux")]
     pub dmabufs: bool,
     /// The largest memory a buffer covers whole that the host and the GPU
@@ -26,23 +21,17 @@ pub struct Context {
     pub shared_limit: u64,
 }
 
-/// What importing host memory takes: the device's commands and the
-/// alignment of an import's address and size.
 pub struct HostMemory {
     pub commands: ash::ext::external_memory_host::Device,
     pub alignment: u64,
 }
 
-/// The optional features the device has and the backend enabled.
 #[derive(Clone, Copy, Default)]
 pub struct Features {
     pub anisotropy: bool,
     pub border_colors: bool,
-    /// Lines rasterize by the diamond-exit rule.
     pub bresenham: bool,
-    /// Lines may be antialiased, their coverage multiplying alpha.
     pub smooth_lines: bool,
-    /// The widest line.
     pub line_width: f32,
     pub clip_distance: bool,
     pub cull_distance: bool,
@@ -51,11 +40,8 @@ pub struct Features {
     pub depth_bias_clamp: bool,
     pub depth_clamp: bool,
     pub dual_source: bool,
-    /// Pixel shaders may write storage buffers.
     pub fragment_stores: bool,
-    /// Gathers may take offsets the shader computes.
     pub gather_offsets: bool,
-    /// Pixel shaders may read their primitive's ID.
     pub geometry: bool,
     /// Indirect draws may start past instance zero, which vertex shaders
     /// subtract from instance IDs.
@@ -67,54 +53,30 @@ pub struct Features {
     pub image_atomics64: bool,
     /// A8 images and a default point size of one.
     pub maintenance5: bool,
-    /// Samplers may filter to the minimum or maximum of their texels.
     pub minmax: bool,
     pub mirror_once: bool,
-    /// Vertex shaders may pick their primitive's layer and viewport.
     pub output_layer: bool,
     pub precise_occlusion: bool,
     pub sample_shading: bool,
-    /// Queries count pipeline statistics.
     pub statistics: bool,
-    /// The largest instance step rate above one a vertex input may take,
-    /// zero if none.
     pub step_rates: u32,
-    /// Those step rates hold in indirect draws, whose first instance the
-    /// guest picks.
     pub stepped_indirect: bool,
     /// A vertex input may read one element for every instance.
     pub unstepped: bool,
-    /// Shaders may read and write storage images and texel buffers in the
-    /// format of the view bound, which typed UAVs take.
     pub storage_images: bool,
-    /// Class instances can select buffers, textures and samplers at run time.
     pub indexed_bindings: bool,
     /// Byte alignment required in addition to the typed UAV's own texel size.
     pub storage_texel_alignment: u64,
     pub tessellation: bool,
-    /// Shaders may use 64-bit integers.
     pub int64: bool,
-    /// Geometry shaders may pick among 16 viewports.
     pub viewports: bool,
-    /// Transform feedback to four buffers, with queries of what it wrote.
     pub transform_feedback: bool,
     /// Largest stride accepted by a draw from a transform feedback counter.
     pub draw_byte_stride: u32,
-    /// Geometry shaders emit to four vertex streams, which transform
-    /// feedback captures.
     pub streams: bool,
-    /// D3D12 address spaces: sparse buffers bound on the render queue,
-    /// device addresses and their 64-bit atomics, and descriptor arrays
-    /// updated after binding, indexed by values the shader reads and
-    /// holding null descriptors.
     pub spaces: bool,
-    /// A heap entry can hold either a sampled image or a storage image.
     pub mutable_views: bool,
-    /// D3D12 reserved textures: 2D images whose tiles bind one by one and
-    /// may alias, and shaders that ask whether a fetch found its tiles and
-    /// clamp the level they sample.
     pub tiled: bool,
-    /// Vertex shaders may write storage buffers.
     pub vertex_stores: bool,
     /// Stages that run wave operations with the 32 lanes the guest driver reports.
     pub waves: vk::ShaderStageFlags,
@@ -549,8 +511,6 @@ impl Context {
 }
 
 impl Context {
-    /// The first type of memory an object with `requirements` takes that has
-    /// `properties`.
     pub fn memory_type(
         &self,
         requirements: vk::MemoryRequirements,
@@ -568,8 +528,6 @@ impl Context {
             .ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)
     }
 
-    /// New memory for an object with `requirements`, of a type with
-    /// `properties`.
     pub fn bind(
         &self,
         requirements: vk::MemoryRequirements,
@@ -578,7 +536,6 @@ impl Context {
         self.bind_with(requirements, properties, vk::MemoryAllocateFlags::empty())
     }
 
-    /// `bind`, allocating with `flags`, such as device addresses.
     pub fn bind_with(
         &self,
         requirements: vk::MemoryRequirements,

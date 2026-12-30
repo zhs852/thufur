@@ -1,4 +1,3 @@
-//! One KMD-owned surface per resource; private storage publishes only on success.
 use super::{device, raw::*};
 use crate::protocol::allocation::{self, resource as metadata};
 use core::{
@@ -35,7 +34,6 @@ pub(super) struct Resource {
     pub(super) generate_mips: bool,
     presentation_address: u64,
     presentation_writable: bool,
-    /// Where a housed buffer lies in its shared page (house.rs).
     pub(super) slot: Option<u32>,
 }
 impl Resource {
@@ -58,7 +56,6 @@ impl Resource {
             slot,
         }
     }
-    /// The byte offset of a buffer's contents in its surface.
     pub(super) fn base(self) -> u32 {
         self.slot.unwrap_or(0)
     }
@@ -192,7 +189,6 @@ impl Storage {
             .map(Self::snapshot)
             .ok_or(THUFUR_INVALIDARG)
     }
-    /// The allocation, surface and byte offset a constant binding reads now.
     pub(super) fn constant(&self) -> (D3DKMT_HANDLE, u32, u32) {
         let resource = self.snapshot();
         self.ring.get().map_or(
@@ -239,8 +235,8 @@ pub(super) unsafe fn map_presentation(
     }
 }
 
-// The KMD enforces the configured segment's smaller M4 limit. This is only
-// the protocol-wide ceiling for parsing UMD metadata before that OS callback.
+// Protocol-wide ceiling for parsing UMD metadata; the KMD enforces the
+// configured segment's smaller limit.
 const SEGMENT_CEILING: u64 = (allocation::RESOURCE_BYTES as u64) * 4;
 
 /// # Safety
@@ -278,8 +274,8 @@ pub(in crate::bindings) unsafe fn allocate(
     primary: Option<u32>,
     existing: bool,
 ) -> Result<Resource, HRESULT> {
-    // SAFETY: Stack-owned SDK data remains live through its callback; U2 returns
-    // IDs in this exact byte buffer without a per-resource private blob.
+    // SAFETY: Stack-owned SDK data remains live through its callback; the KMD
+    // returns IDs in this exact byte buffer without a per-resource private blob.
     unsafe {
         let mut data = requested.encode();
         let (handle, kernel) = device::kernel(device);
@@ -438,7 +434,7 @@ pub(super) unsafe extern "system" fn open(
     runtime: D3D10DDI_HRTRESOURCE,
 ) {
     // SAFETY: The runtime has opened these OS allocations and retains the
-    // returned per-allocation metadata. U2 needs no per-resource private blob.
+    // returned per-allocation metadata.
     unsafe {
         let mut owned = None;
         let result = (|| {

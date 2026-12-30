@@ -1,5 +1,3 @@
-//! Guest-backed objects: memory objects, the tables that describe every object
-//! and what lives in them.
 mod commands;
 mod context;
 mod dispatch;
@@ -25,13 +23,11 @@ use wire::TableEntry;
 
 const TABLES: usize = VMSVGA_OTABLE_COUNT as usize;
 
-/// What the guest has defined through guest-backed commands.
 #[derive(Default)]
 pub struct GuestBacked {
     tables: [ObjectTable; TABLES],
     mobs: IdMap<Mob>,
     segment_ranges: thufur_svga::Index,
-    /// The surfaces bound to each memory object, by guest ID.
     surface_bindings: IdMap<BTreeSet<u32>>,
     contexts: HashSet<u32>,
     /// Each global shader's host slot + 1.
@@ -76,7 +72,6 @@ impl State {
         self.gb = None;
     }
 
-    /// The SM5 objects, once a context has any.
     pub fn sm5(&self) -> Option<&Sm5> {
         self.gb()?.sm5.as_ref()
     }
@@ -85,7 +80,6 @@ impl State {
         self.gb_mut()?.sm5.as_mut()
     }
 
-    /// The SM5 objects, made on first use.
     pub fn sm5_init(&mut self) -> Option<&mut Sm5> {
         if self.gb().is_some_and(|gb| gb.sm5.is_none()) {
             let backend = self.shared_backend();
@@ -94,7 +88,6 @@ impl State {
         self.sm5_mut()
     }
 
-    /// An entry of an attached table, as the guest last left it.
     pub fn entry<T: TableEntry>(&mut self, id: u32) -> Option<T> {
         self.table_offset(T::TABLE, id, false)
             .map(|at| T::read(&self.table(T::TABLE)[at..]))
@@ -106,7 +99,6 @@ impl State {
             .map(|at| T::read(&self.table(T::TABLE)[at..]))
     }
 
-    /// Stores an entry the table holds, which `entry` found.
     pub fn store<T: TableEntry>(&mut self, id: u32, entry: &T) {
         if let Some(at) = self.table_offset(T::TABLE, id, true) {
             let table = &mut self.objects().tables[T::TABLE as usize].data;

@@ -1,5 +1,3 @@
-//! Device-owned dense slot occupancy; no allocation or host word assumptions.
-
 pub fn first(words: &[u64], bits: u32) -> u32 {
     let count = bits.div_ceil(64) as usize;
     if words.len() < count {

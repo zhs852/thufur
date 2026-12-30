@@ -71,7 +71,6 @@ pub fn restore(id: &str) -> io::Result<()> {
     Node::restore_if_marked(id)
 }
 
-/// Whether a helper has the device lent now.
 pub fn lent(id: &str) -> bool {
     // SAFETY: The name is terminated, and a handle opened has one owner.
     unsafe {
@@ -89,7 +88,6 @@ fn name(id: &str) -> Vec<u16> {
     wide(&format!("Global\\Thufur-{id}"))
 }
 
-/// The paths of the device's present interfaces of `class`.
 pub fn interfaces(class: &Uuid, id: &str) -> Vec<String> {
     let class = GUID::from_u128(class.as_u128());
     let id = wide(id);
@@ -106,8 +104,6 @@ pub fn interfaces(class: &Uuid, id: &str) -> Vec<String> {
     )
 }
 
-/// The strings of a list that Windows measures with `size` and writes with
-/// `fill`.
 pub fn list(
     size: impl FnOnce(*mut u32) -> u32,
     fill: impl FnOnce(*mut u16, u32) -> u32,
@@ -131,7 +127,6 @@ pub fn split(list: &[u16]) -> Vec<String> {
         .collect()
 }
 
-/// The device nodes right below `node`.
 pub fn children(node: u32) -> impl Iterator<Item = u32> {
     let next = |step: unsafe extern "system" fn(*mut u32, u32, u32) -> u32, from| {
         let mut found = 0;
@@ -153,7 +148,6 @@ fn property(node: u32, key: &DEVPROPKEY) -> Option<Vec<u8>> {
     (read == CR_SUCCESS).then_some(value)
 }
 
-/// The strings a node has under `key`.
 pub fn strings(node: u32, key: &DEVPROPKEY) -> Vec<String> {
     let bytes = property(node, key).unwrap_or_default();
     let units: Vec<u16> = (bytes.as_chunks().0.iter())

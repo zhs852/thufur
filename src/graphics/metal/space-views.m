@@ -1,7 +1,5 @@
 #include "spaces-internal.h"
 
-/* An sRGB view of a texture its storage format names without sRGB, as a
- * pixel format view decodes it; MTLPixelFormatInvalid for any other format. */
 static MTLPixelFormat srgb_view_format(uint32_t format)
 {
     switch (format) {
@@ -164,7 +162,6 @@ static uint32_t view_class(MTLPixelFormat format)
     }
 }
 
-/* What a view reads once D3D12's mapping picks from its channels. */
 static MTLTextureSwizzleChannels mapped_channels(MTLTextureSwizzleChannels base,
                                                  uint32_t mapping)
 {

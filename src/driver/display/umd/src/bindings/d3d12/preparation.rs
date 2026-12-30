@@ -22,23 +22,16 @@ const STREAM: usize = 11;
 const TARGETS: usize = 12;
 const TOPOLOGY: usize = 21;
 const VIEWPORT: usize = 22;
-/// Kept states before the set starts over.
 const KEPT: usize = 8192;
 
-/// What a queue's context has bound, as far as pipelines differ by it, and
-/// which of those states it has prepared.
 #[derive(Default)]
 pub(super) struct Preparation {
     bound: [u32; WORDS],
     prepared: HashSet<[u32; WORDS]>,
-    /// The last of each state command, by opcode and the stage or first
-    /// slot it sets, as a scan replays them.
     state: BTreeMap<(u32, u32), Vec<u32>>,
 }
 
 impl Preparation {
-    /// Follows a command the queue appends, returning the pipeline kind to
-    /// prepare first when it is a draw or dispatch in a state not prepared.
     pub fn observe(&mut self, opcode: u32, words: &[u32]) -> Option<Kind> {
         let (kind, key) = self.follow(opcode, words)?;
         if self.prepared.len() >= KEPT {
@@ -47,10 +40,8 @@ impl Preparation {
         self.prepared.insert(key).then_some(kind)
     }
 
-    /// The PIPELINE_SCAN payload for the states a run of commands draws in
-    /// that are not prepared yet, each as the state commands that bind it
-    /// and a mark; empty when there are none. What the queue follows stays
-    /// as it was, so the commands are then observed as they are appended.
+    /// Leaves the tracked state unchanged so the commands can be observed
+    /// again as they are appended.
     pub fn ahead<'a>(&mut self, commands: impl Iterator<Item = (u32, &'a [u32])>) -> Vec<u32> {
         let saved = (self.bound, self.state.clone());
         let mut seen = HashSet::new();
@@ -74,8 +65,6 @@ impl Preparation {
         scan
     }
 
-    /// Follows one command: a draw's or dispatch's kind and the state it
-    /// draws in.
     fn follow(&mut self, opcode: u32, words: &[u32]) -> Option<(Kind, [u32; WORDS])> {
         // Pipelines pull their vertices, so a scan binds no buffers: an old
         // run's address may be gone by the time the scan replays it.

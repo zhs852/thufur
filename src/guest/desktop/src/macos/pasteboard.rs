@@ -1,9 +1,5 @@
-//! The general pasteboard: its change count and types, which macOS lets an
-//! app read without its paste alert, a type's bytes, read only when the
-//! guest pastes, and the guest's offers, written with a data provider that
-//! asks the session for a type's bytes only when something on the Mac
-//! pastes it. NSPasteboard is not thread-safe, and each machine's session
-//! watches it from a thread of its own, so every access here takes one lock.
+//! Reading `changeCount` and item types avoids macOS's paste alert. `NSPasteboard` is not
+//! thread-safe, so one lock serializes all sessions' accesses.
 use objc2::{
     AnyThread, DefinedClass, define_class, msg_send, rc::Retained, rc::autoreleasepool,
     runtime::ProtocolObject,
@@ -17,8 +13,6 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-/// The representations the Mac and the model share: media type and the
-/// pasteboard's type.
 pub(crate) const TYPES: [(&str, &str); 4] = [
     ("text/plain;charset=utf-8", "public.utf8-plain-text"),
     ("text/html", "public.html"),
@@ -26,8 +20,6 @@ pub(crate) const TYPES: [(&str, &str); 4] = [
     ("image/png", "public.png"),
 ];
 
-/// Runs `f` on the general pasteboard under the lock that serializes this
-/// process's sessions.
 fn general<R>(f: impl FnOnce(&NSPasteboard) -> R) -> R {
     static LOCK: Mutex<()> = Mutex::new(());
     let _held = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -52,7 +44,6 @@ pub(crate) fn change_count() -> i64 {
     general(|pasteboard| pasteboard.changeCount() as i64)
 }
 
-/// The types the pasteboard's first item holds.
 pub(crate) fn types() -> Vec<String> {
     general(|pasteboard| {
         let items = pasteboard.pasteboardItems();
@@ -71,7 +62,6 @@ pub(crate) fn read(kind: &str) -> Option<Vec<u8>> {
 }
 
 define_class!(
-    /// Provides the types of the guest offer its token names.
     #[unsafe(super(NSObject))]
     #[name = "ThufurPasteboardProvider"]
     #[ivars = u64]
@@ -110,8 +100,6 @@ impl Provider {
     }
 }
 
-/// Puts an item with `kinds` on the pasteboard, each provided on demand for
-/// `token`, and returns the change count it leaves.
 pub(crate) fn offer(token: u64, kinds: &[&str]) -> i64 {
     general(|pasteboard| {
         let provider = Provider::new(token);

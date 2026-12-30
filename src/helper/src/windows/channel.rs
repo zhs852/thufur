@@ -30,7 +30,6 @@ use windows_sys::{
 
 const START: Duration = Duration::from_secs(30);
 
-/// The kinds of a request, its first byte.
 const BRIDGE: u8 = 0;
 pub(super) const USB: u8 = 1;
 pub(super) const RESTORE_USB: u8 = 2;

@@ -2,7 +2,6 @@ import XCTest
 
 @testable import Thufur
 
-/// Sizes typed in GB keep two decimals and become whole MiB, 0.1 GB being the smallest disk.
 final class DiskSizeTests: XCTestCase {
   func testSizesRoundToTwoDecimalsAndWholeMiB() {
     XCTAssertEqual(DiskSize.mib(gigabytes: Decimal(string: "0.1")!), 102)

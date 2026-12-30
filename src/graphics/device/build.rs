@@ -1,4 +1,3 @@
-//! Generates the device's trace functions from its trace-events.
 use std::{env, fmt::Write as _, fs, path::Path};
 
 fn main() {
@@ -118,10 +117,7 @@ fn rust_trace(events: &str) -> String {
     source
 }
 
-/// A printf format as a Rust one: integers print plainly, `x` in hex.
 fn rust_format(format_source: &str) -> String {
-    // Concatenate the C literals, the PRI macros between them standing for
-    // their conversions.
     let mut format = String::new();
     for (index, part) in format_source.split('"').enumerate() {
         if index % 2 == 1 {

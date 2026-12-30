@@ -1,5 +1,5 @@
-//! The native PC vCPU. Pending I/O must be completed with one more KVM_RUN
-//! before its registers can be captured, even when a device requested a stop.
+//! Pending I/O must be completed with one more KVM_RUN before its registers
+//! can be captured, even when a device requested a stop.
 use super::{Kvm, failed};
 use crate::{
     Error, Result,

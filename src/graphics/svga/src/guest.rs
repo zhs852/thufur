@@ -1,4 +1,3 @@
-//! SVGA state planning and GB wire layout; the device owns resources and commit.
 #![forbid(unsafe_code)]
 use crate::vertex::GuestState;
 use zerocopy::FromZeros;
@@ -441,8 +440,6 @@ pub fn texture_present(unit: u32, id: u32, value: u32) -> bool {
 pub const DEFINE_SURFACE_V4: u32 = 1267;
 const BUFFER_FORMAT: u32 = 37;
 
-/// The words of a surface definition that the 64-byte table entry `entry`
-/// holds for surface `id`, or why it cannot hold one.
 pub fn surface_entry_words(entry: &[u8; 64], id: u32) -> Result<[u32; 14], &'static CStr> {
     let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
     let marker = u64::from_le_bytes(entry[56..64].try_into().unwrap());

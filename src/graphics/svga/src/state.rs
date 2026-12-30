@@ -7,11 +7,8 @@ pub use raster::clip_planes;
 pub use raster::{Raster, raster};
 use std::ffi::CStr;
 
-/// A draw's THUFUR_BLEND_* states for a target.
 pub const BLEND_STATES: usize = 11;
 pub use texture::{Binding, Texture, defaults as texture_defaults, texture};
-/// Why a state command was refused: the state `id` and `value` at fault, its
-/// texture `stage`, and which rejection the device traces, if any.
 pub struct Error {
     pub reason: &'static CStr,
     pub id: u32,

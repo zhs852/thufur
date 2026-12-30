@@ -82,7 +82,6 @@ fn query(name: &CStr, kind: u16) -> Results {
     answer(records)
 }
 
-/// Asks the host's name server itself.
 fn ask(name: &CStr, kind: u16) -> Option<Vec<Record>> {
     const RECURSE: u8 = 1;
     const TRUNCATED: u8 = 2;
@@ -103,8 +102,6 @@ fn ask(name: &CStr, kind: u16) -> Option<Vec<Record>> {
     (valid && matches!(reply[3] & 15, 0 | NO_NAME)).then(|| wire::records(reply))?
 }
 
-/// The record in wire form, unless its type is one this cannot encode.
-///
 /// # Safety
 /// The record came from `DnsQuery_UTF8`.
 unsafe fn record(record: *const DNS_RECORDA) -> Option<Record> {

@@ -8,14 +8,11 @@ use thufur_vmm::{
 };
 use vm_memory::GuestMemoryBackend;
 
-/// The VRAM, which the adapter owns, at BAR2: each host page shows its own
-/// VRAM, or the guest RAM the GART maps there when that is one contiguous
-/// run filling the page; a page holding anything else is left unmapped and
-/// its accesses are trapped.
+/// BAR2 VRAM: host pages map either VRAM or a single contiguous GART RAM run;
+/// mixed/partial pages stay unmapped and trap.
 pub struct Vram {
     guest: Arc<dyn Guest>,
     ram: Memory,
-    /// The VRAM at address zero.
     pub(crate) memory: Memory,
     trapped: Weak<Self>,
     state: Mutex<VramState>,
@@ -24,7 +21,6 @@ pub struct Vram {
 #[derive(Default)]
 struct VramState {
     address: Option<u64>,
-    /// The RAM page the GART shows in each VRAM page, while it has any.
     gart: Vec<Option<u64>>,
     placed: Vec<Memory>,
 }
@@ -47,7 +43,6 @@ impl Vram {
             .expect("the VRAM")
     }
 
-    /// Shows the GART's pages, or only VRAM once it has none.
     pub(crate) fn set_gart(&self, gart: Vec<Option<u64>>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         state.gart = if gart.iter().any(Option::is_some) {
@@ -59,7 +54,6 @@ impl Vram {
         self.update(&mut state, address)
     }
 
-    /// Where VRAM offset `offset` shows: guest RAM, or the VRAM itself.
     fn source<'a>(&'a self, state: &VramState, offset: u64) -> (&'a Memory, GuestAddress) {
         match state.gart.get((offset / GART_PAGE) as usize) {
             Some(Some(page)) => (&self.ram, GuestAddress(page + offset % GART_PAGE)),
@@ -67,8 +61,6 @@ impl Vram {
         }
     }
 
-    /// The host pages each mapped run of the window shows: its offset, host
-    /// address and length.
     fn runs(&self, state: &VramState) -> Vec<(u64, usize, u64)> {
         let page = self.guest.page();
         let mut runs: Vec<(u64, usize, u64)> = Vec::new();
@@ -133,7 +125,6 @@ impl Placed for Vram {
     }
 }
 
-/// The window's unmapped pages, byte by byte.
 impl Device for Vram {
     fn read(&self, offset: u64, data: &mut [u8]) {
         let state = self.state.lock().unwrap();

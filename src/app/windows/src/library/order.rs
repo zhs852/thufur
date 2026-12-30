@@ -1,4 +1,3 @@
-//! The order of the machines, which the user drags or moves by keys.
 use super::{Item, Library, Message};
 use crate::app::shared;
 use std::{cell::Cell, rc::Rc};
@@ -13,7 +12,6 @@ impl Library {
         (self.listing.machines.iter()).position(|view| view.machine.config.id == id)
     }
 
-    /// Moves the machine at `from` to `to`, and keeps the order.
     fn reorder(&mut self, from: usize, to: usize) {
         let machines = &mut self.listing.machines;
         let to = to.min(machines.len().saturating_sub(1));
@@ -43,7 +41,6 @@ impl Library {
         }
     }
 
-    /// Moves the selected machine by `steps` places.
     pub(super) fn step(&mut self, steps: isize) {
         if let Some(Item::Machine(id)) = self.selected
             && let Some(from) = self.place_of(id)

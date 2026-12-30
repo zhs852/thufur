@@ -1,5 +1,3 @@
-//! Filtered sampling: legacy texture units and DX resources through the
-//! shared helpers, with depth comparison and tiled-resource feedback.
 use super::failure;
 use super::instructions::{source, write_status};
 use crate::bytecode::*;

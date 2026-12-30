@@ -1,9 +1,5 @@
-//! Where a program holds the pointer inside part of the desktop, as a game
-//! does with `ClipCursor`, so that the host holds its own pointer there too
-//! and moves the guest's by motion. Windows says nothing when a clip changes,
-//! so a thread looks a few times a second and tells the agent when it does,
-//! and where the pointer is meanwhile; the agent tells each host that
-//! connects.
+//! Windows has no notification for `ClipCursor` changes, so a thread polls
+//! the clip rect and cursor state.
 use super::{desktop::AGENT, heads};
 use std::{thread, time::Duration};
 use thufur_guest_protocol::message::{Hold, Position, Rect};
@@ -62,8 +58,6 @@ pub(crate) fn start() {
     });
 }
 
-/// The held part on the head holding most of it: the pointer's clip when it
-/// leaves out part of the virtual desktop, or a full-screen program's monitor.
 fn held() -> Option<Hold> {
     let mut clip = RECT::default();
     // SAFETY: A RECT the call fills, and metrics that only read.
@@ -130,7 +124,6 @@ fn full_screen() -> Option<RECT> {
     covered(window)
 }
 
-/// The monitor `window` covers whole, if it does.
 pub(super) fn covered(window: HWND) -> Option<RECT> {
     // SAFETY: Queries of a window, which may be gone by now, into structures
     // the calls fill.
@@ -157,7 +150,6 @@ pub(super) fn covered(window: HWND) -> Option<RECT> {
     }
 }
 
-/// Whether the foreground window's thread is in Windows' move or size loop.
 fn moving_or_sizing() -> bool {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
@@ -172,7 +164,6 @@ fn moving_or_sizing() -> bool {
     known && info.flags.contains(GUI_INMOVESIZE)
 }
 
-/// Where the pointer is, on the head that shows it.
 fn position() -> Option<Position> {
     let mut point = POINT::default();
     // SAFETY: A POINT the call fills.

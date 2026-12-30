@@ -315,11 +315,9 @@ pub enum Opcode {
 }
 
 impl Opcode {
-    /// An operation over the lanes of a SIMD group.
     pub fn wave(self) -> bool {
         (Self::WaveIsFirst as u32..=Self::WaveIsHelper as u32).contains(&(self as u32))
     }
-    /// An integer operation that reads its sources as signed.
     pub(crate) fn signed_sources(self) -> bool {
         use Opcode::*;
         matches!(
@@ -582,7 +580,6 @@ impl Operand {
     }
 }
 
-/// An operand of its token alone, as a relative address is.
 impl From<u32> for Operand {
     fn from(token: u32) -> Self {
         Self {
@@ -642,7 +639,6 @@ pub struct Instruction {
     pub count: usize,
     /// Where a tiled resource feedback instruction reports its access.
     pub status: Option<Operand>,
-    /// The least level of detail a clamping sample may use.
     pub lod_clamp: Option<Operand>,
 }
 

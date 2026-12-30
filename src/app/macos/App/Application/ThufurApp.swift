@@ -10,8 +10,7 @@ struct ThufurApp: App {
 
   init() {
     NSWindow.allowsAutomaticWindowTabbing = false
-    // A write to a VMM or guest that has gone fails as an error the manager
-    // handles, as in a Rust program, rather than ending the app.
+    // Handle writes to gone VMM/guest sockets as errors instead of terminating the app.
     signal(SIGPIPE, SIG_IGN)
   }
 
@@ -141,7 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     [.banner, .list]
   }
 
-  /// Shows the machine an agent started when the user clicks its notification.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {

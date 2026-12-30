@@ -1,4 +1,3 @@
-//! Cofunctional source/target modes preserve pinned sets and the enum pivot.
 use super::*;
 
 fn add_source(set: &SourceSet<'_>, mode: Mode) -> Result<(), NTSTATUS> {

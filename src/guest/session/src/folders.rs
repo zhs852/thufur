@@ -15,7 +15,6 @@ use thufur_guest_protocol::{
     tree::{self, Entry, Kind},
 };
 
-/// What a conflicting guest version is called beside the host's.
 const CONFLICT: &str = " (Guest conflict)";
 
 #[derive(Clone, Debug)]
@@ -26,7 +25,6 @@ pub struct Item {
 }
 
 impl Item {
-    /// The host item at `path`, named as it is on the host.
     pub fn new(path: &Path, writable: bool) -> Option<Self> {
         if !path.is_absolute() {
             return None;
@@ -63,7 +61,6 @@ pub struct Server {
     items: Vec<Item>,
 }
 
-/// The longest name the host gives a file, in bytes.
 const MAX_NAME: usize = 255;
 
 /// A hidden name beside `name` for work under way, which `tag` makes its
@@ -299,7 +296,6 @@ impl Server {
     }
 }
 
-/// An entry for a host path, unless it is a link or neither file nor folder.
 fn entry(name: String, host: &Path) -> Option<Entry> {
     let metadata = fs::symlink_metadata(host).ok()?;
     if thufur_platform::linked(&metadata) {
@@ -318,8 +314,6 @@ fn entry(name: String, host: &Path) -> Option<Entry> {
     })
 }
 
-/// A free name beside `target` for the guest's conflicting version, and its
-/// path in the shared folder.
 fn beside(target: &Path, relative: &str) -> (PathBuf, String) {
     let name = target
         .file_name()
@@ -402,7 +396,6 @@ mod tests {
             .unwrap();
         assert_eq!(modified(&root.join("Shared/sub")), Some(1_600_000_000_000));
 
-        // A write over a version the guest saw takes its place.
         let seen = modified(&root.join("Shared/a.txt"));
         let (mut sink, pending) = server.write("Shared/a.txt", None, seen).unwrap();
         sink.write_all(b"guest").unwrap();
@@ -413,7 +406,6 @@ mod tests {
         ));
         assert_eq!(fs::read(root.join("Shared/a.txt")).unwrap(), b"guest");
 
-        // One over a version the host changed since goes beside it.
         let (mut sink, pending) = server.write("Shared/a.txt", None, Some(1)).unwrap();
         sink.write_all(b"stale").unwrap();
         drop(sink);
@@ -424,12 +416,9 @@ mod tests {
         );
         assert_eq!(fs::read(root.join("Shared/a.txt")).unwrap(), b"guest");
 
-        // A failed write leaves nothing; read-only items and the items
-        // themselves refuse changes.
         let (_, pending) = server.write("Shared/new.bin", None, None).unwrap();
         assert_eq!(server.finish(pending, false), FolderAnswer::Failed);
         assert!(!names("Shared").iter().any(|name| name.contains("new")));
-        // Nor does an abandoned one, of a name as long as a name can be.
         let before = fs::read_dir(root.join("Shared")).unwrap().count();
         let long = format!("Shared/{}", "\u{e9}".repeat(127));
         let (_, pending) = server.write(&long, None, None).unwrap();
@@ -446,8 +435,6 @@ mod tests {
             to: "Shared/moved".into(),
         };
         assert_eq!(server.change(&rename), FolderAnswer::Done(None));
-        // A rename keeps a file it would land on; a replacing one takes its
-        // place, as POSIX renames do.
         let (from, to) = ("Shared/a (Guest conflict).txt", "Shared/a.txt");
         let rename = FolderChange::Rename {
             from: from.into(),

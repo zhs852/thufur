@@ -612,7 +612,6 @@ int multisample_state(MetalContext *r, MetalSurface *s, uint32_t layer,
         if (s.format == 7) {
             memcpy(pixels, (const uint8_t *)owner.depth.bytes + raw_offset,
                    bytes);
-            // Decode bounded chunks of the contiguous pixel/sample stream.
             size_t chunk = (size_t)s.width * rows;
             for (unsigned i = 0; i < s.samples; i++) {
                 if (!thufur_depth32_unpack((const uint32_t *)buffer.contents +

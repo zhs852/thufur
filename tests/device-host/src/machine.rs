@@ -1,6 +1,3 @@
-//! The machine: RAM at zero and the SVGA function with its BARs, decoded as
-//! the suites program them through the PC configuration ports, and the host
-//! services the device library calls.
 use crate::lease::Leases;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
@@ -23,7 +20,6 @@ const VRAM_BYTES: u64 = 64 << 20;
 const PAGE: u64 = 4096;
 const REGISTERS_BYTES: u64 = 4096;
 const PORTS_BYTES: u64 = 16;
-/// Guest memory visits one transfer may take.
 const WORK: u32 = 1 << 20;
 const COMMAND: usize = 4;
 const COMMAND_IO: u8 = 1;
@@ -32,13 +28,10 @@ const COMMAND_MASTER: u8 = 4;
 /// The MSI capability: control, then a 64-bit address and data.
 const MSI: usize = 0x50;
 
-/// The machine; on macOS the Metal backend comes from `THUFUR_BACKEND`, or
-/// the Metal build.
 pub struct Options {
     #[cfg(target_os = "macos")]
     pub backend: PathBuf,
     pub svga3: bool,
-    /// Guest-backed objects, command buffers and DX on SVGA II.
     pub objects: bool,
     pub incoming: bool,
     pub memory_mb: u32,
@@ -112,7 +105,6 @@ impl Pages {
     }
 }
 
-/// Which 4 KiB pages were written.
 #[derive(Default)]
 struct Written(Vec<u64>);
 
@@ -137,7 +129,6 @@ impl Written {
             .is_some_and(|word| word & 1 << (page % 64) != 0)
     }
 
-    /// Whether any page of the range was written, clearing them.
     fn take(&mut self, offset: u64, bytes: u64) -> bool {
         let mut written = false;
         if bytes != 0 {
@@ -152,7 +143,6 @@ impl Written {
     }
 }
 
-/// The pages the library lends for the segment, its size and its write log.
 struct Segment {
     pages: Option<Pages>,
     io: Mmio,
@@ -161,13 +151,11 @@ struct Segment {
     written: Written,
 }
 
-/// A snapshot of the segment's written pages, from page `first`.
 struct Dirty {
     first: u64,
     written: Vec<bool>,
 }
 
-/// What a BAR decodes.
 #[derive(Clone, Copy, PartialEq)]
 enum Window {
     Registers,
@@ -188,7 +176,6 @@ struct Bar {
 struct Pci {
     config: [u8; 256],
     bars: [Option<Bar>; 6],
-    /// The configuration address port.
     address: u32,
 }
 
@@ -238,7 +225,6 @@ impl Pci {
         }
     }
 
-    /// Keeps each BAR's flags and clears the bits below its size.
     fn settle_bars(&mut self) {
         for index in 0..6 {
             if let Some(bar) = self.bars[index] {
@@ -254,7 +240,6 @@ impl Pci {
         u32::from_le_bytes(self.config[offset..offset + 4].try_into().unwrap())
     }
 
-    /// The address BAR `index` holds, however it decodes.
     fn programmed(&self, index: usize) -> u64 {
         let Some(bar) = self.bars[index] else {
             return 0;
@@ -268,7 +253,6 @@ impl Pci {
         }
     }
 
-    /// The address BAR `index` decodes, or zero.
     fn decoded(&self, index: usize) -> u64 {
         let Some(bar) = self.bars[index] else {
             return 0;
@@ -284,8 +268,6 @@ impl Pci {
         self.programmed(index)
     }
 
-    /// The window holding `address`, with the offset into it, among BARs
-    /// of memory or I/O space.
     fn decode(&self, address: u64, io: bool) -> Option<(Window, u64)> {
         (0..6).find_map(|index| {
             let bar = self.bars[index]?;
@@ -327,7 +309,6 @@ impl Pci {
         self.settle_bars();
     }
 
-    /// MSI's address and data while it is enabled.
     fn msi(&self) -> Option<(u64, u32)> {
         (self.config[MSI + 2] & 1 != 0).then(|| {
             let low = u64::from(self.word(MSI + 4));
@@ -339,7 +320,6 @@ impl Pci {
 
 /// A cursor's size and hotspot (width, height, x, y) with its pixels.
 pub type Shape = ([u32; 4], Vec<u32>);
-/// A cursor's position and visibility.
 pub type Pointer = (i32, i32, bool);
 
 /// What the library's callbacks reach, starting with its timers.
@@ -349,14 +329,11 @@ pub struct Host {
     ram: Pages,
     vram: Pages,
     pci: Mutex<Pci>,
-    /// The guest page the GART shows in each VRAM page, while it has any.
     gart: Mutex<Vec<Option<u64>>>,
     vram_written: Mutex<Written>,
     segment: Mutex<Option<Segment>>,
     heads: Mutex<Vec<Scanout>>,
     pub leases: Mutex<Leases>,
-    /// The cursor head 0 last showed: its size and hotspot with its pixels,
-    /// and its position and visibility.
     pub cursor: Mutex<Option<Shape>>,
     pub pointer: Mutex<Option<Pointer>>,
     pub restoring: AtomicBool,
@@ -369,8 +346,6 @@ unsafe impl Send for Host {}
 unsafe impl Sync for Host {}
 
 impl Host {
-    /// Host bytes behind `bytes` at guest address `address`, which lie wholly
-    /// in RAM or in the decoded segment.
     fn resolve(&self, address: u64, bytes: u64) -> Option<*mut u8> {
         if self.ram.contains(address, bytes) {
             return Some(self.ram.at(address));
@@ -381,7 +356,6 @@ impl Host {
         (offset <= size && bytes <= size - offset).then(|| unsafe { at.add(offset as usize) })
     }
 
-    /// Where the segment's pages are now: its address, size and host pages.
     fn placed(&self) -> Option<(u64, u64, *mut u8)> {
         let base = self.pci.lock().unwrap().decoded(4);
         let segment = self.segment.lock().unwrap();
@@ -404,8 +378,6 @@ impl Host {
         }
     }
 
-    /// The bytes VRAM offset `offset` shows: guest memory where the GART maps
-    /// any, or the VRAM itself.
     fn vram_at(&self, offset: u64) -> *mut u8 {
         let gart = self.gart.lock().unwrap();
         let mapped = gart.get((offset / PAGE) as usize).copied().flatten();
@@ -423,7 +395,6 @@ pub struct Machine {
     pub host: Box<Host>,
 }
 
-/// The machine under its device lock, as a guest access runs.
 pub struct Held<'a> {
     machine: &'a Machine,
     device: MutexGuard<'a, Option<Device>>,
@@ -522,7 +493,6 @@ impl Machine {
         }
     }
 
-    /// Ends the device, which stops serving.
     pub fn quit(&self) {
         self.host.timers.stop();
         self.device.lock().unwrap().take();
@@ -575,8 +545,6 @@ impl Held<'_> {
         }
     }
 
-    /// Reads guest memory through whatever decodes it; unassigned addresses
-    /// read as zero.
     pub fn memory_read(&mut self, mut address: u64, data: &mut [u8]) {
         let mut done = 0;
         while done < data.len() {
@@ -587,7 +555,6 @@ impl Held<'_> {
         }
     }
 
-    /// Writes guest memory through whatever decodes it.
     pub fn memory_write(&mut self, mut address: u64, mut data: &[u8]) {
         while !data.is_empty() {
             let count = self.write_span(address, data);
@@ -730,14 +697,11 @@ impl Held<'_> {
         }
     }
 
-    /// Whether the guest turned `head` off.
     pub fn off(&self, head: u32) -> bool {
         let heads = self.host().heads.lock().unwrap();
         heads.get(head as usize).is_some_and(|scanout| scanout.off)
     }
 
-    /// What `head` shows now, as rows of x8r8g8b8 pixels; black when it shows
-    /// no pixels.
     pub fn frame(&self, head: u32) -> Option<(u32, u32, Vec<u8>)> {
         if let Some(frame) = self.host().leases.lock().unwrap().frame(head) {
             return Some(frame);
@@ -767,7 +731,6 @@ impl Held<'_> {
         Some((width, height, rgb))
     }
 
-    /// The machine's own state: the PCI configuration.
     pub fn pci(&self) -> Vec<u8> {
         self.host().pci.lock().unwrap().config.to_vec()
     }
@@ -781,8 +744,6 @@ impl Held<'_> {
             .copy_from_slice(config);
     }
 
-    /// Guest memory that saved state carries: RAM, VRAM and any segment, as
-    /// host pages and their length.
     pub fn memory(&self) -> Vec<(*mut u8, u64)> {
         let host = self.host();
         let mut memory = vec![
@@ -872,7 +833,6 @@ impl Services for Host {
         true
     }
 
-    /// Replaces the GART's pages, or clears them with none.
     fn aperture_map(&self, pages: &[u64]) -> Result<(), &'static CStr> {
         let mut gart = Vec::new();
         for &page in pages {

@@ -1,7 +1,3 @@
-//! The firmware configuration interface, on MMIO or at the PC's ports, with
-//! DMA: a signature, a feature word, a file directory, read-only files such
-//! as the ACPI tables and their loader script, and the numbered items the
-//! BIOS reads. Unknown items read as empty.
 use crate::device::reply;
 use crate::{
     Result,
@@ -25,7 +21,6 @@ const DIRECTORY: u16 = 0x0019;
 const FIRST_FILE: u16 = 0x0020;
 /// Traditional and DMA interfaces.
 const FEATURES: u32 = 0b11;
-/// What reading the DMA register returns.
 const DMA_SIGNATURE: u64 = u64::from_be_bytes(*b"QEMU CFG");
 const NAME: usize = 56;
 
@@ -39,20 +34,16 @@ const DMA_WRITE: u32 = 1 << 4;
 pub struct State {
     selector: u16,
     offset: usize,
-    /// The high half of a DMA address written as two words.
     dma_high: u32,
 }
 
 pub struct FwCfg {
     memory: Memory,
-    /// Items by selector, files included.
     items: Vec<(u16, Vec<u8>)>,
     state: Mutex<State>,
 }
 
 impl FwCfg {
-    /// `files` are named items, which firmware finds through the directory,
-    /// and `numbered` are items by selector.
     pub fn new(
         memory: Memory,
         files: Vec<(String, Vec<u8>)>,
@@ -111,10 +102,8 @@ impl FwCfg {
         }
         let item = self.item(state.selector);
         let ok = if control & DMA_WRITE != 0 {
-            // Every item is read-only.
             false
         } else if control & DMA_READ != 0 {
-            // Bytes past the end of the item read as zero.
             let start = state.offset.min(item.len());
             let end = state.offset.saturating_add(length).min(item.len());
             let zeros = [0; 4096];
@@ -147,7 +136,6 @@ impl Device for FwCfg {
     fn read(&self, offset: u64, data: &mut [u8]) {
         let mut state = self.state.lock().unwrap();
         match offset {
-            // The data register yields the item's next bytes in order.
             DATA..SELECTOR => {
                 let item = self.item(state.selector);
                 for byte in data.iter_mut() {
@@ -192,11 +180,9 @@ impl Snapshot for FwCfg {
     }
 }
 
-/// The PC's selector and data ports, the first of them 16 bits wide in the
-/// CPU's order.
+/// PC selector/data ports (selector is 16-bit little-endian, unlike MMIO).
 pub const PORTS: u64 = 0x510;
 pub const PORTS_SIZE: u64 = 2;
-/// The PC's DMA address ports.
 pub const DMA_PORTS: u64 = 0x514;
 pub const DMA_PORTS_SIZE: u64 = 8;
 
@@ -229,7 +215,6 @@ impl Device for DmaPorts {
     }
 }
 
-/// The interface at its base, which the device tree lists for the firmware.
 pub struct Description(pub u64);
 
 impl Describe for Description {

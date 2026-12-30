@@ -1,22 +1,15 @@
-//! 64-bit atomics on word pairs. A buffer's pair is a 64-bit word at its
-//! address, which Vulkan's 64-bit atomics update, and an R32G32_UINT image's
-//! is a texel of the R64_UINT view the device makes beside it. Group-shared
-//! memory has no
-//! 64-bit view of its words, so a lock the pair hashes to serializes the
-//! operation there, taken by one lane of a subgroup at a time: lanes
-//! spinning on a lock another lane of their own subgroup holds could keep
-//! that lane from running on.
+//! Group-shared memory has no 64-bit view, so 64-bit shared atomics serialize
+//! through a hashed spinlock taken one subgroup lane at a time to avoid
+//! intra-subgroup deadlock. R32G32_UINT image atomics use the device's paired
+//! R64_UINT view.
 use super::memory::Memory;
 use crate::bytecode::{Error, Instruction, Opcode, SHARED};
 use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{Capability, GlslStd450Op, MemorySemantics, Scope, StorageClass, Word};
 
-/// Locks each group holds for its 64-bit shared atomics.
 const GROUP_LOCKS: u32 = 32;
 
 impl Emitter<'_> {
-    /// `WideAtomic` and `WideAtomicCompareExchange`: the pair as it was, in
-    /// lanes x and y.
     pub(in crate::spirv) fn wide_atomic(
         &mut self,
         i: &Instruction,
@@ -72,8 +65,6 @@ impl Emitter<'_> {
         self.wide_result(found)
     }
 
-    /// A 64-bit atomic on a texel of a UAV image, which the view's R64_UINT
-    /// view beside it updates.
     fn wide_image_atomic(
         &mut self,
         i: &Instruction,
@@ -100,7 +91,6 @@ impl Emitter<'_> {
         self.wide_result(found)
     }
 
-    /// An operation's code, value and comparand.
     fn wide_operands(
         &mut self,
         i: &Instruction,
@@ -115,8 +105,6 @@ impl Emitter<'_> {
         Ok(((i.token >> 20) & 15, value, compare))
     }
 
-    /// A private pair that reads zero until an operation stores the pair
-    /// it found.
     fn pair_found(&mut self) -> Result<Word, Error> {
         let ulong = self.b.type_int(64, 0);
         let nothing = self.b.constant_null(ulong);
@@ -125,7 +113,6 @@ impl Emitter<'_> {
         Ok(found)
     }
 
-    /// The pair `found` holds, in lanes x and y.
     fn wide_result(&mut self, found: Word) -> Result<Word, Error> {
         let ulong = self.b.type_int(64, 0);
         let found = self.load(ulong, found)?;
@@ -144,7 +131,6 @@ impl Emitter<'_> {
         self.cast(self.t.vec4, value)
     }
 
-    /// The 64-bit value of a source's lanes x and y.
     fn pair_of(&mut self, source: Word) -> Result<Word, Error> {
         let value = self.cast(self.t.uvec4, source)?;
         let uvec2 = self.b.type_vector(self.t.uint, 2);
@@ -153,7 +139,6 @@ impl Emitter<'_> {
         self.b.bitcast(ulong, None, pair).map_err(|_| failure())
     }
 
-    /// A pointer to a buffer's pair at word `word`.
     fn pair_pointer(&mut self, m: &Memory, word: Word) -> Result<Word, Error> {
         let ulong = self.b.type_int(64, 0);
         let four = self.ulong(4)?;
@@ -171,7 +156,6 @@ impl Emitter<'_> {
             .map_err(|_| failure())
     }
 
-    /// The operation on the pair at `pointer`, as one 64-bit atomic.
     fn native(
         &mut self,
         pointer: Word,
@@ -201,7 +185,6 @@ impl Emitter<'_> {
         .map_err(|_| failure())
     }
 
-    /// `operation` on `old`, the pair before it.
     fn combined(
         &mut self,
         operation: u32,
@@ -233,7 +216,6 @@ impl Emitter<'_> {
         .map_err(|_| failure())
     }
 
-    /// The operation on a group-shared pair under its lock.
     fn locked(
         &mut self,
         m: &Memory,
@@ -320,7 +302,6 @@ impl Emitter<'_> {
         self.load(ulong, found)
     }
 
-    /// The group's locks, which start free.
     fn group_locks(&mut self) -> Result<Word, Error> {
         if let Some(locks) = self.dx.memory.locks {
             return Ok(locks);
@@ -333,7 +314,6 @@ impl Emitter<'_> {
         Ok(locks)
     }
 
-    /// Runs `body` until the boolean at `until` holds after it.
     fn repeat(
         &mut self,
         until: Word,

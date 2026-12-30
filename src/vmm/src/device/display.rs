@@ -1,11 +1,5 @@
-//! The display adapter's seam. The VMM carries no display adapter of its
-//! own: the front end that runs it registers [`Adapters`], which the control
-//! server asks, while it builds a machine, for the [`Card`] the machine's
-//! description names, so a machine that names a display nobody registered
-//! fails before it boots. A board places the card's PCI function, which maps
-//! its memory through [`Guest`], and then its VGA core, if it has one, and
-//! its share of the VMware backdoor; requests reach its heads through
-//! [`Adapter`].
+//! Seam between the VMM and front-end-registered display adapters: the VMM
+//! carries no adapter of its own, so unregistered adapters fail before boot.
 use crate::{
     Error, Result,
     device::{
@@ -21,23 +15,18 @@ use crate::{
 use std::{path::Path, sync::Arc};
 use thufur_vmm_protocol as protocol;
 
-/// Builds the display cards machines name; the front end registers one.
 pub trait Adapters: Send + Sync {
     fn card(&self, request: Request) -> Result<Arc<dyn Card>>;
 }
 
-/// What a machine says of its display adapter.
 pub struct Request<'a> {
     pub options: &'a protocol::Display,
     pub board: Board,
     pub guest: protocol::Guest,
-    /// Where the heads' pictures go, if anywhere.
     pub leases: Option<Arc<Sender>>,
-    /// Told whenever the guest driver's native display starts or stops.
     pub native: Native,
 }
 
-/// The interface the board provides for a display card.
 #[derive(Clone)]
 pub enum Board {
     Mmio { identity: protocol::Identity },
@@ -46,11 +35,8 @@ pub enum Board {
 
 pub type Native = Arc<dyn Fn(bool) + Send + Sync>;
 
-/// A display adapter a machine carries, ready to place.
 pub trait Card: Send + Sync {
     fn identity(&self) -> Identity;
-    /// Places a new adapter's function at `slot` of `pci`, its sections in
-    /// `tree`, mapping its memory through `guest`.
     fn attach(
         &self,
         pci: &mut PciBus,
@@ -60,9 +46,7 @@ pub trait Card: Send + Sync {
     ) -> Result<Arc<dyn Adapter>>;
 }
 
-/// What the board and requests need of a placed display adapter.
 pub trait Adapter: Send + Sync {
-    /// Its VGA core, whose ports and window a PC board places.
     fn vga(&self) -> Option<Arc<Vga>>;
     /// Answers a VMware backdoor call in x0–x7; false when they hold none.
     fn backdoor(&self, registers: &mut [u64; 8]) -> bool;
@@ -78,8 +62,6 @@ pub trait Adapter: Send + Sync {
     /// What `head` shows now; black when it shows no pixels, and nothing
     /// when it is off.
     fn frame(&self, head: u32) -> Option<Frame>;
-    /// The memory the guest's driver returns to the host, on an adapter
-    /// that carries that driver's registers.
     fn reclaim(&self) -> Option<Arc<Reclaim>>;
 }
 
@@ -109,9 +91,7 @@ impl Frame {
     }
 }
 
-/// What an adapter's memory windows need of the machine's VM.
 pub trait Guest: Send + Sync {
-    /// Maps memory read-write, logging the guest's writes in `log` if given.
     fn map(&self, memory: &Memory, log: Option<&Arc<Log>>) -> Result<()>;
     fn unmap(&self, memory: &Memory) -> Result<()>;
     fn protect(&self, memory: &Memory, offset: u64, bytes: u64, writable: bool) -> Result<()>;

@@ -1,4 +1,3 @@
-//! This PC's monitors.
 use std::ffi::c_void;
 use windows_sys::Win32::{
     Foundation::{LPARAM, RECT},
@@ -24,7 +23,6 @@ pub struct Monitor {
     primary: bool,
 }
 
-/// The monitor that shows most of `window`.
 pub fn of(window: usize) -> Option<Monitor> {
     // SAFETY: Only names a window.
     describe(unsafe { MonitorFromWindow(window as *mut c_void, MONITOR_DEFAULTTONEAREST) })

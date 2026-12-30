@@ -1,4 +1,3 @@
-//! SM1 texture addressing and matrix-row sequences.
 use super::{ONE, TWO, emit, register, source};
 use crate::bytecode::*;
 

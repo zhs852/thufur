@@ -1,8 +1,3 @@
-//! Self-modifying code takes effect at the next instruction: a store to an
-//! instruction later in its own block invalidates the translations that
-//! read what it wrote and runs again alone, while stores to data beside the
-//! code on its page invalidate nothing, and split locked additions from two
-//! vCPUs at once lose none.
 mod common;
 
 use iced_x86::code_asm::*;
@@ -19,8 +14,6 @@ fn run(code: &[u8]) -> (thufur_x86::State, thufur_translator::Stats) {
     (state, stats)
 }
 
-/// Code at `CODE` that stores 5 into the immediate of the MOV it falls
-/// into.
 fn store_ahead(target: u64) -> Result<Vec<u8>, IcedError> {
     let mut a = CodeAssembler::new(64)?;
     a.xor(ebx, ebx)?;

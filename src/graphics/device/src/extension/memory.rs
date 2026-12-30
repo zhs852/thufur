@@ -1,10 +1,7 @@
-//! The extension's guest memory: its rings, records and fences, and the
-//! shared segment.
 use crate::{base::*, host::Access};
 use thufur_svga::memory;
 
 impl State {
-    /// An access of guest physical memory the extension's structures use.
     fn extension_io(&self, address: u64, access: Access) -> bool {
         let length = access.bytes();
         let range = [memory::Range { address, length }];
@@ -23,7 +20,6 @@ impl State {
         self.extension_io(address, Access::Write(data))
     }
 
-    /// Publishes a node's completed serial to its fence page.
     pub fn extension_fence(&mut self, node: usize, serial: u64) -> bool {
         if !self.publish_fence(self.ext().nodes[node].fence_base, serial) {
             return false;
@@ -32,7 +28,6 @@ impl State {
         true
     }
 
-    /// Creates the shared segment and maps it into its BAR, once.
     pub fn extension_segment(&mut self) -> Result<(), &'static str> {
         if !self.ext().segment.is_null() {
             return Ok(());

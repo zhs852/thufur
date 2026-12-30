@@ -1,7 +1,3 @@
-//! The window `thufur run` shows a machine in: the
-//! primary head's picture, and the keyboard, pointer and wheel as the guest's
-//! USB keyboard and tablet. Each host has its own implementation; macOS has
-//! Cocoa's, the others winit's.
 #[cfg(target_os = "macos")]
 mod cocoa;
 #[cfg(not(target_os = "macos"))]
@@ -46,7 +42,6 @@ pub struct Input {
     closes: AtomicU32,
     /// Scrolling too small to send, up and to the right.
     wheel: Mutex<(f64, f64)>,
-    /// Where the window's focus goes: the Thufur Tools session.
     pub focused: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
 }
 
@@ -66,7 +61,6 @@ impl Input {
         let _ = self.requests.lock().unwrap().send(Envelope { id, request });
     }
 
-    /// Sends a macOS key code's key.
     #[cfg(target_os = "macos")]
     fn key(&self, code: u16, down: bool) {
         if let Some(usage) = thufur_config::keys::usage(code) {
@@ -74,7 +68,6 @@ impl Input {
         }
     }
 
-    /// Sends the key of a USB HID keyboard usage.
     fn usage(&self, usage: u8, down: bool) {
         self.send(Request::Key { usage, down });
     }
@@ -83,7 +76,6 @@ impl Input {
         self.send(Request::Pointer { x, y, buttons });
     }
 
-    /// Turns the wheel by detents, whole or not, `up` and to the `right`.
     fn scroll(&self, up: f64, right: f64) {
         let mut rest = self.wheel.lock().unwrap();
         let up = rest.0 + up * f64::from(DETENT);
@@ -98,8 +90,6 @@ impl Input {
         }
     }
 
-    /// Gives the guest its initial display size in pixels, at the main
-    /// screen's refresh.
     pub fn viewport(&self, width: u32, height: u32) {
         self.send(Request::Viewport {
             head: 0,
@@ -121,7 +111,6 @@ impl Input {
         }
     }
 
-    /// Presses the power button the first time and ends the machine after.
     fn close(&self) {
         match self.closes.fetch_add(1, Ordering::Relaxed) {
             0 => self.send(Request::PowerButton),

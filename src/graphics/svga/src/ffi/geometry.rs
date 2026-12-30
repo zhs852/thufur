@@ -1,4 +1,3 @@
-//! Borrowed geometry ABI. Native backends retain ownership of all allocations.
 use crate::geometry;
 use std::slice;
 

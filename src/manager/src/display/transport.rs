@@ -1,8 +1,3 @@
-//! The receiving end of the VM's display leases, shared with `thufur`: each
-//! head's frames, which go back to the sender once their last reader drops
-//! them, and each head's pointer image, which the manager keeps. A host's
-//! module gives the lease's [`Surface`], the [`Ack`] that returns a frame,
-//! and the [`Receiver`] of its transport.
 #[cfg(target_os = "macos")]
 mod mach;
 #[cfg(target_os = "linux")]
@@ -23,11 +18,8 @@ use std::path::Path;
 use thufur_vmm_protocol::display::BUFFERS;
 pub(super) use thufur_vmm_protocol::display::{HEADS, MAX_DIMENSION};
 
-/// What a host's receiver gives the display's thread.
 pub(super) trait Receive: Sized {
     type Waker: Wake;
-    /// A new name for the receiver of a session whose runtime directory is
-    /// `runtime`.
     fn service(runtime: &Path) -> Result<String, String> {
         runtime
             .join("display")
@@ -35,12 +27,9 @@ pub(super) trait Receive: Sized {
             .into_string()
             .map_err(|_| "The runtime directory is not valid UTF-8.".into())
     }
-    /// Registers the receiver as `service`, which the VM connects to.
     fn open(service: &str) -> Result<Self, String>;
     /// Blocks for the next event; `None` reports a receiver failure.
     fn receive(&self) -> Option<Received>;
-    /// What ends a blocked [`Receive::receive`] from another thread, while
-    /// the receiver lives.
     fn waker(&self) -> Self::Waker;
 }
 
@@ -48,8 +37,6 @@ pub(super) trait Wake: Send {
     fn wake(&self);
 }
 
-/// One head's lease: its surface, and the acknowledgement that returns it
-/// when the frame drops, which a removed head has neither of.
 pub struct Frame {
     // Dropped first: the sender reuses the surface once it hears of it.
     ack: Option<Ack>,
@@ -135,8 +122,7 @@ impl Frame {
     }
 }
 
-/// A head's guest pointer: its premultiplied BGRA image, which the
-/// manager keeps, its hot spot, and whether the guest shows it.
+/// Premultiplied BGRA cursor image.
 pub struct Pointer {
     surface: Surface,
     width: u32,

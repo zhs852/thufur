@@ -1,6 +1,5 @@
-//! The entry points: a vertex program's attributes, varyings and adapted
-//! position; a pixel program's varyings, then its kill, conditional color,
-//! fog, alpha test and outputs, in the order the Metal fragment finishes.
+//! Pixel outputs run in the order the Metal fragment finishes: kill,
+//! conditional color, fog, alpha test, then outputs.
 use super::{Emitter, Linkage, failure};
 use crate::bytecode::{Error, Opcode, Stage};
 use crate::program::Semantic;
@@ -56,7 +55,6 @@ fn varying(
     Some(variable)
 }
 
-/// Attribute `n` is input register `n`.
 fn vertex_inputs(e: &mut Emitter) -> Result<(), Error> {
     let registers: Vec<u8> = e.p.inputs.keys().copied().collect();
     for r in registers {

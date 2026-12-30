@@ -35,7 +35,6 @@ MetalPipeline *pipeline(MetalContext *r, MetalShader *vs, MetalShader *ps,
     return pipeline_recipe(r, vs, ps, &recipe);
 }
 
-/* What a pipeline's identity and its descriptor both read off a recipe. */
 typedef struct {
     BOOL earlyReplay, depthOutput;
     unsigned variant;
@@ -57,7 +56,6 @@ static PipelineShape pipeline_shape(MetalShader *vs, MetalShader *ps,
         .depthOutput = (depthFormat == MTLPixelFormatDepth16Unorm ||
                         depthFormat == MTLPixelFormatDepth32Float) &&
                        (ps->depthOutput || recipe->generatedDepth),
-        /* The macros the pixel entry point compiles under. */
         .variant = (recipe->supersample ? MetalEntrySupersample : 0) |
                    (vs->primitiveOutput && ps->primitiveArgument == 1
                         ? MetalEntryPrimitive
@@ -65,9 +63,8 @@ static PipelineShape pipeline_shape(MetalShader *vs, MetalShader *ps,
     };
 }
 
-/* Compiles a pipeline: its two functions, each from its entry point's
- * library, then its state. It reads nothing a draw can change, so it runs
- * beside the frontend and beside other pipelines. */
+/* Reads nothing a draw can change, so it runs beside the frontend and other
+ * builds. */
 static id<MTLRenderPipelineState>
 pipeline_build(MetalContext *r, MetalShader *vs, MetalShader *ps,
                const MetalPipelineRecipe *recipe)

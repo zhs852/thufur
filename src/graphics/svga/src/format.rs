@@ -1,5 +1,3 @@
-//! What the device asks of an SVGA3D surface format: its family, its planes
-//! and the bytes of a transfer's image.
 use crate::{pixels, transfer::Layout};
 
 pub(crate) const X8R8G8B8: u32 = 1;
@@ -23,7 +21,6 @@ pub fn video(format: u32) -> bool {
     (UYVY..=NV12).contains(&format) || format == YV12
 }
 
-/// Whether a DX format reads and writes its color through the sRGB curve.
 pub fn srgb(format: u32) -> bool {
     matches!(format, 69 | 102 | 104 | 106 | 115 | 117 | 151)
 }
@@ -72,8 +69,6 @@ pub fn depth_alias(format: u32) -> u32 {
     }
 }
 
-/// The bytes of a transfer's whole image: a planar format's half-size chroma
-/// in six bytes per pixel pair of rows, and otherwise its blocks and units.
 pub fn image_bytes(layout: &Layout) -> u64 {
     if planes(layout.format) > 1 {
         let columns = u64::from(layout.image_width.div_ceil(2));
@@ -92,7 +87,6 @@ pub fn image_bytes(layout: &Layout) -> u64 {
         * u64::from(layout.unit)
 }
 
-/// The red, green or blue mask of a frame buffer's `depth`.
 pub fn depth_mask(depth: i32, channel: u32) -> u32 {
     let masks: [u32; 3] = match depth {
         15 => [0x7c00, 0x03e0, 0x001f],

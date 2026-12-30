@@ -1,4 +1,3 @@
-//! Typed input layouts and resident vertex/index-buffer bindings.
 use super::{
     device,
     execution::{Execution, Kernel},

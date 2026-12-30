@@ -1,6 +1,3 @@
-//! The reference computes each lane with x86 semantics, including the
-//! second operand of MIN/MAX on NaN. Reciprocal estimates need only meet
-//! the architecture's error bound.
 mod common;
 
 use iced_x86::code_asm::*;
@@ -24,12 +21,9 @@ const NAN: u32 = 0x7fc0_0001;
 
 enum Expected {
     Exact(u128),
-    /// Single lanes within RCPPS's relative error.
     Near([f32; 4]),
 }
 
-/// Code that stores checked registers in order at [`OUT`], with what each
-/// should be, and the constants it loads at [`DATA`].
 struct Checks {
     a: CodeAssembler,
     expected: Vec<(Expected, &'static str)>,
@@ -66,7 +60,6 @@ impl Checks {
         self.expected.push((Expected::Exact(value.into()), what));
     }
 
-    /// `op` of [`A`] and [`B`] in XMM0 and XMM1.
     fn binary(
         &mut self,
         op: fn(&mut CodeAssembler, AsmRegisterXmm, AsmRegisterXmm) -> Result<(), IcedError>,
@@ -214,7 +207,6 @@ fn integers(c: &mut Checks) {
     c.binary(CodeAssembler::packuswb, pack(16, true), "PACKUSWB");
     c.binary(CodeAssembler::packssdw, pack(32, false), "PACKSSDW");
 
-    // Shifts.
     c.load(xmm0, A);
     c.a.psllw(xmm0, 3).unwrap();
     c.xmm(xmm0, map(A, 0, 16, |a, _| a << 3), "PSLLW by 3");
@@ -252,7 +244,6 @@ fn integers(c: &mut Checks) {
     c.a.psrldq(xmm0, 5).unwrap();
     c.xmm(xmm0, A >> 40, "PSRLDQ");
 
-    // Unpacks and shuffles.
     let interleave = |bits: u32, high: bool| {
         let (a, b) = (lanes(A, bits), lanes(B, bits));
         let start = if high { a.len() / 2 } else { 0 };
@@ -306,7 +297,6 @@ fn integers(c: &mut Checks) {
     c.binary(CodeAssembler::por, A | B, "POR");
     c.binary(CodeAssembler::pxor, A ^ B, "PXOR");
 
-    // Masks and words.
     c.load(xmm0, A);
     c.a.pmovmskb(eax, xmm0).unwrap();
     let mask = |bits: u32| {
@@ -460,7 +450,6 @@ fn floating(c: &mut Checks) {
     c.a.rsqrtps(xmm0, xmm1).unwrap();
     c.near(xmm0, estimates.map(|value| value.sqrt().recip()), "RSQRTPS");
 
-    // COMISS and UCOMISS: SETB, SETE, SETP and SETA, and a JP taken.
     for (a, b, flags, what) in [
         (1.0f32, 2.0f32, 0x01, "less"),
         (2.0, 2.0, 0x0100, "equal"),
@@ -561,8 +550,6 @@ fn conversions(c: &mut Checks) {
     );
 }
 
-/// MXCSR's flags and rounding, FXSAVE64 and FXRSTOR64, and the x87
-/// control word.
 fn environment(c: &mut Checks) {
     let control = |c: &mut Checks, value: u32| {
         let at = c.constant(value.into());
@@ -644,7 +631,6 @@ fn bytes(value: u128) -> [u8; 16] {
     value.to_le_bytes()
 }
 
-/// SSE3, SSSE3, SSE4.1 and SSE4.2.
 fn later(c: &mut Checks) {
     c.binary(
         CodeAssembler::pabsw,
@@ -893,7 +879,6 @@ fn later(c: &mut Checks) {
         "PHMINPOSUW",
     );
 
-    // The string comparisons.
     let text = |value: &[u8]| {
         let mut bytes = [0; 16];
         bytes[..value.len()].copy_from_slice(value);
@@ -924,7 +909,6 @@ fn later(c: &mut Checks) {
     c.a.pcmpistrm(xmm1, xmm2, 0x38).unwrap();
     c.xmm(xmm0, 0xffe4, "PCMPISTRM's masked negative equal each");
     c.load(xmm1, text(b"lo"));
-    // String comparisons read memory at any alignment.
     let at = c.constant(text(b" hello world"));
     c.a.mov(eax, 2).unwrap();
     c.a.mov(edx, 11).unwrap();
@@ -987,7 +971,6 @@ fn ciphers(c: &mut Checks) {
     }
 }
 
-/// Both halves of `register`, through YMM15.
 fn ymm(c: &mut Checks, register: AsmRegisterYmm, halves: [u128; 2], what: &'static str) {
     c.a.vperm2i128(ymm15, register, register, 1).unwrap();
     c.a.vmovdqu(xmmword_ptr(c.out() + 16), xmm15).unwrap();
@@ -997,7 +980,6 @@ fn ymm(c: &mut Checks, register: AsmRegisterYmm, halves: [u128; 2], what: &'stat
         .push((Expected::Exact(halves[1]), "and its upper half"));
 }
 
-/// The gathers and the rest of AVX the corpus leaves out.
 fn extended(c: &mut Checks) {
     let table = c.constant(bits([0xa0, 0xa1, 0xa2, 0xa3]));
     c.constant(bits([0xa4, 0xa5, 0xa6, 0xa7]));
@@ -1026,7 +1008,6 @@ fn extended(c: &mut Checks) {
     ymm(c, ymm1, halves, "VPGATHERDD of the marked elements");
     ymm(c, ymm3, [0, 0], "its mask, cleared");
 
-    // Four indices of 8 bytes, one of them negative, name four singles.
     c.a.vmovdqa(ymm1, ymm5).unwrap();
     c.a.vpcmpeqd(xmm3, xmm3, xmm3).unwrap();
     c.a.vgatherqps_3(xmm1, dword_ptr(rbx + ymm7 * 4 + 4), xmm3)
@@ -1051,7 +1032,6 @@ fn extended(c: &mut Checks) {
     c.a.vpcmpeqd(ymm3, ymm3, ymm3).unwrap();
     c.a.vgatherdpd_3(ymm1, qword_ptr(ebx + xmm6 * 1), ymm3)
         .unwrap();
-    // At bytes 7, 0, 3 and 5 of the table.
     let bytes = |at: u32| -> u64 {
         let table = 0xa0u128 | 0xa1 << 32 | 0xa2 << 64 | 0xa3 << 96;
         (table >> (8 * at)) as u64
@@ -1091,7 +1071,6 @@ fn extended(c: &mut Checks) {
     c.a.vstmxcsr(dword_ptr(c.out())).unwrap();
     c.expected
         .push((Expected::Exact(0x3f80), "VSTMXCSR after VLDMXCSR"));
-    // PCMPESTRI with its lengths in RAX and RDX whole.
     c.load(xmm1, u128::from_le_bytes(*b"lo.............."));
     c.load(xmm2, u128::from_le_bytes(*b"hello world....."));
     c.a.mov(rax, 0x1_0000_0002u64).unwrap();

@@ -1,6 +1,3 @@
-//! Making a machine: Quick Setup, which installs from an image the user
-//! chooses on the preset's hardware, or Custom Setup, which opens every
-//! setting; and Quick Setup's page.
 use super::{Editor, GENERAL, combo, emulated, spin};
 use crate::{app::App, i18n::gettext, model};
 use adw::prelude::*;
@@ -13,7 +10,6 @@ use thufur_manager::{
     storage::images::MediaSelection,
 };
 
-/// Asks how to make a new machine.
 pub fn new_machine(app: &Rc<App>) {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
@@ -62,7 +58,6 @@ pub fn new_machine(app: &Rc<App>) {
     dialog.present(Some(&app.library.window));
 }
 
-/// Lets the user choose an installation image for Quick Setup.
 fn choose_image(app: &Rc<App>) {
     let chooser = crate::dialogs::image_chooser(
         gettext("Quick Setup"),
@@ -78,7 +73,6 @@ fn choose_image(app: &Rc<App>) {
     });
 }
 
-/// Opens Quick Setup on what the image `file` holds.
 pub fn set_up(app: &Rc<App>, file: PathBuf) {
     let app = Rc::clone(app);
     glib::spawn_future_local(async move {
@@ -102,8 +96,6 @@ pub fn set_up(app: &Rc<App>, file: PathBuf) {
 }
 
 impl Editor {
-    /// Runs `change` on Quick Setup's choices, then makes the machine
-    /// anew, keeping the name and account typed.
     pub(super) fn choose(&self, change: impl FnOnce(&mut Quick)) {
         let mut quick = self.quick.borrow_mut();
         let Some(quick) = quick.as_mut() else {

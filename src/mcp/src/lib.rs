@@ -1,8 +1,3 @@
-//! The Model Context Protocol as both front ends serve it: one JSON-RPC
-//! message per line over a stream, the tools that drive a running machine,
-//! and their screenshots. `thufur mcp` serves it on standard input and output;
-//! the app serves its machines on a local socket that `thufur mcp` forwards
-//! to and the app's `thufur-mcp` helper relays to.
 pub mod access;
 mod app;
 pub mod base64;
@@ -31,16 +26,12 @@ use std::io::{self, BufRead, Write};
 pub const PROTOCOL: &str = "2025-06-18";
 
 pub trait Tools {
-    /// Receives the client's implementation information from the MCP handshake.
     fn initialize(&mut self, client_info: &Value);
-    /// The tools' descriptions, as tools/list returns them.
     fn tools(&mut self) -> Vec<Value>;
     fn call(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String>;
-    /// What the display of the machine at bundle `path` shows now.
     fn display(&mut self, path: &str) -> Result<Picture, String>;
 }
 
-/// Serves `tools` until `input` ends.
 pub fn serve(
     input: impl BufRead,
     mut output: impl Write,
@@ -102,7 +93,6 @@ fn answer(
     }
 }
 
-/// The initialize result.
 pub fn handshake(instructions: &str) -> Value {
     json!({
         "protocolVersion": PROTOCOL,
@@ -112,7 +102,6 @@ pub fn handshake(instructions: &str) -> Value {
     })
 }
 
-/// A tools/call result.
 pub fn result(outcome: Result<Vec<Value>, String>) -> Value {
     match outcome {
         Ok(content) => json!({"content": content, "isError": false}),
@@ -124,16 +113,12 @@ pub fn text(text: impl Into<String>) -> Vec<Value> {
     vec![json!({"type": "text", "text": text.into()})]
 }
 
-/// The answer of a tool that only acted.
 pub fn done() -> Vec<Value> {
     text("Done.")
 }
 
-/// The most bytes a file tool carries in one answer or request.
 pub const MAX_FILE: usize = 16 << 20;
 
-/// The display size a tool's arguments ask for, within what a guest's
-/// display drivers take.
 pub fn display_size(arguments: &Value) -> Result<(u32, u32), String> {
     let side = |key: &str, least: u64| {
         arguments[key]
@@ -145,7 +130,6 @@ pub fn display_size(arguments: &Value) -> Result<(u32, u32), String> {
     Ok((side("width", 640)?, side("height", 480)?))
 }
 
-/// Seconds a program runs before it is ended, from a tool's arguments.
 pub fn timeout(arguments: &Value) -> u64 {
     arguments["timeout"].as_u64().unwrap_or(300).clamp(1, 3600)
 }
@@ -160,7 +144,6 @@ pub fn ran(exit: Value, output: &[u8], errors: &[u8], timed_out: bool) -> Vec<Va
     text(serde_json::to_string_pretty(&answer).unwrap_or_default())
 }
 
-/// The bytes `write_file` writes: its `text`, or its `base64`.
 pub fn file_content(arguments: &Value) -> Result<Vec<u8>, String> {
     let bytes = match (arguments["text"].as_str(), arguments["base64"].as_str()) {
         (Some(text), None) => text.as_bytes().to_vec(),
@@ -173,7 +156,6 @@ pub fn file_content(arguments: &Value) -> Result<Vec<u8>, String> {
     }
 }
 
-/// A file's bytes as `read_file`'s answer: text when it is UTF-8.
 pub fn file_answer(bytes: Vec<u8>) -> Vec<Value> {
     match String::from_utf8(bytes) {
         Ok(content) => text(content),

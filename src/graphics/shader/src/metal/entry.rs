@@ -1,10 +1,5 @@
-//! One entry point of a generated source, without what it never reaches.
-//!
-//! A source carries every entry point a stage can draw with and every helper
-//! any of them may call, and Metal's compiler pays for all of it: a pixel
-//! shader with a few statements of its own took as long as its helpers and its
-//! twenty other entry points did. A library is therefore compiled from one
-//! entry point's part of the source.
+//! Extracts one entry point and its reachable helpers so Metal compiles only
+//! what that entry point uses instead of every stage variant in the source.
 use std::collections::{HashMap, HashSet};
 
 /// The image types a helper's signature can ask for. An overload over one is
@@ -29,11 +24,8 @@ const IMAGES: [&str; 16] = [
 ];
 
 enum Kind {
-    /// Kept always: directives, constants, aliases and whatever else.
     Fixed,
-    /// A stage function, kept if it is the one asked for.
     Entry,
-    /// A function or a type, kept once something kept names it.
     Named,
 }
 
@@ -43,7 +35,6 @@ struct Item<'a> {
     code: String,
     kind: Kind,
     name: &'a str,
-    /// The image types its parameters take.
     images: Vec<&'static str>,
 }
 
@@ -52,8 +43,7 @@ fn identifiers(code: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty() && !word.as_bytes()[0].is_ascii_digit())
 }
 
-/// Splits a source at the ends of its top-level declarations. `None` when the
-/// braces do not balance, which a directive inside a body can cause.
+/// Returns `None` if braces do not balance (e.g. a directive inside a body).
 fn split(source: &str) -> Option<Vec<(&str, String)>> {
     let mut items = Vec::new();
     let (mut start, mut at, mut depth) = (0, 0, 0i32);
@@ -112,7 +102,6 @@ fn split(source: &str) -> Option<Vec<(&str, String)>> {
     Some(items)
 }
 
-/// The declaration without the qualifiers a name can follow.
 fn bare(mut code: &str) -> &str {
     loop {
         code = code.trim_start();
@@ -193,7 +182,6 @@ fn classify<'a>(text: &'a str, code: String) -> Item<'a> {
             name,
             images,
         },
-        // Whatever has no name the walk can find stays.
         None => Item {
             text,
             code,
@@ -204,7 +192,6 @@ fn classify<'a>(text: &'a str, code: String) -> Item<'a> {
     }
 }
 
-/// The identifier a declaration's first parameter list follows.
 fn callee(head: &str) -> Option<&str> {
     let open = head.find('(')?;
     let before = head[..open].trim_end();
@@ -214,9 +201,7 @@ fn callee(head: &str) -> Option<&str> {
     (start < before.len()).then(|| &before[start..])
 }
 
-/// `source` with `entry` as its only entry point, and of its functions and
-/// types only those the entry point reaches by name. A source this cannot
-/// read comes back whole.
+/// Returns `source` unchanged if it cannot be split.
 pub fn entry(source: &str, entry: &str) -> String {
     let Some(parts) = split(source) else {
         return source.to_owned();

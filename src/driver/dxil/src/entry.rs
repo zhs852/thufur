@@ -1,5 +1,3 @@
-//! What `dx.entryPoints` says about a shader: its signatures, resources and
-//! stage properties.
 use crate::module::{Constant, Definition, Metadata, Module, ValueId};
 use crate::{Error, Result};
 
@@ -132,7 +130,6 @@ impl Reader<'_> {
         Ok(self.int(id)? as u32)
     }
 
-    /// A property list: tag and value, in pairs.
     fn pairs(&self, id: Option<u32>) -> Result<Vec<(u64, Option<u32>)>> {
         self.node(id)?
             .as_chunks::<2>()
@@ -238,7 +235,6 @@ impl Reader<'_> {
     }
 }
 
-/// DXIL's component type as a declaration's return type.
 pub(crate) fn returns(component: u32) -> u32 {
     match component {
         2 | 4 | 6 => 3,

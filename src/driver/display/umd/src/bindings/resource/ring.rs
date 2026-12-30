@@ -1,19 +1,8 @@
-//! Constant buffers discarded every draw take slices of one CPU-visible ring.
-//!
-//! A version per surface costs an allocation, a CPU mapping and a surface ID,
-//! and a game can update thousands of constant buffers. A slice costs none of
-//! these: discarding moves the cursor and binding names the ring with an offset.
-//!
-//! The device reads a slice where the CPU wrote it, so a slice is free once the
-//! last batch that can read it retires: the batch of its update, or a later one
-//! while its buffer still reads it. A slice can outlive its lap when its buffer
-//! stays bound without a new discard; reclaiming it copies the bytes home to
-//! the resource's own surface, and the next draw rebinds there.
-//!
-//! That copy runs in the batch being built, and so do the draws that read a
-//! slice discarded since the last flush. The cursor passes over such bytes and
-//! takes them a lap later: waiting for them would end the batch, and wait for
-//! the GPU, at every buffer a scene updates less often than the ring turns.
+//! Shared CPU-visible ring for frequently discarded constant buffers, avoiding
+//! per-discard allocations, mappings and surface IDs. Reclaiming a still-bound
+//! slice copies it home to the resource's surface; the cursor skips slices
+//! needed by the current batch so infrequently updated buffers do not force a
+//! flush and GPU wait.
 use super::super::execution::{Execution, Kernel};
 use super::super::raw::*;
 use super::{Resource, Storage, allocate, device, metadata};
@@ -41,9 +30,7 @@ pub(in crate::bindings) struct Version {
 struct Slice {
     start: u32,
     end: u32,
-    /// The last batch that may read it, or `MAPPED`.
     serial: u64,
-    /// The buffer that reads it now, if one still does.
     owner: *const Storage,
 }
 
@@ -62,8 +49,6 @@ impl Ring {
         self.slices.get_mut(usize::try_from(index).ok()?)
     }
 
-    /// The slice stops being its buffer's, which read it in batches up to
-    /// `serial`.
     fn release(&mut self, sequence: u64, serial: u64) {
         if let Some(slice) = self.slice(sequence) {
             slice.owner = ptr::null();
@@ -74,8 +59,6 @@ impl Ring {
         }
     }
 
-    /// Leaves the front slice where it is and moves the cursor past it.
-    ///
     /// # Safety
     /// The device retains the buffer a slice names.
     unsafe fn pass(&mut self) {
@@ -93,7 +76,6 @@ impl Ring {
                 ..version
             }));
         }
-        // The slot the slice left is still there.
         self.slices.push_back(slice);
     }
 }
@@ -159,8 +141,6 @@ unsafe fn ensure(device: D3D10DDI_HDEVICE) -> Result<bool, HRESULT> {
     }
 }
 
-/// A new slice for `storage`'s next contents, or None to use a surface version.
-///
 /// # Safety
 /// Runtime-owned resource storage remains pinned through this CPU-write DDI.
 pub(super) unsafe fn take(
@@ -192,7 +172,6 @@ unsafe fn reserve(
     bytes: u32,
 ) -> Result<Option<*mut u8>, HRESULT> {
     let size = bytes.next_multiple_of(ALIGNMENT);
-    // A discard leaves the old contents to the draws that already read them.
     if let Some(previous) = storage.ring.take() {
         ring.release(previous.sequence, execution.next_serial());
     }
@@ -249,9 +228,6 @@ unsafe fn reserve(
     Ok(Some(unsafe { ring.cpu.add(start as usize) }))
 }
 
-/// Sends the front slice's bytes home if its buffer still reads them, and
-/// returns the last batch that reads the slice, or `MAPPED`.
-///
 /// # Safety
 /// The front slice exists and its owner, if any, is live.
 unsafe fn vacate(
@@ -268,7 +244,6 @@ unsafe fn vacate(
     let version = storage.ring.get().ok_or(THUFUR_FAIL)?;
     // SAFETY: The copy orders after every draw that read the slice.
     unsafe { copy_home(kernel, execution, storage, version)? };
-    // The copy reads the slice in the batch being built.
     let serial = execution.next_serial();
     ring.release(version.sequence, serial);
     Ok(serial)
@@ -327,8 +302,6 @@ unsafe fn copy_home(
     Ok(())
 }
 
-/// Sends a finished CPU write to the device, in command order.
-///
 /// # Safety
 /// The runtime retains the device and resource through this DDI.
 pub(super) unsafe fn publish(
@@ -354,8 +327,6 @@ pub(super) unsafe fn publish(
     }
 }
 
-/// Brings a slice's bytes home before a use that names the resource itself.
-///
 /// # Safety
 /// The runtime retains the device and resource through this DDI.
 pub(super) unsafe fn settle(device: D3D10DDI_HDEVICE, storage: &Storage) -> Result<(), HRESULT> {
@@ -375,8 +346,6 @@ pub(super) unsafe fn settle(device: D3D10DDI_HDEVICE, storage: &Storage) -> Resu
     }
 }
 
-/// The slice a buffer reads now, mapped again to write where no reader is.
-///
 /// # Safety
 /// The runtime retains the device and resource through this DDI.
 pub(super) unsafe fn current(
@@ -413,7 +382,6 @@ pub(super) unsafe fn settle_handle(
 }
 
 impl Execution {
-    /// The resource is going away; its slices have no owner to bring home.
     pub(in crate::bindings) fn forget_ring(&mut self, storage: &Storage) {
         let serial = self.next_serial();
         if let (Some(version), Some(ring)) = (storage.ring.take(), self.ring.as_mut()) {

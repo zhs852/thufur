@@ -4,10 +4,6 @@
 #include <stdint.h>
 #include "thufur/shader.h"
 
-/* What a translated shader tells the device and its render backend,
- * whatever language it was translated to: the attributes, registers,
- * uniforms, resources and storage it binds and the stages' shapes it
- * declares. */
 enum {
     /* Low bits hold the texture kind. */
     THUFUR_DX_RESOURCE_KIND = 127,

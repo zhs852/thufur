@@ -1,36 +1,23 @@
-//! CPUID of the two models, which report the features this frontend
-//! implements: the vendor Windows accepts, the machine's brand string, the
-//! x87, MMX, the TSC, CMPXCHG8B, CMOV, FXSAVE, MSRs, the memory-type
-//! registers, PSE, PAE, global pages, SYSENTER, SSE and the local APIC while
-//! IA32_APIC_BASE enables it; the x86-64 model adds x86-64-v3, AES-NI and
-//! PCLMULQDQ (x86-64-v2 on a machine saved before them), the TSC at a
-//! constant rate and its deadline timer, 1 GiB pages, PREFETCHW, SYSCALL,
-//! no-execute pages, long mode and IA32_ARCH_CAPABILITIES, which clears it of
-//! the speculative-execution flaws since nothing it runs speculates (a guest
-//! that suspects Meltdown switches page tables on every system call, and each
-//! switch empties the TLBs and the jump cache), with the vCPUs as the cores
-//! of one package: Windows licenses packages, and a package each leaves all
-//! but two of them idle. A leaf beyond the highest gives the highest basic
-//! leaf, as Intel's do.
+//! IA32_ARCH_CAPABILITIES clears speculative-execution flaws because nothing
+//! the translator runs speculates (a guest suspecting Meltdown switches page
+//! tables on every syscall, flushing the TLBs and jump cache). All vCPUs are
+//! reported as cores of one package because Windows licenses packages and
+//! leaves extra packages idle. Leaves beyond the highest return the highest
+//! basic leaf, matching Intel CPUs.
 use crate::{CR4_OSXSAVE, State, apic, fpu};
 
-/// The processor a machine's CPUID describes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Model {
-    /// A Pentium III, the P6 family with SSE.
     P6,
     #[default]
     X86_64,
 }
 
-/// Leaf 7's EBX.
 const BMI1: u32 = 1 << 3;
 const AVX2: u32 = 1 << 5;
 const BMI2: u32 = 1 << 8;
-/// Leaf 7's EDX.
 const ARCH_CAPABILITIES: u32 = 1 << 29;
 const VENDOR: &[u8; 12] = b"GenuineIntel";
-/// Leaf 1's ECX and EDX.
 const SSE3: u32 = 1;
 const PCLMULQDQ: u32 = 1 << 1;
 pub const VMX: u32 = 1 << 5;
@@ -70,7 +57,6 @@ const FXSR: u32 = 1 << 24;
 const SSE: u32 = 1 << 25;
 const SSE2: u32 = 1 << 26;
 const HTT: u32 = 1 << 28;
-/// Leaf 0x8000_0001's ECX and EDX.
 const LAHF: u32 = 1;
 pub const SVM: u32 = 1 << 2;
 const LZCNT: u32 = 1 << 5;
@@ -79,12 +65,8 @@ const SYSCALL: u32 = 1 << 11;
 const NX: u32 = 1 << 20;
 const PAGE_1G: u32 = 1 << 26;
 const LM: u32 = 1 << 29;
-/// Leaf 0x8000_0007's EDX: the TSC counts at a constant rate.
 const INVARIANT_TSC: u32 = 1 << 8;
-/// The physical and linear address widths.
 const ADDRESSES: u32 = 40 | 48 << 8;
-/// Leaf 4's caches, each a core's own: its type and level, ways and sets of
-/// 64-byte lines.
 const CACHES: [(u32, u32, u32, u32); 3] = [(1, 1, 8, 64), (2, 1, 8, 64), (3, 2, 16, 4096)];
 const LINE: u32 = 64;
 
@@ -96,15 +78,12 @@ fn word(bytes: &[u8], index: usize) -> u32 {
     u32::from_le_bytes(word)
 }
 
-/// A brand leaf, 0x8000_0002 to 0x8000_0004, of the 48-byte processor name
-/// with its trailing NUL.
 fn brand_leaf(leaf: u32, brand: &[u8]) -> [u32; 4] {
     let brand = &brand[..brand.len().min(47)];
     let first = 4 * (leaf - 0x8000_0002) as usize;
     std::array::from_fn(|index| word(brand, first + index))
 }
 
-/// The features both models share in leaf 1's EDX.
 const COMMON: u32 = FPU
     | DE
     | PSE
@@ -124,8 +103,6 @@ const COMMON: u32 = FPU
     | SSE;
 
 impl Model {
-    /// Family 6: a Pentium III is model 7, the x86-64 model is model 15,
-    /// stepping 1.
     pub(crate) const fn signature(self) -> u32 {
         match self {
             Self::P6 => 0x673,
@@ -133,8 +110,6 @@ impl Model {
         }
     }
 
-    /// EAX, EBX, ECX and EDX of `leaf` and its `index`, with the brand
-    /// string `brand`, in a package of `cores`.
     fn leaf(self, leaf: u32, index: u32, brand: &[u8], cores: u32, v3: bool) -> [u32; 4] {
         match self {
             Self::P6 => leaf_p6(leaf, brand),
@@ -144,8 +119,7 @@ impl Model {
     }
 }
 
-/// The whole P6 table before the per-CPU APIC ID is set. A hardware
-/// backend needs the same leaves without any later host extensions.
+/// Hardware backends need the same P6 leaves without later host extensions.
 pub fn p6_leaves(brand: &[u8]) -> impl Iterator<Item = (u32, [u32; 4])> {
     [0, 0x8000_0000]
         .into_iter()
@@ -225,7 +199,6 @@ fn leaf_x86_64(leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
 
 const BASIC_V3: u32 = 0xd;
 
-/// [`leaf_x86_64`] with what x86-64-v3, AES-NI and PCLMULQDQ add.
 fn leaf_v3(leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
     let [mut a, mut b, mut c, d] = match leaf {
         8..=BASIC_V3 => [0; 4],
@@ -250,8 +223,6 @@ fn leaf_v3(leaf: u32, index: u32, brand: &[u8], cores: u32) -> [u32; 4] {
     [a, b, c, d]
 }
 
-/// Leaf 4's cache `index` of a package with room for `ids` cores, none past
-/// the last.
 fn cache(index: u32, ids: u32) -> [u32; 4] {
     let Some(&(kind, level, ways, sets)) = CACHES.get(index as usize) else {
         return [0; 4];
@@ -264,8 +235,6 @@ fn cache(index: u32, ids: u32) -> [u32; 4] {
     ]
 }
 
-/// CPUID: the leaf EAX and ECX name into EAX, EBX, ECX and EDX, on a machine
-/// of `cpus` vCPUs.
 pub(crate) fn cpuid(state: &mut State, brand: &[u8], model: Model, cpus: u32) {
     let (leaf, index) = (state.regs[0] as u32, state.regs[1] as u32);
     let v3 = state.extended.v3;

@@ -1,6 +1,3 @@
-//! A machine's console: its picture, which offers the guest the window's
-//! size, the keyboard, pointer and wheel as the guest's, and its removable
-//! drives.
 mod agent;
 mod drag_out;
 mod files;
@@ -68,20 +65,15 @@ pub struct Console {
     seamless: Rc<Seamless>,
     seamless_action: gio::SimpleAction,
     toasts: adw::ToastOverlay,
-    /// The picture, or in seamless mode the guest's launcher.
     pages: gtk::Stack,
     screen: Screen,
     id: Uuid,
     shown: Cell<u64>,
 }
 
-/// How near the top edge the pointer brings back a full-screen console's
-/// header bar, and how far below it the bar hides again, in points.
 const REVEAL: f64 = 2.0;
 const CONCEAL: f64 = 96.0;
 
-/// What the pointer holds, as the manager numbers its buttons: left 1,
-/// middle 2 and right 4.
 #[derive(Default)]
 struct Pointing {
     buttons: Cell<u8>,
@@ -345,8 +337,7 @@ impl Console {
         console
     }
 
-    /// Scales the screen as the preferences say, and offers the guest a
-    /// size again, which their resolution may change.
+    /// Queues a resize so a resolution-preference change re-offers the guest size.
     pub fn follow_settings(&self, settings: &Settings) {
         self.screen.set_smooth(settings.smooth_scaling);
         self.screen.queue_resize();
@@ -365,8 +356,6 @@ impl Console {
         }
     }
 
-    /// Follows the machine's state, name and actions; a console whose
-    /// machine stopped closes, and says so by returning false.
     pub fn update(&self, view: Option<&MachineView>) -> bool {
         let active = view.filter(|view| view.state.status.active());
         let (Some(view), Some(app)) = (active, self.app.upgrade()) else {
@@ -407,10 +396,8 @@ impl Console {
         }
         let group = actions::machine(&app, view);
         self.window.insert_action_group("machine", Some(&group));
-        // As the macOS app's Virtual Machine menu: Simulate, Disks (the fixed
-        // disks, the drives, then File Sharing), USB Devices and Power, then
-        // View, whose check items indent only it; Snapshots and the Tools
-        // stand apart below. A section nested in another shows no separator.
+        // View's check items indent only its submenu; a section nested in
+        // another shows no separator.
         self.tools.follow(&app, view);
         self.ves.follow(&app, view);
         self.media.follow(&app, view);
@@ -436,7 +423,6 @@ impl Console {
         true
     }
 
-    /// Shows the machine's newest picture, if it changed.
     pub fn refresh(&self, manager: &Manager) {
         if let Some(snapshot) = manager.frame(self.id, self.shown.get()) {
             self.shown.set(snapshot.sequence);
@@ -447,8 +433,6 @@ impl Console {
         }
     }
 
-    /// Shows the guest's windows in windows of their own, and its launcher
-    /// here, or the guest whole again.
     pub fn set_seamless(&self, on: bool) {
         if on == self.seamless.on() {
             return;
@@ -478,8 +462,6 @@ impl Console {
         self.present();
     }
 
-    /// Follows the guest's windows in seamless mode, and shows the guest
-    /// whole while it cannot list them.
     pub fn follow_desktop(&self, manager: &Manager) {
         if self.seamless.on() {
             self.show_launcher(self.seamless.follow_desktop(manager));
@@ -492,8 +474,6 @@ impl Console {
             let screen = self.screen.downgrade();
             let takeover = Rc::downgrade(&self.takeover);
             move || {
-                // A dialog over the console and the launcher take the keys
-                // themselves.
                 let dialog = window
                     .upgrade()
                     .is_some_and(|w| w.visible_dialog().is_some());
@@ -681,7 +661,6 @@ impl Console {
     }
 }
 
-/// The bit of the button a click is of, as [`Pointing`] has them.
 fn button(click: &gtk::GestureClick) -> u8 {
     match click.current_button() {
         gdk::BUTTON_PRIMARY => 1,
@@ -691,7 +670,6 @@ fn button(click: &gtk::GestureClick) -> u8 {
     }
 }
 
-/// Calls `turn` with each scroll as the guest's wheel turns: up, then right.
 fn wheel(turn: impl Fn(i16, i16) + 'static) -> gtk::EventControllerScroll {
     /// A touchpad's units for one detent. GTK scrolls 2.5 points for each,
     /// and a guest's program about 80 for a detent.
@@ -715,7 +693,6 @@ fn wheel(turn: impl Fn(i16, i16) + 'static) -> gtk::EventControllerScroll {
     scroll
 }
 
-/// Who gets a window's keys.
 enum KeysTo {
     Guest,
     Host,
@@ -723,8 +700,6 @@ enum KeysTo {
     Nobody,
 }
 
-/// Sends the keys typed in `window` where `keys` says, but for Ctrl+Alt+R,
-/// which calls `release`.
 fn keyboard(
     window: &impl IsA<gtk::Widget>,
     id: Uuid,
@@ -773,12 +748,10 @@ fn keyboard(
     window.add_controller(controller);
 }
 
-/// Sends `request`, which only joins the session's queue, at once.
 fn send(app: &App, request: Request) {
     let _ = app.manager.request(request);
 }
 
-/// The View submenu: the ways the window shows the machine.
 fn view_menu(seamless: bool) -> gio::Menu {
     let view = gio::Menu::new();
     view.append(Some(gettext("_Fullscreen")), Some("console.fullscreen"));
@@ -788,8 +761,6 @@ fn view_menu(seamless: bool) -> gio::Menu {
     view
 }
 
-/// What the console's title says under the machine's name, as on macOS:
-/// that the Tools need an update, else the agent using the machine.
 fn subtitle(app: &App, view: &MachineView) -> String {
     if view.state.status == Status::Running && view.tools_need_update() {
         return gettext("Thufur Tools need to be updated").to_owned();

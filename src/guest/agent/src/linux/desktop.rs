@@ -1,5 +1,3 @@
-//! The guest desktop on Linux as the agent sees it: the state the
-//! clipboard's thread shares with the agent, and the waits of its fetches.
 use super::{Shared, clipboard, media};
 use crate::{Desktop, runtime::Waits};
 use std::{
@@ -11,19 +9,15 @@ use thufur_guest_protocol::{
     message::{self, Capability, Feature, Item, MediaCommand, Offer, Outcome, Purpose},
 };
 
-/// The agent and its desktop, for the backend's threads.
 pub(crate) static AGENT: OnceLock<(Arc<Shared>, Guest)> = OnceLock::new();
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// Whether the clipboard may cross, and the host's clipboard offer.
     pub clipboard: bool,
     pub host: Option<Offer>,
-    /// The guest player's artwork offer and its bytes.
     pub artwork: Option<(u32, Vec<u8>)>,
 }
 
-/// The guest desktop for the agent; clones share one state.
 #[derive(Clone, Default)]
 pub struct Guest(Arc<(Mutex<State>, Waits)>);
 

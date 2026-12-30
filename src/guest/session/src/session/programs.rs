@@ -1,4 +1,3 @@
-//! Programs the host runs in the guest and files it puts there or gets.
 use super::{Getting, Ran, Running, Session, send};
 use crate::{Desktop, Sink};
 use std::sync::mpsc::{self, Receiver};
@@ -8,9 +7,6 @@ use thufur_guest_protocol::{
     transfer::Bytes,
 };
 impl<D: Desktop> Session<D> {
-    /// Runs `program` in the guest as its signed-in user, the answer
-    /// arriving by the request returned once its output has crossed and it
-    /// ended.
     pub fn run(
         &mut self,
         program: &str,
@@ -60,8 +56,6 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// Writes `size` bytes of `source` to `path` in the guest, the answer
-    /// arriving once the file is in place.
     pub fn put_file(
         &mut self,
         path: &str,
@@ -89,8 +83,6 @@ impl<D: Desktop> Session<D> {
         Ok(answer)
     }
 
-    /// Reads `path` in the guest into `sink`, the answer arriving once the
-    /// whole file crossed.
     pub fn get_file(
         &mut self,
         path: &str,
@@ -131,15 +123,12 @@ impl<D: Desktop> Session<D> {
         }
     }
 
-    /// The next stream of the host's own.
     pub(super) fn open_stream(&mut self) -> StreamId {
         let stream = StreamId(self.next_stream);
         self.next_stream = self.next_stream.wrapping_add(2);
         stream
     }
 
-    /// Hands a read file's result to its waiter once the agent answered
-    /// and the stream ended.
     pub(super) fn finish_gets(&mut self) {
         self.gets.retain(|getting| {
             let (Some(result), Some(outcome)) = (&getting.result, getting.outcome) else {
@@ -155,8 +144,6 @@ impl<D: Desktop> Session<D> {
         });
     }
 
-    /// Hands a program's result to its waiter once it ended and its output
-    /// crossed.
     pub(super) fn finish_runs(&mut self) {
         self.runs.retain(|running| {
             let (Some(exit), [(_, out, Some(_)), (_, err, Some(_))]) =

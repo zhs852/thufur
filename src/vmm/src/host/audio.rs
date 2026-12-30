@@ -1,11 +1,5 @@
-//! Guest audio to and from the host: each voice converts a guest PCM stream
-//! to the host format, 48 kHz stereo float, and hands it to the host output
-//! through a lock-free ring, and each pickup converts what the microphone's
-//! ring holds into a guest stream. Devices move data at their stream's
-//! nominal rate on the virtual clock; the rings absorb the difference to the
-//! host's audio clock.
-//!
-//! The host modules use the default devices of Core Audio, ALSA and WASAPI.
+//! Devices pace streams on the virtual clock; lock-free rings absorb the
+//! drift against the host's audio clock.
 #[cfg(target_os = "linux")]
 mod alsa;
 #[cfg(target_os = "macos")]
@@ -27,17 +21,13 @@ use std::sync::{
 #[cfg(windows)]
 use wasapi::{Stream as HostInput, Stream as HostOutput};
 
-/// The host rate, of output and input alike.
 pub const RATE: u32 = 48_000;
-/// Frames each ring holds, about 43 ms; output starts once half is queued.
 const RING: usize = 2048;
 
-/// The host's output device, which plays the rings mixed until dropped.
 pub trait Output: Sized {
     fn start(rings: Vec<Arc<Ring>>) -> Result<Self>;
 }
 
-/// The host's input device, which records into the ring until dropped.
 pub trait Input: Sized {
     fn start(ring: Arc<Ring>) -> Result<Self>;
 }
@@ -46,8 +36,6 @@ pub fn play(rings: Vec<Arc<Ring>>) -> Result<impl Sized> {
     <HostOutput as Output>::start(rings)
 }
 
-/// A guest PCM format: unsigned 8-bit or signed 16-bit little-endian samples,
-/// mono or interleaved stereo.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Format {
     pub rate: u32,
@@ -92,7 +80,6 @@ pub struct Ring {
     frames: Box<[[AtomicU32; 2]]>,
     written: AtomicU64,
     read: AtomicU64,
-    /// Whether the consumer has its prebuffer and is playing.
     playing: AtomicBool,
 }
 
@@ -116,7 +103,6 @@ impl Ring {
         self.written.store(written + 1, Ordering::Release);
     }
 
-    /// Adds the queued frames to `output`, the consumer's side.
     pub fn mix(&self, output: &mut [[f32; 2]]) {
         let written = self.written.load(Ordering::Acquire);
         let mut read = self
@@ -143,21 +129,14 @@ impl Ring {
     }
 }
 
-/// Converts one guest stream into a ring: linear interpolation to the host
-/// rate, then the left and right gain.
 pub struct Voice {
     format: Format,
     gain: [f32; 2],
-    /// The last guest frame and how far past it the next host frame falls,
-    /// in guest frames.
     previous: [f32; 2],
     position: f64,
 }
 
 impl Voice {
-    /// The voice `slot` holds for `format`, made anew where the slot is
-    /// empty or its voice has another format, which starts the conversion
-    /// over.
     pub fn in_slot(slot: &mut Option<Self>, format: Format) -> &mut Self {
         if slot.as_ref().is_some_and(|held| held.format != format) {
             *slot = None;
@@ -200,14 +179,9 @@ impl Voice {
     }
 }
 
-/// Converts the microphone's ring into one guest stream: linear
-/// interpolation to the guest's rate, the record gain, then the guest's
-/// format.
 pub struct Pickup {
     format: Format,
     gain: [f32; 2],
-    /// The two host frames the next guest frame falls between, and how far
-    /// past the first it falls, in host frames.
     previous: [f32; 2],
     next: [f32; 2],
     position: f64,
@@ -215,9 +189,6 @@ pub struct Pickup {
 }
 
 impl Pickup {
-    /// The pickup `slot` holds for `format`, made anew where the slot is
-    /// empty or its pickup has another format, which starts the conversion
-    /// over.
     pub fn in_slot(slot: &mut Option<Self>, format: Format) -> &mut Self {
         if slot.as_ref().is_some_and(|held| held.format != format) {
             *slot = None;
@@ -240,8 +211,6 @@ impl Pickup {
         self.gain = gain;
     }
 
-    /// Records `frames` guest frames from `ring` into `bytes`, replacing
-    /// what they held; silence where the ring runs short.
     pub fn record(&mut self, frames: usize, ring: &Ring, bytes: &mut Vec<u8>) {
         let step = f64::from(RATE) / f64::from(self.format.rate);
         let needed = (self.position + step * frames as f64) as usize;
@@ -267,18 +236,14 @@ impl Pickup {
     }
 }
 
-/// Moves a stream at its nominal rate: the frames due by each virtual-clock
-/// time since the stream started.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pace {
-    /// The last time and the nanosecond-frames left over from it.
     last: Option<u64>,
     carry: u64,
 }
 
 impl Pace {
-    /// The frames at `rate` due by `now`, in nanoseconds; none on the first
-    /// call, which starts the stream.
+    /// Returns 0 on the first call to anchor the stream.
     pub fn due(&mut self, now: u64, rate: u32) -> u64 {
         let Some(last) = self.last.replace(now) else {
             self.carry = 0;
@@ -289,14 +254,11 @@ impl Pace {
         total / 1_000_000_000
     }
 
-    /// Stops the stream; the next call to [`Pace::due`] starts it again.
     pub fn stop(&mut self) {
         self.last = None;
     }
 }
 
-/// The left and right gain of an AC'97 record gain register, in 1.5 dB
-/// steps above 0 dB, or silence when it is muted.
 pub fn ac97_record_gain(register: u16) -> [f32; 2] {
     if register & 0x8000 != 0 {
         return [0.0; 2];
@@ -307,8 +269,6 @@ pub fn ac97_record_gain(register: u16) -> [f32; 2] {
     })
 }
 
-/// The left and right gain for AC'97 attenuation registers in 1.5 dB steps
-/// below `unity`, or silence when either is muted.
 pub fn ac97_gain(registers: &[u16], unity: u16) -> [f32; 2] {
     if registers.iter().any(|register| register & 0x8000 != 0) {
         return [0.0; 2];
@@ -331,7 +291,6 @@ mod tests {
     #[test]
     fn a_pickup_resamples_the_ring_into_the_guest_format() {
         let ring = Ring::default();
-        // Past the prebuffer, a steady half-scale left channel.
         for _ in 0..RING {
             ring.push([0.5, 0.0]);
         }
@@ -343,10 +302,8 @@ mod tests {
         let mut bytes = Vec::new();
         pickup.record(100, &ring, &mut bytes);
         assert_eq!(bytes.len(), 200);
-        // Mono averages the channels; the first frame still rises from silence.
         let last = i16::from_le_bytes([bytes[198], bytes[199]]);
         assert_eq!(last, (0.25 * 32767.0) as i16);
-        // Six host frames went into each guest frame.
         assert_eq!(ring.read.load(Ordering::Relaxed), 600);
     }
 }

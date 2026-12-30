@@ -91,12 +91,10 @@ impl State {
         self.port
     }
 
-    /// Whether a head's mode must be the host's size, the first it is given.
     pub fn unsettled(&self, target: u32) -> bool {
         self.unsettled.load(Ordering::Acquire) & (1 << target) != 0
     }
 
-    /// Lets the heads in `mask`, now given a mode, take any.
     pub fn settle(&self, mask: u32) {
         self.unsettled.fetch_and(!mask, Ordering::AcqRel);
     }

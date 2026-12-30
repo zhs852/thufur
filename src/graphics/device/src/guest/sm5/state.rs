@@ -1,6 +1,5 @@
-//! A context's SM5 objects in the saved state. A load builds the whole
-//! context before it replaces the live one, so a failed load leaves that
-//! context, and the backend's objects, as they were.
+//! Loads build the whole context before replacing the live one so a failure
+//! leaves live state untouched.
 use super::{Context, SHADERS, Shader, Sm5, UAV_ENTRY, UAV_TABLE_BYTES, linkage, native_stage};
 use crate::base::*;
 

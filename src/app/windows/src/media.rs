@@ -1,5 +1,3 @@
-//! The guests' player in Windows' media controls, which the machine that
-//! last began to play holds.
 use std::{
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
@@ -49,7 +47,6 @@ struct State {
 struct Holder {
     number: u32,
     player: Player,
-    /// When the last report of its position arrived.
     at: Instant,
     commands: Commands,
 }
@@ -135,7 +132,6 @@ fn pressed_command(player: &Player, button: Button) -> Option<MediaCommand> {
         .or(toggles.then_some(MediaCommand::Toggle))
 }
 
-/// Sends the holder's machine what `choose` makes of its player.
 fn command(state: &Mutex<State>, choose: impl FnOnce(&Player) -> Option<MediaCommand>) {
     let state = state.lock().unwrap_or_else(PoisonError::into_inner);
     let chosen = state.holder.as_ref().and_then(|holder| {

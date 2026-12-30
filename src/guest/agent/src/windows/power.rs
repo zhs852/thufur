@@ -1,6 +1,3 @@
-//! Shutting the guest down or restarting it as its user would from Start:
-//! Windows asks each program to end, and one holding unsaved work may still
-//! ask to keep it.
 use std::{
     io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -48,12 +45,10 @@ fn request(power: Power) -> io::Result<()> {
     }
 }
 
-/// Shuts Windows down, or restarts it, from an installer or the service
-/// as well as a user's session. Each program of the caller's own session is
-/// asked to end; a caller outside the console's session, as the service or
-/// a task run as SYSTEM, logs the signed-in user off, since Windows refuses
-/// it otherwise while someone else is signed in. A service starting with
-/// Windows may ask before Windows takes it, so it asks again for a while.
+/// Callers outside the console session (such as the service) must pass
+/// `SHUTDOWN_FORCE_OTHERS` or Windows refuses while a user is signed in.
+/// Retries because a service starting at boot may call before Windows accepts
+/// shutdown requests.
 pub(super) fn shut_down(restart: bool) {
     let _ = allow_shutdown();
     let mut flags = if restart {

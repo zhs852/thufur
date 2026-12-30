@@ -1,7 +1,3 @@
-//! SM4 and SM5 arithmetic on float vectors whose integers are their bits,
-//! with the D3D results the Metal emitter gives (metal/arithmetic.rs):
-//! saturating float to integer conversions, shifts by the low five bits,
-//! all ones from an unsigned division by zero and from comparisons.
 use crate::bytecode::{Error, Instruction, Opcode, Stage};
 use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{Capability, GlslStd450Op as GLOp, Word};
@@ -28,14 +24,12 @@ impl Emitter<'_> {
         self.vector(self.t.uvec4, [lane; 4])
     }
 
-    /// All ones where `condition` holds, else zero, as float bits.
     pub(super) fn mask(&mut self, condition: Word) -> Result<Word, Error> {
         let (all, none) = (self.uvec(u32::MAX), self.uvec(0));
         let value = self.select(self.t.uvec4, condition, all, none)?;
         self.bits(value)
     }
 
-    /// The low five bits of each lane, a shift's or a bit field's.
     fn five(&mut self, value: Word) -> Result<Word, Error> {
         let low = self.uvec(31);
         self.b
@@ -87,7 +81,6 @@ impl Emitter<'_> {
         self.bits(value)
     }
 
-    /// Each lane through `op`, a scalar operation on its unsigned bits.
     fn lanes(
         &mut self,
         value: Word,
@@ -106,7 +99,6 @@ impl Emitter<'_> {
         self.bits(value)
     }
 
-    /// The zero bits above each lane's highest one, all ones for 0.
     fn leading_zeros(&mut self, value: Word) -> Result<Word, Error> {
         let msb = self.glsl(self.t.ivec4, GLOp::FindUMsb, &[value])?;
         let msb = self.unsigned(msb)?;

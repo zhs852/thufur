@@ -1,5 +1,3 @@
-//! The guest's player under the console's button: artwork, track, transport
-//! and timeline.
 use super::send;
 use crate::{i18n::tr, icons};
 use std::time::{Duration, Instant};
@@ -12,22 +10,19 @@ use windows_reactor::*;
 
 const ARTWORK: f64 = 96.0;
 const TICK: Duration = Duration::from_millis(500);
-/// How long the slider rests before the guest's player seeks to it.
 const SETTLE: Duration = Duration::from_millis(200);
 
 #[derive(Clone, PartialEq)]
 pub struct Input {
     pub id: Uuid,
     pub player: Player,
-    /// When the guest reported the player.
     pub at: Instant,
     pub artwork: Option<EncodedImage>,
 }
 
 pub struct NowPlaying {
     id: Uuid,
-    /// Where the user moved the slider, in seconds, which holds until the
-    /// guest reports its player again.
+    /// Holds the user's seek target (seconds) until the guest reports an updated position.
     dragged: Option<(f64, Instant)>,
     settle: Option<ComponentTimer>,
     tick: ComponentTimer,
@@ -157,7 +152,6 @@ impl Component for NowPlaying {
 }
 
 impl NowPlaying {
-    /// The track's position, moved on from the last report.
     fn timeline(&self, input: &Input, duration: f64, context: &ViewContext<Self>) -> Grid {
         let (player, at) = (&input.player, input.at);
         let dragged = self.dragged.filter(|(_, report)| *report == at);

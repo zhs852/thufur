@@ -1,6 +1,4 @@
-//! This PC's clipboard, which the machines' sessions reach through the
-//! desktop crate. A guest's representation is fetched only when something
-//! pastes it.
+//! Bridges host clipboard and VM sessions; guest data is fetched lazily on paste.
 use crate::shell::wide;
 use std::sync::{
     Mutex,
@@ -27,11 +25,10 @@ const OFFER: u32 = WM_APP;
 /// count also grows when an offer is pasted.
 static CHANGES: AtomicI64 = AtomicI64::new(1);
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
-/// The latest guest's offer: its token and media types.
 static OFFERED: Mutex<Option<(u64, Vec<String>)>> = Mutex::new(None);
 
-/// Lets the sessions reach the clipboard, through a window of its own
-/// thread, since a paste waits for the guest there.
+/// Runs a dedicated clipboard window thread so delayed-render pastes can wait on the guest
+/// without deadlocking the UI.
 pub fn supply() {
     std::thread::spawn(|| {
         if let Some(window) = clipboard::create("ThufurClipboard", procedure) {

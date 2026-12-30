@@ -1,6 +1,3 @@
-//! Sessions on the in-house VMM: the manager describes the machine over
-//! `thufur-vmm-protocol`, turns the session's actions into requests and
-//! follows the machine's events.
 use super::{
     Action, Status, Usb,
     queue::Commands,
@@ -29,9 +26,7 @@ use thufur_vmm_protocol::{self as protocol, Envelope, Exit, Request, Severity};
 /// What a request may take before the VMM is considered stuck; saving a
 /// large machine is the slowest.
 const ANSWER: Duration = Duration::from_secs(180);
-/// How often a request that waits for its answer looks for a force stop.
 const LOOK: Duration = Duration::from_millis(50);
-/// What a request returns once the user forces a stop while it waits.
 const FORCED: &str = "The machine was forced to stop.";
 
 struct Process(Child);
@@ -128,7 +123,6 @@ struct Connection {
 impl Connection {
     fn new(control: Control, log: Archive, commands: Arc<Commands>) -> Self {
         let (sender, events) = mpsc::channel();
-        // Each event, and the VMM's end, wakes the session's loop.
         let waker = Arc::clone(&commands);
         thread::spawn(move || {
             while let Ok(Some(event)) = protocol::receive(&control.events) {
@@ -149,10 +143,8 @@ impl Connection {
         }
     }
 
-    /// Sends `request` without waiting; a rejection is logged. A VMM that
-    /// has gone, as one whose guest powered off while the window still sent
-    /// input, loses it: the session reads its exit next, which says how it
-    /// ended, and a request waiting for an answer learns it stopped.
+    /// Fire-and-forget; rejections are logged, and a gone VMM is left for the
+    /// session exit handler.
     fn send(&mut self, request: Request) -> Result<u64, String> {
         let id = self.next;
         self.next += 1;
@@ -169,7 +161,6 @@ impl Connection {
         }
     }
 
-    /// Sends `request` and waits for its answer, or for a force stop.
     fn request(&mut self, request: Request) -> Result<(), String> {
         let id = self.send(request)?;
         let deadline = Instant::now() + ANSWER;
@@ -192,8 +183,6 @@ impl Connection {
         }
     }
 
-    /// The events reported since the last call; rejected requests sent with
-    /// [`Connection::send`] are logged instead.
     fn poll(&mut self) -> Vec<protocol::Event> {
         let mut events = std::mem::take(&mut self.pending);
         events.extend(self.events.try_iter());

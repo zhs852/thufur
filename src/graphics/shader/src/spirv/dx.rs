@@ -1,7 +1,3 @@
-//! SPIR-V for SM4 and SM5 vertex, tessellation, geometry and pixel shaders. Registers keep their
-//! bits in float vectors, as the Metal emitter's do; each stage's resources
-//! and samplers are separate descriptors in a set of its own, and its
-//! constants reach its uniform block as a legacy program's do.
 use super::{Emitter, Linkage, failure};
 use crate::bytecode::{Error, Stage};
 use crate::program::{Declaration, Program, Semantic};
@@ -103,8 +99,6 @@ pub fn indexed_samplers(p: &Program) -> bool {
     })
 }
 
-/// How a vertex input or color output holds its bits: as a float, an
-/// unsigned or a signed integer. The pipeline's formats say which.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u8)]
 pub enum Numeric {
@@ -114,8 +108,6 @@ pub enum Numeric {
     Signed,
 }
 
-/// The numeric types of a stage's interface: each vertex input register's
-/// and each color target's.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Interface {
     /// A BGRX input supplies one in the alpha lane.
@@ -124,7 +116,6 @@ pub struct Interface {
     /// The pixel shader's second color is the first target's second blend
     /// source.
     pub dual: bool,
-    /// The vertex output components stream output captures.
     pub capture: Vec<Capture>,
     /// Each capture buffer's bytes a vertex.
     pub strides: [u32; 4],
@@ -147,9 +138,7 @@ pub struct Interface {
     pub forced: u32,
 }
 
-/// A vertex output component stream output captures: its stream, its
-/// output register times four plus its lane, and the buffer and byte
-/// offset it goes to.
+/// `source` is `output_register * 4 + lane`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Capture {
     pub stream: u32,
@@ -169,7 +158,6 @@ pub fn vertex_stream(stream: u32, raster: u32) -> u32 {
     }
 }
 
-/// What the stages of a DX shader declare beyond the registers.
 #[derive(Default)]
 pub(super) struct State {
     /// Interpolation instructions take interface pointers, before the input
@@ -180,7 +168,6 @@ pub(super) struct State {
     samplers: BTreeMap<u8, Word>,
     sampler_array: Option<Word>,
     memory: memory::Variables,
-    /// What a D3D12 shader reads its bindings through.
     heap: Option<heap::Heap>,
     /// The compute stage's builtin inputs, as `COMPUTE_INPUT` numbers them.
     pub(in crate::spirv) compute: [Option<Word>; 4],
@@ -192,19 +179,13 @@ pub(super) struct State {
     computed: u128,
     /// The sample-position table shared by SAMPLE_POS instructions.
     positions: Option<Word>,
-    /// The forced coverage a pixel shader computed.
     pub(in crate::spirv) forced: Option<Word>,
-    /// The lane's index in its subgroup and whether it is a helper.
     lanes: wave::Lanes,
     /// Whether the last sparse fetch found its tiles, for the status its
     /// instruction writes.
     resident: Option<Word>,
 }
 
-/// Translates a DX graphics shader for the linkage to or from its pixel
-/// shader and its interface, or a compute shader, which takes neither.
-/// Shaders before a geometry or domain shader pass their registers on by
-/// register, and the last before the rasterizer captures stream output.
 pub fn translate(p: &Program, linkage: &Linkage, interface: &Interface) -> Result<Vec<u32>, Error> {
     let Some(bindings) = &p.dx else {
         return Err(failure());
@@ -342,7 +323,6 @@ pub fn translate(p: &Program, linkage: &Linkage, interface: &Interface) -> Resul
     Ok(e.b.module().assemble())
 }
 
-/// One more than the highest register of `registers`.
 fn extent<T>(registers: &BTreeMap<u8, T>) -> u32 {
     registers
         .keys()
@@ -402,7 +382,6 @@ fn declare(e: &mut Emitter) -> Result<(), Error> {
     e.declare_resources()
 }
 
-/// The bits of an integer builtin input.
 fn integer_input(e: &mut Emitter, builtin: BuiltIn) -> Result<Word, Error> {
     let variable = e.builtin(e.t.int, StorageClass::Input, builtin);
     if e.p.stage == Stage::Fragment {
@@ -412,14 +391,12 @@ fn integer_input(e: &mut Emitter, builtin: BuiltIn) -> Result<Word, Error> {
     e.b.bitcast(e.t.float, None, value).map_err(|_| failure())
 }
 
-/// Stores `value` into the lanes `d` declares of input register `r`.
 fn store_input(e: &mut Emitter, d: &Declaration, value: Word) -> Result<(), Error> {
     let at = e.int(i32::from(d.register));
     let pointer = e.chain(e.t.vec4, StorageClass::Private, e.r.inputs, &[at])?;
     e.masked_store(e.t.vec4, pointer, value, d.mask, None)
 }
 
-/// A vector of `ty` read from an interface variable as float bits.
 fn as_float(e: &mut Emitter, numeric: Numeric, class: StorageClass) -> Result<(Word, Word), Error> {
     let ty = match numeric {
         Numeric::Float => e.t.vec4,
@@ -486,8 +463,6 @@ fn vertex_inputs(e: &mut Emitter, interface: &Interface) -> Result<(), Error> {
     Ok(())
 }
 
-/// An output an emitted vertex writes: from its register, into its
-/// variable.
 #[derive(Clone, Copy)]
 struct Emitted {
     register: u32,
@@ -498,7 +473,6 @@ struct Emitted {
 #[derive(Clone, Copy)]
 enum Output {
     Vector,
-    /// A builtin index in the lanes of the mask.
     Index(BuiltIn, u8),
     Distance(u32, u8),
 }
@@ -627,7 +601,6 @@ fn vertex_outputs(e: &mut Emitter, linkage: &Linkage, point_size: bool) -> Resul
     e.store(size, one)
 }
 
-/// Output register `register`'s value, zero past the registers written.
 fn output_register(e: &mut Emitter, register: u32) -> Result<Word, Error> {
     if register >= e.r.output_count {
         return Ok(e.vec4([0.; 4]));
@@ -637,8 +610,6 @@ fn output_register(e: &mut Emitter, register: u32) -> Result<Word, Error> {
     e.load(e.t.vec4, pointer)
 }
 
-/// The layer or viewport index in the lane `mask` names, as the builtin
-/// takes it.
 fn index_output(e: &mut Emitter, value: Word, mask: u8, builtin: BuiltIn) -> Result<Word, Error> {
     let index = e.lane(e.t.float, value, mask.trailing_zeros().min(3))?;
     let mut index = e.b.bitcast(e.t.uint, None, index).map_err(|_| failure())?;
@@ -654,8 +625,6 @@ fn index_output(e: &mut Emitter, value: Word, mask: u8, builtin: BuiltIn) -> Res
     e.b.bitcast(e.t.int, None, index).map_err(|_| failure())
 }
 
-/// A captured component: its D3D stream, register, lane and output
-/// variable.
 #[derive(Clone, Copy)]
 struct Captured {
     stream: u32,
@@ -664,8 +633,6 @@ struct Captured {
     variable: Word,
 }
 
-/// Each captured component as an output of its own past the varyings,
-/// which transform feedback writes to its buffer.
 fn capture_variables(
     e: &mut Emitter,
     linkage: &Linkage,
@@ -703,8 +670,6 @@ fn capture_variables(
     Ok(captured)
 }
 
-/// Stores the captured components of the output registers; a register
-/// the shader does not write captures zero.
 fn store_captures(e: &mut Emitter, captured: &[Captured], stream: u32) -> Result<(), Error> {
     for c in captured.iter().filter(|c| c.stream == stream) {
         let value = output_register(e, c.register)?;

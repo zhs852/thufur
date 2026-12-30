@@ -1,5 +1,3 @@
-//! Files dragged from the host onto the console, which Thufur Tools carry
-//! into the guest where they are dropped.
 use crate::app::App;
 use gtk::{gdk, prelude::*};
 use std::{
@@ -9,9 +7,6 @@ use std::{
 use thufur_manager::{Drag, Request};
 use uuid::Uuid;
 
-/// Takes files dropped on `widget` into the guest of machine `id` while its
-/// Tools are connected. `position` is the guest's head and the point of it
-/// at the widget's point, if the guest can take a drop there yet.
 pub fn accept(
     app: &Rc<App>,
     id: Uuid,
@@ -80,9 +75,7 @@ struct State {
     app: Weak<App>,
     id: Uuid,
     position: Box<Position>,
-    /// Where the pointer is, in the widget's points.
     at: Cell<(f64, f64)>,
-    /// Whether the guest was told the files entered.
     entered: Cell<bool>,
 }
 
@@ -98,7 +91,6 @@ impl State {
         (self.position)(x, y)
     }
 
-    /// Tells the guest of the files the drag holds, once it holds them.
     fn enter(&self, target: &gtk::DropTarget) {
         if self.entered.get() || !self.connected() {
             return;

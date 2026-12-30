@@ -1,20 +1,11 @@
-//! The shell while seamless mode is on, when the host's launcher takes the
-//! taskbars' place: the taskbars hidden, each display's whole area its work
-//! area, so that maximized windows fill the head, and [`tray`] standing in
-//! for the notification area. All of it lasts only as long as the session
-//! and Explorer: nothing of the user's taskbar settings changes, so an agent
-//! that ends in seamless mode, or a guest shut down in it, leaves nothing to
-//! give back. A thread with a hidden top-level window, which takes the
-//! broadcasts a message-only window misses, puts the taskbars back out
-//! shortly after Windows brings them back: Explorer setting the work area
-//! again, a display change, the new taskbar of an Explorer started again, or
-//! a taskbar showing itself.
+//! Uses a hidden top-level window rather than a message-only window so it
+//! receives `WM_SETTINGCHANGE`, `WM_DISPLAYCHANGE`, and `TaskbarCreated`
+//! broadcasts.
 //!
-//! Explorer sets the work area again whenever it hears that the work area
-//! changed, so the whole area is set without telling anyone, and the agent
-//! moves the maximized windows to it itself. Leaving tells everyone, which
-//! has Explorer set the work area its taskbars leave and the maximized
-//! windows follow.
+//! Explorer resets the work area whenever it hears `SPI_SETWORKAREA` changed,
+//! so seamless mode sets the whole display without `SPIF_SENDCHANGE` and
+//! resizes maximized windows directly; leaving sends `SPIF_SENDCHANGE` so
+//! Explorer restores its work area.
 use super::{
     seamless::{class, process, visible_frame},
     tray,
@@ -55,21 +46,18 @@ use windows::{
 
 /// Asks the window to keep the taskbars out (WPARAM 1) or give them back.
 const KEEP: u32 = WM_APP;
-/// The timer that keeps them out again, and how long Explorer has to settle.
 pub(super) const AGAIN: usize = 1;
 const SETTLE: u32 = 100;
 
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
-/// The message Explorer broadcasts when it makes its taskbar.
 pub(super) static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 
 thread_local! {
-    /// The taskbars are kept out, while this watches them show.
     static HOOK: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
 }
 
-/// Starts the shell's thread; taskbars that an agent ended in seamless mode
-/// left hidden show again.
+/// Calls `give_back()` on startup in case a previous agent exited while
+/// seamless mode was on.
 pub fn start() -> Result<(), String> {
     let (sender, receiver) = mpsc::channel();
     thread::Builder::new()
@@ -90,8 +78,6 @@ pub fn start() -> Result<(), String> {
     }
 }
 
-/// Keeps the taskbars out and the notification area's place taken from now
-/// on, or gives both back.
 pub(crate) fn seamless(on: bool) {
     // SAFETY: Posting needs no live window; a stale handle fails.
     unsafe {
@@ -99,7 +85,6 @@ pub(crate) fn seamless(on: bool) {
     }
 }
 
-/// The thread's window, which [`tray`] shares.
 pub(super) fn window() -> HWND {
     HWND(WINDOW.load(Ordering::Acquire) as *mut _)
 }
@@ -135,7 +120,6 @@ fn create() -> Option<HWND> {
     }
 }
 
-/// Dispatches the thread's messages, while [`tray`] notices processes end.
 fn pump() {
     let mut message = MSG::default();
     loop {
@@ -218,7 +202,6 @@ fn again(window: HWND) -> LRESULT {
     LRESULT(0)
 }
 
-/// A taskbar showing itself again while seamless mode is on.
 unsafe extern "system" fn shown(
     _: HWINEVENTHOOK,
     _: u32,
@@ -233,8 +216,6 @@ unsafe extern "system" fn shown(
     }
 }
 
-/// Hides the taskbars and gives each display its whole area, into which the
-/// maximized windows move.
 fn keep() {
     for tray in trays() {
         // SAFETY: Hiding a window by handle, which fails harmlessly once it
@@ -253,10 +234,8 @@ fn keep() {
     }
 }
 
-/// Moves each maximized window on the display `whole` to the whole display,
-/// as Windows does for a work area it is told of; its borders stay off the
-/// display as before. Windows may still be moving one from a display's
-/// earlier size, so where it goes comes from the display alone.
+/// Computes the target rect from `whole` and each window's border offsets,
+/// since Windows may still be moving a window from an earlier display size.
 fn grow(whole: RECT) {
     unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the list `grow` passed.
@@ -308,10 +287,8 @@ fn grow(whole: RECT) {
     }
 }
 
-/// Shows the taskbars again, and tells everyone of each display's area
-/// without them, which has Explorer set the work area it keeps and the
-/// maximized windows follow. Setting the work area it already has would tell
-/// no one.
+/// Computes the work area excluding taskbars because `SPI_SETWORKAREA` with
+/// the current area does not broadcast `WM_SETTINGCHANGE`.
 fn give_back() {
     let trays = trays();
     let hidden = trays.iter().any(|&tray| {
@@ -338,7 +315,6 @@ fn give_back() {
     }
 }
 
-/// The display `whole` without the taskbars along its edges.
 fn without(whole: RECT, trays: &[RECT]) -> RECT {
     let mut area = whole;
     for tray in trays {
@@ -357,8 +333,6 @@ fn without(whole: RECT, trays: &[RECT]) -> RECT {
     area
 }
 
-/// Sets the work area of the display holding `area` for the session,
-/// writing nothing to the user's profile.
 fn set_work_area(mut area: RECT, flags: SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS) -> bool {
     // SAFETY: A rectangle the call reads.
     unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some((&raw mut area).cast()), flags) }
@@ -380,7 +354,6 @@ pub(super) fn primary() -> Option<HWND> {
     }
 }
 
-/// The primary taskbar, then the other displays' taskbars.
 fn trays() -> Vec<HWND> {
     let Some(primary) = primary() else {
         return Vec::new();
@@ -407,7 +380,6 @@ pub(super) fn tray(window: HWND) -> bool {
     )
 }
 
-/// Each display's whole area and its work area.
 fn displays() -> Vec<(RECT, RECT)> {
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the list `displays` passed.

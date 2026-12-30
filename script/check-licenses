@@ -1,15 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Check Thufur's license split: Apache-2.0 for what overlaps QEMU, so the VMM
-# can stand alone as a permissive alternative, and GPL-3.0-or-later for the
-# rest. Each crate declares its area's license in Cargo.toml and through a
-# symlink to the root text, and no Apache library depends on a GPL crate. A
-# binary may link GPL crates: it is then distributed under the GPL as a whole,
-# while its own sources stay Apache-2.0.
+# Apache-2.0 covers what overlaps QEMU so the VMM can stand alone permissively.
+# Binaries may link GPL crates (distributing the binary under GPL while sources
+# stay Apache-2.0), but Apache libraries may not.
 set -eu
 cd "$(dirname -- "$0")/.."
 
-# The license of a crate's directory.
 area() {
     case $1/ in
     src/vmm/* | src/network/* | src/helper/* | src/config/* | src/cli/*) expected=Apache-2.0 ;;
@@ -37,7 +33,6 @@ done
 metadata=$(cargo metadata --offline --locked --format-version 1 --no-deps)
 root=$(printf '%s' "$metadata" | jq -r .workspace_root)
 
-# One license per crate, declared in Cargo.toml and by a symlink to its text.
 while IFS='	' read -r name license manifest; do
     dir=$(dirname -- "$manifest")
     dir=${dir#"$root"/}
@@ -60,8 +55,7 @@ done <<EOF
 $(printf '%s' "$metadata" | jq -r '.packages[] | [.name, .license, .manifest_path] | @tsv')
 EOF
 
-# No Apache library depends on a GPL crate, except through dev-dependencies,
-# which only its tests link.
+# Dev-dependencies are excluded because only tests link them.
 edges=$(printf '%s' "$metadata" | jq -r '
     ([.packages[] | {key: .name, value: .license}] | from_entries) as $license
     | .packages[]

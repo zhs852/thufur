@@ -1,5 +1,3 @@
-//! Small safe wrappers over the Win32 calls the backend shares: wide
-//! strings, owned handles, the registry, elevation and messages.
 use crate::text::Text;
 use std::{
     ffi::{CStr, c_void},
@@ -50,7 +48,6 @@ use windows_sys::Win32::{
 };
 use windows_sys::core::{HRESULT, PCWSTR};
 
-/// `text` as a terminated UTF-16 string.
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
@@ -73,7 +70,6 @@ pub unsafe fn owned(handle: HANDLE) -> io::Result<OwnedHandle> {
     }
 }
 
-/// Fails with the last error when a call returns FALSE.
 pub fn check(result: i32) -> io::Result<()> {
     match result {
         0 => Err(io::Error::last_os_error()),
@@ -111,8 +107,6 @@ fn process_token() -> Option<OwnedHandle> {
     Some(unsafe { OwnedHandle::from_raw_handle(token) })
 }
 
-/// The security identifier of the user this process runs as, written
-/// `S-1-5-…`.
 pub fn user_sid() -> Option<String> {
     let token = process_token()?;
     let mut length = 0;
@@ -211,12 +205,10 @@ fn result(status: u32) -> io::Result<()> {
     }
 }
 
-/// A string or string list value under HKEY_LOCAL_MACHINE.
 pub fn get(key: &str, name: &str) -> Option<Vec<String>> {
     get_in(HKEY_LOCAL_MACHINE, key, name)
 }
 
-/// A string or string list value under the user's own HKEY_CURRENT_USER.
 pub fn get_user(key: &str, name: &str) -> Option<Vec<String>> {
     get_in(HKEY_CURRENT_USER, key, name)
 }
@@ -277,15 +269,12 @@ pub fn delete(key: &str) -> io::Result<()> {
     }
 }
 
-/// Removes a key under HKEY_LOCAL_MACHINE that has no subkeys left; one
-/// that still has some stays.
 pub fn delete_empty(key: &str) {
     let key = wide(key);
     // SAFETY: A terminated key name; a key with subkeys is refused.
     unsafe { RegDeleteKeyW(HKEY_LOCAL_MACHINE, key.as_ptr()) };
 }
 
-/// A number under HKEY_LOCAL_MACHINE.
 pub fn number(key: &str, name: &str) -> Option<u32> {
     number_in(HKEY_LOCAL_MACHINE, key, name)
 }
@@ -309,7 +298,6 @@ fn number_in(root: HKEY, key: &str, name: &str) -> Option<u32> {
     (status == ERROR_SUCCESS).then_some(number)
 }
 
-/// A key under the user's own HKEY_CURRENT_USER, open to read and to watch.
 pub struct UserKey(HKEY);
 
 impl UserKey {
@@ -363,7 +351,6 @@ impl UserKey {
         number_in(self.0, key, name)
     }
 
-    /// Sets `event` at the next change of a value or subkey below it.
     pub fn notify(&self, event: &OwnedHandle) -> bool {
         // SAFETY: The key and an event that outlive the request, which the
         // key's closing cancels.
@@ -400,13 +387,11 @@ pub fn ended(process: &OwnedHandle) {
     unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
 }
 
-/// Ends the process `process`, which fails harmlessly once it ended.
 pub fn terminate(process: &OwnedHandle) {
     // SAFETY: The borrowed handle stays open through the call.
     unsafe { TerminateProcess(process.as_raw_handle(), 1) };
 }
 
-/// The user's display languages, most preferred first, as `zh-CN`.
 pub fn languages() -> Vec<String> {
     let (mut count, mut length) = (0u32, 0u32);
     // SAFETY: A size query with no buffer.
@@ -436,8 +421,7 @@ pub fn languages() -> Vec<String> {
         .collect()
 }
 
-/// This Windows as people name it, as `Windows 11 Pro 24H2`. Windows 11
-/// keeps Windows 10's product name, so its build tells them apart.
+/// Windows 11 keeps "Windows 10" in `ProductName`, so build >= 22000 tells them apart.
 pub fn product() -> String {
     let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     let value = |name| get(key, name).and_then(|values| values.into_iter().next());
@@ -464,18 +448,13 @@ pub fn build() -> u32 {
 /// Thufur's icon in this executable, the build's `resource::ICON`.
 const ICON: usize = 1;
 
-/// The id of a dialog's own button, which comes before the system's.
 const ACTION: i32 = 100;
 
-/// Asks the user `heading`, with `text` under it, `action` on the button
-/// that goes ahead and Cancel beside it; returns whether the user went ahead.
 pub fn ask(heading: &str, text: &str, action: &str) -> bool {
     let icon = TD_INFORMATION_ICON;
     dialog(heading, text, Some(action), TDCBF_CANCEL_BUTTON, icon)
 }
 
-/// Tells the user `heading`, an outcome, with `text` under it, whose words
-/// between `<a href="...">` and `</a>` open that address as a link does.
 pub fn inform(heading: &str, text: &str) {
     let finish = Some(Text::Finish.get());
     dialog(heading, text, finish, 0, TD_INFORMATION_ICON);
@@ -485,10 +464,6 @@ pub fn error(error: &str) {
     dialog("", error, None, TDCBF_OK_BUTTON, TD_ERROR_ICON);
 }
 
-/// A task dialog under Thufur's name: `icon` beside `heading` and `text`,
-/// and `action`, its default, before the system's buttons in `common`;
-/// returns whether the user chose `action`. A question's action shows the
-/// shield when this process is not elevated.
 fn dialog(
     heading: &str,
     text: &str,
@@ -531,10 +506,7 @@ fn dialog(
     pressed == ACTION
 }
 
-/// Puts a dialog in front of what started the installer, such as the
-/// Explorer window showing the image, gives it Thufur's icon for its title
-/// bar and the taskbar and shows the shield on an action that elevates;
-/// opens a link the user clicks.
+/// Raises the dialog above the launching Explorer window (e.g., the mounted image).
 unsafe extern "system" fn notified(
     window: HWND,
     notification: u32,
@@ -580,8 +552,6 @@ unsafe extern "system" fn notified(
     0
 }
 
-/// Posts `message` to one of the agent's windows; a window not yet made or
-/// already gone takes nothing.
 pub fn post(window: usize, message: u32) {
     // SAFETY: Posting needs no live window; a stale handle fails.
     unsafe {

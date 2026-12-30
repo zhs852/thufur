@@ -1,5 +1,3 @@
-//! The host's services: guest memory, the VRAM, the display heads, the
-//! cursor, the extension's segment and BAR, interrupts and timers.
 use crate::{CursorImage, MemoryRange, Mmio, Scanout, SegmentSpan, TimerHandle, Timers, base::*};
 use std::{
     ffi::{CStr, c_void},
@@ -49,58 +47,39 @@ impl<'a> Access<'a> {
     }
 }
 
-/// A snapshot of the segment's dirty log, which the host frees on drop.
 pub trait DirtySnapshot {
     fn changed(&self, offset: u64, bytes: u64) -> bool;
 }
 
-/// The services a host gives its device. The device calls them on the
-/// host's device thread, under the lock that holds the device.
+/// Called on the host's device thread under the device lock.
 pub trait Host {
     fn timers(&self) -> &Arc<Timers>;
-    /// Whether the guest has enabled memory decoding.
     fn memory_enabled(&self) -> bool;
-    /// Whether a migration moves the device's state.
     fn state_transfer_active(&self) -> bool;
-    /// Whether a restore is loading the device in steps.
     fn restoring(&self) -> bool;
-    /// One span of a guest physical access, which the host checks against
-    /// guest RAM and the placed segment, counting its work.
     fn memory_access(&self, address: u64, access: Access<'_>, work: Option<&mut u32>) -> bool;
-    /// A bus-mastering access of the device's own metadata.
     fn dma_access(&self, address: u64, access: Access<'_>) -> bool;
-    /// Publishes a fence's serial at an aligned guest address.
     fn publish_fence(&self, address: u64, value: u64) -> bool;
     fn aperture_map(&self, pages: &[u64]) -> Result<(), &'static CStr>;
-    /// How much of a guest range lies before, or in, the placed segment.
     fn segment_span(&self, address: u64, bytes: u64) -> SegmentSpan;
-    /// Marks segment bytes the device wrote.
     fn segment_dirty(&self, offset: u64, bytes: u64);
-    /// Attaches the extension's registers, with its segment's size.
     fn extension_attach(&self, bytes: u64, io: Mmio);
-    /// Maps the extension's segment, `bytes` at `cpu`, into its BAR.
     fn segment_attach(&self, cpu: *mut u8, bytes: u64) -> bool;
     fn extension_detach(&self);
     /// The identity of the guest page at `address`, which aliases share.
     fn page_identity(&self, address: u64, write: bool) -> Option<u64>;
     fn segment_log(&self, enable: bool);
-    /// The range of dirty-log words that covers segment bytes.
     fn segment_dirty_range(&self, offset: u64, bytes: u64) -> MemoryRange;
-    /// Takes and clears the dirty log of segment bytes, if any were written.
     fn segment_snapshot(&self, offset: u64, bytes: u64) -> Option<Box<dyn DirtySnapshot + '_>>;
     fn interrupt(&self, active: bool);
     fn bar_address(&self, bar: u32) -> u64;
     fn vram_dirty(&self, offset: u64, bytes: u64);
-    /// Whether the guest wrote the VRAM's range since the host last said.
     fn vram_written(&self, offset: u64, bytes: u64) -> bool;
-    /// Whether the VGA core shows the display, `invalidate` redrawing it.
     fn vga_active(&self, active: bool, invalidate: bool);
-    /// Lets the VGA core update the display.
     fn vga_update(&self);
     fn scanout(&self, head: u32, scanout: &Scanout);
     fn scanout_update(&self, head: u32, x: u32, y: u32, width: u32, height: u32);
     fn shown(&self, head: u32) -> Scanout;
-    /// A lease of a head's scanout buffer, while one is free.
     fn lease_acquire(&self, head: u32, width: u32, height: u32) -> Option<NonNull<c_void>>;
     fn lease_publish(&self, head: u32, lease: NonNull<c_void>);
     fn lease_release(&self, head: u32, lease: NonNull<c_void>);
@@ -108,7 +87,6 @@ pub trait Host {
     fn cursor_position(&self, head: u32, x: i32, y: i32, visible: bool);
 }
 
-/// The device's host and what it lends the device.
 pub struct HostLink {
     services: NonNull<dyn Host>,
     pub ram_bytes: u64,
@@ -131,7 +109,6 @@ impl HostLink {
         }
     }
 
-    /// The VRAM, to read beside the device's other state.
     pub fn vram_ref(&self) -> &[u8] {
         // SAFETY: The host lends the VRAM for the device's lifetime, and the
         // device writes it only through `State::vram`, which this shared
@@ -146,12 +123,10 @@ impl State {
         unsafe { self.host.services.as_ref() }
     }
 
-    /// Host time, for bounded work.
     pub fn now(&self) -> i64 {
         self.services().timers().now()
     }
 
-    /// A timer that runs `callback` on the device.
     pub fn timer_new(&mut self, callback: fn(&mut State)) -> TimerHandle {
         let device = std::ptr::from_mut(self);
         TimerHandle::new(self.services().timers(), callback, device)
@@ -165,12 +140,10 @@ impl State {
         self.services().memory_access(address, access, work)
     }
 
-    /// Reads guest physical memory for the device's own metadata.
     pub fn dma_read(&self, address: u64, data: &mut [u8]) -> bool {
         self.services().dma_access(address, Access::Read(data))
     }
 
-    /// Writes guest physical memory for the device's own metadata.
     pub fn dma_write(&self, address: u64, data: &[u8]) -> bool {
         self.services().dma_access(address, Access::Write(data))
     }
@@ -258,7 +231,6 @@ impl State {
         self.services().segment_attach(cpu, bytes)
     }
 
-    /// The guest physical address of the segment's BAR.
     pub fn segment_address(&self) -> u64 {
         self.bar_address(4)
     }

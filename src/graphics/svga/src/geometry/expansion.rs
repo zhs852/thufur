@@ -1,4 +1,3 @@
-//! Size GS staging before encoding resource writes.
 use std::ffi::CStr;
 
 #[repr(C)]

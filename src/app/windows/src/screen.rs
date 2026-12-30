@@ -43,7 +43,6 @@ impl Viewport {
         (across(x, self.left, width), across(y, self.top, height))
     }
 
-    /// The canvas point (`x`, `y`) in the desktop's pixels.
     fn desktop_point(&self, x: f64, y: f64) -> (i64, i64) {
         let [left, top, ..] = self.desktop;
         let at = |point: f64, start: f64| ((point - start) / self.scale).floor() as i64;
@@ -63,7 +62,6 @@ pub struct Screen {
     pub metrics: Metrics,
     pub viewport: Option<Viewport>,
     scratch: Vec<u8>,
-    /// What draws on the GPU alone, unless this PC's refused.
     uploads: Option<Uploads>,
     refused: bool,
 }
@@ -90,7 +88,6 @@ impl Screen {
         })
     }
 
-    /// Where `frame` is on the canvas: its left and top, then its size.
     pub fn placed(&self, frame: &Frame) -> Option<[f64; 4]> {
         let origin = frame.origin().map(i64::from);
         Some((self.viewport?).placed(origin, [frame.width(), frame.height()]))
@@ -105,13 +102,10 @@ impl Screen {
         })
     }
 
-    /// The guest head nearest the canvas point (`x`, `y`), with the point in
-    /// that head's pixels, kept within it.
     pub fn head_position(&self, x: f64, y: f64) -> Option<(u32, u32, u32)> {
         self.head_through(&self.viewport?, x, y)
     }
 
-    /// As `head_position`, for the point (`x`, `y`) of `viewport`.
     pub fn head_through(&self, viewport: &Viewport, x: f64, y: f64) -> Option<(u32, u32, u32)> {
         let (x, y) = viewport.desktop_point(x, y);
         let within = |at: i64, start: i64, size: i64| (at - start).clamp(0, size - 1);
@@ -127,7 +121,6 @@ impl Screen {
         ))
     }
 
-    /// Whether the canvas point (`x`, `y`) is on the guest's picture.
     pub fn shows(&self, x: f64, y: f64) -> bool {
         self.viewport.is_some_and(|viewport| {
             let (x, y) = viewport.desktop_point(x, y);
@@ -137,7 +130,6 @@ impl Screen {
         })
     }
 
-    /// How many of this PC's pixels one of the guest's covers.
     pub fn magnification(&self) -> f64 {
         self.viewport.map_or(1.0, |v| v.scale) * f64::from(self.metrics.scale)
     }
@@ -198,7 +190,6 @@ impl Screen {
         Ok(resized)
     }
 
-    /// Readies the GPU's own copies for the canvas's device.
     fn prepare(&mut self, context: &DrawContext<'_>, snapshot: &Snapshot) {
         if (self.uploads.as_ref()).is_some_and(|uploads| !uploads.serve(context)) {
             self.uploads = None;

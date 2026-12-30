@@ -1,5 +1,3 @@
-// The adapter's outputs: modes and scanlines, vertical-blank waits, and
-// GDI window changes exercising native DWM composition without a D3D device.
 #include "kmt-workload.h"
 #include <dwmapi.h>
 #include <shellapi.h>

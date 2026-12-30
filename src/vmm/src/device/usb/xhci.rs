@@ -1,13 +1,6 @@
-//! The xHCI 1.0 controller: four USB 2.0 ports and four USB 3.0 ports, 32
-//! device slots, 32-byte contexts, one interrupter on INTx and no streams.
-//! Doorbells run their ring on the ringing thread as far as the device
-//! answers at once. A TD the device leaves pending stays at the head of its
-//! ring until the device wakes the controller, which runs the device's rings
-//! again, or, for bulk IN, until a bulk OUT transfer to the device completes;
-//! stopping the endpoint gives the TD back and cancels it at the device. An
-//! isochronous endpoint's device instead takes every TD the driver queued, a
-//! packet each, and sets their pace. While events wait for room in the event
-//! ring, no command or TD runs, until the driver moves its dequeue pointer.
+//! Doorbells execute synchronously on the ringing thread as far as the device
+//! answers immediately. While events wait for room in the event ring, no
+//! command or TD runs until the driver advances its dequeue pointer.
 mod ring;
 
 use crate::device::{
@@ -36,12 +29,9 @@ const SIZE: u64 = 0x4000;
 /// Ports 1–4 are USB 2.0 and 5–8 USB 3.0.
 pub const PORTS: usize = 8;
 const USB2_PORTS: usize = 4;
-/// The first USB 3.0 port, 0-based.
 pub const USB3_PORT: usize = USB2_PORTS;
-/// The Thufur Tools carrier's port, the second USB 3 port.
 pub const USB3_TOOLS: usize = USB3_PORT + 1;
 const SLOTS: usize = 32;
-/// Endpoint contexts per slot, by device context index 1–31.
 const ENDPOINTS: usize = 31;
 /// The most commands one ring of the doorbell runs, and the most TDs one
 /// run of an endpoint does, as in QEMU; the rest waits for the next
@@ -49,7 +39,6 @@ const ENDPOINTS: usize = 31;
 /// queues, so only a ring that links back into itself reaches these.
 const COMMAND_LIMIT: usize = 256;
 const TRANSFER_LIMIT: usize = 256;
-/// The most isochronous TDs a device takes ahead on one endpoint.
 const PACKET_LIMIT: usize = 1024;
 /// The most bytes a service interval moves, at SuperSpeed.
 const PACKET_SIZE: usize = 48 * 1024;
@@ -114,7 +103,6 @@ const CONTEXT_STATE_ERROR: u32 = 19;
 const COMMAND_RING_STOPPED: u32 = 24;
 const STOPPED_LENGTH_INVALID: u32 = 27;
 
-/// Slot states in the slot context.
 const SLOT_DEFAULT: u32 = 1;
 const SLOT_ADDRESSED: u32 = 2;
 const SLOT_CONFIGURED: u32 = 3;
@@ -152,7 +140,6 @@ struct Endpoint {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct Slot {
     enabled: bool,
-    /// The output device context.
     context: u64,
     /// The root hub port, 1-based. Zero until addressed or after unplug.
     port: u8,
@@ -169,7 +156,6 @@ struct Interrupter {
     imod: u32,
     erdp: u64,
     events: EventRing,
-    /// Events waiting for room in the event ring.
     waiting: VecDeque<Trb>,
 }
 
@@ -201,8 +187,6 @@ pub struct Xhci {
     saved_events: Mutex<Option<EventRing>>,
 }
 
-/// A port's status after a reset or a plug: connected or not, and a
-/// SuperSpeed link trained to U0 and enabled.
 fn port_status(port: usize, device: Option<&dyn UsbDevice>) -> u32 {
     let fixed = |device: &dyn UsbDevice| if device.built_in() { PORT_DR } else { 0 };
     match device {
@@ -227,7 +211,6 @@ fn port_status(port: usize, device: Option<&dyn UsbDevice>) -> u32 {
     }
 }
 
-/// Has `device` wake the controller's service of `port`.
 fn waking(xhci: &Weak<Xhci>, port: usize, device: &Arc<dyn UsbDevice>) {
     let xhci = xhci.clone();
     device.set_wake(Arc::new(move || {
@@ -246,8 +229,6 @@ fn speed(speed: Speed) -> u32 {
     }
 }
 
-/// The endpoint address of device context index `dci`: 0 for the default
-/// pipe, odd indices IN.
 fn endpoint_address(dci: usize) -> u8 {
     let number = (dci / 2) as u8;
     match dci {
@@ -257,7 +238,6 @@ fn endpoint_address(dci: usize) -> u8 {
     }
 }
 
-/// The room of a TD's data TRBs.
 fn data_length(td: &[(u64, Trb)]) -> usize {
     let data = td.iter().filter(|(_, trb)| trb.has_data());
     data.map(|(_, trb)| trb.length()).sum()
@@ -302,8 +282,7 @@ impl Xhci {
         self.update_interrupt(state);
     }
 
-    /// Plugs `device` into `port` (0-based) in place of what it held, which
-    /// the guest sees as a connect status change.
+    /// `port` is 0-based.
     pub fn plug(self: &Arc<Self>, port: usize, device: Option<Arc<dyn UsbDevice>>) {
         if let Some(device) = &device {
             waking(&Arc::downgrade(self), port, device);
@@ -342,8 +321,6 @@ impl Xhci {
         }
     }
 
-    /// Posts the waiting events once the driver made room for them, and
-    /// runs again what stopped for want of it.
     fn made_room(&self, state: &mut State) {
         let stalled = !state.interrupter.waiting.is_empty();
         self.post(state);
@@ -355,7 +332,6 @@ impl Xhci {
         }
     }
 
-    /// Moves waiting events into the event ring and raises the interrupt.
     fn post(&self, state: &mut State) {
         let interrupter = &mut state.interrupter;
         while let Some(&trb) = interrupter.waiting.front() {
@@ -399,7 +375,6 @@ impl Xhci {
         let _ = self.memory.write_slice(&bytes, GuestAddress(address));
     }
 
-    /// Writes an endpoint's state and dequeue pointer to its output context.
     fn store_endpoint(&self, slot: &Slot, dci: usize) {
         let address = slot.context + 32 * dci as u64;
         let Some(mut context) = self.read_dwords::<8>(address) else {
@@ -412,7 +387,6 @@ impl Xhci {
         self.write_dwords(address, &context);
     }
 
-    /// Writes the slot state and device address to the output slot context.
     fn store_slot(&self, slot: &Slot, state: u32, address: u8) {
         let Some(mut context) = self.read_dwords::<8>(slot.context) else {
             return;
@@ -683,8 +657,6 @@ impl Xhci {
         SUCCESS
     }
 
-    /// The TD at the head of an endpoint's ring, a whole control transfer
-    /// on a control endpoint, and the ring after it.
     fn next_td(&self, endpoint: &Endpoint) -> Option<(Td, Ring)> {
         if endpoint.kind == 4 {
             endpoint.ring.transfer(&self.memory)
@@ -693,8 +665,6 @@ impl Xhci {
         }
     }
 
-    /// Cancels at the slot's device whatever its running endpoints `dcis`
-    /// left pending.
     fn cancel(&self, slot: &mut Slot, dcis: impl IntoIterator<Item = usize>) {
         let Some(device) = self.device(slot) else {
             return;
@@ -726,8 +696,6 @@ impl Xhci {
         );
     }
 
-    /// Reports a finished TD that moved `moved` bytes through its data TRBs,
-    /// or whose packet the bus lost.
     fn complete(
         &self,
         state: &mut State,
@@ -783,7 +751,6 @@ impl Xhci {
         }
     }
 
-    /// Moves `data` to (IN) or from (OUT) the buffers of a TD's data TRBs.
     fn move_data(&self, td: &[(u64, Trb)], data: &mut [u8], to_guest: bool) -> bool {
         let mut at = 0;
         for (_, trb) in td {
@@ -823,9 +790,6 @@ impl Xhci {
         self.store_endpoint(&slot, dci);
     }
 
-    /// The bytes a device's reply moved; `None` for a pending reply, which
-    /// leaves the TD in place, or after halting the endpoint at the TRB at
-    /// `at` for a failed one.
     fn moved(
         &self,
         state: &mut State,
@@ -844,7 +808,6 @@ impl Xhci {
         None
     }
 
-    /// Runs the TDs of an endpoint until it runs out of them or must wait.
     fn run_endpoint(&self, state: &mut State, id: usize, dci: usize) {
         if !(1..=SLOTS).contains(&id) || !(1..=ENDPOINTS).contains(&dci) {
             return;
@@ -939,8 +902,6 @@ impl Xhci {
         }
     }
 
-    /// Reports the packets the device of an isochronous endpoint is done with
-    /// and gives it the TDs the driver queued since.
     fn run_isochronous(&self, state: &mut State, id: usize, dci: usize, device: &dyn UsbDevice) {
         if state.command & CMD_RUN == 0
             || state.slots[id].endpoints[dci - 1].state != EndpointState::Running
@@ -1016,13 +977,10 @@ impl Xhci {
         state.slots[id].taken.insert(dci, taken);
     }
 
-    /// Runs the rings of the device on `port` (0-based) again, for the
-    /// transfers it left pending.
     fn wake(&self, port: usize) {
         self.run_endpoints(&mut self.state.lock().unwrap(), Some(port));
     }
 
-    /// Runs the running endpoints of the devices, or of the one on `port`.
     fn run_endpoints(&self, state: &mut State, port: Option<usize>) {
         for id in 1..=SLOTS {
             let slot = &state.slots[id];
@@ -1198,8 +1156,6 @@ impl Xhci {
         }
     }
 
-    /// Writes a register; `mask` selects the bits of a 64-bit register the
-    /// access covers.
     fn write_register(&self, state: &mut State, offset: u64, value: u64, mask: u64) {
         let low = value as u32;
         match offset {
@@ -1256,15 +1212,12 @@ impl Xhci {
     }
 }
 
-/// The devices by port, 0-based; each wakes the controller when it has
-/// data for an IN endpoint.
 impl PciDevice for Xhci {
     type Options = [Option<Arc<dyn UsbDevice>>; PORTS];
     const IDENTITY: Identity = Identity {
         vendor: 0x1b36,
         device: 0x000d,
         revision: 0x01,
-        // Serial bus, USB, xHCI.
         class: 0x0c_03_30,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

@@ -1,5 +1,3 @@
-//! The windows of this PC that show the guest's: Windows gives them their
-//! shadow, corners and taskbar buttons, and the guest everything else.
 use crate::shell::wide;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{ffi::c_void, ptr::null_mut};
@@ -36,30 +34,23 @@ use windows_sys::Win32::{
     },
 };
 
-/// Answers a message, or leaves it to Windows.
 pub type Handler = Box<dyn Fn(u32, WPARAM, LPARAM) -> Option<LRESULT>>;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Kind {
-    /// A window with a taskbar button.
     Main,
-    /// A window that belongs to another.
     Owned,
-    /// A menu or the like, which leaves the focus where it is.
     Menu,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Edges {
-    /// None, as a maximized window.
     None,
     Fixed,
-    /// The guest's own edges reach past its window, as Windows' do, so this
-    /// one takes the pointer there too.
+    /// Extends hit-testing into the invisible resize border so it matches the guest's edges.
     Resizable,
 }
 
-/// A window of this thread, still hidden.
 pub fn create(kind: Kind, handler: Handler) -> Option<usize> {
     let class = wide("Thufur.Seamless");
     let ex = match kind {
@@ -105,8 +96,7 @@ pub fn destroy(window: usize) {
     }
 }
 
-/// Gives the window its own taskbar button, with its own icon, rather than
-/// the app's.
+/// Gives the window its own taskbar button and icon instead of grouping with the app.
 pub fn stand_alone(window: usize, id: &str) {
     let set = || -> Result<()> {
         // SAFETY: The window is this thread's.
@@ -137,8 +127,6 @@ pub fn set_edges(window: usize, edges: Edges) {
     }
 }
 
-/// Keeps the window above `owner`, with which Windows raises, minimizes and
-/// destroys it.
 pub fn set_owner(window: usize, owner: usize) {
     // SAFETY: The window is this thread's.
     unsafe { SetWindowLongPtrW(window as *mut c_void, GWLP_HWNDPARENT, owner as isize) };
@@ -155,7 +143,6 @@ pub fn set_topmost(window: usize, topmost: bool) {
     unsafe { SetWindowPos(window as *mut c_void, place, 0, 0, 0, 0, keep) };
 }
 
-/// Rounds the window as the guest does, by its corners' radius in points.
 pub fn round(window: usize, radius: f64) {
     let corners = match radius {
         6.0.. => DWMWCP_ROUND,
@@ -178,7 +165,6 @@ pub fn set_title(window: usize, title: &str) {
     unsafe { SetWindowTextW(window as *mut c_void, wide(title).as_ptr()) };
 }
 
-/// Puts the window's visible frame at `frame`: its corner, then its size.
 pub fn place(window: usize, [x, y, width, height]: [i32; 4]) {
     let window = window as *mut c_void;
     // SAFETY: The window is this thread's and the result is live.
@@ -207,11 +193,9 @@ unsafe fn edge(window: *mut c_void) -> i32 {
     }
 }
 
-/// A window's icon.
 pub struct Icon(pub HICON);
 
 impl Icon {
-    /// An icon from a PNG in Base64.
     pub fn new(png: &str) -> Option<Self> {
         const VERSION: u32 = 0x0003_0000;
         let png = STANDARD.decode(png).ok()?;

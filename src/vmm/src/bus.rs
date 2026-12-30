@@ -28,7 +28,6 @@ struct Window {
 pub struct Bus {
     map: Mutex<Arc<Vec<Window>>>,
     generation: AtomicU64,
-    /// Where accesses no device decodes still complete.
     aborts: Mutex<Vec<Range<u64>>>,
 }
 
@@ -104,8 +103,6 @@ impl Placed {
         }
     }
 
-    /// Puts the window at `wanted`, `device` making what it decodes to, or
-    /// takes it off the bus.
     pub fn set(&self, wanted: Option<u64>, len: u64, device: impl FnOnce() -> Arc<dyn Device>) {
         let mut at = self.at.lock().unwrap();
         let Some(bus) = self.bus.upgrade().filter(|_| *at != wanted) else {
@@ -142,8 +139,6 @@ impl View {
         (window.base <= address && end <= window.end).then(|| (window, address - window.base))
     }
 
-    /// Whether a device decodes `address`, or an aborting range completes
-    /// accesses to it.
     pub fn decodes(&mut self, address: u64) -> bool {
         self.window(address, 1).is_some() || self.bus.aborted(address, 1)
     }
@@ -174,8 +169,6 @@ impl View {
 /// when they hold none.
 pub type Backdoor = Arc<dyn Fn(&mut [u64; 8]) -> bool + Send + Sync>;
 
-/// The buses one vCPU dispatches to, and the machine's backdoor if it has
-/// one.
 pub struct Io {
     pub mmio: View,
     pub pio: View,

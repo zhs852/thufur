@@ -1,7 +1,4 @@
-//! A pcap file of every frame an adapter exchanges with its network, for
-//! Wireshark or tcpdump: the classic format with microsecond timestamps and
-//! the Ethernet link type, written a frame at a time so that it can be read
-//! while the machine runs.
+//! Writes classic pcap one frame at a time so the file can be read live.
 use super::{Adapter, Backend};
 use std::{
     fs::File,
@@ -12,7 +9,6 @@ use std::{
 };
 
 const MAGIC: u32 = 0xa1b2_c3d4;
-/// The longest frame kept whole, libpcap's default.
 const SNAPLEN: u32 = 262_144;
 const ETHERNET: u32 = 1;
 
@@ -21,7 +17,6 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Starts the capture in `path`, replacing what it held.
     pub fn create(path: &Path) -> io::Result<Arc<Self>> {
         let mut file = File::create(path)?;
         let mut header = Vec::with_capacity(24);
@@ -54,8 +49,6 @@ impl Capture {
         let _ = self.file.lock().unwrap().write_all(&record);
     }
 
-    /// What a network should deliver to in place of `adapter`: each frame
-    /// is recorded on its way in.
     pub fn incoming(self: &Arc<Self>, adapter: Weak<dyn Adapter>) -> Arc<dyn Adapter> {
         Arc::new(Incoming {
             adapter,
@@ -63,9 +56,8 @@ impl Capture {
         })
     }
 
-    /// What the adapter should send to in place of `backend`: each frame is
-    /// recorded on its way out. It keeps `incoming`, which the network holds
-    /// only weakly, for as long as the adapter is connected.
+    /// Keeps `incoming` alive (the network holds it only weakly) while the
+    /// adapter is connected.
     pub fn outgoing(
         self: &Arc<Self>,
         backend: Arc<dyn Backend>,
@@ -136,7 +128,6 @@ mod tests {
         outgoing.send(vec![1; 60]);
         incoming.receive(&[2; 42]);
         drop(adapter);
-        // A frame for an adapter that is gone is neither delivered nor kept.
         incoming.receive(&[3; 42]);
         let bytes = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();

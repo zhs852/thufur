@@ -1,5 +1,3 @@
-//! Where `thufur run --serial` connects the machine's serial port: this
-//! terminal or the client of a Unix socket.
 use crate::monitor::Monitor;
 #[cfg(windows)]
 use crate::windows::character_mode;
@@ -12,11 +10,9 @@ use rustix::termios::{
 use std::{io, path::PathBuf, sync::Arc, thread};
 use thufur_vmm::host::serial::Port;
 
-/// The terminal's settings to put back when the run ends.
 #[cfg(unix)]
 static TERMINAL: std::sync::Mutex<Option<Termios>> = std::sync::Mutex::new(None);
 
-/// The port, and the socket it listens at, which goes with the run.
 pub struct Serial {
     pub port: Arc<Port>,
     _socket: Option<thufur_platform::SocketFile>,
@@ -28,8 +24,6 @@ impl Drop for Serial {
     }
 }
 
-/// Connects a port at `stdio` or `unix:PATH`; the monitor may hold
-/// standard input already.
 pub fn open(at: &str, monitor: &Option<Monitor>) -> Result<Serial, String> {
     if at == "stdio" {
         if matches!(monitor, Some(Monitor::Stdio)) {
@@ -69,9 +63,7 @@ pub fn open(at: &str, monitor: &Option<Monitor>) -> Result<Serial, String> {
     })
 }
 
-/// Hands the terminal's keys to the guest one at a time and unechoed, as a
-/// serial console expects; interrupts still reach this process, so Ctrl-C
-/// quits the machine.
+/// Keeps ISIG enabled so Ctrl-C still reaches this process to quit the machine.
 #[cfg(unix)]
 fn character_mode() {
     let input = io::stdin();
@@ -90,8 +82,6 @@ fn character_mode() {
     let _ = tcsetattr(&input, OptionalActions::Now, &raw);
 }
 
-/// Gives the terminal back as it was found, with the colors the guest's
-/// console set reset.
 #[cfg(unix)]
 pub fn restore() {
     use io::Write;

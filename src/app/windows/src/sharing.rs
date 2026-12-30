@@ -1,4 +1,3 @@
-//! The choices for shared items, which the editor and the console both show.
 use crate::{cards, i18n::tr, icons, pick};
 use std::path::PathBuf;
 use thufur_manager::config::sharing::Entry;
@@ -39,7 +38,6 @@ pub fn add(chosen: Callback<Kind>) -> View {
     DropDownButton::new().content(tr("Add")).menu(menu)
 }
 
-/// A shared item, with its access and a button that stops sharing it.
 pub fn card(narrow: bool, entry: &Entry, write: Callback<bool>, remove: Callback<()>) -> View {
     let access = ComboBox::new()
         .items_source([tr("ReadOnly"), tr("ReadWrite")])
@@ -65,7 +63,6 @@ pub fn card(narrow: bool, entry: &Entry, write: Callback<bool>, remove: Callback
     )
 }
 
-/// Shares `items` read only, beside those shared already.
 pub fn share(entries: &mut Vec<Entry>, items: Vec<PathBuf>) {
     for path in items {
         if !entries.iter().any(|entry| entry.path == path) {

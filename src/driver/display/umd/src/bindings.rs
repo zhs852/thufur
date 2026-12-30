@@ -1,4 +1,3 @@
-//! DDI entry points and generated SDK types.
 // Bindgen owns the generated SDK bitfield accessors; handwritten ABI code
 // below retains the workspace unsafe-block documentation requirement.
 mod raw {
@@ -42,8 +41,6 @@ struct Adapter {
     formats: [u8; crate::protocol::D3D12_FORMATS],
 }
 
-/// What the KMD says of the adapter, through the runtime's QueryAdapterInfo.
-///
 /// # Safety
 /// `query` is the runtime's callback for its adapter `adapter`.
 unsafe fn adapter_info(

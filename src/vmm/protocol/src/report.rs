@@ -1,23 +1,17 @@
-//! The errors and warnings a machine reports for its log.
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// The part of the machine a report comes from.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// The machine and its devices other than graphics.
     Vmm,
-    /// The SVGA device.
     Graphics,
-    /// The render backend.
     Backend,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
-    /// Something works less well than it should, and the machine goes on.
     Warning,
     Error,
 }
@@ -26,25 +20,18 @@ pub enum Severity {
 pub struct Report {
     pub source: Source,
     pub severity: Severity,
-    /// One line that says what happened, by which repeats are counted.
+    /// Single-line summary used as the deduplication key.
     pub message: String,
-    /// Whatever helps explain it, in any number of lines.
     pub detail: Option<String>,
-    /// The occurrences this report stands for: more than one when repeats
-    /// were counted since the last.
     pub count: u64,
 }
 
-/// The backend's report of a GPU command buffer that did not complete.
 pub const GPU_COMMAND_FAILED: &str = "A GPU command buffer failed";
-/// The SVGA device's report of a batch of its commands that failed.
 pub const COMMAND_BATCH_FAILED: &str = "Command batch failed";
 
 impl Report {
-    /// Whether it leaves the guest's picture wrong, which a front end shows
-    /// as the machine's display error: a GPU command buffer that did not
-    /// complete, or a failed batch of the device's commands. Every other
-    /// report, such as one rejected draw, belongs in the log alone.
+    /// True only for failures that invalidate the guest display; other reports
+    /// go to the log alone.
     pub fn breaks_display(&self) -> bool {
         self.severity == Severity::Error
             && matches!(
@@ -73,8 +60,6 @@ impl fmt::Display for Severity {
     }
 }
 
-/// The report as a terminal shows it: `thufur: SOURCE SEVERITY: MESSAGE`,
-/// then its detail.
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(

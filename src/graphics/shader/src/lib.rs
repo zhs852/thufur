@@ -1,6 +1,3 @@
-//! Translates guest shader bytecode, SM1–SM3 tokens and DXBC, into Metal
-//! Shading Language or SPIR-V after bounded validation, with the [reflection] the
-//! device and its backend bind it by.
 #![forbid(unsafe_code)]
 pub mod bindings;
 pub mod bytecode;

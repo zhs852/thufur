@@ -8,31 +8,24 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bytes in a name, version or media type.
 pub const MAX_TEXT: usize = 128;
-/// Bytes in a protocol error's reason.
 pub const MAX_REASON: usize = 512;
 pub const MAX_CAPABILITIES: usize = 64;
 pub const MAX_REPRESENTATIONS: usize = 32;
-/// Items one machine shares.
 pub const MAX_SHARED: usize = 512;
 /// Directories one change notice names; more become the whole folder.
 pub const MAX_CHANGED: usize = 256;
 /// Windows one list holds; a guest with more lists the front-most.
 pub const MAX_WINDOWS: usize = 512;
-/// Applications in a list, and the bytes of one's icon.
 pub const MAX_APPLICATIONS: usize = 256;
 pub const MAX_ICON: usize = 60 * 1024;
-/// The most icons the guest's notification area lists at once.
 pub const MAX_TRAY: usize = 128;
-/// Addresses one network report holds.
 pub const MAX_ADDRESSES: usize = 32;
-/// Arguments one program takes, and the bytes of each, of its program and
-/// directory.
+/// `MAX_ARGUMENT` also bounds the program path and working directory.
 pub const MAX_ARGUMENTS: usize = 256;
 pub const MAX_ARGUMENT: usize = 4096;
 /// The bytes a receiver takes of a program's output, and of its errors.
 pub const MAX_OUTPUT: usize = 16 << 20;
 
-/// The neutral model's plain text and image representations.
 pub const TEXT: &str = "text/plain;charset=utf-8";
 pub const PNG: &str = "image/png";
 
@@ -63,15 +56,11 @@ impl Feature {
     /// Setting each head to the mode its display driver prefers whenever the
     /// driver reports a new one, which follows the host's window.
     pub const RESOLUTION: Self = Self(12);
-    /// Shutting the guest down or restarting it as its user would, when the
-    /// host asks.
     pub const POWER: Self = Self(13);
     /// Shutting the guest down, changing a setting of its firmware while it
     /// is off and starting it again, when the agent asks, as an installer
     /// that changes the guest's boot policy does.
     pub const FIRMWARE: Self = Self(14);
-    /// The icons of the guest's notification area while the host shows the
-    /// guest's windows, which the host clicks as the taskbar would.
     pub const TRAY: Self = Self(15);
 }
 
@@ -88,7 +77,6 @@ pub struct Hello {
     pub major: u16,
     /// A display string: the side's product or system.
     pub name: String,
-    /// The side's version, which the host compares with the agent it carries.
     pub version: String,
     pub capabilities: Vec<Capability>,
 }
@@ -106,13 +94,10 @@ pub struct Run {
     pub errors: StreamId,
 }
 
-/// How a program the host asked for ended.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Exit {
     Code(i32),
-    /// Ended by this signal, on a system that has signals.
     Signal(i32),
-    /// It could not start, or the guest refused it, for this reason.
     Failed(String),
 }
 
@@ -142,7 +127,6 @@ pub enum FileResult {
     Failed(String),
 }
 
-/// The guest's names on its network.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Network {
     pub host_name: String,
@@ -150,13 +134,11 @@ pub struct Network {
     pub addresses: Vec<String>,
 }
 
-/// What an offer is for. An offer replaces the sender's previous one of the
-/// same purpose.
+/// An offer replaces the sender's previous offer of the same purpose.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Purpose {
     Clipboard,
     Drag,
-    /// The guest player's artwork, whose representation is the image.
     Artwork,
 }
 
@@ -180,9 +162,7 @@ pub struct Tree {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Representation {
-    /// Such as `text/plain;charset=utf-8` or `image/png`.
     pub media_type: String,
-    /// The size in bytes, when the sender knows it.
     pub size: Option<u64>,
 }
 
@@ -195,8 +175,7 @@ pub enum Item {
     File(u32),
 }
 
-/// A drag entering the other side's head at a position in its pixels, with
-/// the offer it carries.
+/// Coordinates are in the head's pixels.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Drag {
     pub offer: u32,
@@ -205,7 +184,7 @@ pub struct Drag {
     pub y: u32,
 }
 
-/// A place on a head, in its pixels, as where a drag is.
+/// Coordinates are in the head's pixels.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Position {
     pub head: u32,
@@ -261,7 +240,6 @@ pub enum FolderChange {
     },
 }
 
-/// How the host answered a write or change.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum FolderAnswer {
     /// Done; a write reports the time the host gave the file.
@@ -323,7 +301,6 @@ pub struct Player {
     pub artwork: Option<u32>,
 }
 
-/// What the host asks of the guest's player.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum MediaCommand {
     Play,
@@ -373,12 +350,9 @@ pub struct Hold {
     pub frame: Rect,
 }
 
-/// What a guest window is for, which decides how the host treats it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum WindowKind {
-    /// A window the user works in, which can take focus.
     Normal,
-    /// A window shown over others for a moment, such as a dropdown.
     Popup,
     Menu,
     Tooltip,
@@ -386,7 +360,6 @@ pub enum WindowKind {
     Overlay,
 }
 
-/// A guest window as the host shows it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Window {
     /// The window's identity while it exists; the agent may reuse one only
@@ -402,14 +375,10 @@ pub struct Window {
     pub kind: WindowKind,
     /// The window it belongs to, which it stays in front of.
     pub owner: Option<u64>,
-    /// A display string only.
     pub title: String,
     pub maximized: bool,
-    /// Whether it is minimized, which only a list of what is running shows.
     pub minimized: bool,
     pub resizable: bool,
-    /// Whether it stays in front of every window that does not, as an
-    /// always-on-top window does.
     pub topmost: bool,
     pub focused: bool,
     /// The head showing only this window: a window head with its capture,
@@ -419,18 +388,14 @@ pub struct Window {
     pub surface: Option<u32>,
 }
 
-/// An application the guest can open, as its Start menu names it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Application {
     pub id: u32,
     pub name: String,
 }
 
-/// A program's icon in the guest's notification area.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct TrayIcon {
-    /// The icon's identity while it is listed, which its image and clicks
-    /// name.
     pub id: u32,
     /// Its tooltip, whose lines break at `\n`.
     pub tip: String,
@@ -439,7 +404,6 @@ pub struct TrayIcon {
     pub promoted: bool,
 }
 
-/// A click on a notification-area icon, as the taskbar sends it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum TrayClick {
     Left,
@@ -450,29 +414,22 @@ pub enum TrayClick {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum WindowControl {
-    /// Bring it to the front with the keyboard focus.
     Activate,
-    /// Move or resize it to this visible frame on its head.
     Frame(Rect),
     Minimize,
-    /// Ask it to close, as its close button does.
     Close,
 }
 
-/// What the host asks the agent once, which an [`Answer`] with its id answers.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Query {
     /// The guest's windows now, front-most first.
     Windows,
-    /// What the guest can open now, which [`Message::Launch`] names by id.
     Applications,
     /// Show this window on a head of its own, apart from what covers it.
     Capture(u64),
-    /// Stop what [`Query::Capture`] started.
     EndCapture,
 }
 
-/// How the agent answered a [`Query`].
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Answer {
     /// The windows, or none while the guest cannot list them.
@@ -482,8 +439,7 @@ pub enum Answer {
     Captured(Option<u32>),
 }
 
-/// The guest pointer's shape, for a host that shows its own pointer over
-/// the guest's windows. A shape of the guest's own arrives as the arrow.
+/// Custom guest pointer shapes fall back to [`PointerShape::Arrow`].
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum PointerShape {
     #[default]
@@ -500,7 +456,6 @@ pub enum PointerShape {
     ResizeDown,
     /// Along the diagonal from bottom left to top right.
     ResizeUp,
-    /// No pointer: the window under it hides the system's and may draw its own.
     Hidden,
 }
 
@@ -512,7 +467,6 @@ pub struct Fetch {
     pub item: Item,
 }
 
-/// How a stream ended.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Outcome {
     Complete,
@@ -529,11 +483,9 @@ pub enum Message {
     /// The host's features in use: those both sides support that the
     /// user's settings allow, at the lower version.
     Allowed(Vec<Capability>),
-    /// The answer to a kind the receiver does not know.
     Unsupported(u16),
     /// The sender's last message before its side resets the channel.
     ProtocolError(String),
-    /// The receiver of `stream` takes `bytes` more.
     Credit {
         stream: StreamId,
         bytes: u32,
@@ -546,12 +498,9 @@ pub enum Message {
     Cancel(StreamId),
     Offer(Offer),
     Fetch(Fetch),
-    /// The sender's drag entered the receiver's side.
     DragEnter(Drag),
     DragMove(Position),
-    /// The drag ended over the receiver, which may now fetch its offer.
     DragDrop,
-    /// The drag left or was cancelled.
     DragLeave,
     /// From the host: its pointer left the guest's head at this position
     /// with a button held. A guest drag under way answers with a drag offer
@@ -571,22 +520,16 @@ pub enum Message {
         id: u32,
         answer: FolderAnswer,
     },
-    /// From the agent: the guest's player, or none.
     Media(Option<Player>),
-    /// From the host: a command for the guest's player.
     MediaCommand(MediaCommand),
-    /// From the host: list the guest's windows from now on, or stop.
     Seamless(bool),
     /// From the agent: the guest's windows, front-most first, or none while
     /// it cannot list them, as on a secure desktop.
     Windows(Option<Vec<Window>>),
-    /// From the host: a request for one of the guest's windows.
     WindowControl {
         id: u64,
         control: WindowControl,
     },
-    /// From the agent, while the host shows the guest's windows: the
-    /// pointer's shape.
     Pointer(PointerShape),
     /// From the agent: where a guest program holds the pointer inside part of
     /// the desktop, or none, sent as it changes and again while it lasts.
@@ -595,15 +538,11 @@ pub enum Message {
     /// where the pointer is, which a host that moved it by motion meanwhile
     /// takes up again.
     PointerPosition(Position),
-    /// From the agent, while the host shows the guest's windows: what it can
-    /// open, whose icons follow.
     Applications(Vec<Application>),
-    /// From the agent: an application's icon, as a PNG.
     ApplicationIcon {
         id: u32,
         png: Vec<u8>,
     },
-    /// From the host: opens an application.
     Launch(u32),
     /// From the host: shut the guest down or restart it, as its user would,
     /// so that its programs may still ask to keep their work.
@@ -612,17 +551,12 @@ pub enum Message {
     /// change this firmware setting while it is off and start it again. The
     /// host answers with [`Message::Power`] itself.
     FirmwareRestart(FirmwareSetting),
-    /// From the agent, for the launcher: the icon of what a listed window
-    /// belongs to, as a PNG.
     WindowIcon {
         id: u64,
         png: Vec<u8>,
     },
-    /// From the agent while the host shows the guest's windows: the icons
-    /// of the notification area in the taskbar's order, sent as they change,
-    /// whose images follow.
+    /// Notification-area icons in taskbar order; their images follow.
     TrayIcons(Vec<TrayIcon>),
-    /// From the agent: a listed notification-area icon's image, as a PNG.
     TrayImage {
         id: u32,
         png: Vec<u8>,
@@ -637,18 +571,14 @@ pub enum Message {
     /// From the host: close the menu the last secondary click opened, if
     /// it is still open, as a click elsewhere in the guest would.
     TrayDismiss,
-    /// From the host: a question the agent answers once.
     Query {
         id: u32,
         query: Query,
     },
-    /// From the agent: the answer to the query of that id.
     Answer {
         id: u32,
         answer: Answer,
     },
-    /// From the agent after its Hello, and as it changes: the guest's names
-    /// on its network.
     Network(Network),
     /// From the host: run a program, which [`Message::Exited`] answers by
     /// `id` once its output has gone.
@@ -656,7 +586,6 @@ pub enum Message {
         id: u32,
         run: Run,
     },
-    /// From the agent: how the program of that id ended.
     Exited {
         id: u32,
         exit: Exit,
@@ -675,15 +604,12 @@ pub enum Message {
         id: u32,
         get: GetFile,
     },
-    /// From the agent: how the file request of that id went.
     Filed {
         id: u32,
         result: FileResult,
     },
 }
 
-/// A control frame's payload: a message, or the kind of one this side does
-/// not know.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Decoded {
     Message(Message),
@@ -731,7 +657,6 @@ fn applications(applications: &[Application]) -> Result<(), Error> {
         .try_for_each(|application| text(&application.name, MAX_TEXT))
 }
 
-/// A path in the shared folder, `""` for its top only where `top` allows.
 fn folder_path(path: &str, top: bool) -> Result<(), Error> {
     match (path.is_empty() && top) || crate::tree::relative(path) {
         true => Ok(()),
@@ -739,7 +664,6 @@ fn folder_path(path: &str, top: bool) -> Result<(), Error> {
     }
 }
 
-/// A guest file's path: not empty, bounded, with no control character.
 fn file_path(path: &str) -> Result<(), Error> {
     match path.is_empty() {
         true => Err(Error::Malformed),
@@ -1005,7 +929,6 @@ impl Message {
         frame::encode(StreamId::CONTROL, &payload, out)
     }
 
-    /// Decodes a control frame's payload and checks its bounds.
     pub fn decode(payload: &[u8]) -> Result<Decoded, Error> {
         let (kind, rest) = match payload {
             [low, high, rest @ ..] => (u16::from_le_bytes([*low, *high]), rest),

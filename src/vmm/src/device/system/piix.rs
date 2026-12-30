@@ -1,7 +1,5 @@
-//! The i440FX chipset's PCI functions: the host bridge with its PAM
-//! registers, the PIIX3 ISA bridge with its PCI interrupt routing and the
-//! PIIX4 power management function with its ACPI registers. Their identities
-//! stay fixed, so guests find the devices they installed on.
+//! i440FX/PIIX3/PIIX4 PCI identities stay fixed so guests find the devices
+//! they installed on.
 use super::power::{self, Power, Registers};
 use crate::{
     Result,
@@ -48,8 +46,6 @@ impl Space {
     }
 }
 
-/// What the PAM registers switch: one of [`PAM_REGIONS`] regions below 1 MiB,
-/// reading RAM where `read` and writing it where `write`.
 pub trait Shadow: Send + Sync {
     fn set(&self, region: usize, read: bool, write: bool);
 }
@@ -59,7 +55,6 @@ const PAM: u16 = 0x59;
 /// next register's nibbles 16 KiB from 0xc0000 up.
 pub const PAM_REGIONS: usize = 13;
 
-/// Applies the PAM registers at `first` in `space` to `shadow`.
 pub(super) fn apply_pam(space: &Space, first: u16, shadow: &dyn Shadow) {
     for region in 0..PAM_REGIONS {
         let (register, high) = match region {
@@ -133,26 +128,19 @@ impl Snapshot for I440fx {
     }
 }
 
-/// An interrupt request of the ISA bus, which several sources may share.
 pub type Irq = Arc<dyn Fn(u8, u32, bool) + Send + Sync>;
 
 const PIRQ_DISABLED: u8 = 0x80;
-/// The source the PCI lines drive an ISA request as.
 const PCI_SOURCE: u32 = 1;
 
-/// The PCI interrupt lines an ISA bridge routes to ISA requests, each
-/// through a routing register in the bridge's configuration space.
 pub(super) struct Pirqs<const LINES: usize> {
     pub(super) space: Space,
     registers: [u16; LINES],
-    /// The sources holding each line, a bit each.
     levels: [u32; LINES],
-    /// The requests the lines hold now.
     raised: u16,
 }
 
 impl<const LINES: usize> Pirqs<LINES> {
-    /// Lines routed nowhere, as a reset leaves their `registers`.
     pub(super) fn new(registers: [u16; LINES]) -> Self {
         let mut space = Space::default();
         for register in registers {
@@ -176,7 +164,6 @@ impl<const LINES: usize> Pirqs<LINES> {
         self.levels.map(|level| level != 0)
     }
 
-    /// Tells `irq` of the requests that the lines or their routes changed.
     pub(super) fn update(&mut self, irq: &Irq) {
         let mut raised = 0u16;
         for (&level, register) in self.levels.iter().zip(self.registers) {
@@ -208,7 +195,6 @@ pub struct Piix3 {
 }
 
 impl Piix3 {
-    /// The line of a function, as its slot and pin swizzle it.
     pub fn line(self: &Arc<Self>, slot: u8, pin: u8, source: u32) -> Box<dyn Line> {
         Box::new(PirqLine {
             piix: Arc::downgrade(self),
@@ -291,13 +277,10 @@ impl Snapshot for Piix3 {
     }
 }
 
-/// The PM registers' base address and whether they decode, in configuration
-/// space.
 const PMBASE: u16 = 0x40;
 const PMREGMISC: u16 = 0x80;
 /// Marks the firmware's SMM setup done, as these machines have no SMM.
 const DEVACTB_HIGH: u16 = 0x5b;
-/// The ACPI general-purpose events' block, which does not move.
 pub const GPE: u64 = 0xafe0;
 pub const GPE_SIZE: u64 = 4;
 const PM_SIZE: u64 = 0x40;
@@ -307,7 +290,6 @@ pub struct PmOptions {
     pub pio: Arc<Bus>,
 }
 
-/// The PM function: it places the ACPI registers.
 pub struct Pm {
     space: Mutex<Space>,
     power: Arc<Power>,
@@ -315,7 +297,6 @@ pub struct Pm {
 }
 
 impl Pm {
-    /// Moves the registers to where configuration space places them.
     fn decode(&self, space: &Space) {
         let base = u64::from(space.dword(PMBASE) & 0xffc0);
         let wanted = (space.byte(PMREGMISC) & 1 != 0 && base != 0).then_some(base);

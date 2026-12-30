@@ -263,8 +263,6 @@ struct VMEditor: View {
     }
   }
 
-  /// A choice among the catalog's models: the recommended ones first, under their header, the
-  /// first of them the default, then the rest.
   private func choice<Device: Hashable>(
     _ label: L10n, _ chosen: Binding<Device?>, _ recommended: [Device], _ catalog: [Device],
     name: @escaping (Device) -> String
@@ -364,7 +362,6 @@ struct VMEditor: View {
     }
   }
 
-  /// The Mac's interfaces, with one the machine names that is absent now.
   private var bridgeInterfaces: [String] {
     let available = preset?.bridgeInterfaces ?? []
     guard let chosen = config.network.interface, !available.contains(chosen) else {

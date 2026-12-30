@@ -1,11 +1,5 @@
-//! The Realtek RTL8139C in normal mode: four transmit descriptors in
-//! registers, and a receive ring buffer of 8 to 64 KiB that frames enter
-//! with a status and length header and their CRC. The station address
-//! comes from a 93C46 EEPROM the driver clocks through its command register.
-//! The PHY reports a 100 Mb/s full-duplex link while the cable is in, and a
-//! link change interrupt when it comes or goes. C+ mode, the general-purpose
-//! timer interrupt and power management are absent; the revision reports a
-//! chip without C+ so drivers keep to normal mode.
+//! Realtek RTL8139C in normal mode; reports a pre-C+ revision so drivers do
+//! not attempt C+ mode.
 use crate::device::{
     network::{Held, Locked, crc32},
     pci::{self, Bar, Context, Dma, Identity, Link, PciDevice},
@@ -28,7 +22,6 @@ use std::{
     },
 };
 
-/// The I/O and memory BARs, which both hold the registers.
 const SIZE: u64 = 0x100;
 
 const STATUS: u64 = 0x10;
@@ -52,18 +45,14 @@ const ADVERTISEMENT: u64 = 0x66;
 const PARTNER: u64 = 0x68;
 const CONFIG_STATUS: u64 = 0x74;
 
-/// Command bits.
 const BUFFER_EMPTY: u8 = 1 << 0;
 const TX_ENABLE: u8 = 1 << 2;
 const RX_ENABLE: u8 = 1 << 3;
 const RESET: u8 = 1 << 4;
-/// Interrupt bits.
 const RX_OK: u16 = 1 << 0;
 const TX_OK: u16 = 1 << 2;
-/// Transmit status bits.
 const OWN: u32 = 1 << 13;
 const TRANSMITTED: u32 = 1 << 15;
-/// Receive configuration bits.
 const ACCEPT_ALL: u32 = 1 << 0;
 const ACCEPT_PHYSICAL: u32 = 1 << 1;
 const ACCEPT_MULTICAST: u32 = 1 << 2;
@@ -71,14 +60,11 @@ const ACCEPT_BROADCAST: u32 = 1 << 3;
 const RX_OVERFLOW: u16 = 1 << 4;
 /// Packet underrun, which also reports a link change.
 const LINK_CHANGE: u16 = 1 << 5;
-/// The media status's link-fail bit, the PHY status's link bit, and the
-/// configuration status's link-OK and latched link-change bits.
 const MEDIA_LINK_FAIL: u32 = 1 << 2;
 const PHY_LINK: u16 = 1 << 2;
 const LINK_OK: u32 = 1 << 10;
 const LINK_CHANGED: u32 = 1 << 11;
 const WRAP: u32 = 1 << 7;
-/// Frames held for a receive ring without room.
 const BACKLOG: usize = 256;
 /// The RTL8139C hardware version in the transmit configuration.
 const VERSION: u32 = 0x7400_0000;
@@ -87,13 +73,9 @@ const VERSION: u32 = 0x7400_0000;
 const PHY_STATUS: u16 = 0x782d;
 const PHY_ABILITIES: u16 = 0x05e1;
 
-/// A 93C46 EEPROM: 64 words read and written through the Microwire lines
-/// in the EEPROM command register.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Eeprom {
     words: Vec<u16>,
-    /// The bits clocked in since chip select, the command once decoded, and
-    /// the bits still to shift out.
     input: u32,
     count: u32,
     output: u32,
@@ -207,7 +189,6 @@ pub struct State {
     tx_address: [u32; 4],
     rx_start: u32,
     command: u8,
-    /// Where the guest reads next, and where the next frame goes.
     read: u16,
     write: u16,
     mask: u16,
@@ -222,12 +203,8 @@ pub struct State {
     basic_control: u16,
     advertisement: u16,
     eeprom: Eeprom,
-    /// The link came or went since the driver last read the configuration
-    /// status; a restored machine starts with none.
     #[serde(skip)]
     link_changed: bool,
-    /// Frames held for a ring without room; a restored machine has none,
-    /// as its connections are gone too.
     #[serde(skip)]
     backlog: VecDeque<Vec<u8>>,
 }
@@ -267,7 +244,6 @@ impl State {
         }
     }
 
-    /// The receive ring's size, and whether a frame may run past its end.
     fn ring(&self) -> (u32, bool) {
         (
             8192 << (self.rx_config >> 11 & 3),
@@ -297,7 +273,6 @@ pub struct Rtl8139 {
     memory: Dma,
     link: Arc<Link>,
     backend: OnceLock<Arc<dyn Backend>>,
-    /// The cable is in; the host's network, not the guest, sets it.
     plugged: AtomicBool,
     state: Mutex<State>,
 }
@@ -317,8 +292,6 @@ impl Rtl8139 {
         let _ = self.backend.set(backend);
     }
 
-    /// Plugs the cable in or pulls it out, which the chip reports as a link
-    /// change.
     pub fn plug(&self, plugged: bool) {
         let mut state = self.state.lock().unwrap();
         if self.plugged.swap(plugged, Ordering::AcqRel) == plugged {
@@ -458,7 +431,6 @@ impl Rtl8139 {
     }
 }
 
-/// The register holding byte `offset` and its size.
 fn layout(offset: u64) -> (u64, u64) {
     match offset {
         STATUS..0x34 | TX_CONFIG..0x50 => (offset & !3, 4),
@@ -572,14 +544,12 @@ impl Device for Rtl8139 {
     }
 }
 
-/// The station address; the registers in the I/O and memory BARs.
 impl PciDevice for Rtl8139 {
     type Options = [u8; 6];
     const IDENTITY: Identity = Identity {
         vendor: 0x10ec,
         device: 0x8139,
         revision: 0x10,
-        // Ethernet controller.
         class: 0x02_00_00,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

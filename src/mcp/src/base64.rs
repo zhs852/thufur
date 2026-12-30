@@ -1,4 +1,3 @@
-//! Base64 with padding, as MCP carries images and files' bytes.
 use base64::{
     Engine,
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD_INDIFFERENT},

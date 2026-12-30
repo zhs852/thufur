@@ -1,7 +1,3 @@
-//! Disk images in the formats Thufur imports besides qcow2 and raw: VMDK,
-//! VHDX, VHD and VDI, read only. Each maps its blocks to file offsets or to
-//! zeros. Images that depend on a parent, need a log replayed or use a
-//! feature this reader lacks are refused rather than read wrongly.
 mod vdi;
 mod vhd;
 mod vhdx;
@@ -11,7 +7,6 @@ use super::{Block, Raw, qcow2::Qcow2};
 use std::{fs::File, io, path::Path};
 use thufur_platform::FileExt;
 
-/// Opens `path` for import, recognizing its format from its contents.
 pub fn open(path: &Path) -> io::Result<Box<dyn Block>> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
@@ -56,7 +51,6 @@ pub fn open(path: &Path) -> io::Result<Box<dyn Block>> {
     Ok(Box::new(Raw::open(path, true)?))
 }
 
-/// An image read through a format's block map.
 trait Source: Send + Sync {
     fn size(&self) -> u64;
     fn read(&self, offset: u64, data: &mut [u8]) -> io::Result<()>;
@@ -92,8 +86,6 @@ impl<T: Source> Block for ReadOnly<T> {
     }
 }
 
-/// Calls `piece` with each unit index, the offset within that unit and the
-/// part of `data`, read at `offset`, that falls in it.
 fn split(
     offset: u64,
     data: &mut [u8],
@@ -111,7 +103,6 @@ fn split(
     Ok(())
 }
 
-/// Reads as much of `data` as the file holds at `offset`.
 fn read_up_to(file: &File, data: &mut [u8], offset: u64) -> io::Result<usize> {
     let mut done = 0;
     while done < data.len() {
@@ -160,7 +151,6 @@ fn be64(data: &[u8], at: usize) -> u64 {
     u64::from_be_bytes(data[at..at + 8].try_into().unwrap())
 }
 
-/// CRC-32C (Castagnoli), which VHDX checksums its headers with.
 pub fn crc32c(data: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut table = [0; 256];

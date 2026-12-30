@@ -1,4 +1,3 @@
-//! SM4 declarations: resources, buffers, samplers and stage signatures.
 use super::*;
 
 impl Parser<'_> {

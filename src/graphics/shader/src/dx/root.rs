@@ -1,6 +1,3 @@
-//! D3D12 binding: a root layout appended to the tokens, and SM5.1's resource
-//! ranges rewritten to the SM5.0 forms the parser reads, with each register
-//! then resolved through the layout.
 use crate::bytecode::{CONSTANT_STORAGE_BASE, DX_SRVS, Error, ErrorKind};
 use std::collections::BTreeMap;
 
@@ -10,7 +7,6 @@ use thufur_driver_protocol::dx12::{
 
 const ENTRY_WORDS: usize = 7;
 pub(crate) const ROOT_BLOCK_WORDS: u32 = (ROOT_WORDS + VIEW_WORDS) as u32;
-/// The operand kinds of resource ranges.
 const SAMPLER: u32 = 6;
 const RESOURCE: u32 = 7;
 const CONSTANT_BUFFER: u32 = 8;
@@ -55,7 +51,6 @@ impl RangeKind {
     }
 }
 
-/// The range kind and ID a texture argument's register belongs to.
 pub(crate) fn resource_range(index: u32) -> (RangeKind, u32) {
     if index < DX_SRVS {
         (RangeKind::Srv, index)
@@ -64,7 +59,6 @@ pub(crate) fn resource_range(index: u32) -> (RangeKind, u32) {
     }
 }
 
-/// The range kind and ID of a buffer's key.
 pub(crate) fn buffer_range(key: u32) -> (RangeKind, u32) {
     if key < CONSTANT_STORAGE_BASE {
         resource_range(key)
@@ -73,7 +67,6 @@ pub(crate) fn buffer_range(key: u32) -> (RangeKind, u32) {
     }
 }
 
-/// Where a root parameter's range of registers finds its descriptors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Source {
     /// A descriptor table: the heap offset in this root word, plus `offset`.
@@ -106,7 +99,6 @@ pub struct Range {
 
 pub type Ranges = BTreeMap<(RangeKind, u32), Range>;
 
-/// What a shader bound through a root signature resolves to.
 #[derive(Clone, Debug, Default)]
 pub struct Root {
     pub entries: Vec<Entry>,
@@ -114,7 +106,6 @@ pub struct Root {
 }
 
 impl Root {
-    /// The layout in `tail`, the words after the tokens and any signature.
     pub fn decode(tail: &[u32]) -> Option<Self> {
         let (&[magic, count], entries) = tail.split_first_chunk::<2>()?;
         if magic != ROOT_MAGIC || entries.len() != count as usize * ENTRY_WORDS {
@@ -162,7 +153,6 @@ impl Root {
         })
     }
 
-    /// Where a register's descriptor is, with the table offset moved to it.
     pub fn source(&self, kind: RangeKind, id: u32) -> Option<Source> {
         let range = self.range(kind, id);
         let entry = self.entries.iter().find(|e| {
@@ -254,8 +244,6 @@ impl Rewriter<'_> {
         Ok(())
     }
 
-    /// Reads an index that a range operand holds: its immediate part, and the
-    /// words of a relative operand, rewritten.
     fn read_index(&mut self, representation: u32) -> Result<(u32, Option<Vec<u32>>), Error> {
         let immediate = if matches!(representation, 0 | 3) {
             self.next()?
@@ -288,7 +276,6 @@ impl Rewriter<'_> {
             None
         };
         if kind == 4 || kind == 5 {
-            // Immediates hold one or four words, or two or eight.
             let words = match token & 3 {
                 1 => 1,
                 2 => 4,
@@ -447,7 +434,6 @@ impl Rewriter<'_> {
     }
 }
 
-/// SM5.1 tokens as SM5.0 ones, and the ranges they declare.
 pub fn lower_sm51(words: &[u32]) -> Result<(Vec<u32>, Ranges), Error> {
     let length = *words.get(1).ok_or_else(framing)? as usize;
     let mut r = Rewriter {
@@ -520,7 +506,6 @@ pub fn lower_sm51(words: &[u32]) -> Result<(Vec<u32>, Ranges), Error> {
     Ok((r.out, r.ranges))
 }
 
-/// Whether an opcode only declares, leaving no range operands to rewrite.
 fn is_declaration(opcode: u32) -> bool {
     matches!(opcode, 91..=107 | 143..=155 | 159 | 160 | 206)
 }
@@ -530,7 +515,6 @@ mod tests {
     use super::*;
     use crate::{bytecode::ErrorKind, metal::translate};
 
-    /// An operand token: `dimensions` immediate indices of `kind`, swizzled.
     fn operand(kind: u32, dimensions: u32, components: u32) -> u32 {
         components | kind << 12 | dimensions << 20
     }
@@ -541,8 +525,6 @@ mod tests {
         words
     }
 
-    /// A device-scope barrier in a root-bound compute shader is a fence of
-    /// Metal 3.2's, whose library compiles for that version.
     #[test]
     fn device_barriers_ask_for_coherent_memory() {
         let mut code = vec![0x00050051, 0];
@@ -633,9 +615,6 @@ mod tests {
         ]
     }
 
-    /// SM5.1's register ranges lower to SM5.0 forms, which translate only
-    /// with a root layout and then read through it, a constant element of
-    /// an array as an indexed register.
     #[test]
     fn sm51_registers_lower_and_resolve_through_the_root_layout() {
         let (lowered, ranges) = lower_sm51(&program(None)).unwrap();

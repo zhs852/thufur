@@ -1,4 +1,3 @@
-// Shared no-CRT helpers for focused VidMm and scheduler acceptance.
 #pragma once
 #include <Windows.h>
 typedef LONG NTSTATUS;

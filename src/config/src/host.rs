@@ -1,6 +1,3 @@
-//! What the host offers a machine: memory, processors, graphics memory,
-//! its processor's identity and its battery. The host's own answers come
-//! from a module per OS.
 pub mod battery;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -143,7 +140,6 @@ pub fn cpu_mhz() -> u32 {
     os::cpu_mhz()
 }
 
-/// The name a processor reports when the host's brand is unreadable.
 pub const VIRTUAL_PROCESSOR: &str = "Thufur Virtual CPU";
 
 /// The host processor's brand string, or [`VIRTUAL_PROCESSOR`] when it is

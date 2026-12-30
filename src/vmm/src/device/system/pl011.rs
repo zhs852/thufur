@@ -1,9 +1,5 @@
-//! The PL011 UART. It carries the firmware's log, and on a machine with a
-//! serial port it is that port: it then has an interrupt and an ACPI
-//! description, so the guest finds a console there. Transmitted bytes go
-//! out at once; received ones wait in a FIFO the guest drains. Without a
-//! serial port the machine lists it only in the device tree, without an
-//! interrupt, and guests see none.
+//! Without a serial port, the PL011 is listed only in the device tree without
+//! an interrupt so firmware can log while guests see no console.
 use crate::device::{Platform, primecell_id, reply, value};
 use crate::{
     Result,
@@ -35,13 +31,11 @@ const MASK: usize = 5;
 const RAW_STATUS: u64 = 0x3c;
 const MASKED_STATUS: u64 = 0x40;
 const CLEAR: u64 = 0x44;
-/// FR: the receive FIFO is empty, and the transmit FIFO is.
 const RECEIVER_EMPTY: u64 = 1 << 4;
 const TRANSMITTER_EMPTY: u64 = 1 << 7;
 /// Interrupts: received data, with its timeout, and room to transmit.
 const RECEIVED: u32 = 1 << 4 | 1 << 6;
 const TRANSMITTED: u32 = 1 << 5;
-/// Bytes the host may be ahead of the guest by; more are dropped.
 const BACKLOG: usize = 4096;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -54,13 +48,10 @@ pub struct State {
 pub struct Pl011 {
     output: Mutex<Box<dyn Write + Send>>,
     state: Mutex<State>,
-    /// The interrupt of a machine with a serial port.
     line: Option<Box<dyn Line>>,
 }
 
 impl Pl011 {
-    /// A UART that transmits into `output`, and interrupts through `line`
-    /// if the machine gives it one.
     pub fn new(output: Box<dyn Write + Send>, line: Option<Box<dyn Line>>) -> Self {
         Self {
             output: Mutex::new(output),
@@ -149,9 +140,6 @@ impl Snapshot for Pl011 {
     }
 }
 
-/// The UART at its base, which the device tree lists for the firmware's
-/// log; with the shared peripheral interrupt of a serial port, both the
-/// tree and the DSDT describe it as the guest's.
 pub struct Description {
     pub base: u64,
     pub line: Option<u32>,

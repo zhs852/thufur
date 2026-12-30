@@ -1,5 +1,3 @@
-//! The extension's saved state: transports, contexts, mappings, displays
-//! and object ownership.
 use super::{CONTEXTS, Context, DISPLAYS, Display, ENGINES, Mapping, Node, interrupts};
 use crate::base::*;
 use std::{ffi::CStr, sync::Arc};
@@ -44,7 +42,6 @@ impl Field for Context {
     }
 }
 
-/// A display's programmed state, without its frame.
 fn source_state(f: &mut Stream, d: &mut Display) -> Io {
     for value in [
         &mut d.preferred,

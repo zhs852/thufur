@@ -1,4 +1,3 @@
-//! MSL source and explicit binding metadata for the retained Metal domain.
 use crate::bytecode::*;
 use crate::program::{Declaration, Program, Semantic};
 use std::fmt::Write;
@@ -48,8 +47,6 @@ fn uniform_arguments(p: &Program, plain: &mut String, bound: &mut String, args: 
     }
 }
 
-/// The uniforms and the DX, memory and linkage tables, in the order the
-/// kernel stages take them.
 fn table_arguments(p: &Program, plain: &mut String, bound: &mut String, args: &mut String) {
     uniform_arguments(p, plain, bound, args);
     bindings::arguments(p, plain, bound, args);
@@ -64,7 +61,6 @@ fn derivative(p: &Program, value: &str, axis: char) -> String {
     gradients::derivative(granularity, value, axis)
 }
 
-/// The swizzle letters of a write mask.
 fn lanes(mask: u8) -> String {
     (0..4)
         .filter(|k| mask & (1 << k) != 0)
@@ -226,7 +222,6 @@ fn fragment_input(text: &mut String, d: &Declaration, target: &str, p: &Program)
     }
 }
 
-/// What a relative address reads: any declared input, by its register.
 fn relative_inputs(p: &Program, text: &mut String) {
     if !p.relative_inputs {
         return;

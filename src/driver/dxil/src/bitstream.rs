@@ -1,4 +1,3 @@
-//! LLVM's bitstream: nested blocks of records, each abbreviated by its block.
 use crate::{Error, Result};
 use std::{collections::HashMap, rc::Rc};
 
@@ -278,8 +277,6 @@ mod tests {
         }
     }
 
-    /// A block whose abbreviation is an array of literals, and a record of it
-    /// counting a billion of them.
     #[test]
     fn an_array_of_bitless_elements_is_bounded_by_the_stream() {
         let mut bits = Bits::default();

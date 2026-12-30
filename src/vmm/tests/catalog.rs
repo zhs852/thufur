@@ -1,8 +1,6 @@
-//! PCI devices share checks for address decoding, interrupts, DMA and
-//! restore. Platform and USB devices also restore into fresh instances.
 //! The TPM restores in place because libtpms runs once per process and
-//! re-encodes its volatile clock. The display needs a VM and a render
-//! backend and has its own suites.
+//! re-encodes its volatile clock; the display needs a VM and render backend
+//! and has its own suites.
 mod common;
 
 use common::Level;
@@ -45,11 +43,9 @@ use thufur_vmm::{
 };
 
 const MAC: [u8; 6] = [0x52, 0x54, 0, 0x12, 0x34, 0x56];
-/// Where BARs go first and where they move, in memory and in port space.
 const MEMORY: [u64; 2] = [0x1000_0000, 0x2000_0000];
 const PORTS: [u64; 2] = [0x1000, 0x8000];
 
-/// A device as a board places it, with what the checks look through.
 struct Placed<D> {
     device: Arc<D>,
     endpoint: Arc<Endpoint>,
@@ -111,7 +107,6 @@ impl<D> Placed<D> {
         self.endpoint.write_config(offset, &value.to_le_bytes());
     }
 
-    /// Places every BAR in `place`, the 64-bit ones' upper halves zero.
     fn program(&self, place: usize) {
         for &(index, bar) in &self.bars {
             let base = match bar {
@@ -125,7 +120,6 @@ impl<D> Placed<D> {
         }
     }
 
-    /// Whether every BAR decodes in `place`.
     fn decodes(&self, place: usize) -> Vec<bool> {
         self.bars
             .iter()
@@ -160,7 +154,6 @@ fn check<D: PciDevice>(name: &str, options: impl Fn() -> D::Options) {
         vec![false; placed.bars.len()],
     );
 
-    // Sized like firmware does: all ones read back the size mask.
     for &(index, bar) in &placed.bars {
         let offset = 0x10 + 4 * index as u16;
         placed.set_config(offset, u32::MAX);
@@ -175,7 +168,6 @@ fn check<D: PciDevice>(name: &str, options: impl Fn() -> D::Options) {
         assert_eq!(placed.config(offset) & mask, mask, "{name} BAR {index}");
     }
 
-    // Decoding follows the command register and the BARs' addresses.
     placed.program(0);
     assert_eq!(placed.decodes(0), none, "{name} decodes before enabled");
     placed.set_config(0x04, 0b11);
@@ -186,7 +178,6 @@ fn check<D: PciDevice>(name: &str, options: impl Fn() -> D::Options) {
     placed.set_config(0x04, 0);
     assert_eq!(placed.decodes(1), none, "{name} decodes once disabled");
 
-    // INTA, which the command register masks and the status register shows.
     assert_eq!(placed.config(0x3c) >> 8 & 0xff, 1, "{name}");
     placed.link.interrupt(true);
     assert!(placed.level.load(Ordering::SeqCst), "{name}");
@@ -200,7 +191,6 @@ fn check<D: PciDevice>(name: &str, options: impl Fn() -> D::Options) {
     assert!(placed.level.load(Ordering::SeqCst), "{name}");
     placed.link.interrupt(false);
 
-    // DMA only while mastering the bus.
     ram.write_obj(0x5448_5546u32, GuestAddress(0x100)).unwrap();
     assert!(
         placed.dma.read_obj::<u32>(GuestAddress(0x100)).is_err(),
@@ -217,7 +207,6 @@ fn check<D: PciDevice>(name: &str, options: impl Fn() -> D::Options) {
         "{name}"
     );
 
-    // Configuration and state round trip into a new instance.
     let saved = placed.device.section().save().unwrap().state;
     let config = placed.endpoint.save();
     let copy = place::<D>(&ram, options());
@@ -256,8 +245,6 @@ fn pci_catalog_entries_share_the_pci_core() {
     check::<Es1371>("ES1371", || ());
 }
 
-/// Saves `device`, restores the state into `copy` and checks that `copy`
-/// saves the same.
 fn round_trip(name: &str, device: Arc<dyn Section>, copy: Arc<dyn Section>) {
     let saved = device.save().unwrap().state;
     copy.restore(&saved, &mut |_| Ok(())).unwrap();

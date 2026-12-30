@@ -1,6 +1,4 @@
-//! The PL031 real-time clock, counting host wall-clock seconds plus the offset
-//! the guest loads. It has no interrupt line, so the alarm only latches its
-//! raw status.
+//! PL031 has no interrupt line here, so the alarm only latches its raw status.
 use crate::device::{Platform, primecell_id, reply, value};
 use crate::{
     Result,
@@ -118,7 +116,6 @@ impl Snapshot for Pl031 {
     }
 }
 
-/// The clock at its base, which the device tree lists for the firmware.
 pub struct Description(pub u64);
 
 impl Describe for Description {

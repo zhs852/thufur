@@ -1,9 +1,5 @@
-//! KVM backend for ARM64 guests on Linux. The kernel keeps the GICv3, the
-//! generic timer and PSCI, so vCPUs leave it only for MMIO and the machine's
-//! power events. The guest's counter follows the machine's [`Clock`] through
-//! the VM's counter offset, set while no vCPU runs. A saved machine restores
-//! only on KVM, whose GIC and vCPU registers its state holds as KVM gives
-//! them.
+//! A saved machine restores only on KVM, whose GIC and vCPU registers its
+//! state holds as KVM gives them.
 mod gic;
 mod vcpu;
 
@@ -129,8 +125,6 @@ impl Kvm {
         Ok(())
     }
 
-    /// Sets the counter offset to the clock's unless it has it; no vCPU
-    /// runs meanwhile.
     fn offset_counter(&self) -> Result<()> {
         let offset = self.clock.offset();
         if *self.offset.read().unwrap() == Some(offset) {

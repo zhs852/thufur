@@ -1,11 +1,8 @@
 import Security
 
-/// What this copy of the app may do, read from its own signature, so that a
-/// feature its provisioning profile does not grant shows as unavailable
-/// rather than failing when used.
+/// Reads entitlements from the app signature so ungranted features show as unavailable.
 enum Entitlements {
   static let bridgedNetworking = granted("com.apple.vm.networking")
-  /// The USB devices the user gives Thufur in Virtual Machine Accessories.
   static let usbAccessories = granted("com.apple.developer.accessory-access.usb")
 
   private static func granted(_ name: String) -> Bool {

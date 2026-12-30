@@ -4,7 +4,6 @@ use std::{
     path::PathBuf,
 };
 
-/// The versions a bundle, the app and a guest's tools must match.
 pub fn long_version() -> String {
     let version = env!("CARGO_PKG_VERSION");
     format!(

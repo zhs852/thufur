@@ -5,7 +5,6 @@ use thufur_driver_protocol::dx12::wave::Operation;
 
 pub(crate) use thufur_driver_protocol::dx12::wave::{CONTROLS, OPCODE};
 
-/// The instruction an operation token names, where the stage allows it.
 pub(crate) fn operation(token: u32, stage: Stage) -> Option<Opcode> {
     use Opcode::*;
     let operation = Operation::of(token)?;

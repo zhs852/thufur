@@ -1,11 +1,3 @@
-//! The PC chipsets' EHCI controller, which holds the Thufur Tools carrier: an
-//! Intel 82801DB identity, or the ICH9's, with six high-speed ports and no
-//! companions. A frame timer walks the periodic list and the asynchronous
-//! ring once a millisecond while the controller runs, and a device with new
-//! data walks the ring at once. A transfer descriptor moves in one step,
-//! whatever its packets; one a device cannot answer yet stays active in its
-//! queue head's overlay, and the port's pipe cancels it once the guest stops
-//! asking for it.
 use crate::{
     Result,
     bus::Device,
@@ -30,10 +22,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 pub const PORTS: usize = 6;
 const SIZE: u64 = 0x1000;
 const FRAME: u64 = 1_000_000;
-/// List entries a walk follows at most, and transfers one queue moves.
 const BUDGET: usize = 1024;
 
-/// The operational registers' base, after the capabilities.
 const OPERATIONAL: u64 = 0x20;
 const CMD: u64 = OPERATIONAL;
 const STATUS: u64 = OPERATIONAL + 4;
@@ -77,8 +67,6 @@ const LINK_END: u32 = 1;
 const LINK_MASK: u32 = !0x1f;
 const LINK_QUEUE: u32 = 1;
 
-/// Dwords of a queue head with its overlay, and where the overlay's fields
-/// are.
 const HEAD_SIZE: usize = 12;
 const HEAD_CHARACTERISTICS: usize = 1;
 const HEAD_CURRENT: usize = 3;
@@ -86,7 +74,6 @@ const HEAD_NEXT: usize = 4;
 const HEAD_ALTERNATE: usize = 5;
 const HEAD_TOKEN: usize = 6;
 const HEAD_BUFFERS: usize = 7;
-/// The head's own toggle control: the descriptors carry the toggle.
 const HEAD_DESCRIPTOR_TOGGLE: u32 = 1 << 14;
 
 const TOKEN_ACTIVE: u32 = 1 << 7;
@@ -121,7 +108,6 @@ pub struct State {
 pub struct Options {
     pub devices: [Option<Arc<dyn UsbDevice>>; PORTS],
     pub queue: Arc<Queue>,
-    /// The ICH9's controller, not the ICH4's.
     pub ich9: bool,
 }
 
@@ -174,7 +160,6 @@ impl Ehci {
         self.update_interrupt(&state);
     }
 
-    /// Shows the guest a device arriving on `port`, or leaving it.
     fn connect(state: &mut State, port: usize, connected: bool) {
         state.pipes[port].reset();
         let status = &mut state.ports[port];
@@ -223,8 +208,6 @@ impl Ehci {
         self.arm();
     }
 
-    /// Answers the doorbell, once the ring holds nothing of what the guest
-    /// took out.
     fn ring(&self, state: &mut State) {
         if state.command & CMD_DOORBELL != 0 {
             state.command &= !CMD_DOORBELL;
@@ -287,9 +270,6 @@ impl Ehci {
         }
     }
 
-    /// Moves the transfers of the queue head at `address`, in the
-    /// asynchronous schedule or the periodic one, until one must wait; its
-    /// horizontal link.
     fn queue(&self, state: &mut State, address: u32, asynchronous: bool) -> Option<u32> {
         let mut head = self.read::<HEAD_SIZE>(address)?;
         for _ in 0..BUDGET {
@@ -303,7 +283,6 @@ impl Ehci {
         Some(head[0])
     }
 
-    /// Loads the overlay with the queue's next active descriptor, if any.
     fn advance(&self, address: u32, head: &mut [u32; HEAD_SIZE]) -> bool {
         let token = head[HEAD_TOKEN];
         if token & TOKEN_HALTED != 0 {
@@ -348,8 +327,6 @@ impl Ehci {
         })
     }
 
-    /// The buffer pages from the descriptor's current page, each with what
-    /// it holds of a transfer of `length` bytes.
     fn pages(head: &[u32; HEAD_SIZE], length: usize) -> Vec<(u32, usize)> {
         let token = head[HEAD_TOKEN];
         let first = (token >> 12) as usize & 7;
@@ -368,7 +345,6 @@ impl Ehci {
         pages
     }
 
-    /// Runs the overlay's transfer; whether it finished without an error.
     fn transfer(
         &self,
         state: &mut State,
@@ -447,7 +423,6 @@ impl Ehci {
         true
     }
 
-    /// Stops the queue with `error`; a transfer that goes no further.
     fn halt(
         &self,
         state: &mut State,
@@ -504,7 +479,6 @@ impl Ehci {
         match offset {
             // The capabilities' length, then EHCI 1.0.
             0 => OPERATIONAL as u32 | 0x0100 << 16,
-            // Structural parameters: the ports.
             4 => PORTS as u32,
             // Capability parameters: a frame's isochronous threshold.
             8 => 0x80,
@@ -582,7 +556,6 @@ impl PciDevice for Ehci {
         vendor: 0x8086,
         device: 0x24cd,
         revision: 0x10,
-        // Serial bus, USB, EHCI.
         class: 0x0c_03_20,
         subsystem_vendor: 0x1af4,
         subsystem: 0x1100,

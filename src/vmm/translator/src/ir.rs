@@ -1,9 +1,3 @@
-//! The translator's IR: one guest block as a list of typed instructions in
-//! order, each defining at most one value, and the exit that ends it.
-//! Frontends build it; [codegen](crate::codegen) lowers it. The CPU state is
-//! reached by offset, guest memory by guest address through the TLB. Values
-//! are integers; vector operations work on 128-bit fields of the state in
-//! place, which values reach as 64-bit halves.
 mod crypto;
 
 use crate::Rounding;
@@ -27,7 +21,6 @@ impl Type {
     }
 }
 
-/// The value an instruction defines, by its index in the block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Value(pub(crate) u32);
 
@@ -55,12 +48,9 @@ pub enum Binary {
     DivSigned,
 }
 
-/// What an atomic read-modify-write makes of memory's old value with its
-/// operand.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Atomic {
     Add,
-    /// The old value without the operand's bits.
     Clear,
     Xor,
     Set,
@@ -68,7 +58,6 @@ pub enum Atomic {
     MinSigned,
     MaxUnsigned,
     MinUnsigned,
-    /// The operand.
     Swap,
 }
 
@@ -134,8 +123,6 @@ pub enum Condition {
     Uge,
 }
 
-/// A 128-bit vector's lanes: 16 bytes, 8 halfwords, 4 words or 2
-/// doublewords.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Lanes {
     B,
@@ -367,8 +354,6 @@ pub enum CryptoOp {
     Sm4EKey,
 }
 
-/// A vector operation of the first operand with the second, lane by lane
-/// unless it says otherwise.
 #[derive(Clone, Copy, Debug)]
 pub enum Vector {
     And,
@@ -528,7 +513,6 @@ pub enum Vector {
 }
 
 impl Vector {
-    /// Whether the first and second input fields must be read.
     pub(crate) fn inputs(self) -> [bool; 2] {
         match self {
             Self::Float(
@@ -596,25 +580,19 @@ pub(crate) struct Table {
 #[derive(Clone, Copy, Debug)]
 pub enum Inst {
     Const(u64),
-    /// A field of the CPU state at its offset.
     Get(u32),
     Set(u32, Value),
-    /// Guest memory at a guest address.
     Load(Value),
     Store(Value, Value),
-    /// Compares guest memory at an address with the second value and, where
-    /// they match, stores the third, atomically with a full order; yields
-    /// what the memory held.
+    /// Atomic compare-exchange with full ordering; yields the old value.
     Exchange(Value, Value, Value),
-    /// Replaces guest memory at an address with what an operation makes of
-    /// it and the second value, atomically with the ordering's acquire and
-    /// release; yields what the memory held.
+    /// Atomic read-modify-write with acquire-release ordering; yields the old
+    /// value.
     Atomic(Atomic, Value, Value),
     Binary(Binary, Value, Value),
     Unary(Unary, Value),
     /// Yields an `I8` of 0 or 1.
     Compare(Condition, Value, Value),
-    /// The second value where the first is nonzero, the third otherwise.
     Select(Value, Value, Value),
     Zext(Value),
     Sext(Value),
@@ -625,8 +603,6 @@ pub enum Inst {
     /// The value at a wider type with no code: the bits above its own type
     /// are what they were.
     Widen(Value),
-    /// A helper the frontend provides, called with the CPU state and the
-    /// arguments, yielding an `I64`.
     Call(extern "C" fn(*mut u8, u64, u64) -> u64, Value, Value),
     /// A helper that only reads the CPU state and its arguments: called
     /// like [`Inst::Call`] where something uses its value, and not at all
@@ -657,12 +633,10 @@ pub enum Inst {
     /// Nonzero, as an `I8`, where generated code has raised floating-point
     /// exceptions since it was entered.
     Raised,
-    /// Orders every guest access before it before every one after it.
     Fence,
     /// A vector operation on the 128-bit state fields at the second and
     /// third offsets into the first.
     Vector(Vector, u32, u32, u32),
-    /// A byte lookup into the block's table at the second index.
     Table(u32, u32),
     /// Clears 16-byte state fields from an offset, as many as the second.
     Clear(u32, u32),
@@ -671,7 +645,6 @@ pub enum Inst {
     /// With exact flush reporting, flushing an underflowing result must
     /// not set inexact or erase it for a different lane or operation.
     Arithmetic(Arithmetic, Precision, FloatForm, [u32; 3], u32, bool),
-    /// The float at a state offset as a signed integer of the result type.
     FloatToInt(u32, Precision, IntConversion),
     /// The signed `I32` or `I64` value rounded to a float in the state at an
     /// offset, keeping the bytes after it.
@@ -691,11 +664,8 @@ pub enum Inst {
     FloatCompare(u32, u32, Precision, bool),
 }
 
-/// State fields of one type indexed at run time, such as a register file
-/// with a moving top: `count` elements, each `stride` bytes after the last
-/// from `offset`, both powers of two. An index wraps within the array, so
-/// no access reaches beyond it, and the emitter rejects an array that
-/// overlaps a pinned field or the end of the state.
+/// Power-of-two state-field array indexed with wrapping; must not overlap
+/// pinned fields or the end of state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Array {
     pub offset: u32,
@@ -704,11 +674,6 @@ pub struct Array {
 }
 
 impl Array {
-    /// The array of `count` elements `stride` bytes apart from `offset`.
-    ///
-    /// # Panics
-    /// Where `stride` or `count` is not a power of two below 2^8, or `count`
-    /// is 1.
     pub const fn new(offset: u32, stride: u32, count: u32) -> Self {
         assert!(stride.is_power_of_two() && count.is_power_of_two() && count > 1);
         assert!(stride < 1 << 8 && count < 1 << 8);
@@ -719,7 +684,6 @@ impl Array {
         }
     }
 
-    /// The shift from an index to its element's offset.
     pub fn stride_shift(self) -> u32 {
         self.stride.into()
     }
@@ -728,7 +692,6 @@ impl Array {
         1 << self.count
     }
 
-    /// The bytes an access of `ty` may reach from `offset` on.
     pub fn extent(self, ty: Type) -> u32 {
         ((self.count() - 1) << self.stride) + u32::from(ty.bytes())
     }
@@ -740,18 +703,15 @@ impl Array {
 #[derive(Clone, Copy, Debug)]
 pub enum Exit {
     Jump(u64),
-    /// To the first address where the value is nonzero, else the second.
     Branch(Value, u64, u64),
     /// To an address after a change to what addresses mean, such as a
     /// paging change.
     Lookup(u64),
-    /// To the address a value holds.
     Computed(Value),
     /// To the address a value holds, always through the dispatcher, which
     /// offers raised interrupt lines to the frontend first: after an
     /// instruction that may let an interrupt in.
     Dispatch(Value),
-    /// Back to the dispatcher with a frontend's reason, at an address.
     Stop(u64, u64),
     /// Raises a frontend's fault at the boundary of the instruction at an
     /// address, as a guest access's slow path does.
@@ -762,7 +722,6 @@ pub enum Exit {
     System(u64, u64),
 }
 
-/// `a op b` at `ty`, for the operations a block's constants meet often.
 fn fold(op: Binary, a: u64, b: u64, ty: Type) -> Option<u64> {
     let mask = u64::MAX >> (64 - 8 * u32::from(ty.bytes()));
     let value = match op {
@@ -789,9 +748,7 @@ pub struct Block {
     /// Where each guest instruction's IR starts, with its address, which a
     /// fault within it reports.
     pub(crate) marks: Vec<(u32, u64)>,
-    /// The address after the guest code the block covers.
     pub(crate) end: u64,
-    /// Guest instructions lowered, for statistics.
     pub guest_instructions: u32,
 }
 
@@ -833,8 +790,6 @@ impl Block {
         self.push(self.ty(value), Inst::Set(offset, value));
     }
 
-    /// Tells a fault from here on that the field at `offset` holds `value`,
-    /// which it needs only if one comes.
     pub fn keep(&mut self, offset: u32, value: Value) {
         self.push(Type::I64, Inst::Keep(offset, value));
     }
@@ -915,7 +870,6 @@ impl Block {
         self.push(Type::I8, Inst::Check(condition, fault));
     }
 
-    /// Require natural alignment before any part of the access takes effect.
     pub fn aligned(&mut self, address: Value, bytes: u8, fault: u64) {
         assert!(bytes.is_power_of_two());
         if bytes > 1 {
@@ -931,7 +885,6 @@ impl Block {
         self.push(Type::I8, Inst::Fence);
     }
 
-    /// `dst = a op b` on 128-bit state fields at offsets.
     pub fn vector(&mut self, op: Vector, dst: u32, a: u32, b: u32) {
         match op {
             Vector::Polynomial64 { high } if !crate::codegen::native_polynomial() => {
@@ -1031,8 +984,6 @@ impl Block {
         self.push(self.ty(a), Inst::Select(condition, a, b))
     }
 
-    /// `value` at `ty`: zero-extended, sign-extended or truncated; the same
-    /// value if it already has that type.
     pub fn zext(&mut self, ty: Type, value: Value) -> Value {
         let inst = match self.zero_above(value) {
             true => Inst::Widen(value),
@@ -1045,7 +996,6 @@ impl Block {
         self.push(Type::I64, Inst::Insert(base, value, shift))
     }
 
-    /// `value` as an `I64` whose upper bits nothing reads.
     pub fn widen(&mut self, value: Value) -> Value {
         self.resize(Type::I64, value, Inst::Widen(value))
     }
@@ -1093,8 +1043,6 @@ impl Block {
         self.push(self.ty(value), Inst::SetAt(array, index, value));
     }
 
-    /// Calls a helper that changes nothing, if its value turns out to be
-    /// used.
     pub fn read(
         &mut self,
         helper: extern "C" fn(*mut u8, u64, u64) -> u64,
@@ -1116,8 +1064,6 @@ impl Block {
         self.marks.push((self.insts.len() as u32, pc));
     }
 
-    /// How many instructions the block holds, which [`Block::truncate`]
-    /// returns to, dropping the values defined since.
     pub fn len(&self) -> usize {
         self.insts.len()
     }

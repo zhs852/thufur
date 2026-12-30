@@ -1,4 +1,3 @@
-// Independent packed colors shared by runtime and ABI checks.
 #pragma once
 namespace graphics_formats
 {

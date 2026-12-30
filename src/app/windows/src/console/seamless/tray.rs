@@ -1,4 +1,3 @@
-//! The guest's notification-area icons in this PC's.
 use super::{
     Seamless, send,
     window::{self, Icon},
@@ -29,7 +28,6 @@ static RESTARTED: LazyLock<u32> = LazyLock::new(|| {
     unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) }
 });
 
-/// The icons with the hidden window that takes their clicks.
 pub struct Tray {
     pub window: usize,
     icons: Vec<(u32, Icon)>,
@@ -43,7 +41,6 @@ impl Tray {
         })
     }
 
-    /// Shows `icons`, as this PC's user chose for each.
     pub fn show(&mut self, icons: &[GuestTrayIcon]) {
         for (id, _) in &self.icons {
             if !icons.iter().any(|icon| icon.id == *id) {
@@ -92,7 +89,6 @@ impl Drop for Tray {
 }
 
 impl Seamless {
-    /// Follows the guest's notification-area icons, whose state has `number`.
     pub fn follow_tray(self: &Rc<Self>, number: u64) {
         if !self.on() || self.icons.replace(number) == number {
             return;
@@ -148,7 +144,6 @@ impl Seamless {
         Some(0)
     }
 
-    /// Clicks an icon, whose program shows what it opens at the pointer.
     fn click_tray(&self, icon: u32, click: TrayClick) {
         let mut at = POINT::default();
         // SAFETY: The result is live, and a window that has gone makes the

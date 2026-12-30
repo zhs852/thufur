@@ -1,4 +1,3 @@
-//! Pixel input indexing and pull-model interpolation validation.
 use super::*;
 
 impl Bindings {

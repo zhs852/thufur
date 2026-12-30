@@ -1,4 +1,3 @@
-//! Precision-preserving texture samples; authoritative bytes stay with their owner.
 use std::mem::MaybeUninit;
 
 pub fn component_type(format: u32) -> u32 {
@@ -114,7 +113,6 @@ pub(crate) fn srgb_encode(value: f64) -> f64 {
     }
 }
 
-/// D3D's ARGB color as RGBA floats, its color encoded to sRGB if asked.
 pub fn clear_color(argb: u32, srgb: bool) -> [f32; 4] {
     [16, 8, 0, 24].map(|shift| {
         let value = f64::from((argb >> shift) & 255) / 255.;
@@ -136,7 +134,6 @@ pub(crate) fn expand(source: &[u8], format: u32, output: &mut [MaybeUninit<[u32;
     }
 }
 
-/// The BGRA pixels of a packed RGB image's `height` rows, `width` wide.
 pub(crate) fn packed_rgb_pixels(
     source: &[u8],
     width: usize,

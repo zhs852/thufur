@@ -1,10 +1,7 @@
-//! The guest's own pointer while seamless mode is on. The host draws its
-//! pointer over the guest's windows, and Windows draws its own into the
-//! desktop wherever it composes the pointer in software, as it does over a
-//! captured window, so a window shown as a crop of the desktop would show a
-//! second one. Seamless mode gives each system cursor a blank image for the
-//! session, writing nothing to the user's profile; the cursors keep their
-//! handles, by which the agent still names the pointer's shape.
+//! Windows software-composes its cursor into the desktop over captured windows,
+//! which would show a second pointer in desktop-cropped windows. Blanking
+//! system cursors for the session hides it without touching the user's profile
+//! while preserving cursor handles for shape detection.
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateCursor, OCR_APPSTARTING, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL,
     OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP, OCR_WAIT,
@@ -13,7 +10,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const SIZE: usize = 32;
 
-/// Blanks the system cursors, or loads the user's own again.
 pub(crate) fn hide(hidden: bool) {
     if !hidden {
         // SAFETY: A request without a buffer.

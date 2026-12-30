@@ -1,5 +1,3 @@
-//! External agents: the socket the app serves them on while the user lets
-//! them in, which of them uses which machine, and the runs they start.
 use crate::{
     app::Shared,
     i18n::{tr, tr_f},
@@ -8,8 +6,6 @@ use serde::Deserialize;
 use thufur_mcp::access::Access;
 use uuid::Uuid;
 
-/// Which agents are connected and the runs they started, as
-/// `Agents::status` reports them.
 #[derive(Clone, Default, Deserialize, PartialEq)]
 pub struct AgentStatus {
     pub connected: Vec<Connection>,
@@ -35,7 +31,6 @@ pub fn used_by(agent: &Connection) -> String {
     tr_f("UsedBy", &[("agent", &name(agent.name.as_deref()))])
 }
 
-/// An agent's name as the user reads it, quoted when the agent gave one.
 pub fn name(name: Option<&str>) -> String {
     match name {
         Some(name) => tr_f("AgentName", &[("name", name)]),
@@ -44,9 +39,7 @@ pub fn name(name: Option<&str>) -> String {
 }
 
 impl Shared {
-    /// Serves agents on the socket unless `access` is never, and keeps the
-    /// choice where `thufur-mcp` reads it; a socket that cannot be served
-    /// keeps them out.
+    /// Persists the choice where `thufur-mcp` reads it; keeps agents out if the socket cannot be served.
     pub fn set_agent_access(&self, access: Access) -> Result<(), String> {
         let socket = (access != Access::Never)
             .then(thufur_mcp::socket::agents)
@@ -67,7 +60,6 @@ impl Shared {
         serde_json::from_value(status).unwrap_or_default()
     }
 
-    /// The agent that uses machine `id`.
     pub fn agent(&self, id: Uuid) -> Option<Connection> {
         (self.agent_status().connected.into_iter()).find(|agent| agent.machines.contains(&id))
     }

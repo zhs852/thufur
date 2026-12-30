@@ -1,4 +1,3 @@
-//! Shared GpuMmu bounds and decoded PTE values; no WDK or allocation dependency.
 #![forbid(unsafe_code)]
 use crate::protocol::registers::PAGE_BYTES;
 

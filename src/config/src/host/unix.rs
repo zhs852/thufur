@@ -3,7 +3,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// Seconds the host's local time is ahead of UTC, zero without an answer.
 pub fn utc_offset() -> i64 {
     local_time().map_or(0, |time| time.tm_gmtoff)
 }

@@ -1,4 +1,3 @@
-//! Kernel-only SVGA frames and explicit linear pixel byte operations.
 use crate::{registers::*, wide, word};
 
 #[repr(u32)]
@@ -18,16 +17,9 @@ pub struct Rect {
     pub height: u32,
 }
 
-/// A copy between two linear 32-bit images. The destination's rectangle `to`
-/// takes the source's rectangle `from`: pixel for pixel when their sizes are
-/// equal, and otherwise scaled, each destination pixel a linear blend of the
-/// source pixels around its centre, none outside `from`. The command's
-/// rectangles are the parts of `to` it writes.
-///
-/// An image is in the segment at its offset, or in system pages: then its
-/// offset places it in a space of 4 KiB pages, and the command lists the
-/// guest pages from the one holding the first byte its rectangles touch to
-/// the one holding the last, the source's before the destination's.
+/// Linear 32-bit blit from `from` to `to` (clamped linear filter when scaled),
+/// clipped to the command's rectangles. For system-page images, the command
+/// appends 4 KiB guest page lists spanning the touched bytes, source before destination.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Blt {
@@ -43,7 +35,6 @@ pub struct Blt {
     pub to: Rect,
 }
 
-/// The guest pages that hold a system image's bytes.
 #[derive(Clone, Copy, Debug)]
 pub struct Pages<'a> {
     offset: u64,
@@ -60,7 +51,6 @@ impl Pages<'_> {
             .map(|page| u64::from_le_bytes(*page))
     }
 
-    /// The guest addresses of an image's bytes from `at`, in runs within one page.
     pub fn runs(self, at: u64, bytes: u64) -> impl Iterator<Item = (u64, usize)> {
         let mut at = self.offset + at;
         let end = at + bytes;
@@ -77,10 +67,7 @@ impl Pages<'_> {
     }
 }
 
-/// Where successive destination pixels, the first one `pixel`, read along
-/// one axis of a blit that maps `length` source pixels at `from` onto `size`
-/// destination pixels at `to`: for each, the two source pixels it blends and
-/// the second's weight in 256ths.
+/// Yields `(src0, src1, weight_256)` linear blend taps along one axis.
 pub fn taps(
     from: u32,
     length: u32,
@@ -136,8 +123,6 @@ impl Rect {
         }
     }
 
-    /// The bytes from an image's first to the rectangle's end, in rows
-    /// `pitch` apart.
     pub fn bytes(self, pitch: u32) -> u64 {
         (u64::from(self.y) + u64::from(self.height) - 1) * u64::from(pitch)
             + (u64::from(self.x) + u64::from(self.width)) * 4
@@ -174,7 +159,6 @@ impl Blt {
         (self.from.width, self.from.height) != (self.to.width, self.to.height)
     }
 
-    /// The source pixels a rectangle of the destination reads.
     pub fn reads(self, r: Rect) -> Rect {
         let axis = |from, length, to, size, first: u32, count: u32| {
             let tap = |pixel| taps(from, length, to, size, pixel).next().unwrap();
@@ -192,8 +176,6 @@ impl Blt {
         }
     }
 
-    /// The bytes of each image, source and destination, from its first to
-    /// the end of what the valid rectangles touch, or `None` for none.
     pub fn extents(self, rectangles: impl Iterator<Item = Rect>) -> Option<[(u64, u64); 2]> {
         let first = |r: Rect, pitch: u32| u64::from(r.y) * u64::from(pitch) + u64::from(r.x) * 4;
         rectangles
@@ -213,15 +195,12 @@ impl Blt {
             .reduce(|a, b| core::array::from_fn(|i| (a[i].0.min(b[i].0), a[i].1.max(b[i].1))))
     }
 
-    /// The first of a system image's pages and their count, for bytes
-    /// `start..end` of it at `offset`.
     pub fn span(offset: u64, (start, end): (u64, u64)) -> Option<(u64, u64)> {
         let first = offset.checked_add(start)? / BLT_SYSTEM_PAGE;
         let last = (offset.checked_add(end)? - 1) / BLT_SYSTEM_PAGE;
         Some((first, last - first + 1))
     }
 
-    /// How many pages each image lists, given its extent.
     fn counts(self, extents: [(u64, u64); 2]) -> Option<[u64; 2]> {
         let count = |system, offset, extent| {
             if system {
@@ -236,14 +215,11 @@ impl Blt {
         ])
     }
 
-    /// The bytes of the payload before its page lists, and how many pages
-    /// each image lists, for valid rectangles.
     pub fn layout(self, rectangles: &[Rect]) -> Option<(usize, [u64; 2])> {
         let counts = self.counts(self.extents(rectangles.iter().copied())?)?;
         Some((BLT_HEADER_BYTES + rectangles.len() * BLT_RECT_BYTES, counts))
     }
 
-    /// The pages of each image in system pages, from a decoded payload.
     pub fn pages(self, data: &[u8]) -> [Option<Pages<'_>>; 2] {
         let mut at = BLT_HEADER_BYTES + self.rectangles as usize * BLT_RECT_BYTES;
         let extents = self
@@ -267,9 +243,8 @@ impl Blt {
         })
     }
 
-    /// Whether a rectangle's bytes in the destination are among those it
-    /// reads from the source. Two images in system pages may share pages
-    /// anywhere, so they always may overlap.
+    /// Conservatively returns true when both images are in system pages since they
+    /// may alias arbitrarily.
     pub fn overlaps(self, r: Rect) -> bool {
         if self.source_system != self.destination_system {
             return false;
@@ -460,7 +435,6 @@ mod tests {
         assert!(p.overlaps(r));
         let before = data;
         assert_eq!(p.encode(&[r], 79, &mut data), None);
-        // A rectangle outside the one the destination takes names no source.
         assert_eq!(p.encode(&[Rect { y: 0, ..r }], 128, &mut data), None);
         assert_eq!(data, before);
         data[8 + 64 + 8..8 + 64 + 12].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -498,7 +472,6 @@ mod tests {
                 (3, 3, 0)
             ]
         );
-        // A walk begun at any pixel agrees.
         assert!((0..6).all(|x| taps(1, 3, 0, 6, x).next() == Some(stepped[x as usize])));
         let p = blt(from, to);
         assert!(p.scales());
@@ -517,7 +490,6 @@ mod tests {
                 height: 1
             }
         );
-        // Half as wide: each centre lies between two source pixels.
         assert_eq!(taps(0, 4, 0, 2, 1).next(), Some((2, 3, 128)));
     }
 }

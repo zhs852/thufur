@@ -1,13 +1,8 @@
-//! Imported images read back the disk they were made from: VDI, dynamic VHD
-//! with sectors its bitmaps leave out, dynamic VHDX, monolithic and
-//! stream-optimized VMDK and a descriptor over flat and sparse extents. A
-//! compressed qcow2 export reads back too, and QED is refused.
 use std::{fs, path::PathBuf};
 use thufur_vmm::block::{self, Block, Format, image, qcow2::Qcow2};
 
 const MIB: usize = 1 << 20;
 
-/// An 8 MiB disk with data in a few places, some of it compressible.
 fn disk() -> Vec<u8> {
     let mut disk = vec![0; 8 * MIB];
     for (i, byte) in disk[MIB..MIB + 70_000].iter_mut().enumerate() {
@@ -175,8 +170,6 @@ fn vhdx(disk: &[u8]) -> Vec<u8> {
     file
 }
 
-/// A sparse VMDK extent of 64 KiB grains, its grains deflated as in a
-/// stream-optimized image or stored plainly behind an embedded descriptor.
 fn sparse(disk: &[u8], descriptor: Option<&str>, stream: bool) -> Vec<u8> {
     let (sector, grain) = (512, 64 << 10);
     let mut header = vec![0; sector];

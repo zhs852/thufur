@@ -1,9 +1,5 @@
-//! Linux: ALSA's default device through libasound, which the system routes
-//! to PipeWire, PulseAudio or a sound card. libasound is loaded when a
-//! stream first opens, so a host without it runs its guests silent instead
-//! of failing to start them. Each stream is a thread that writes or reads
-//! 10 ms periods of 48 kHz stereo float, blocking on the device, and looks
-//! for its stop between periods.
+//! Loads `libasound` on first open so hosts without ALSA run guests silent
+//! instead of failing to start.
 use super::{RATE, Ring};
 use crate::{
     Error, Result,
@@ -27,8 +23,6 @@ const CAPTURE: c_int = 1;
 const FORMAT_FLOAT_LE: c_int = 14;
 const ACCESS_RW_INTERLEAVED: c_int = 3;
 const PERIOD: usize = RATE as usize / 100;
-/// The device's buffer in microseconds, four periods, as long as the rings'
-/// prebuffer and more.
 const LATENCY: c_uint = 40_000;
 const REOPEN: Duration = Duration::from_secs(1);
 
@@ -90,7 +84,6 @@ impl Library {
     }
 }
 
-/// An open PCM on the default device, closed when dropped.
 struct Device {
     pcm: Pcm,
     library: &'static Library,
@@ -123,9 +116,6 @@ impl Device {
         Ok(device)
     }
 
-    /// Writes `frames` and returns how many went, or recovers from an
-    /// underrun or a suspend, which writes none; `None` once the stream
-    /// cannot go on.
     fn write(&self, frames: &[[f32; 2]]) -> Option<usize> {
         // SAFETY: the PCM is open and the frames are live and interleaved
         // stereo float, its format.
@@ -134,7 +124,6 @@ impl Device {
         self.done(written)
     }
 
-    /// Reads into `frames` as `write` writes.
     fn read(&self, frames: &mut [[f32; 2]]) -> Option<usize> {
         // SAFETY: as in `write`, with room for the frames.
         let read = unsafe {
@@ -166,8 +155,7 @@ impl Drop for Device {
     }
 }
 
-/// A stream's thread, stopped and joined when dropped. A device that fails
-/// later, as when the sound server restarts, is opened again once it can be.
+/// Reopens the device after a failure (e.g. a sound server restart).
 struct Stream {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -214,7 +202,6 @@ impl Drop for Stream {
     }
 }
 
-/// Plays the rings, mixed, on the default device until dropped.
 pub struct Output {
     _stream: Stream,
 }
@@ -237,7 +224,6 @@ impl super::Output for Output {
     }
 }
 
-/// Records the default device into the ring until dropped.
 pub struct Input {
     _stream: Stream,
 }

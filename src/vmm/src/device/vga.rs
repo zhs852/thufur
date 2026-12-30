@@ -1,11 +1,5 @@
-//! The VGA core behind VMware SVGA II, written from the VGA's published
-//! registers: the sequencer, graphics and attribute controllers, the CRTC
-//! and the DAC at their ports, the planar memory window at 0xa0000, and the
-//! Bochs VBE interface SeaVGABIOS programs its linear modes through. Planes
-//! interleave in the VRAM, plane N in byte N of each dword, so that chained
-//! modes and the linear frame buffer see plain bytes.
-//!
-//! [`Vga::render`] draws the current mode into x8r8g8b8 rows.
+//! Planes interleave in VRAM (plane N in byte N of each dword) so chained
+//! modes and linear framebuffers see plain bytes.
 use crate::{
     Result,
     bus::Device,
@@ -83,7 +77,6 @@ pub struct State {
     cr: Vec<u8>,
     ar_index: u8,
     ar: Vec<u8>,
-    /// The attribute port takes an index next.
     ar_data: bool,
     feature: u8,
     latch: u32,
@@ -141,7 +134,6 @@ pub struct Vga {
     state: Mutex<State>,
 }
 
-/// Each of the low four bits of `bits` as a byte of all ones or zeros.
 fn expand(bits: u8) -> u32 {
     (0..4)
         .filter(|plane| bits & 1 << plane != 0)
@@ -157,7 +149,6 @@ impl State {
         self.vbe[VBE_ENABLE] & VBE_ENABLED != 0
     }
 
-    /// The VRAM address of window offset `offset`, if the map shows it.
     fn window(&self, offset: u64) -> Option<u64> {
         let (start, size) = match self.gr[GR_MISC] >> 2 & 3 {
             0 => (0, 0x2_0000),
@@ -180,7 +171,6 @@ impl State {
         (u32::from(self.cr[CR_VDISPLAY]) | high) + 1
     }
 
-    /// The color of attribute value `index`, through the palette and DAC.
     fn color(&self, index: u8) -> u32 {
         let mode = self.ar[AR_MODE];
         let mut value = self.ar[usize::from(index & 0xf)];
@@ -210,7 +200,6 @@ impl State {
 }
 
 impl Vga {
-    /// A core over `vram`, at address zero, of `bytes`.
     pub fn new(vram: Memory, bytes: u64) -> Arc<Self> {
         Arc::new(Self {
             vram,
@@ -463,7 +452,6 @@ impl Vga {
         }
     }
 
-    /// Draws the current mode into `frame`, as of now.
     pub fn render(&self, frame: &mut Frame) {
         let state = self.state.lock().unwrap().clone();
         if state.vbe_on() {
@@ -527,8 +515,6 @@ impl Vga {
         }
     }
 
-    /// The characters of a text screen in rows of `columns`, as they sit in
-    /// plane 0, from the display's start; none in a graphics mode.
     pub fn text(&self, columns: usize, rows: usize) -> Option<Vec<u8>> {
         let state = self.state.lock().unwrap();
         if state.gr[GR_MISC] & 1 != 0 {
@@ -658,7 +644,6 @@ impl Vga {
     }
 }
 
-/// The ports from 0x3b0.
 pub struct Ports(pub Arc<Vga>);
 
 impl Device for Ports {
@@ -677,7 +662,6 @@ impl Device for Ports {
     }
 }
 
-/// The Bochs VBE index and data ports.
 pub struct VbePorts(pub Arc<Vga>);
 
 impl Device for VbePorts {
@@ -700,7 +684,6 @@ impl Device for VbePorts {
     }
 }
 
-/// The memory window at 0xa0000.
 pub struct Window(pub Arc<Vga>);
 
 impl Device for Window {

@@ -1,6 +1,3 @@
-//! Disk and optical controllers over the shared command layers: ATA between
-//! AHCI and PIIX IDE, SCSI and MMC behind ATAPI, and the per-drive I/O thread
-//! that runs their commands; and the floppy disk controller.
 pub mod ahci;
 pub mod ata;
 pub mod fdc;

@@ -1,4 +1,3 @@
-//! Scanout leases the GPU writes itself, in the shared memory they are.
 use super::{Vulkan, segment::Segment};
 use ash::vk;
 use std::sync::Arc;
@@ -7,7 +6,6 @@ use thufur_vmm_protocol::display::Image;
 
 #[derive(Default)]
 pub struct Leases {
-    /// What the device imported of each lease, which goes after the lease.
     held: Vec<(Arc<Mapping>, Segment)>,
     /// The device cannot import a lease, whatever it says.
     refused: bool,
@@ -30,7 +28,6 @@ impl Leases {
 }
 
 impl Vulkan {
-    /// The buffer over the lease's memory, which its first pass imports.
     pub(super) fn lease_buffer(&self, lease: &Image) -> Option<vk::Buffer> {
         let mut leases = self.leases.borrow_mut();
         leases.collect(self.device());

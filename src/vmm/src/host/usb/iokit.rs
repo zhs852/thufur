@@ -1,5 +1,3 @@
-//! The IOKit calls the passthrough makes, and its status code and object
-//! handle.
 use super::iousblib::PlugInVtbl;
 use objc2_core_foundation::{CFRunLoopSource, CFString, CFType, CFUUID};
 use std::{

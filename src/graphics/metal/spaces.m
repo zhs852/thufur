@@ -260,7 +260,6 @@ static int space_unmap(void *opaque, void *handle, uint64_t va, uint64_t bytes,
                 index != ((va + bytes - 1) >> space->windowBits)) {
                 return -1;
             }
-            /* A window never created has nothing mapped. */
             if (index >= space->windowCount || !space->windows[index]) {
                 return 0;
             }

@@ -24,8 +24,6 @@ impl State {
 }
 
 impl Clock {
-    /// A paused clock at guest time `ticks`; a new VM starts at zero and a
-    /// restored one at its saved time.
     pub fn paused_at(ticks: u64) -> Self {
         Self {
             state: Mutex::new(State {
@@ -68,7 +66,6 @@ impl Clock {
         }
     }
 
-    /// Host time until the guest clock reaches `ticks`; zero once it has.
     pub fn until(&self, ticks: u64) -> Duration {
         Duration::from_nanos(nanoseconds(ticks.saturating_sub(self.now())))
     }

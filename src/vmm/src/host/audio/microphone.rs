@@ -13,8 +13,6 @@ struct Demand {
     ended: bool,
 }
 
-/// The guest's microphone for the session's machines: a ring of what the
-/// host records, open while a guest input stream runs.
 pub struct Microphone {
     ring: Arc<Ring>,
     demand: Arc<(Mutex<Demand>, Condvar)>,
@@ -65,12 +63,10 @@ impl Microphone {
         })
     }
 
-    /// What the host records, for the guest's input streams to take.
     pub fn ring(&self) -> &Ring {
         &self.ring
     }
 
-    /// Opens the host input while `recording`, and closes it after.
     pub fn demand(&self, recording: bool) {
         let (state, changed) = &*self.demand;
         let mut state = state.lock().unwrap();

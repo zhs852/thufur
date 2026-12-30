@@ -1,5 +1,3 @@
-//! The command FIFO: its shared registers, the decode loop, and the batches
-//! and fences that order its commands with the backend.
 use crate::{CursorImage, base::*, svga::command_buffers::START};
 use std::{
     ffi::CStr,
@@ -8,18 +6,14 @@ use std::{
 };
 use thufur_svga::cursor;
 
-/// What the decode loop does after a command.
 enum Flow {
     Next,
-    /// Stops decoding until the next run.
     Yield,
     /// Leaves the command for the next run, the producer's or the backend's
     /// progress.
     Rewind,
 }
 
-/// Consumes `words` of the queued length, or `None` while the producer has
-/// not written them all.
 fn take(len: &mut i64, words: i64) -> Option<()> {
     *len -= words;
     (*len >= 0).then_some(())
@@ -89,14 +83,12 @@ impl State {
         unsafe { AtomicU32::from_ptr(ptr.cast::<u32>().add(index as usize)) }
     }
 
-    /// A FIFO register, which the guest writes concurrently.
     pub fn fifo_register(&self, index: u32) -> &AtomicU32 {
         // SAFETY: The FIFO's first page holds its registers, aligned words
         // the guest shares with the device.
         unsafe { AtomicU32::from_ptr(self.fifo_ptr.cast::<u32>().add(index as usize)) }
     }
 
-    /// The FIFO's next word.
     pub fn fifo_read(&mut self) -> u32 {
         // SAFETY: The FIFO holds `fifo_stop`, which the length check bounded.
         let word = unsafe {
@@ -112,14 +104,11 @@ impl State {
         word
     }
 
-    /// Publishes STOP, the producer's room to write.
     fn fifo_publish_stop(&self) {
         self.fifo_register(SVGA_FIFO_STOP)
             .store(self.fifo_stop, Ordering::Release);
     }
 
-    /// The words queued between STOP and NEXT, none while the FIFO's
-    /// registers are not a valid ring.
     pub fn fifo_length(&mut self) -> u32 {
         // Display callbacks can run before a restore sets the FIFO up.
         if !self.fifo_configured || (!self.config || !self.enable) && !self.extension_enabled() {
@@ -156,8 +145,6 @@ impl State {
         bytes >> 2
     }
 
-    /// Completes a fence: FENCE takes its value, and the interrupts the guest
-    /// waits on for it are raised.
     pub fn fifo_publish_fence(&mut self, value: u32) {
         let mut flags = SVGA_IRQFLAG_ANY_FENCE;
         self.guest_fifo_register(SVGA_FIFO_FENCE)
@@ -240,7 +227,6 @@ impl State {
         }
     }
 
-    /// Decodes the queued commands, a bounded slice of them at a time.
     pub fn fifo_run(&mut self) {
         self.cursor_poll();
         // SVGA3 has command buffers alone; SVGA II decodes its FIFO after them.
@@ -313,8 +299,6 @@ impl State {
         self.poll_backend();
     }
 
-    /// Decodes commands until the queue empties, the slice's budget runs
-    /// out or one yields: whether commands remain queued.
     fn fifo_commands(&mut self, len: &mut i64) -> bool {
         // Compilation bursts must leave time for the monitor and the other
         // devices.
@@ -376,7 +360,6 @@ impl State {
         }
     }
 
-    /// An SVGA3D or private command: its payload's length, then its words.
     fn fifo_3d(&mut self, cmd: u32, private: bool, len: &mut i64, start: u32, errors: u64) -> Flow {
         if *len < 2 {
             return Flow::Rewind;
@@ -520,7 +503,6 @@ impl State {
         }
     }
 
-    /// A 2D, memory or fence command, `None` while incomplete.
     fn fifo_2d(&mut self, cmd: u32, len: &mut i64) -> Option<()> {
         match cmd {
             SVGA_CMD_DEFINE_GMR2 => {
@@ -670,8 +652,6 @@ impl State {
         Some(())
     }
 
-    /// DEFINE_CURSOR or DEFINE_ALPHA_CURSOR: the cursor's shape, AND and XOR
-    /// masks or alpha pixels.
     fn define_cursor(&mut self, cmd: u32, len: &mut i64) -> Option<()> {
         let masked = cmd == SVGA_CMD_DEFINE_CURSOR;
         let header = if masked { 8 } else { 6 };
@@ -727,7 +707,6 @@ impl State {
         Some(())
     }
 
-    /// Skips an unsupported command's `words` and counts it.
     fn fifo_unsupported(&mut self, cmd: u32, len: &mut i64, words: i64) -> Option<()> {
         take(len, words)?;
         self.fifo_skip(words as u32);
@@ -736,8 +715,6 @@ impl State {
         Some(())
     }
 
-    /// Runs the FIFO on the device thread: for its watcher, the display
-    /// refresh, and the periodic polls before a graphics mode is set.
     pub fn fifo_collect_run(&mut self, reason: &CStr) {
         let words = self.fifo_length();
         if words > 0 && !self.batch_failed {
@@ -747,8 +724,6 @@ impl State {
         self.watch().set_busy(self.syncing);
     }
 
-    /// Decodes what the watcher found, again at once while a slice leaves
-    /// more and moves.
     pub fn fifo_watched(&mut self) {
         // A restore loads fields and graphics resources in separate steps.
         if self.restoring() {

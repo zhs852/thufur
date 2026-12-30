@@ -1,8 +1,5 @@
-//! Bridging on Linux: a TAP device on one of the host's bridges carries the
-//! guest's frames, made by `thufur-helper` where this process may not. A
-//! Linux bridge joins the interfaces its administrator put on it, so the
-//! interfaces offered are the host's bridges, and an automatic bridge is the
-//! one the default route leaves through.
+//! Bridges via a TAP device on a host bridge (created by `thufur-helper` when
+//! unprivileged).
 use super::Bridged;
 use std::{
     fs, io,
@@ -20,14 +17,10 @@ use std::{
 };
 use uuid::Uuid;
 
-/// How often each relay thread looks for its stop.
 const STOP_POLL: Duration = Duration::from_millis(200);
-/// How often the bridge's link is read for the guest's cable.
 const LINK_POLL: Duration = Duration::from_secs(2);
-/// Above any frame an adapter makes.
 const FRAME: usize = 64 * 1024;
 
-/// Told whether the guest's cable is in, as the bridge's link goes and comes.
 type Report = Box<dyn Fn(bool) + Send>;
 
 pub fn interfaces() -> Vec<String> {
@@ -42,7 +35,6 @@ pub fn interfaces() -> Vec<String> {
     bridges
 }
 
-/// The bridge the default IPv4 route leaves through, or else the first.
 fn automatic() -> Option<String> {
     let bridges = interfaces();
     let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
@@ -138,7 +130,6 @@ impl Drop for Bridge {
     }
 }
 
-/// Writes the VMM's frames to the TAP device.
 fn to_bridge(socket: &UnixDatagram, tap: &OwnedFd, stop: &AtomicBool) {
     let mut frame = vec![0; FRAME];
     while !stop.load(Ordering::Relaxed) {
@@ -151,8 +142,6 @@ fn to_bridge(socket: &UnixDatagram, tap: &OwnedFd, stop: &AtomicBool) {
     }
 }
 
-/// Sends the bridge's frames to the VMM's socket at `peer`, and tells the
-/// guest when the bridge's link goes and comes back.
 fn to_guest(
     socket: &UnixDatagram,
     peer: &Path,

@@ -1,8 +1,3 @@
-//! Thufur's virtual machine monitor. The framework is execution backends
-//! (`exec`), guest memory, device dispatch (`bus`), interrupt lines, the
-//! virtual clock, the machine tree and saved state; `machine` runs boards
-//! built from `device`, over disk images (`block`) and host services
-//! (`host`); `control` serves the control protocol.
 use std::fmt;
 
 #[forbid(unsafe_code)]
@@ -34,13 +29,9 @@ pub mod tree;
 
 #[derive(Debug)]
 pub enum Error {
-    /// A hypervisor call failed with its return code.
     Hypervisor { call: &'static str, code: i32 },
-    /// The machine was assembled inconsistently.
     Config(String),
-    /// The guest used behavior the VMM does not implement.
     Guest(String),
-    /// Saved state or guest memory could not be written or read back.
     State(String),
 }
 

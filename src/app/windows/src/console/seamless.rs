@@ -1,10 +1,4 @@
-//! Seamless mode: each of the guest's windows in a window of this PC, while
-//! the console shows what the guest can open.
-//!
-//! Each of the guest's displays stands for what the taskbar leaves of one of
-//! this PC's monitors, so every point of the guest's desktop has its place
-//! here. The guest moves, sizes, snaps and stacks its windows itself under
-//! the pointer it is given, and the windows here follow its list.
+//! Maps each guest head to a host monitor's work area so guest pointer coordinates stay absolute.
 mod picture;
 mod tray;
 mod window;
@@ -52,41 +46,31 @@ use windows_sys::Win32::{
     },
 };
 
-/// How long the guest has to bring a window to the front that was asked for.
 const RAISE: Duration = Duration::from_secs(1);
-/// How long an application the user opened has to show its window.
 const LAUNCH: Duration = Duration::from_secs(15);
 
 pub struct Seamless {
     id: Uuid,
     input: Rc<Input>,
     screen: screen::Shared,
-    /// The console's window.
     console: Cell<usize>,
-    /// Whether the guest's displays take the monitors' sizes.
     resizes: Cell<bool>,
     on: Cell<bool>,
-    /// The guest's windows, front-most first, or none while it cannot list
-    /// them, as at a secure desktop.
+    /// Front-most first, or `None` while the guest cannot list windows (e.g. secure desktop).
     listed: RefCell<Option<Vec<Window>>>,
     windows: RefCell<HashMap<u64, Shown>>,
     pointer: Cell<PointerShape>,
-    /// The window the guest was asked to focus, until its list says so.
+    /// Window the guest was asked to focus, held until its list catches up.
     asked: Cell<Option<(u64, Instant)>>,
     focused: Cell<Option<u64>>,
-    /// Until when a new window comes forward, since the user asked for it.
     launching: Cell<Option<Instant>>,
     tray: RefCell<Option<Tray>>,
-    /// The state's number for the guest's notification-area icons.
     icons: Cell<u64>,
-    /// Whether the click that ends now was a double one.
     double: Cell<bool>,
-    /// What the guest's displays were offered: each one's number, size and
-    /// refresh.
+    /// `[head, width, height, refresh]` modes already offered to the guest.
     offered: RefCell<Vec<[u32; 4]>>,
 }
 
-/// A window here with what it shows of the guest's.
 struct Shown {
     window: usize,
     guest: Option<Window>,
@@ -126,7 +110,6 @@ impl Seamless {
         self.on.get()
     }
 
-    /// Whether the guest's windows show, rather than its screen whole.
     pub fn shows(&self) -> bool {
         self.listed.borrow().is_some()
     }
@@ -161,7 +144,6 @@ impl Seamless {
         drop(self.windows.take());
     }
 
-    /// Follows the guest's windows, pointer and picture.
     pub fn follow(self: &Rc<Self>) {
         let Some(desktop) = (shared().manager.desktop(self.id)).filter(|_| self.on()) else {
             return;
@@ -180,7 +162,6 @@ impl Seamless {
         self.place();
     }
 
-    /// Offers the guest's displays the sizes of their monitors.
     fn offer(&self) {
         if !self.resizes.get() {
             return;
@@ -377,8 +358,7 @@ impl Seamless {
         }
     }
 
-    /// Stacks the windows as the guest does, moving only those out of order,
-    /// so that the rest stay where they are among other apps'.
+    /// Moves only out-of-order windows so the rest keep their z-order among other apps' windows.
     fn stack(&self, listed: &[Window]) {
         let asked = self.asked.get().map(|(id, _)| id);
         let mut order: Vec<_> = {
@@ -422,20 +402,16 @@ impl Seamless {
         }
     }
 
-    /// The window here that shows the guest's window `id`.
     fn window(&self, id: u64) -> Option<usize> {
         self.windows.borrow().get(&id).map(|shown| shown.window)
     }
 
-    /// Whether `window` is one of the guest's here.
     fn holds(&self, window: usize) -> bool {
         self.tray_window() == Some(window)
             || (self.windows.borrow().values()).any(|shown| shown.window == window)
     }
 
-    /// Follows the focus from one of the guest's windows to another, as when
-    /// a program brings one forward, while the user is in the guest or waits
-    /// for what they opened.
+    /// Steals foreground only while the user is already in a guest window or awaiting a launch.
     fn follow_focus(&self) {
         let focused = (self.listed.borrow().iter().flatten())
             .find(|window| window.focused && window.kind == WindowKind::Normal)
@@ -533,8 +509,6 @@ impl Seamless {
         Some(0)
     }
 
-    /// Follows the focus to or from one of the guest's windows; `other` is
-    /// the window it comes from or goes to.
     fn activate(&self, window: usize, active: bool, other: usize) {
         if active || !self.holds(other) {
             self.input.activate(window, active);
@@ -560,7 +534,6 @@ impl Seamless {
         Some(0)
     }
 
-    /// The pointer's shape over the guest's windows: the guest's.
     fn cursor(&self) -> Option<windows_sys::core::PCWSTR> {
         if self.input.holding() {
             return None;

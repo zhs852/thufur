@@ -1,5 +1,3 @@
-//! A DX draw's hull and domain stages: the tessellation plan the backend
-//! expands patches by.
 use super::{HULL, writable};
 use crate::base::*;
 use crate::guest::wire::*;

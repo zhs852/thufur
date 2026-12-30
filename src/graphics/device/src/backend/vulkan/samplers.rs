@@ -1,6 +1,3 @@
-//! What a draw's units sample: a view of the bound image, or of a
-//! placeholder that reads (0, 0, 0, 1) where none is bound, through a
-//! sampler object made for the unit's state.
 use super::{INVALID, Vulkan, error, formats, images::Image, images::Shape, unsupported};
 use crate::backend::*;
 use ash::vk;
@@ -15,7 +12,6 @@ pub struct SamplerKey {
     border: vk::BorderColor,
     /// A custom border's RGBA float bits.
     custom: [u32; 4],
-    /// The depth comparison, if the sampler compares.
     compare: Option<vk::CompareOp>,
     reduction: vk::SamplerReductionMode,
     /// Float bits.
@@ -25,7 +21,6 @@ pub struct SamplerKey {
     max_lod: u32,
 }
 
-/// The placeholder images, one of each kind a legacy unit declares.
 #[derive(Default)]
 pub struct Placeholders {
     made: Vec<(TextureKind, Image, vk::ImageView)>,
@@ -50,7 +45,6 @@ fn view_type(kind: TextureKind) -> vk::ImageViewType {
 }
 
 impl Vulkan {
-    /// The view an unbound unit of `kind` samples.
     pub(super) fn placeholder(&self, kind: TextureKind) -> Result<vk::ImageView, i32> {
         if let Some((.., view)) = self
             .placeholders
@@ -111,8 +105,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// A view of a bound image as a unit samples it, kept until the
-    /// commands using it ran.
     pub(super) fn texture_view(
         &self,
         image: &Image,
@@ -187,8 +179,6 @@ impl Vulkan {
         Ok(view)
     }
 
-    /// The sampler for a unit's effective state over `levels` levels,
-    /// comparing depth as `compare` says.
     pub(super) fn sampler(
         &self,
         state: &draw::Sampler,
@@ -231,8 +221,6 @@ impl Vulkan {
         })
     }
 
-    /// The sampler an SM5 stage's state describes, comparing depth when
-    /// it names a comparison that the shader does not compute.
     pub(super) fn sm5_sampler(
         &self,
         state: &ThufurSM5Sampler,
@@ -272,8 +260,6 @@ impl Vulkan {
         })
     }
 
-    /// The border color of RGBA `color`, and a custom one's float bits,
-    /// where any address mode uses it.
     fn border(
         &self,
         address: &[vk::SamplerAddressMode; 3],
@@ -307,7 +293,6 @@ impl Vulkan {
         Ok((border, custom))
     }
 
-    /// The anisotropy an anisotropic minification filter samples with.
     fn anisotropy(&self, min: u32, anisotropy: u32) -> f32 {
         if min == 3 && anisotropy > 1 && self.context.features.anisotropy {
             (anisotropy as f32).min(self.context.limits.max_sampler_anisotropy)
@@ -316,7 +301,6 @@ impl Vulkan {
         }
     }
 
-    /// The sampler object for `key`, made once.
     fn made_sampler(&self, key: SamplerKey) -> Result<vk::Sampler, i32> {
         if let Some(&sampler) = self.samplers.borrow().get(&key) {
             return Ok(sampler);
@@ -357,9 +341,6 @@ impl Vulkan {
     }
 }
 
-/// How a shader computes a comparison through a color view, which its
-/// sampler does not make: the sampler's function and whether it filters
-/// linearly.
 #[derive(Clone, Copy)]
 pub struct Comparison {
     pub function: vk::CompareOp,
@@ -367,8 +348,7 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    /// From a sampler's comparison, D3D's, one past `VkCompareOp`'s, and its
-    /// magnification filter.
+    /// D3D's comparison enum is one past `VkCompareOp`.
     pub fn new(compare: u32, mag: u32) -> Self {
         Self {
             function: vk::CompareOp::from_raw(compare.saturating_sub(1) as i32),

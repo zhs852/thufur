@@ -1,10 +1,7 @@
-//! Stream-output and pipeline-statistics queries: what the backend counts,
-//! the totals an interval adds, and what each stream query reads of them.
 #![forbid(unsafe_code)]
 use std::{cell::Cell, rc::Rc};
 use zerocopy::FromZeros;
 
-/// Primitives a stream wrote, and those it needed room for.
 #[derive(Clone, Copy, Default, FromZeros)]
 #[repr(C)]
 pub struct StreamCount {
@@ -12,7 +9,6 @@ pub struct StreamCount {
     pub needed: u64,
 }
 
-/// A stream-output context's cursors and the counts of its four streams.
 #[derive(Clone, Copy, Default, FromZeros)]
 #[repr(C)]
 pub struct StreamState {
@@ -23,7 +19,6 @@ pub struct StreamState {
 }
 
 impl StreamCount {
-    /// Whether a stream wrote no more primitives than it needed room for.
     pub fn valid(self) -> bool {
         self.written <= self.needed
     }
@@ -48,8 +43,6 @@ impl StreamState {
         self.additional.copy_from_slice(&counts[1..]);
     }
 
-    /// The counts as the guest's DX context state holds them: little-endian
-    /// written and needed totals of each stream.
     pub fn guest_counts(&self) -> [u8; 64] {
         let mut data = [0; 64];
         for (count, bytes) in self.counts().iter().zip(data.as_chunks_mut::<16>().0) {
@@ -59,8 +52,6 @@ impl StreamState {
         data
     }
 
-    /// Takes the counts of a guest's DX context state; false, changing
-    /// nothing, when a stream wrote more than it needed.
     pub fn set_guest_counts(&mut self, data: &[u8; 64]) -> bool {
         let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
         let counts: [StreamCount; 4] = std::array::from_fn(|stream| StreamCount {
@@ -75,7 +66,6 @@ impl StreamState {
     }
 }
 
-/// What an interval adds to the counts of each stream and statistic.
 #[derive(Clone, Copy, Default, FromZeros)]
 #[repr(C)]
 pub struct QueryDelta {
@@ -83,14 +73,10 @@ pub struct QueryDelta {
     pub statistics: [u64; 11],
 }
 
-/// A context's running totals of stream output and pipeline statistics,
-/// which the spans of its queries share until their work retires.
 #[derive(Clone, Default)]
 pub struct Counters(Rc<Cell<QueryDelta>>);
 
 impl Counters {
-    /// The change since the last snapshot of either total, taking the new
-    /// totals as the next baseline.
     pub fn snapshot(
         &self,
         stream: Option<&StreamState>,
@@ -119,7 +105,6 @@ impl Counters {
         delta
     }
 
-    /// The stream-output totals a saved state keeps.
     pub fn streams(&self) -> [StreamCount; 4] {
         self.0.get().streams
     }
@@ -134,8 +119,6 @@ impl Counters {
     }
 }
 
-/// A stream query by its SVGA3D type: the statistics of one stream, or
-/// whether one stream, or any, overflowed.
 enum StreamQuery {
     Statistics(usize),
     Overflow(Option<usize>),
@@ -153,7 +136,6 @@ impl StreamQuery {
     }
 }
 
-/// The bytes of a stream query's answer; zero for another query.
 pub fn stream_bytes(kind: u32) -> u32 {
     match StreamQuery::from_type(kind) {
         Some(StreamQuery::Statistics(_)) => 16,
@@ -162,8 +144,6 @@ pub fn stream_bytes(kind: u32) -> u32 {
     }
 }
 
-/// What an interval adds to a stream query: its stream's counts, or, for
-/// an overflow, whether it overflowed.
 pub fn stream_delta(kind: u32, delta: &QueryDelta) -> StreamCount {
     let streams = &delta.streams;
     match StreamQuery::from_type(kind) {

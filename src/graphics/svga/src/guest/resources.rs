@@ -197,7 +197,6 @@ pub fn surface_definition(cmd: u32, w: &[u32]) -> Result<SurfaceDefinition, &'st
     Ok(plan)
 }
 
-/// The little-endian words of a definition the guest wrote.
 pub(super) fn words<const N: usize>(bytes: &[u8]) -> [u32; N] {
     let chunks = bytes.as_chunks::<4>().0;
     std::array::from_fn(|i| u32::from_le_bytes(chunks[i]))
@@ -258,7 +257,6 @@ pub fn buffer_view(
     Ok([offset as u32, bytes as u32, v[4]])
 }
 
-/// Whether a buffer of indirect arguments holds `words` of them at `offset`.
 pub fn indirect_arguments(surface: &[u8; 64], offset: u32, words: u32) -> bool {
     let (sw, _) = surface.as_chunks::<4>();
     let word = |i: usize| u32::from_le_bytes(sw[i]);

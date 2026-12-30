@@ -1,6 +1,3 @@
-/* D3D12 address spaces: the windows guest virtual addresses map through,
- * the view and sampler tables shaders index, the surfaces placed in them and
- * the work the GPU does on their memory. */
 #ifndef THUFUR_METAL_SPACES_H
 #define THUFUR_METAL_SPACES_H
 

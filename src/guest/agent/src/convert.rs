@@ -1,18 +1,11 @@
-//! The neutral model's clipboard representations and the forms a Windows
-//! clipboard holds them in: UTF-16 text with CRLF line ends, the CF_HTML
-//! header around HTML, and device-independent bitmaps beside PNG. Each
-//! function takes what the other side sent, which is untrusted, and fails
-//! rather than guessing.
 use std::io::Cursor;
 
 pub use thufur_guest_protocol::message::{PNG, TEXT};
 pub const HTML: &str = "text/html";
 pub const RTF: &str = "text/rtf";
 
-/// The largest image either way, in pixels.
 const MAX_PIXELS: u64 = 64 << 20;
 
-/// UTF-16 text up to its terminator, as UTF-8 with LF line ends.
 pub fn text_from_utf16(units: &[u16]) -> Vec<u8> {
     let end = units
         .iter()
@@ -23,7 +16,6 @@ pub fn text_from_utf16(units: &[u16]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// UTF-8 text as Windows holds it: CRLF line ends and a terminator.
 pub fn text_to_utf16(text: &[u8]) -> Vec<u16> {
     let text = String::from_utf8_lossy(text).replace("\r\n", "\n");
     let mut units: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().collect();
@@ -40,8 +32,6 @@ pub fn trimmed(data: &[u8]) -> &[u8] {
     &data[..end]
 }
 
-/// The HTML document a CF_HTML block holds: from StartHTML to EndHTML, or the
-/// fragment where the document's offsets are absent.
 pub fn html_from_clipboard(data: &[u8]) -> Option<Vec<u8>> {
     let data = trimmed(data);
     let header = std::str::from_utf8(&data[..data.len().min(1024)]).ok()?;
@@ -59,7 +49,6 @@ pub fn html_from_clipboard(data: &[u8]) -> Option<Vec<u8>> {
         .or_else(|| range(offset("StartFragment:"), offset("EndFragment:")))
 }
 
-/// HTML as a CF_HTML block, the whole document marked as the fragment.
 pub fn html_to_clipboard(html: &[u8]) -> Vec<u8> {
     const HEADER: usize = 105;
     let prefix = b"<html><body><!--StartFragment-->";
@@ -79,9 +68,7 @@ pub fn html_to_clipboard(html: &[u8]) -> Vec<u8> {
     data
 }
 
-/// A CF_DIB bitmap of 24 or 32 bits a pixel, uncompressed or with the
-/// standard masks, as PNG. A 32-bit bitmap whose alpha is all zero is
-/// opaque, as most programs leave it.
+/// Treats an all-zero alpha channel in a 32-bit DIB as opaque, as most Windows programs leave it.
 pub fn png_from_dib(dib: &[u8]) -> Option<Vec<u8>> {
     let word = |at: usize| Some(u32::from_le_bytes(dib.get(at..at + 4)?.try_into().ok()?));
     let header = word(0)? as usize;
@@ -120,7 +107,6 @@ pub fn png_from_dib(dib: &[u8]) -> Option<Vec<u8>> {
     png(width as u32, rows as u32, &rgba)
 }
 
-/// Straight RGBA pixels, row by row from the top, as PNG.
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
@@ -178,7 +164,6 @@ mod tests {
 
     #[test]
     fn images_round_trip_between_png_and_dib() {
-        // A 3x2 image with alpha, through a top-down DIB and back.
         let mut rgba = Vec::new();
         for n in 0..6u8 {
             rgba.extend([n * 40, 255 - n * 40, n, 128 + n]);
@@ -198,7 +183,6 @@ mod tests {
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();
         assert_eq!(pixels, rgba);
-        // A truncated bitmap is refused.
         assert!(png_from_dib(&dib[..dib.len() - 1]).is_none());
     }
 }

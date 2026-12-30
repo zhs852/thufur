@@ -1,12 +1,7 @@
-//! The shared folder on Linux: the kernel's virtio-fs mount of the machine's
-//! folder device, which the installer's mount unit puts at [`MOUNT`], with
-//! `~/Thufur` leading to it.
 use std::{fs, io, os::unix::fs::symlink, path::Path};
 
 pub const MOUNT: &str = "/media/Thufur";
 
-/// Whether the shared folder is mounted, after linking `~/Thufur` to it
-/// unless that name holds something of the user's.
 pub fn start() -> bool {
     if !mounted() {
         return false;
@@ -30,7 +25,6 @@ pub fn start() -> bool {
     true
 }
 
-/// Whether `/proc/self/mountinfo` lists a virtio-fs mount at [`MOUNT`].
 fn mounted() -> bool {
     let Ok(mounts) = fs::read_to_string("/proc/self/mountinfo") else {
         return false;

@@ -1,7 +1,5 @@
-//! UAV images: storage images a shader reads, writes and updates atomically
-//! by integer address. Unbound arguments share one empty image, so an
-//! access to one, like one outside the view, reads zero and writes nothing,
-//! as D3D's do.
+//! Unbound UAV arguments share one empty image so out-of-bounds and unbound
+//! accesses read zero and write nothing.
 use super::Numeric;
 use super::resources::{Image, Shape};
 use crate::bytecode::{Error, Instruction, Opcode, Operand as Register};
@@ -9,7 +7,6 @@ use crate::spirv::{Emitter, failure};
 use rspirv::spirv::{Scope, StorageClass, Word};
 
 impl Emitter<'_> {
-    /// A UAV image argument as declared, before `resolved` picks its view.
     fn declared_image(&self, texture: Register) -> Result<Image, Error> {
         let argument = texture.index();
         let (_, &image) = (self
@@ -28,8 +25,6 @@ impl Emitter<'_> {
         self.resolved(texture.index(), image, element)
     }
 
-    /// The texel `address` names in the image at `argument`, and whether it
-    /// lies inside the view the device bound there.
     pub(super) fn texel(
         &mut self,
         image: Image,
@@ -101,7 +96,6 @@ impl Emitter<'_> {
         }
     }
 
-    /// `ld_uav_typed` of an image: its texel, swizzled as the argument says.
     pub(in crate::spirv) fn image_load(
         &mut self,
         i: &Instruction,
@@ -130,8 +124,6 @@ impl Emitter<'_> {
         self.shuffle(self.t.vec4, value, value, &lanes)
     }
 
-    /// `store_uav_typed` of an image: all four lanes, which the view's
-    /// format converts.
     pub(in crate::spirv) fn image_store(
         &mut self,
         i: &Instruction,
@@ -155,8 +147,6 @@ impl Emitter<'_> {
         })
     }
 
-    /// An atomic operation on a texel of an `R32_UINT` view, as
-    /// `memory_atomic`'s on a buffer's word.
     pub(in crate::spirv) fn image_atomic(
         &mut self,
         i: &Instruction,

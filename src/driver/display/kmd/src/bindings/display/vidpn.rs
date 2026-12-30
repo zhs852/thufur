@@ -1,4 +1,3 @@
-//! PASSIVE VidPN negotiation and atomic publication of configured outputs.
 use super::*;
 use crate::protocol::{
     display::{MAX_MODE_SIDE, Mode, SourceMode},

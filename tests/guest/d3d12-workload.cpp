@@ -1,7 +1,3 @@
-// Native D3D12 API workloads through SM5.1 root signatures, on every adapter:
-// each line must read the same on the adapter and on WARP. With `sm6`, every
-// shader is DXIL from dxcompiler.dll beside the program instead, and wave
-// operations and 64-bit integers run too.
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -67,10 +63,7 @@ static LONG WINAPI crash(EXCEPTION_POINTERS *e)
 }
 
 static IDxcCompiler3 *dxc;
-/// The highest shader model the device runs, as D3D_SHADER_MODEL has it, up
-/// to the newest the workload uses.
 static D3D_SHADER_MODEL model = D3D_SHADER_MODEL_6_0;
-/// DXC compiles with shader model 6.2's native 16-bit types.
 static bool sixteen;
 
 /// DXC and D3D return different blob interfaces. Keep either one alive
@@ -231,7 +224,6 @@ static void transition(ID3D12Resource *resource, D3D12_RESOURCE_STATES before,
     list->ResourceBarrier(1, &barrier);
 }
 
-/// Copies a 16x16 RGBA8 target's subresource out and prints two texels.
 static void read_target(const char *name, ID3D12Resource *target,
                         D3D12_RESOURCE_STATES state, UINT subresource = 0)
 {
@@ -339,8 +331,6 @@ graphics_pipeline(const D3D12_GRAPHICS_PIPELINE_STATE_DESC &desc)
     return pipeline;
 }
 
-/// SM5.1: a root CBV, root constants and a table holding a texture array and a
-/// static sampler, read at a dynamic index.
 static void root_signature_draw(DWORD hold_ms)
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 0, 1,
@@ -380,8 +370,6 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD) : SV_Target {
     desc.RasterizerState.DepthClipEnable = TRUE;
     ID3D12PipelineState *pipeline = graphics_pipeline(desc);
 
-    // Two 2x2 textures, the second all (64, 128, 0, 255), uploaded through a
-    // buffer.
     ID3D12Resource *upload = buffer(D3D12_HEAP_TYPE_UPLOAD, 65536,
                                     D3D12_RESOURCE_STATE_GENERIC_READ);
     unsigned char *bytes = nullptr;
@@ -476,7 +464,6 @@ static ID3D12PipelineState *compute_pipeline(ID3D12RootSignature *root,
     return pipeline;
 }
 
-/// Prints the first words a buffer holds after the work so far.
 static void read_buffer(const char *name, ID3D12Resource *from,
                         D3D12_RESOURCE_STATES state, UINT words)
 {
@@ -497,13 +484,6 @@ static void read_buffer(const char *name, ID3D12Resource *from,
     staging->Release();
 }
 
-/// A barrier orders work on either side of a write, whichever list it opens,
-/// between a compute writer and a draw that reads what it writes: a slow
-/// writer in one list and the draw behind a barrier that starts the next list
-/// of the same submission, then a slow draw and the writer behind a
-/// read-to-write transition. Each line counts the pixels that saw the wrong
-/// write, which overlapping work leaves behind, and names one such value; the
-/// software adapter spins less.
 static void barrier_order(bool hardware)
 {
     D3D12_ROOT_PARAMETER parameters[3] = {};
@@ -626,7 +606,7 @@ uint main(float4 position : SV_Position) : SV_Target {
     read(list, 0);
     write(list, 0, 0);
     submit();
-    // Read after write in one list. A draw left out leaves the cleared 7.
+    // Clear to 7 so a skipped draw is distinguishable from the expected 3.
     const FLOAT seven[4] = {7, 7, 7, 7};
     list->ClearRenderTargetView(handle, seven, 0, nullptr);
     write(list, 3, slow);
@@ -634,7 +614,6 @@ uint main(float4 position : SV_Position) : SV_Target {
     read(list, 0);
     between(list, false);
     wrong("barrier-same-list", 3);
-    // Read after write: the draw's list opens with the barrier.
     list->ClearRenderTargetView(handle, seven, 0, nullptr);
     write(list, 1, slow);
     T(list->Close());
@@ -647,7 +626,6 @@ uint main(float4 position : SV_Position) : SV_Target {
     T(list->Reset(pool, nullptr));
     submit();
     wrong("barrier-next-list", 1);
-    // Write after read: the writer must wait for the slow draw.
     between(list, true);
     read(list, slow);
     between(list, false);
@@ -663,8 +641,6 @@ uint main(float4 position : SV_Position) : SV_Target {
     root->Release();
 }
 
-/// Indexed geometry from a vertex and an index buffer, depth tested over a
-/// nearer quad, with blending and a stencil reference in the pipeline.
 static void geometry()
 {
     D3D12_ROOT_SIGNATURE_DESC root_desc = {
@@ -756,9 +732,6 @@ Out main(float3 position : POSITION, float4 color : COLOR) {
     read_target("indexed-depth", target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// Compute through a root UAV, a typed texture UAV in a table and root
-/// constants, then a copy out of each. The buffer's words pass through group
-/// shared memory, a multiply's low word in each.
 static void compute()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0,
@@ -862,7 +835,6 @@ static void read_volume(const char *name, ID3D12Resource *volume,
     unsigned *texels = nullptr;
     T(staging->Map(0, nullptr, (void **)&texels));
     printf("%s", name);
-    // The footprint has 64 words per row and 256 per slice.
     for (const auto &[x, y, z] : points) {
         printf(",%08x", texels[z * 256 + y * 64 + x]);
     }
@@ -871,8 +843,6 @@ static void read_volume(const char *name, ID3D12Resource *volume,
     staging->Release();
 }
 
-/// A clear of a volume render target, whole and then by a rectangle, reaches
-/// every W slice: a texel inside the rectangle and one outside, on two slices.
 static void volume_clear()
 {
     ID3D12Resource *volume = make_volume(
@@ -895,8 +865,6 @@ static void volume_clear()
                 {{0, 0, 0}, {2, 2, 0}, {3, 3, 3}, {1, 1, 3}});
 }
 
-/// A volume's UAV that starts past its first W slice, written by a shader and
-/// cleared, leaves the slices outside its window as they were.
 static void volume_window()
 {
     D3D12_DESCRIPTOR_RANGE range = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0,
@@ -926,7 +894,6 @@ void main(uint3 id : SV_DispatchThreadID) {
                          D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE});
     UINT step = device->GetDescriptorHandleIncrementSize(
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    // Slices 1 and 2 for the shader, slice 3 for the clear.
     D3D12_UNORDERED_ACCESS_VIEW_DESC window = {};
     window.Format = DXGI_FORMAT_R32_UINT;
     window.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
@@ -960,8 +927,6 @@ void main(uint3 id : SV_DispatchThreadID) {
                 {{1, 2, 0}, {1, 2, 1}, {1, 2, 2}, {1, 2, 3}});
 }
 
-/// Runs a compute shader of one group over a buffer at u0, with two root
-/// constants at b0, and prints the words it leaves.
 static void dispatch_words(const char *name, const char *source, UINT words,
                            const UINT constants[2])
 {
@@ -1022,8 +987,6 @@ static void placed()
     read_target("placed", target, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
-/// ExecuteIndirect, plain and changing root constants, with a count buffer,
-/// and clears of a buffer and an image through their UAV descriptors.
 static void indirect()
 {
     D3D12_ROOT_PARAMETER parameter = {};
@@ -1163,7 +1126,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return f
     read_target("clear-uav-image", image,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
-    // The same clears by rectangle, and through a typed buffer view.
     D3D12_GPU_DESCRIPTOR_HANDLE first =
         visible->GetGPUDescriptorHandleForHeapStart();
     D3D12_RECT run = {2, 0, 5, 1};
@@ -1184,7 +1146,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return f
     read_buffer("typed-uav-clear", texels,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 5);
 
-    // A volume's clear reaches every W slice.
     gpu.ptr += step;
     UINT pattern[4] = {0x5a5a1234, 0, 0, 0};
     list->ClearUnorderedAccessViewUint(gpu, fourth, volume, pattern, 0,
@@ -1200,8 +1161,6 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return f
 
 #include "d3d12-tiled.h"
 
-/// Stream output with and without a geometry shader, appending across draws,
-/// with its fill counters in a buffer.
 static void stream_output()
 {
     ID3D12RootSignature *root =
@@ -1314,10 +1273,7 @@ static void close_device()
     device = nullptr;
 }
 
-/// Submission throughput: frames of `lists` command lists, each submitted on
-/// its own so each is its own DMA buffer, `draws` draws in all of a
-/// triangle over a size x size target with a root constant of its own, and
-/// two frames in flight. Prints milliseconds per frame after warmup.
+/// Submits each command list on its own so each becomes a separate DMA buffer.
 static void rate(int count, char **arguments)
 {
     constexpr UINT warmup = 10;
@@ -1353,7 +1309,6 @@ float4 main(float4 p : SV_Position) : SV_Target {
     D3D12_CPU_DESCRIPTOR_HANDLE handle =
         rtv->GetCPUDescriptorHandleForHeapStart();
     device->CreateRenderTargetView(target, nullptr, handle);
-    // Two sets, one a frame in flight.
     ID3D12CommandAllocator *allocators[2][64] = {};
     ID3D12GraphicsCommandList *recorded[2][64] = {};
     lists = lists < 1 ? 1 : lists > 64 ? 64 : lists;
@@ -1412,8 +1367,6 @@ float4 main(float4 p : SV_Position) : SV_Target {
     root->Release();
 }
 
-/// A removed device rejects new work, and once all of it is gone the adapter
-/// opens a working one.
 static void removal(IDXGIAdapter1 *adapter)
 {
     ID3D12Device5 *removing = nullptr;

@@ -1,5 +1,3 @@
-//! Changes under the shared items: each report names the directories whose
-//! entries changed, which the shared folder's guest then lists again.
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -91,9 +89,6 @@ struct Folder {
 }
 
 impl Folder {
-    /// Reads the next changes into `buffer`: their length, zero for more
-    /// than fit, or none to stop. `idle` runs before each wait and says how
-    /// long that may last.
     fn read(&self, buffer: &mut Buffer, mut idle: impl FnMut() -> u32) -> Option<usize> {
         let folder = self.folder.as_raw_handle();
         let events = [self.stop.as_raw_handle(), self.ready.as_raw_handle()];
@@ -158,8 +153,6 @@ impl Folder {
     }
 }
 
-/// The folders under `root` whose entries `changes`, a list of
-/// FILE_NOTIFY_INFORMATION, names.
 fn folders(root: &Path, changes: &[u32]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut rest = changes;

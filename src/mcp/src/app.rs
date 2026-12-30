@@ -3,7 +3,6 @@
 use crate::{Kind, instructions, machine_tools, path, show, tool};
 use serde_json::{Value, json};
 
-/// What the app adds to the machine tools' guidance.
 const INSTRUCTIONS: &str = "These are the machines in the Thufur app's library. run starts one \
     in the background, where the app notifies the user, unless show opens its window for the \
     user to watch. One agent at a time uses a running machine, from its first call on it until \

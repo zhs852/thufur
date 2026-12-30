@@ -1,4 +1,3 @@
-//! The thread that runs a device's run loop.
 use block2::RcBlock;
 use objc2_core_foundation::{
     CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, CFType, kCFRunLoopDefaultMode,
@@ -10,8 +9,6 @@ use std::{
     thread,
 };
 
-/// The thread that runs a device's run loop, taking jobs and the
-/// interfaces' completions.
 pub(super) struct Worker(CFRetained<CFRunLoop>);
 
 // SAFETY: a run loop takes blocks, wake-ups and stops from any thread.
@@ -57,7 +54,6 @@ impl Worker {
         &self.0
     }
 
-    /// Ends the thread once its current work is done.
     pub(super) fn stop(&self) {
         self.0.stop();
     }

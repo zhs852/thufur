@@ -1,4 +1,3 @@
-// SM5 UAV counters, and UAVs of a pass with and without render targets.
 static void sm5_counters(ID3D11Device *device, ID3D11DeviceContext *context)
 {
     ID3D11DeviceContext1 *context1 = nullptr;

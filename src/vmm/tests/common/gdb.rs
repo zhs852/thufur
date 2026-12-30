@@ -5,7 +5,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// One end of the remote protocol.
 pub struct Client(TcpStream);
 
 impl Client {

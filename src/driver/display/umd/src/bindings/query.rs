@@ -1,4 +1,3 @@
-//! Fence-ordered EVENT, occlusion and stream-output queries.
 use super::{device, raw::*};
 use core::{cell::Cell, ffi::c_void, mem::size_of, ptr};
 mod native;

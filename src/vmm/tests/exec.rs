@@ -1,6 +1,3 @@
-//! Guest programs exercise each interrupt controller the host offers.
-//! The format 1 fixtures resume with an interrupt pending or with the guest
-//! hypervisor's virtual EL2 and GIC state.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,7 +32,6 @@ const DISTRIBUTOR: u64 = 0x0800_0000;
 const REDISTRIBUTORS: u64 = 0x080a_0000;
 const SPI: u32 = 32;
 
-/// Assembled with clang; the VBAR is RAM + 0x800.
 const PROGRAM: [u32; 87] = [
     0xd2a8_0001, // mov x1, #0x40000000
     0x9120_0021, // add x1, x1, #0x800
@@ -126,7 +122,6 @@ const PROGRAM: [u32; 87] = [
     0xd533_0102, // mrs x2, MDCCSR_EL0: TDCC traps it to EL1
 ];
 
-/// Records the exception class and powers off.
 const LOWER_SYNC_HANDLER: [u32; 6] = [
     0xd538_5209, // mrs x9, ESR_EL1
     0xd35a_fd29, // lsr x9, x9, #26
@@ -150,8 +145,6 @@ const IRQ_HANDLER: [u32; 11] = [
     0xd69f_03e0, // eret
 ];
 
-/// A hypervisor at EL2: it maps its guest through stage 2, lists two virtual
-/// interrupts in the GIC and enters the guest at EL1.
 const HYPERVISOR: [u32; 33] = [
     0xd2a1_2000, // mov x0, #0x9000000
     0xd538_4241, // mrs x1, CurrentEL
@@ -188,8 +181,6 @@ const HYPERVISOR: [u32; 33] = [
     0xd69f_03e0, // eret
 ];
 
-/// Takes both interrupts, stopping the VM between them, then calls the
-/// hypervisor and faults at stage 2.
 const NESTED_GUEST: [u32; 16] = [
     0xd2a8_0001, // mov x1, #0x40000000
     0x9140_0421, // add x1, x1, #0x1, lsl #12
@@ -209,7 +200,6 @@ const NESTED_GUEST: [u32; 16] = [
     0x1400_0000, // b .
 ];
 
-/// The guest's handler, which leaves interrupts masked.
 const NESTED_IRQ_HANDLER: [u32; 8] = [
     0xd538_cc09, // mrs x9, ICC_IAR1_EL1
     0xb900_0409, // str w9, [x0, #0x4]
@@ -221,8 +211,6 @@ const NESTED_IRQ_HANDLER: [u32; 8] = [
     0xd69f_03e0, // eret
 ];
 
-/// Records the exit's class and resumes after an HVC; records a stage-2
-/// fault's address and powers off through the SMC conduit.
 const HYPERVISOR_SYNC: [u32; 12] = [
     0xd2a1_2000, // mov x0, #0x9000000
     0xd53c_5209, // mrs x9, ESR_EL2
@@ -242,8 +230,6 @@ const HYPERVISOR_SYNC: [u32; 12] = [
 /// where RAM lies, as normal memory.
 const STAGE2: [u32; 4] = [0x4c5, 0, 0x4000_07fd, 0];
 
-/// A hypervisor at EL2 that arms its own timer, stops the VM through the
-/// probe and sleeps; only that timer wakes it.
 const SLEEPER: [u32; 38] = [
     0xd2a1_2000, // mov x0, #0x9000000
     0xd2a8_0001, // mov x1, #0x40000000
@@ -285,7 +271,6 @@ const SLEEPER: [u32; 38] = [
     0xd400_0003, // smc #0
 ];
 
-/// Records the interrupt and stops the timer.
 const SLEEPER_IRQ_HANDLER: [u32; 5] = [
     0xd538_cc09, // mrs x9, ICC_IAR1_EL1
     0xb900_0409, // str w9, [x0, #0x4]
@@ -294,8 +279,6 @@ const SLEEPER_IRQ_HANDLER: [u32; 5] = [
     0xd69f_03e0, // eret
 ];
 
-/// Records 1 and suspends the machine through PSCI SYSTEM_SUSPEND; woken, it
-/// records the context the call gave its entry and powers off.
 const SUSPENDER: [u32; 15] = [
     0xd2a1_2014, // mov x20, #0x9000000: probe
     0x5280_0029, // mov w9, #1
@@ -314,8 +297,6 @@ const SUSPENDER: [u32; 15] = [
     0xd400_0002, // hvc #0: PSCI SYSTEM_OFF
 ];
 
-/// Reads, writes and runs where the machine has nothing, each of which its
-/// handler records and steps over, then powers off. The VBAR is RAM + 0x800.
 const STRAY: [u32; 14] = [
     0xd2a8_0001, // mov x1, #0x40000000
     0x9120_0021, // add x1, x1, #0x800
@@ -333,8 +314,6 @@ const STRAY: [u32; 14] = [
     0xd400_0002, // hvc #0: PSCI SYSTEM_OFF
 ];
 
-/// Records the syndrome and the fault address, and returns past the access,
-/// or to the caller of code that is not there.
 const STRAY_HANDLER: [u32; 11] = [
     0xd538_5209, // mrs x9, ESR_EL1
     0xb900_0409, // str w9, [x0, #4]
@@ -349,9 +328,6 @@ const STRAY_HANDLER: [u32; 11] = [
     0xd69f_03e0, // eret
 ];
 
-/// Starts the second processor from EL2 and, once it has turned itself
-/// off, from EL1, under vectors at RAM + 0x800; powers off when it is off
-/// again.
 const STARTER: [u32; 32] = [
     0xd2a1_2013, // mov x19, #0x9000000
     0xd2a8_0014, // mov x20, #0x40000000
@@ -387,8 +363,6 @@ const STARTER: [u32; 32] = [
     0xd65f_03c0, // ret
 ];
 
-/// Records its level and affinity; at EL2 it turns itself off, below it
-/// calls EL2.
 const STARTED: [u32; 12] = [
     0xaa00_03f4, // mov x20, x0
     0xd538_4241, // mrs x1, CurrentEL
@@ -419,25 +393,14 @@ fn at_el2(words: &[u32]) -> Vec<u32> {
 enum Controller {
     Kernel,
     Emulated,
-    /// The in-kernel GIC with a virtual EL2.
     Nested,
     Sleeper,
-    /// Both vCPUs run under a virtual EL2, on a machine that starts vCPUs
-    /// at EL1 for a caller there or on one that does not.
-    Starter {
-        el1: bool,
-    },
-    /// The stray program at EL1, and at a virtual EL2.
+    Starter { el1: bool },
     Stray,
     StrayHypervisor,
-    /// The suspending program on the in-kernel GIC or the software one.
-    Suspender {
-        kernel: bool,
-    },
+    Suspender { kernel: bool },
 }
 
-/// Reads 41 at offset 0 and records writes to offset 4; a write to offset 8
-/// raises its line and stops the VM, one to offset 12 lowers the line.
 struct Probe {
     state: Mutex<ProbeState>,
     line: Box<dyn Line>,
@@ -502,8 +465,7 @@ fn load(ram: &memory::Memory, address: u64, words: &[u32]) {
     ram.write_slice(&bytes, GuestAddress(address)).unwrap();
 }
 
-/// Runs one VM from `saved`, or from the program when there is none. A
-/// process holds one VM at a time.
+/// A process holds one VM at a time.
 fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -581,8 +543,7 @@ fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
     let (finished, finish) = mpsc::channel::<()>();
     let (stopped, second) = mpsc::channel();
     thread::scope(|scope| {
-        // The second vCPU asks to be created first; only the starter runs
-        // it, and either vCPU's stop ends the run.
+        // Create vCPU 1 before vCPU 0; only the starter runs it.
         let (vm, mmio) = (&vm, &mmio);
         scope.spawn(move || {
             let mut vcpu = vm.vcpu(1).unwrap();
@@ -648,7 +609,6 @@ fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
             }
         }
         vm.map(&ram, Access::ReadWrite).unwrap();
-        // A machine that falls asleep is stopped there, or, restored, woken.
         if let Controller::Suspender { .. } = controller {
             let (sleep, stopper, restored) = (vm.sleep(), vm.stopper(), saved.is_some());
             thread::spawn(move || {
@@ -662,7 +622,6 @@ fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
                 }
             });
         }
-        // A guest that stops making progress ends the run instead of the test.
         let watchdog = vm.stopper();
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(5));
@@ -829,10 +788,6 @@ fn a_suspended_machine_sleeps_across_a_save_and_wakes_at_its_entry() {
     }
 }
 
-/// Restores `tests/formats/1/hvf/NAME`, which the format 1 build saved from
-/// `controller`'s program in mid-run, and runs it to the end; before the
-/// first release, `THUFUR_WRITE_FIXTURES` saves it anew first, at zstd's
-/// level 19.
 fn format_1(controller: Controller, name: &str) -> Saved {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/formats/1/hvf")
@@ -854,11 +809,8 @@ fn format_1(controller: Controller, name: &str) -> Saved {
     finished
 }
 
-/// The first program's format 1 state on the in-kernel GIC, whose own state
-/// is Hypervisor.framework's opaque data as this macOS wrote it: restored,
-/// the GIC delivers the interrupt pending at the save and then the timer's.
-/// A failure on a later macOS means that machines saved on an earlier one
-/// no longer restore there.
+/// In-kernel GIC state is Hypervisor.framework's opaque blob; failure on a
+/// later macOS means cross-version restore broke.
 #[test]
 fn a_format_1_guest_continues_on_the_kernel_gic() {
     if !Host::probe().kernel_gic {
@@ -871,11 +823,6 @@ fn a_format_1_guest_continues_on_the_kernel_gic() {
     );
 }
 
-/// The nested program's format 1 state, with the virtual EL2's registers
-/// and its GIC's list registers: restored, the hypervisor's guest takes its
-/// second interrupt, calls the hypervisor and faults at stage 2. Its
-/// in-kernel GIC state is Hypervisor.framework's, as for
-/// [`a_format_1_guest_continues_on_the_kernel_gic`].
 #[test]
 fn a_format_1_guest_hypervisor_continues() {
     if !Host::probe().el2 {

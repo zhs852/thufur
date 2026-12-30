@@ -1,4 +1,3 @@
-//! Only WDK-owned layouts cross the Windows notification boundary.
 use super::raw::*;
 use crate::{
     protocol::{node::Node, registers::NODE_COUNT},

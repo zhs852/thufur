@@ -1,7 +1,5 @@
-//! The stretching copy a backend draws for a blit: a triangle over the
-//! target rectangle, each pixel sampling the source rectangle with the
-//! sampler bound, its coordinates clamped inside the rectangle so linear
-//! filtering never reads past its edges.
+//! Clamps blit coordinates inside the source rectangle so linear filtering
+//! never reads past its edges.
 use rspirv::{
     binary::Assemble,
     dr::{Builder, Instruction, Operand},
@@ -13,7 +11,6 @@ use rspirv::{
 /// reciprocal of the source level's size.
 pub const BLIT_CONSTANTS: u32 = 40;
 
-/// The binding of the sampled source in descriptor set 0.
 pub const BLIT_SOURCE: u32 = 0;
 
 pub(super) fn module() -> (Builder, Word) {
@@ -49,8 +46,6 @@ pub(super) fn builtin(
     variable
 }
 
-/// The vertex program: a triangle covering the viewport, from the vertex
-/// index alone.
 pub fn blit_vertex() -> Vec<u32> {
     let (mut b, _) = module();
     let void = b.type_void();
@@ -98,7 +93,6 @@ pub fn blit_vertex() -> Vec<u32> {
     b.module().assemble()
 }
 
-/// The fragment program.
 pub fn blit_fragment() -> Vec<u32> {
     let (mut b, glsl) = module();
     let void = b.type_void();
@@ -169,7 +163,6 @@ pub fn blit_fragment() -> Vec<u32> {
     let target_size = halves_of(&mut b, target, [2, 3]);
     let fragment = b.load(vec4, None, coord, None, []).unwrap();
     let pixel = halves_of(&mut b, fragment, [0, 1]);
-    // origin + (pixel - target origin) * size / target size
     let offset = b.f_sub(vec2, None, pixel, target_origin).unwrap();
     let scaled = b.f_mul(vec2, None, offset, size).unwrap();
     let scaled = b.f_div(vec2, None, scaled, target_size).unwrap();

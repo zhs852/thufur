@@ -1,6 +1,3 @@
-//! Transfers of a level's rectangles: the device's plan names each by its
-//! bytes in the level as packed rows and slices, and its pixels lie packed
-//! one rectangle after another.
 use super::{
     ALLOCATION, INVALID, RENDERER, Vulkan,
     commands::Staging,
@@ -17,8 +14,6 @@ use thufur_svga::transfer::Plan;
 
 const WORKSPACE_BYTES: usize = 8 << 20;
 
-/// The host bytes the device stages image transfers through, made on first
-/// use and lent to one user at a time.
 #[derive(Default)]
 pub struct Workspace {
     bytes: RefCell<Vec<u8>>,
@@ -122,7 +117,6 @@ impl Copies {
         Some(copies)
     }
 
-    /// Puts the rows `texels` apart in the buffer.
     pub(super) fn spaced(mut self, texels: u32) -> Self {
         for region in &mut self.regions {
             region.buffer_row_length = texels;
@@ -170,7 +164,6 @@ impl Copies {
         0
     }
 
-    /// Reads into `data`, after the work before.
     pub(super) fn read(self, vk: &Vulkan, data: &mut [u8]) -> i32 {
         if self.packed != data.len() {
             return INVALID;
@@ -185,7 +178,6 @@ impl Copies {
         }
     }
 
-    /// Records the copies, whose pixels land in staging.
     pub(super) fn start(self, vk: &Vulkan) -> Result<Started, i32> {
         let staging = vk.staging(self.bytes()).ok_or(ALLOCATION)?;
         self.copy(vk, staging.buffer, false);
@@ -196,7 +188,6 @@ impl Copies {
     }
 }
 
-/// Copies out of an image whose commands are recorded.
 pub(super) struct Started {
     copies: Copies,
     staging: Staging,
@@ -207,7 +198,6 @@ impl Started {
         self.copies.packed
     }
 
-    /// Packs what the copies read into `data`, once they ran.
     pub(super) fn finish(self, vk: &Vulkan, data: &mut [u8]) -> i32 {
         let read = data.len() == self.copies.packed;
         if let Some(depth) = self.copies.depth.as_ref().filter(|_| read) {
@@ -219,14 +209,12 @@ impl Started {
         if read { 0 } else { INVALID }
     }
 
-    /// Drops the pixels of copies that may still run.
     pub(super) fn discard(self, vk: &Vulkan) {
         vk.commands.borrow_mut().retire(self.staging);
     }
 }
 
 impl Vulkan {
-    /// Copies between a transfer buffer and single-sample image subresources.
     pub(super) fn copy_buffer_image(
         &self,
         buffer: vk::Buffer,
@@ -259,8 +247,6 @@ impl Vulkan {
         });
     }
 
-    /// The copies of a plan's rectangles of a face's level, with the bytes
-    /// they take packed.
     pub(super) fn region_copies(
         &self,
         slot: u32,
@@ -336,7 +322,6 @@ impl Vulkan {
         Copies::new(image, copies, usize::try_from(packed).ok()?, false)
     }
 
-    /// Writes a plan's rectangles from the packed bytes `fill` writes.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn write_regions(
         &self,
@@ -411,8 +396,6 @@ impl Vulkan {
         }
     }
 
-    /// Regions of a multisample image, which hold whole rows of its
-    /// samples.
     #[allow(clippy::too_many_arguments)]
     fn sample_regions(
         &self,

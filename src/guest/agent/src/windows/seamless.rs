@@ -1,14 +1,3 @@
-//! Seamless mode: while the host shows the guest's windows, a thread lists
-//! the visible top-level windows front-most first, each on the head that
-//! holds most of it, with the minimized ones the taskbar would show, and sends
-//! the list and the pointer's shape when they
-//! change; it carries out the host's requests on them. Outside seamless mode
-//! the thread sleeps until the host asks for the list once, or for one window
-//! on a head of its own, which leaves the taskbar and the rest as they are.
-//! The desktop's own windows and the taskbar with its own, which [`shell`]
-//! keeps out meanwhile, stay out, and an input desktop other than the
-//! user's, such as the secure desktop, sends no list. Each window names the
-//! head that shows it, when [`capture`] can show it on its own.
 use super::{
     applications, capture,
     desktop::AGENT,
@@ -61,14 +50,9 @@ use windows::{
     core::{BOOL, w},
 };
 
-/// How often the windows are listed while the host shows them.
 const POLL: Duration = Duration::from_millis(16);
-/// How long a window may take to show its first frame on a head of its own.
 const FIRST_FRAME: Duration = Duration::from_secs(3);
-/// How long a new window may stay off the list waiting for that frame.
 const FIRST_PICTURE: Duration = Duration::from_millis(1500);
-/// How long a window whose capture ended or starts over keeps naming the
-/// head it had, which the host shows until a new one holds its picture.
 const LAST_PICTURE: Duration = Duration::from_millis(1500);
 /// Windows 11's corner radii at 96 DPI, for windows and for small ones.
 const RADIUS: u32 = 8;
@@ -76,7 +60,6 @@ const RADIUS_SMALL: u32 = 4;
 /// The first build of Windows 11, which rounds windows' corners.
 const ROUNDED: u32 = 22000;
 
-/// A window capture should follow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Target {
     pub id: u64,
@@ -234,20 +217,15 @@ fn run(requests: &mpsc::Receiver<Request>, rounded: bool) {
     }
 }
 
-/// What the list has told the host of one window's picture.
 struct Picture {
-    /// When the window came, or last had its head.
     since: Instant,
     head: Option<u32>,
     listed: bool,
 }
 
-/// Keeps the host from showing a crop of the desktop, wallpaper and all, where
-/// a window should show only itself. A new or restored window stays off the
-/// list until it has a head, and a window whose capture ends first, as when
-/// it closes, or starts over, as when the capture's device is lost, keeps
-/// naming the head it had unless another window has taken it. One that stays
-/// without a head, or that Windows will not capture, goes on as that crop.
+/// Holds new or restored windows off the list until captured (up to
+/// `FIRST_PICTURE`) and retains a lost or restarting capture's head (up to
+/// `LAST_PICTURE`) so the host does not flash a desktop crop.
 fn keep_pictures(windows: &mut Vec<Window>, pictures: &mut HashMap<u64, Picture>) {
     let now = Instant::now();
     pictures.retain(|id, _| windows.iter().any(|window| window.id == *id));
@@ -294,8 +272,8 @@ fn keep_pictures(windows: &mut Vec<Window>, pictures: &mut HashMap<u64, Picture>
     });
 }
 
-/// What the host asked once. In seamless mode every window that can already
-/// has its head, and leaving it ends that, so a capture only reads which.
+/// In seamless mode capture is already managed continuously, so `Capture` only
+/// reads the existing head and `EndCapture` is a no-op.
 fn answer(query: Query, on: bool, rounded: bool) -> Answer {
     match query {
         Query::Windows => {
@@ -333,13 +311,9 @@ fn answer(query: Query, on: bool, rounded: bool) -> Answer {
     }
 }
 
-/// Keeps the guest's display on while seamless mode is on, and turns it on
-/// if Windows had turned it off: the windows show on the host, whose own
-/// display decides when they go dark, while a guest display that went off
-/// takes the desktop's head away and leaves nothing on the host to click
-/// that would wake it. The request belongs to the windows' thread, which
-/// lives as long as the agent, and keeps a display on without turning one
-/// on, which takes input: a move that goes nowhere.
+/// Prevents display sleep in seamless mode (which would tear down the head with
+/// nothing to click to wake it). `SetThreadExecutionState` prevents sleep but
+/// cannot wake an already-off display, hence the zero-delta mouse move.
 fn display_kept(kept: bool) {
     let state = match kept {
         true => ES_CONTINUOUS | ES_DISPLAY_REQUIRED,
@@ -352,11 +326,8 @@ fn display_kept(kept: bool) {
     }
 }
 
-/// Turns off the animation of windows opening, closing and minimizing,
-/// during which a window fades over what lies behind it, or gives the user's
-/// back: the setting in their profile, which a change for the session leaves
-/// as it is, so an agent started again after one that ended in seamless mode
-/// gives it back too.
+/// Disables open/close/minimize animations that fade over the desktop, or
+/// restores the user's profile setting (left untouched by session-only changes).
 fn animate(animated: bool) {
     let wanted = match animated {
         true => system::get_user(r"Control Panel\Desktop\WindowMetrics", "MinAnimate")
@@ -387,7 +358,6 @@ fn animation() -> Option<u32> {
     Some(info.iMinAnimate as u32)
 }
 
-/// Sets the animation for the session, writing nothing to the user's profile.
 fn set_animation(animate: u32) {
     let mut info = ANIMATIONINFO {
         cbSize: size_of::<ANIMATIONINFO>() as u32,
@@ -442,7 +412,6 @@ fn pointer(shapes: &[(HCURSOR, PointerShape)]) -> PointerShape {
     shape.map_or(PointerShape::Arrow, |(_, shape)| *shape)
 }
 
-/// Whether the input desktop is the user's, where its windows are.
 fn users_desktop() -> bool {
     // SAFETY: A desktop handle closed before return and a buffer of its size.
     unsafe {
@@ -465,8 +434,6 @@ fn users_desktop() -> bool {
     }
 }
 
-/// The windows the host shows, front-most first, or none off the user's
-/// desktop.
 fn list(rounded: bool) -> Option<Vec<Window>> {
     unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the list `list` passed.
@@ -497,7 +464,6 @@ fn list(rounded: bool) -> Option<Vec<Window>> {
     Some(windows)
 }
 
-/// Whether `window` is the shell's desktop, behind every other window.
 pub(super) fn desktop(window: HWND) -> bool {
     matches!(class(window).as_str(), "Progman" | "WorkerW")
 }
@@ -516,7 +482,6 @@ pub(super) fn process(window: HWND) -> u32 {
     process
 }
 
-/// A window's visible frame on the desktop: DWM's, without its shadow.
 pub(super) fn visible_frame(window: HWND) -> Option<RECT> {
     let mut rect = RECT::default();
     // SAFETY: A RECT of the attribute's size.
@@ -569,7 +534,6 @@ fn describe(
         if cloaked != 0 {
             return None;
         }
-        // The desktop is hidden by not being shown.
         if desktop(window) {
             return None;
         }
@@ -647,8 +611,6 @@ fn exclusive(window: HWND) -> bool {
     super::hold::covered(window).is_some() && super::resolution::full_screen()
 }
 
-/// The listed window that holds its display in exclusive full screen, if one
-/// does: the focused one.
 fn full_screen(windows: &[Window]) -> Option<u64> {
     let window = windows
         .iter()
@@ -656,8 +618,6 @@ fn full_screen(windows: &[Window]) -> Option<u64> {
     exclusive(HWND(window.id as usize as *mut _)).then_some(window.id)
 }
 
-/// The head showing only `window`: its own display head while it holds that
-/// in exclusive full screen, which covers the head, and else its capture's.
 fn picture(window: &Window, alone: Option<u64>) -> Option<u32> {
     if alone == Some(window.id) {
         Some(window.head)
@@ -666,15 +626,12 @@ fn picture(window: &Window, alone: Option<u64>) -> Option<u32> {
     }
 }
 
-/// Whether window `id` is the foreground window and holds its display in
-/// exclusive full screen.
 fn holds_full_screen(id: u64) -> bool {
     // SAFETY: A query that takes nothing.
     let foreground = unsafe { GetForegroundWindow() };
     foreground.0 as usize as u64 == id && exclusive(foreground)
 }
 
-/// The window's DPI, which Windows 11, the one that rounds windows, names.
 fn dpi(window: HWND) -> u32 {
     type GetDpiForWindow = unsafe extern "system" fn(HWND) -> u32;
     static GET: OnceLock<Option<GetDpiForWindow>> = OnceLock::new();
@@ -684,8 +641,6 @@ fn dpi(window: HWND) -> u32 {
     get.map_or(96, |get| unsafe { get(window) }.max(96))
 }
 
-/// Windows 11's corner radius for a window at 96 DPI: what the window asked
-/// for, or else what Windows gives its kind.
 fn corner(window: HWND, kind: WindowKind, framed: bool) -> u32 {
     let mut preference = DWM_WINDOW_CORNER_PREFERENCE::default();
     // SAFETY: The attribute's type.
@@ -710,8 +665,6 @@ fn corner(window: HWND, kind: WindowKind, framed: bool) -> u32 {
     }
 }
 
-/// A title as a display string: no control characters, and within the
-/// protocol's bound.
 fn display(title: &str) -> String {
     let mut text = String::new();
     for c in title.chars() {

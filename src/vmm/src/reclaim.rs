@@ -1,14 +1,6 @@
-//! Memory a guest returns while it runs. Its driver takes pieces of the
-//! machine's memory out of its system's use, each one host page, and says
-//! which are out; the host gives those pages back to its own system and
-//! takes them again once the guest does. The host only sets a target: how
-//! much of it the guest returns, and when it takes memory back, is the
-//! guest's decision, since only it knows what it can spare.
-//!
-//! The target follows the host: all of the memory while the host is short,
-//! so that the guest returns whatever it can spare, and otherwise no more
-//! than is out, so that a guest which took memory back keeps it until the
-//! host is short again.
+//! Cooperative guest memory reclaim. Target is all memory while the host is
+//! short, and otherwise capped at what is already out so pages the guest takes
+//! back stay with it until the host is short again.
 use crate::{
     host::reclaim::{self, Pressure},
     memory::{self, Memory},
@@ -23,10 +15,8 @@ use std::{
 };
 use vm_memory::{GuestMemoryBackend, GuestMemoryRegion};
 
-/// Between two looks at the host.
 const PERIOD: Duration = Duration::from_secs(5);
-/// The host is short below this share of free memory, in percent, and no
-/// longer short above the other.
+/// Free-memory percentage hysteresis thresholds to avoid target oscillation.
 const SHORT: u32 = 50;
 const AMPLE: u32 = 60;
 
@@ -37,22 +27,17 @@ pub struct Reclaim {
     piece: u64,
     target: AtomicU64,
     generation: u64,
-    /// A bit for each piece the guest has out of its use, and their bytes.
     out: Mutex<Vec<u64>>,
     gone: AtomicU64,
     following: Mutex<Following>,
 }
 
-/// What the target follows.
 struct Following {
-    /// A target a request gave, which stands until one gives it up.
     held: Option<u64>,
     short: bool,
 }
 
 impl Reclaim {
-    /// The memory in one region on piece bounds, on a host that gives pages
-    /// back, with its target following that host.
     pub fn new(ram: &Memory) -> Option<Arc<Self>> {
         let piece = reclaim::page()?;
         let mut regions = ram.iter();
@@ -92,7 +77,6 @@ impl Reclaim {
         Some(reclaim)
     }
 
-    /// The memory's first address and its bytes.
     pub fn range(&self) -> (u64, u64) {
         (self.base, self.bytes)
     }
@@ -105,12 +89,10 @@ impl Reclaim {
         self.generation
     }
 
-    /// The bytes the host would like back.
     pub fn target(&self) -> u64 {
         self.target.load(Ordering::Relaxed)
     }
 
-    /// Holds the target at `bytes`, or lets it follow the host again.
     pub fn hold(&self, bytes: Option<u64>) {
         let mut following = self.following.lock().unwrap();
         following.held = bytes.map(|bytes| bytes.min(self.bytes));
@@ -119,7 +101,6 @@ impl Reclaim {
         }
     }
 
-    /// Sets the target by how short the host is, unless a request holds it.
     fn look(&self) {
         let Some(pressure) = reclaim::pressure() else {
             return;
@@ -133,9 +114,6 @@ impl Reclaim {
         }
     }
 
-    /// The guest's word on the pieces from `address`: bit `n` of `bitmap`
-    /// says piece `n` is out of its use. False for an address outside the
-    /// memory or off a piece bound.
     pub fn report(&self, address: u64, bitmap: &[u8]) -> bool {
         if address < self.base
             || address >= self.base + self.bytes
@@ -163,7 +141,6 @@ impl Reclaim {
     }
 }
 
-/// Looks at the host for as long as the machine has the memory.
 fn follow(reclaim: &Weak<Reclaim>) {
     loop {
         thread::sleep(PERIOD);
@@ -174,21 +151,14 @@ fn follow(reclaim: &Weak<Reclaim>) {
     }
 }
 
-/// The target after a look: all of the memory while the host is short, and
-/// otherwise no more than is out, so what a guest took back stays its own.
 fn followed(short: bool, target: u64, gone: u64, all: u64) -> u64 {
     if short { all } else { target.min(gone) }
 }
 
-/// Whether the host is short of memory: once it is, it stays so until it
-/// has ample again, so that the target does not swing around one mark.
 fn short(was: bool, pressure: Pressure) -> bool {
     pressure.warned || pressure.free < if was { AMPLE } else { SHORT }
 }
 
-/// Brings `out` from piece `first` on to what `bitmap` says, up to `pieces`
-/// in all, and returns the runs that changed: where each starts, its pieces
-/// and whether they went out.
 fn changes(
     out: &mut [u64],
     first: usize,
@@ -220,9 +190,7 @@ mod tests {
     #[test]
     fn the_target_follows_the_host() {
         assert_eq!(followed(true, 0, 0, 4096), 4096);
-        // Ample again: what is out may stay out, and no more is asked for.
         assert_eq!(followed(false, 4096, 1024, 4096), 1024);
-        // The guest took half of it back since.
         assert_eq!(followed(false, 1024, 512, 4096), 512);
 
         let at = |free| Pressure {
@@ -245,18 +213,15 @@ mod tests {
     #[test]
     fn a_report_changes_only_what_differs() {
         let mut out = vec![0u64; 2];
-        // Pieces 8..=10 and 12 of a window that starts at piece 60.
         assert_eq!(
             changes(&mut out, 60, &[0, 0b0001_0111], 128),
             [(68, 3, true), (72, 1, true)]
         );
-        // The same word again changes nothing; piece 9 back is one run.
         assert_eq!(changes(&mut out, 60, &[0, 0b0001_0111], 128), []);
         assert_eq!(
             changes(&mut out, 60, &[0, 0b0001_0101], 128),
             [(69, 1, false)]
         );
-        // Bits past the memory's end are not the guest's to give.
         assert_eq!(changes(&mut out, 120, &[0xff, 0xff], 124), [(120, 4, true)]);
     }
 }

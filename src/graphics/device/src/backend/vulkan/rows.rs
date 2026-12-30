@@ -1,6 +1,3 @@
-//! Buffer render targets: a row image per buffer that a draw renders into,
-//! its elements copied in before the draw and out after; and buffer
-//! clears, copies of the repeated element.
 use super::{
     INVALID, Vulkan, commands, error, formats,
     images::{Image, Shape},
@@ -9,7 +6,6 @@ use crate::backend::*;
 use ash::vk;
 use thufur_svga::pixels;
 
-/// A buffer target's row and the elements it covers.
 pub(super) struct Row {
     buffer: vk::Buffer,
     offset: u64,
@@ -18,7 +14,6 @@ pub(super) struct Row {
 }
 
 impl Vulkan {
-    /// Readies the rows a draw's buffer targets render into.
     pub(super) fn ready_rows(&self, d: &ThufurDraw) -> Result<Vec<Row>, i32> {
         if d.raster.colors.is_null() {
             return Ok(Vec::new());
@@ -76,15 +71,12 @@ impl Vulkan {
         Ok(rows)
     }
 
-    /// Forgets a released buffer's row.
     pub(super) fn release_row(&self, buffer: Handle) {
         if let Some(row) = self.rows.borrow_mut().remove(&(buffer as usize)) {
             self.commands.borrow_mut().retire(row);
         }
     }
 
-    /// Writes `pixel` to elements `first..first + count` of a native buffer,
-    /// or to the spans of them `rectangles` name.
     pub(super) fn clear_row(
         &self,
         buffer: Handle,

@@ -1,9 +1,6 @@
-//! The pointer hold under X11: an XInput 2 grab keeps the pointer's events
-//! on the console's window, and the pointer goes back to the console's
-//! middle whenever it nears an edge, so its motion is the difference between
-//! the positions GTK reports. That motion carries the host's acceleration,
-//! which GTK gives no way around under X11. GTK links Xlib and Xi only when
-//! built for X11, so their functions are looked up at run time.
+//! Uses an XI2 grab and warps back to center near edges; motion carries host
+//! acceleration because GTK exposes no raw XI2 events under X11. Xlib/Xi
+//! symbols are looked up at runtime since GTK may be built without X11.
 use crate::symbol::symbol;
 use gtk::{gdk, glib, graphene, prelude::*};
 use std::{
@@ -209,8 +206,6 @@ impl Drop for Lock {
     }
 }
 
-/// Moves the pointer to `widget`'s middle, which it returns in the widget's
-/// coordinates.
 fn center(x: &Xlib, display: XDisplay, window: Window, widget: &gtk::Widget) -> Option<(f64, f64)> {
     let native = widget.native()?;
     let scale = f64::from(native.surface()?.scale_factor());

@@ -1,7 +1,3 @@
-//! A guest's drag leaving the machine's view as file promises: each
-//! top-level item of the guest's tree becomes an `NSFilePromiseProvider`,
-//! whose bytes cross only when the destination asks, under a published
-//! `NSProgress` that shows the copy and can cancel it.
 use block2::DynBlock;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, Message, define_class, msg_send, rc::Retained,
@@ -30,7 +26,6 @@ struct Promise {
 }
 
 define_class!(
-    /// Keeps the promise of one top-level item of a guest's drag.
     #[unsafe(super(NSObject))]
     #[name = "ThufurFilePromise"]
     #[ivars = Promise]

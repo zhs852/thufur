@@ -1,18 +1,11 @@
 import AppKit
 
-/// A guest window on the Mac: borderless, with macOS's shadow and, where the
-/// guest's window has them, its edges, which take a press just outside the
-/// picture where the guest's own invisible edges would, and able to take the
-/// key status only when the guest's window can take the focus.
 final class SeamlessWindow: NSWindow {
   var guest: GuestWindow?
-  /// Whether it is the menu a click on a notification-area icon in the
-  /// launcher opened, which shows over the launcher as a menu does, whatever
-  /// kind of window the program made it.
+  /// Stays above the launcher even when the app is in the background.
   private(set) var isTrayMenu = false
   let view: SeamlessView
   private weak var controller: SeamlessController?
-  /// The machine's hidden console, whose commands apply here.
   var console: NSWindow? { controller?.console }
 
   init(guest: GuestWindow, controller: SeamlessController) {
@@ -28,19 +21,11 @@ final class SeamlessWindow: NSWindow {
     contentView = view
   }
 
-  /// Takes on what the guest says of the window now, which for a window that
-  /// lets the pointer through only while it is not over its picture changes
-  /// as the pointer moves.
   func follow(_ guest: GuestWindow, trayMenu: Bool) {
     self.guest = guest
     isTrayMenu = trayMenu
     title = guest.title
-    // A menu, popup or tooltip stays over the windows as a Mac menu does and
-    // goes while the app is in the background, and an always-on-top window
-    // stays in front of the others as in the guest: a click never puts one
-    // window over another the guest keeps in front, where the guest would
-    // still give that one the pointer.
-    // The launcher's menu shows while the app stays in the background.
+    // Match guest window levels so clicks can't raise a window above one the guest keeps in front.
     let transient = [.menu, .popup, .tooltip].contains(guest.kind) || trayMenu
     let level: NSWindow.Level = transient ? .popUpMenu : guest.topmost ? .floating : .normal
     if self.level != level { self.level = level }
@@ -54,11 +39,8 @@ final class SeamlessWindow: NSWindow {
   override var canBecomeKey: Bool { guest?.kind == .normal && !isTrayMenu }
   override var canBecomeMain: Bool { guest?.kind == .normal }
 
-  /// AppKit's edges reach about 5 points into the window, over what the guest
-  /// draws at its border, such as its close button, so a press further in than
-  /// this goes to the guest.
-  /// AppKit tracks a press it did not see by where the pointer is, and drops a
-  /// release outside the window, so this window follows its own presses.
+  /// AppKit's resize border extends ~5 pt inward over guest titlebar controls, so inner clicks go
+  /// directly to the view; tracks its own press because AppKit drops releases outside the window.
   override func sendEvent(_ event: NSEvent) {
     switch event.type {
     case .leftMouseDown
@@ -89,8 +71,6 @@ final class SeamlessWindow: NSWindow {
   }
 }
 
-/// A guest window's picture and input: a layer showing its part of a surface,
-/// rounded as the guest rounds it.
 final class SeamlessView: NSView {
   private weak var controller: SeamlessController?
   private var tracking: NSTrackingArea?
@@ -114,8 +94,7 @@ final class SeamlessView: NSView {
   override var wantsUpdateLayer: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-  /// Shows a head's new frame, unless the layer already shows it, so one
-  /// window's picture costs the others nothing, and says whether it did.
+  /// Skips unchanged frames so updating one window doesn't redraw the others.
   func show(_ head: DisplayHead) -> Bool {
     guard shown?.id != head.id || shown?.sequence != head.sequence else { return false }
     shown = (head.id, head.sequence)
@@ -191,8 +170,7 @@ final class SeamlessView: NSView {
   }
   override func keyUp(with event: NSEvent) { controller?.key(event.keyCode, down: false) }
   override func flagsChanged(with event: NSEvent) { controller?.flagsChanged(event) }
-  /// Command-key shortcuts go to the guest, but for those with Control as
-  /// well, which stay the app's, such as leaving seamless mode.
+  /// Forwards Command shortcuts to the guest except Control-Command (reserved for the app).
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard window?.isKeyWindow == true, !event.modifierFlags.contains([.command, .control])
     else { return false }

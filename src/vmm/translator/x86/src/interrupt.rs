@@ -1,8 +1,3 @@
-//! Exceptions and interrupts: real mode's vector table, protected mode's
-//! 16- and 32-bit interrupt, trap and task gates, with the stack switch of
-//! an inner level and virtual-8086 mode's frame, long mode's gates with the
-//! IST, and IRET in each. A fault while delivering one escalates as the
-//! manuals' table says: to a double fault, and past one to shutdown.
 use crate::{
     SHUTDOWN, State,
     msr::EFER_LMA,
@@ -21,12 +16,8 @@ use thufur_translator::{Error, Memory};
 
 const TASK_GATE: u64 = 5;
 const INTERRUPT_GATE: u64 = 0xe;
-/// The vectors of a divide error and of the segment faults, contributory
-/// with #GP.
 const DIVIDE: u64 = 0;
 
-/// What an entry through the IDT comes from: a fault or trap of the CPU,
-/// the interrupt lines, or INT, whose gate's DPL it must reach.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Event {
     Exception,
@@ -38,8 +29,6 @@ fn contributory(vector: u64) -> bool {
     matches!(vector, DIVIDE | 10..=13)
 }
 
-/// Enters the handler of `vector` with error code `code`, escalating what
-/// delivery raises, up to shutdown.
 pub fn enter(
     state: &mut State,
     memory: &Memory,
@@ -59,8 +48,6 @@ pub(crate) fn raise(
     raise_from(state, memory, (vector, code), event, None)
 }
 
-/// [`raise`] of an event that continues at the state's RIP, whose faults
-/// report `restart` where it is an instruction's own address.
 fn raise_from(
     state: &mut State,
     memory: &Memory,
@@ -122,7 +109,6 @@ fn deliver(
     }
 }
 
-/// Real mode: the vector table's far pointer, with FLAGS, CS and IP pushed.
 fn enter_real(state: &mut State, memory: &Memory, vector: u64) -> Raise<()> {
     if 4 * vector + 3 > state.idt_limit {
         return Err(general(0));
@@ -245,10 +231,6 @@ fn enter_protected(
     Ok(())
 }
 
-/// Long mode: pushes SS, RSP, RFLAGS, CS, RIP and `code` on the
-/// 16-byte-aligned stack: the TSS's IST stack the gate names, else the
-/// TSS's stack for the privilege of the gate's code segment when that is
-/// higher, else the current one; a higher privilege loads a null SS.
 fn enter_long(
     state: &mut State,
     memory: &Memory,
@@ -326,8 +308,6 @@ fn enter_long(
     Ok(())
 }
 
-/// INT n, INT3, INTO and INT1 at the instruction whose end is `next`: in
-/// virtual-8086 mode below IOPL 3 the first raises #GP.
 pub(crate) fn software(
     state: &mut State,
     memory: &Memory,
@@ -348,8 +328,6 @@ pub(crate) fn software(
     raise_from(state, memory, (vector, None), event, Some(at)).map_err(Raised::Error)
 }
 
-/// IRET of `size` bytes per item, in each mode. NT returns through the TSS's
-/// back link, and in 64-bit mode the frame always holds a stack.
 pub(crate) fn iret(state: &mut State, memory: &Memory, size: u64, next: u64) -> Raise<bool> {
     state.nmi_blocked = 0;
     if state.cr0 & CR0_PE == 0 {
@@ -440,7 +418,6 @@ fn iret_protected(state: &mut State, memory: &Memory, size: u64) -> Raise<()> {
     Ok(())
 }
 
-/// The rest of an IRET into virtual-8086 mode: ESP, SS, ES, DS, FS and GS.
 fn iret_virtual(
     state: &mut State,
     memory: &Memory,
@@ -474,7 +451,6 @@ fn iret_virtual(
     Ok(())
 }
 
-/// Enters the NMI handler; IRET lets the next one in.
 pub(crate) fn nmi(state: &mut State, memory: &Memory) -> Result<(), Error> {
     state.nmi_blocked = 1;
     raise(state, memory, NMI, None, Event::External)

@@ -1,5 +1,3 @@
-//! SVGA3D commands beside drawing: copies, stretches, queries, mip
-//! generation and the reports a rejected command leaves.
 use crate::{base::*, host::Access};
 use std::{ffi::CStr, fmt::Write};
 use thufur_driver_protocol::allocation::resource::copy_compatible;
@@ -13,7 +11,6 @@ const QUERY_RESULT: usize = 12;
 
 const MIP_CHAIN: &CStr = c"GENERATE_MIPMAPS requires a color chain and point or linear filtering";
 
-/// Writes a shader's bytecode to a diagnostic's `detail`.
 pub fn diagnostic_shader(cid: u32, stage: u32, id: u32, data: &[u8], detail: &mut String) {
     let (bytes, crc) = (data.len(), crc32c(0, data));
     let _ = writeln!(
@@ -30,7 +27,6 @@ pub fn diagnostic_shader(cid: u32, stage: u32, id: u32, data: &[u8], detail: &mu
     }
 }
 
-/// The region of a COPY box in a layout.
 fn box_region(target: &Layout, size: &[u32]) -> Layout {
     Layout {
         image_width: size[0],
@@ -41,20 +37,17 @@ fn box_region(target: &Layout, size: &[u32]) -> Layout {
 }
 
 impl State {
-    /// Records why a command was rejected.
     pub fn command_error(&mut self, cmd: u32, bytes: u32, reason: &CStr) {
         self.diagnostic_reason.clear();
         self.diagnostic_reason.push_str(&reason.to_string_lossy());
         trace_vmware_3d_command_error(cmd, bytes, reason);
     }
 
-    /// Counts a rejected command and records why.
     pub fn reject(&mut self, cmd: u32, bytes: u32, reason: &CStr) {
         self.stat_errors += 1;
         self.command_error(cmd, bytes, reason);
     }
 
-    /// The FIFO word `at` bytes past the next command word, wrapping.
     fn fifo_peek(&self, at: u32) -> u32 {
         let span = self.fifo_max - self.fifo_min;
         let offset = self.fifo_min + (self.fifo_stop - self.fifo_min + at) % span;
@@ -62,7 +55,6 @@ impl State {
         unsafe { *self.fifo_ptr.cast::<u32>().add(offset as usize >> 2) }
     }
 
-    /// Traces a traditional command's words before it runs.
     pub fn fixed_request(&mut self, cmd: u32, words: u32) {
         if tracing_vmware_3d_command_word() {
             for i in 0..words.min(3 + VMSVGA3D_SHADER_BYTES / 4) {
@@ -151,7 +143,6 @@ impl State {
         }
     }
 
-    /// The layouts of a COPY or STRETCHBLT's source and target images.
     fn copy_layouts(&mut self, w: &[u32]) -> Option<(u32, u32, Layout, Layout)> {
         let source = self.surface_slot(w[0])?;
         let target = self.surface_slot(w[3])?;
@@ -163,7 +154,6 @@ impl State {
         ))
     }
 
-    /// Runs a COPY's words, or only validates them.
     pub fn copy_execute(&mut self, w: &[u32], execute: bool, dx: bool) {
         if let Err(reason) = self.copy_boxes(w, execute, dx) {
             self.reject(SVGA_3D_CMD_SURFACE_COPY, w.len() as u32 * 4, reason);
@@ -351,8 +341,6 @@ impl State {
         Ok(())
     }
 
-    /// Reads `words` words of a command from the FIFO, keeping the first
-    /// `N`.
     pub(super) fn fifo_words<const N: usize>(&mut self, words: u32) -> [u32; N] {
         let mut w = [0; N];
         for i in 0..words as usize {
@@ -364,7 +352,6 @@ impl State {
         w
     }
 
-    /// A COPY from the FIFO.
     pub fn copy_request(&mut self, words: u32) {
         const WORDS: usize = 6 + 9 * VMSVGA3D_TRANSFER_RECTS as usize;
         let w = self.fifo_words::<WORDS>(words);
@@ -402,7 +389,6 @@ impl State {
         self.copy_execute(&w[..words as usize], true, false);
     }
 
-    /// A STRETCHBLT from the FIFO.
     pub fn stretch_request(&mut self, words: u32) {
         let w = self.fifo_words::<19>(words);
         if words != 19 {
@@ -530,8 +516,6 @@ impl State {
         Ok(())
     }
 
-    /// Adds the samples a context's query counted so far; `false` marks the
-    /// query failed.
     pub fn query_sync(&mut self, slot: u32) -> bool {
         let mut samples = 0;
         let read = self.queries().read(slot, &mut samples);
@@ -547,7 +531,6 @@ impl State {
         true
     }
 
-    /// A query command from the FIFO.
     pub fn query_command(&mut self, cmd: u32, bytes: u32) {
         let w = self.fifo_words::<4>(bytes / 4);
         self.query_words(cmd, &w[..(bytes as usize / 4).min(4)], bytes / 4, false);
@@ -561,7 +544,6 @@ impl State {
         }
     }
 
-    /// Reads or writes a query's result in guest memory or a memory object.
     fn query_result_io(
         &mut self,
         mob: bool,
@@ -656,7 +638,6 @@ impl State {
         }
     }
 
-    /// Regenerates a color chain's mips from its base level.
     pub fn generate_mips(&mut self, slot: u32, filter: u32) -> R {
         let surface = self
             .defined(slot)
@@ -740,7 +721,6 @@ impl State {
         Ok(())
     }
 
-    /// Regenerates a resident surface's automatic mips if they are stale.
     pub fn mips_sync(&mut self, slot: u32) -> bool {
         if !self.surface_resident(slot) {
             return false;
@@ -749,7 +729,6 @@ impl State {
         !surface.autogen_dirty || self.generate_mips(slot, surface.autogen_filter).is_ok()
     }
 
-    /// GENERATE_MIPMAPS from the FIFO.
     pub fn mipmaps_command(&mut self, bytes: u32) {
         let [sid, filter] = self.fifo_words::<2>(bytes / 4);
         let result = if bytes == 8 {

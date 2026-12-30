@@ -12,7 +12,6 @@ type Job = Box<dyn FnOnce() + Send>;
 
 pub struct Worker {
     jobs: Option<mpsc::Sender<Job>>,
-    /// Jobs given and not yet finished.
     queued: Arc<(Mutex<usize>, Condvar)>,
     thread: Option<JoinHandle<()>>,
 }

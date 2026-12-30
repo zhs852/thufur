@@ -1,4 +1,3 @@
-//! Component-wise uniformity of controls, independent of bound values.
 use crate::bytecode::*;
 use crate::calls::{Routines, Visit};
 use std::collections::{BTreeMap, BTreeSet};

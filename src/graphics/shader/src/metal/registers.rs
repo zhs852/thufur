@@ -1,10 +1,7 @@
-//! Legacy (SM1 to SM3) registers: boolean and predicate flow, relative
-//! addressing and relatively addressed outputs.
 use crate::bytecode::Operand;
 use crate::program::Program;
 use std::fmt::Write;
 
-/// Boolean/predicate flow operands in generated MSL.
 pub(super) fn condition(a: Operand) -> String {
     let value = if a.kind() == 14 {
         format!("b{}", a.index())

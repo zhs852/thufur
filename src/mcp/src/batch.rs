@@ -1,4 +1,3 @@
-//! `batch`: a run of steps in one call, and its waits on the display.
 use crate::{Tools, done, picture::resample, text};
 use serde_json::Value;
 use std::{
@@ -6,19 +5,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How often a wait looks at the display.
 const LOOK: Duration = Duration::from_millis(250);
-/// The side in display pixels of the cells a wait compares, and the
-/// difference in a cell's mean of any channel and the number of such cells
-/// that make a change: a blinking caret or text cursor moves at most a few
-/// cells, and those slightly.
+/// Cell size and change thresholds chosen to ignore a blinking caret or cursor.
 const CELL: u32 = 32;
 const CELL_CHANGE: u8 = 8;
 const CHANGED_CELLS: usize = 4;
-/// How long a display must stay unchanged to count as still.
 const STILL: Duration = Duration::from_secs(1);
 
-/// The display's cells, or `None` while it shows nothing.
 fn cells(tools: &mut impl Tools, path: &str) -> Option<(u32, u32, Vec<u8>)> {
     let picture = tools.display(path).ok()?;
     let size = (picture.width.div_ceil(CELL), picture.height.div_ceil(CELL));
@@ -50,8 +43,6 @@ fn changed(before: &Option<(u32, u32, Vec<u8>)>, after: &Option<(u32, u32, Vec<u
     }
 }
 
-/// A `wait` step: a pause, or with `until` a wait for the display to change
-/// or to settle, which reports how it ended rather than failing.
 fn wait(tools: &mut impl Tools, arguments: &Value, step: &Value) -> Result<Vec<Value>, String> {
     let limit = (step["seconds"].as_f64())
         .filter(|seconds| (0.0..=300.0).contains(seconds))
@@ -98,8 +89,7 @@ fn wait(tools: &mut impl Tools, arguments: &Value, step: &Value) -> Result<Vec<V
     }
 }
 
-/// The tools a `batch` step may use: those that look at the guest or act on
-/// its screen, and none that can lose the user's work.
+/// Excludes tools that can lose the user's work.
 pub(crate) const STEPS: [&str; 10] = [
     "click",
     "drag",
@@ -113,8 +103,6 @@ pub(crate) const STEPS: [&str; 10] = [
     "windows",
 ];
 
-/// Runs a `batch`'s steps in order through `tools`, stopping at the first
-/// that fails, and gathers what they return.
 pub fn batch(tools: &mut impl Tools, arguments: &Value) -> Result<Vec<Value>, String> {
     let steps = arguments["steps"].as_array().ok_or("steps is required")?;
     let acted = done().remove(0);

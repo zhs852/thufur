@@ -1,4 +1,3 @@
-//! DX copies, conversions, resolves, present blits and mip generation.
 use crate::base::*;
 use crate::guest::wire::*;
 use thufur_svga::draw;
@@ -133,7 +132,7 @@ impl State {
         let interpreted = device_storage_format(format);
         let [first_level, first_layer, levels, layers, _] = view.range;
         let (total_levels, total_layers) = chains(&surface);
-        // Retain the older complete autogen route for legacy guest resources.
+        // Legacy guest resources use the complete autogen route.
         if surface.autogen_filter != 0
             && (first_level, first_layer, layers) == (0, 0, 1)
             && levels == surface.mip_layout.levels
@@ -363,9 +362,7 @@ impl State {
         Ok(())
     }
 
-    /// A copy or conversion whose last word asks for the destination's memory
-    /// object to follow; the host orders every copy, so `unsynchronized`
-    /// changes nothing.
+    /// The host orders every copy, so the unsynchronized flag is a no-op.
     fn staging(&mut self, cmd: u32, w: &[u32], execute: bool) -> R {
         const READBACK: u32 = 1;
         const UNSYNCHRONIZED: u32 = 1 << 8;
@@ -375,7 +372,6 @@ impl State {
         if flags & !(READBACK | UNSYNCHRONIZED) != 0 {
             return Err(c"DX staging flags are unsupported");
         }
-        // The box each region's destination occupies, after its subresource.
         let region = match cmd {
             SVGA_3D_CMD_DX_PRED_STAGING_CONVERT_REGION => {
                 self.convert(SVGA_3D_CMD_DX_PRED_CONVERT_REGION, w, execute)?;

@@ -1,4 +1,3 @@
-//! WDDM scheduling arguments and its restricted submission return contract.
 use super::{execution, objects, raw::*};
 #[cfg(feature = "diagnostics")]
 use crate::diagnostics::{Event as TraceEvent, record as trace};

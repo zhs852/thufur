@@ -1,5 +1,3 @@
-//! File sharing's configuration: the host items a machine shares with its
-//! guest through Thufur Tools.
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::PathBuf};
 use unicode_normalization::UnicodeNormalization;

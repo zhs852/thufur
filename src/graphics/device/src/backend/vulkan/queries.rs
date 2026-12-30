@@ -1,8 +1,3 @@
-//! Queries: each draw under a selected context counts its samples and,
-//! while the context counts them, its pipeline statistics into queries of
-//! its own, whose results join the context's totals once the submission
-//! that ran them completes. A snapshot takes a context's totals after the
-//! work recorded so far; a timestamp is read once its submission completes.
 use super::{
     Vulkan,
     context::Context,
@@ -15,7 +10,6 @@ use ash::vk::{self, QueryPipelineStatisticFlags as Counters};
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 use thufur_svga::queries::StreamState;
 
-/// The queries of each kind in flight at most.
 const QUERIES: u32 = 4096;
 const STATISTICS: usize = THUFUR_STAT_COUNT as usize;
 /// D3D's statistics, in the order of their bits, which results follow.
@@ -23,7 +17,6 @@ const COUNTED: Counters = Counters::from_raw((1 << STATISTICS) - 1);
 
 type Statistics = [u64; STATISTICS];
 
-/// A count the GPU owes, or a timestamp in nanoseconds.
 #[derive(Clone, Copy)]
 enum Reading<T> {
     Pending,
@@ -33,9 +26,6 @@ enum Reading<T> {
 
 type Owed<T> = Rc<Cell<Reading<T>>>;
 
-/// What an entry of a counting pool belongs to: a query to its context,
-/// with the statistics the guest sees; a mark to a snapshot of a context's
-/// total.
 enum Owner<K, T> {
     Context(K),
     Snapshot(u32, Owed<T>),
@@ -43,7 +33,6 @@ enum Owner<K, T> {
 
 pub struct Counting {
     occlusion: Pool<Owner<u32, u64>>,
-    /// The context counting samples.
     pub selected: Option<u32>,
     samples: HashMap<u32, u64>,
     failed: HashMap<u32, bool>,
@@ -53,12 +42,9 @@ pub struct Counting {
     timestamps: Option<Timestamps>,
 }
 
-/// Timestamps, if the device's queue writes them.
 struct Timestamps {
     pool: Pool<Owed<u64>>,
-    /// Nanoseconds of a tick.
     period: f64,
-    /// The bits of a tick the queue keeps.
     mask: u64,
 }
 
@@ -115,15 +101,12 @@ impl Counting {
         }
     }
 
-    /// Whether a draw's queries, or a timestamp's, fit beside those in
-    /// flight.
     pub fn room(&self) -> bool {
         self.occlusion.room(1)
             && self.statistics.as_ref().is_none_or(|pool| pool.room(1))
             && self.timestamps.as_ref().is_none_or(|t| t.pool.room(1))
     }
 
-    /// The commands recorded so far were submitted, to signal `value`.
     pub fn seal(&mut self, value: u64) {
         self.occlusion.seal(value);
         if let Some(pool) = &mut self.statistics {
@@ -134,8 +117,6 @@ impl Counting {
         }
     }
 
-    /// Adds the results of the submissions up to `reached`, or marks their
-    /// contexts failed.
     pub fn collect(&mut self, device: &ash::Device, reached: u64, ran: bool) {
         for (owner, samples) in self.occlusion.collect::<u64>(device, reached, ran) {
             match (owner, samples) {
@@ -182,7 +163,6 @@ impl Counting {
         }
     }
 
-    /// A context's samples since they were last taken.
     fn take_samples(&mut self, context: u32) -> Reading<u64> {
         let samples = self.samples.remove(&context).unwrap_or(0);
         if self.failed.remove(&context).unwrap_or(false) {
@@ -200,7 +180,6 @@ impl Counting {
         }
     }
 
-    /// A context's samples and statistics after the queries so far.
     fn snapshot(&mut self, context: u32) -> (Owed<u64>, Owed<Statistics>) {
         let (samples, statistics) = (
             Rc::new(Cell::new(Reading::Pending)),
@@ -219,7 +198,6 @@ impl Counting {
     }
 }
 
-/// The queries one draw or dispatch counts into.
 #[derive(Clone, Copy, Default)]
 pub struct Counted {
     occlusion: Option<Query>,
@@ -254,8 +232,6 @@ impl Counted {
 }
 
 impl Vulkan {
-    /// Queries `reserve_queries` made room for. A dispatch has no draw
-    /// pipeline and counts no samples.
     pub(super) fn next_queries(&self, draw: Option<&Key>) -> Counted {
         let mut queries = self.queries.borrow_mut();
         let mut counted = Counted {
@@ -284,7 +260,6 @@ impl Vulkan {
         counted
     }
 
-    /// Gives back the queries of a draw that recorded nothing.
     pub(super) fn drop_queries(&self, counted: Counted) {
         let mut queries = self.queries.borrow_mut();
         if counted.occlusion.is_some() {
@@ -324,15 +299,11 @@ impl Queries for Vulkan {
 }
 
 enum Snapshot {
-    /// A context's samples and statistics, and a stream-output cursor's
-    /// state unless reading it failed.
     Counts(Owed<u64>, Owed<Statistics>, Option<StreamState>),
     Timestamp(Owed<u64>),
 }
 
 impl Vulkan {
-    /// What the GPU counted. The device asks once the work before a
-    /// snapshot completed, and otherwise this waits for it.
     fn settle<T: Copy>(&self, owed: &Owed<T>) -> Option<T> {
         if matches!(owed.get(), Reading::Pending) {
             self.flush();

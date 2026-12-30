@@ -1,5 +1,3 @@
-//! The logs page: the app's records, or one machine's, oldest first, with
-//! the chosen record's whole text below them.
 use crate::{
     app::shared,
     dialog::{destructive, paragraph},
@@ -21,7 +19,6 @@ type Machine = Option<Uuid>;
 #[derive(Clone, PartialEq)]
 pub struct Input {
     pub machine: Machine,
-    /// The name of the page this one is within.
     pub parent: String,
     pub narrow: bool,
     pub search: ElementRef<AutoSuggestBox>,
@@ -198,8 +195,6 @@ fn read(id: Machine) -> Result<Records, String> {
     Ok(Arc::new(records))
 }
 
-/// Saves every run's log, redacted as the manager shares it, in one file
-/// of JSON lines.
 fn export(id: Machine, path: PathBuf) -> Result<(), String> {
     let mut text = String::new();
     for session in ask::<Vec<Session>>(Request::Logs { id })?.iter().rev() {

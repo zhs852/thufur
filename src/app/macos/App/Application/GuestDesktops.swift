@@ -1,8 +1,6 @@
 import Foundation
 
-/// What seamless mode follows of each running guest's desktop. It changes as
-/// often as the guest's windows move, so only the views that show it observe
-/// it, apart from the app's model.
+/// Kept separate from `AppModel` because guest window moves update frequently.
 @MainActor
 final class GuestDesktops: ObservableObject {
   @Published private(set) var values: [String: GuestDesktop] = [:]

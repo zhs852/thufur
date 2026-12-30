@@ -1,4 +1,3 @@
-//! Expand clipped lines while preserving GPU varyings and stipple phase.
 use super::{PolygonInfo, PolygonLayout, clipping};
 use crate::guest::LineState;
 use std::mem::MaybeUninit;

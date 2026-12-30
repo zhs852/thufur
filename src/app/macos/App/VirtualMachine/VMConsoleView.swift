@@ -18,7 +18,6 @@ struct VMConsoleView: View {
   @State private var adjustingResolution = false
   @State private var holdingPointer = false
   @State private var resizeSnapshot: CGImage?
-  /// What the display's signal has been for a while, as a monitor shows it.
   @State private var signal = Signal.on
   @AppStorage(AppPreference.keepAspectRatio.rawValue) private var keepAspectRatio = false
   @AppStorage(AppPreference.physicalResolution.rawValue) private var physicalResolution = true
@@ -99,8 +98,6 @@ struct VMConsoleView: View {
     let grayscale =
       [.paused, .saved].contains(machine.state.status)
       || (machine.state.status == .starting && preview != nil)
-    // A machine without a display adapter has no screen; a notice says so
-    // while it runs.
     let screen = machine.config.graphics.enabled
     let currentSignal = liveSignal(machine, screen: screen, resizing: adjusting)
     return VStack(spacing: 0) {
@@ -312,8 +309,6 @@ private struct ConsoleToolbar: ViewModifier {
   }
 }
 
-/// A display's signal: shown, absent from every head, or turned off on some
-/// heads by the guest.
 private enum Signal: Hashable {
   case on
   case none
@@ -326,8 +321,6 @@ private enum Signal: Hashable {
   static let grace = Duration.seconds(1)
 }
 
-/// A signal, the reset it follows and the machine's sleep, which together
-/// start the grace.
 private struct SignalClock: Hashable {
   let signal: Signal
   let resets: UInt64
@@ -335,10 +328,7 @@ private struct SignalClock: Hashable {
 }
 
 extension VMConsoleView {
-  /// The signal the guest sends now. Only darkness the guest causes counts:
-  /// none while the console shows the guest's windows on their own or a
-  /// notice of its own, or while the guest takes a size the console asked
-  /// for, until it has or the request lapses.
+  /// Ignores transient darkness during seamless mode, console notices, or pending display resizes.
   fileprivate func liveSignal(_ machine: Machine, screen: Bool, resizing: Bool) -> Signal {
     guard screen, machine.state.status.active, model.activity(id: id) == nil,
       !model.seamlessIDs.contains(id), !resizing
@@ -349,9 +339,6 @@ extension VMConsoleView {
     return off.isEmpty ? .on : .off(off)
   }
 
-  /// No Signal over the window while no head shows anything, or Display Off
-  /// over each head the guest turned off, once it has lasted. Input still
-  /// reaches the guest, which it may wake.
   fileprivate func signalNotices(shown: Signal, current: Signal, fill: Bool) -> some View {
     GeometryReader { geometry in
       if shown == .none, current == .none {
@@ -396,11 +383,7 @@ private struct FullScreenNote: View {
   }
 }
 
-/// A notice over the console: what the machine is doing, with progress, or
-/// what it lacks, with its symbol and a detail under it. A notice that stands
-/// for the guest's picture `covers` it with the console's own backdrop, so the
-/// glass reads nothing from the guest's surface; others sit over what the
-/// console shows.
+/// When `covers` is true, paints an opaque backdrop so glass doesn't sample the guest surface.
 private struct ConsoleNotice: View {
   let message: String
   var detail: String?

@@ -1,5 +1,3 @@
-//! A BlackBerry 10 machine's keys and sensors, reached through the vendor
-//! simulator's controller.
 use super::{Console, Message};
 use crate::{i18n::tr, icons};
 use thufur_manager::{
@@ -61,7 +59,6 @@ pub fn reachable(view: &MachineView) -> bool {
             .any(|port| port.protocol == Protocol::Tcp && port.guest_port == CONTROLLER)
 }
 
-/// What the sensors are set to, which starts as the simulator does.
 #[derive(Clone)]
 pub struct Sensors {
     measured: [f64; 4],
@@ -87,7 +84,6 @@ pub enum Sense {
 }
 
 impl Sensors {
-    /// Keeps the change, and gives what tells the guest of it.
     pub fn sense(&mut self, sense: Sense) -> Control {
         match sense {
             Sense::Measure(index, value) => {
@@ -137,7 +133,6 @@ impl Sensors {
     }
 }
 
-/// The device's keys over its sensors.
 pub fn panel(view: &MachineView, sensors: &Sensors, context: &ViewContext<Console>) -> View {
     let device = (view.machine.config.guest.blackberry_device).unwrap_or_default();
     let primary: &[Key] = if device == BlackBerryDevice::Classic720x720 {

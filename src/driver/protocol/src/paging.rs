@@ -127,7 +127,6 @@ impl Paging {
         self.encode_pages(pages.iter().copied(), output)
     }
 
-    /// Encode a bounded page list without a second temporary address array.
     pub fn encode_pages(
         self,
         pages: impl ExactSizeIterator<Item = u64>,

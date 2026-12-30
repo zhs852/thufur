@@ -1,8 +1,7 @@
-//! qcow2 internal snapshots: the snapshot table, and creating, applying and
-//! deleting snapshots. A snapshot keeps a copy of the L1 table and one more
-//! reference to every cluster it reaches; the active image then copies a
-//! cluster before writing it. Each step reaches the disk before the step that
-//! relies on it, so a crash only leaks clusters.
+//! A snapshot keeps a copy of the L1 table and one extra reference to every
+//! cluster it reaches, forcing copy-on-write on the active image. Each step
+//! reaches disk before the step that relies on it, so a crash only leaks
+//! clusters.
 use super::{
     COMPRESSED, COPIED, Cluster, Inner, OFFSET_MASK, Qcow2, be32, be64, invalid, read_table,
 };
@@ -14,7 +13,6 @@ use std::{
 };
 use thufur_platform::FileExt;
 
-/// The most snapshots and table bytes an image may have.
 const MAX_SNAPSHOTS: u32 = 65536;
 const MAX_TABLE: u64 = 64 << 20;
 const FIXED: usize = 40;
@@ -35,7 +33,6 @@ pub(super) struct Snapshot {
     extra: Vec<u8>,
 }
 
-/// A snapshot as the image's snapshot table lists it.
 #[derive(Clone, Debug)]
 pub struct Info {
     pub id: String,
@@ -79,8 +76,6 @@ impl Snapshot {
     }
 }
 
-/// Reads `count` snapshots from the table at `offset`, returning them and
-/// the table's length.
 pub(super) fn read(file: &File, offset: u64, count: u32) -> io::Result<(Vec<Snapshot>, u64)> {
     if count > MAX_SNAPSHOTS {
         return Err(invalid("too many qcow2 snapshots"));
@@ -173,8 +168,6 @@ impl Qcow2 {
         file::full_sync(&self.file)
     }
 
-    /// Makes the snapshot `name` the active image, discarding the current
-    /// contents; the image takes the snapshot's size.
     pub fn apply_snapshot(&self, name: &str) -> io::Result<()> {
         let mut inner = self.writable()?;
         self.flush_metadata(&mut inner)?;
@@ -194,7 +187,6 @@ impl Qcow2 {
         file::full_sync(&self.file)
     }
 
-    /// Deletes the snapshot `name`, freeing what only it referred to.
     pub fn delete_snapshot(&self, name: &str) -> io::Result<()> {
         let mut inner = self.writable()?;
         self.flush_metadata(&mut inner)?;
@@ -238,9 +230,8 @@ impl Qcow2 {
             })
     }
 
-    /// Adds `delta`, 1 or -1, to the refcount of every L2 table and data
-    /// cluster the L1 table `l1` reaches. A cluster that loses its last
-    /// reference is freed, so nothing on disk may still reach it through `l1`.
+    /// Caller must ensure nothing on disk still reaches clusters through `l1`
+    /// when `delta < 0`, as a cluster losing its last reference is freed.
     fn adjust_tree(&self, inner: &mut Inner, l1: &[u64], delta: i64) -> io::Result<()> {
         let change = |inner: &mut Inner, index: u64| {
             if delta > 0 {
@@ -271,8 +262,6 @@ impl Qcow2 {
         Ok(())
     }
 
-    /// Sets the copied flag of every active L1 and L2 entry whose cluster has
-    /// exactly one reference, and clears it elsewhere.
     fn recompute_copied(&self, inner: &mut Inner) -> io::Result<()> {
         for index in 0..inner.l1.len() {
             let l2 = inner.l1[index] & OFFSET_MASK;
@@ -308,8 +297,6 @@ impl Qcow2 {
         Ok(())
     }
 
-    /// Writes the snapshot table to new clusters, points the header at it and
-    /// frees the old table.
     fn write_snapshots(&self, inner: &mut Inner) -> io::Result<()> {
         let mut bytes = Vec::new();
         for snapshot in &inner.snapshots {
