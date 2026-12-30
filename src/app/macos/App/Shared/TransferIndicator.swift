@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// How far a copy or import is: a bar once it knows its size, a spinner until then.
 struct TransferIndicator: View {
   let progress: TransferProgress?
   var body: some View {
-    if let progress, progress.total > 0 {
-      ProgressView(value: progress.fraction).frame(width: 140)
-    } else {
-      ProgressView().controlSize(.small)
-    }
+    ProgressView(value: progress?.fraction)
+      .progressViewStyle(.linear)
+      .controlSize(.small)
+      .frame(width: 140)
   }
 }
 

@@ -57,18 +57,18 @@ struct LibraryView: View {
             }
             Spacer()
             Group {
-              if model.transferActivity(id: item.id) != nil,
-                let progress = model.transfers[item.id], progress.total > 0
-              {
-                ProgressView(value: progress.fraction).progressViewStyle(.circular)
-                  .controlSize(.small)
+              if model.transferActivity(id: item.id) != nil {
+                // The small ring keeps the regular stroke width.
+                ProgressView(value: model.transfers[item.id]?.fraction)
+                  .progressViewStyle(.circular)
+                  .scaleEffect(0.5)
               } else if let light = statusLight(for: item) {
                 Circle().fill(light.color).frame(width: 7, height: 7)
                   .help(light.label)
                   .accessibilityLabel(light.label)
                   .accessibilityIdentifier(light.identifier)
               }
-            }.frame(width: 14).padding(.trailing, 4)
+            }.frame(width: 16, height: 16).padding(.trailing, 4)
           }
           .tag(item.id)
         }

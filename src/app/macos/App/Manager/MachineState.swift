@@ -39,7 +39,7 @@ struct Library: Decodable, Sendable {
 struct TransferProgress: Decodable, Equatable, Sendable {
   var done: UInt64
   var total: UInt64
-  var fraction: Double { total == 0 ? 0 : min(1, Double(done) / Double(total)) }
+  var fraction: Double? { total == 0 ? nil : min(1, Double(done) / Double(total)) }
 }
 
 struct UnavailableMachine: Decodable, Identifiable, Sendable {
