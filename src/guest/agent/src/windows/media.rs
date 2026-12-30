@@ -1,12 +1,8 @@
 use super::desktop::AGENT;
 use std::{
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::{OnceLock, mpsc},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use thufur_guest_protocol::message::{
     MediaCommand, Playback, Player, Purpose, Repeat, Representation, commands,
@@ -17,127 +13,150 @@ use windows::{
         Control::{
             GlobalSystemMediaTransportControlsSession as Session,
             GlobalSystemMediaTransportControlsSessionManager as Manager,
+            GlobalSystemMediaTransportControlsSessionMediaProperties as Properties,
             GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
         },
         MediaPlaybackAutoRepeatMode,
     },
     Storage::Streams::DataReader,
     Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
-    core::HSTRING,
+    core::RuntimeType,
 };
 
-const POLL: Duration = Duration::from_millis(500);
 const MAX_ARTWORK: u64 = 4 << 20;
 /// FILETIME's epoch before Unix's, in 100-nanosecond ticks.
 const EPOCH: i64 = 116_444_736_000_000_000;
 
-static COMMANDS: OnceLock<Mutex<mpsc::Sender<MediaCommand>>> = OnceLock::new();
-static RESEND: AtomicBool = AtomicBool::new(false);
-static PROPERTIES: AtomicBool = AtomicBool::new(false);
+#[derive(Clone, Copy)]
+enum Event {
+    Session,
+    Properties,
+    Changed,
+    Resend,
+    Command(MediaCommand),
+}
+
+static EVENTS: OnceLock<mpsc::Sender<Event>> = OnceLock::new();
+
+fn send(event: Event) {
+    if let Some(sender) = EVENTS.get() {
+        let _ = sender.send(event);
+    }
+}
+
+fn handler<S: RuntimeType, T: RuntimeType>(event: Event) -> TypedEventHandler<S, T> {
+    TypedEventHandler::new(move |_, _| {
+        send(event);
+        Ok(())
+    })
+}
 
 pub(crate) fn resend() {
-    RESEND.store(true, Ordering::SeqCst);
+    send(Event::Resend);
 }
 
 pub(crate) fn command(command: MediaCommand) {
-    if let Some(sender) = COMMANDS.get() {
-        let _ = sender
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .send(command);
-    }
+    send(Event::Command(command));
 }
 
 pub fn start() -> bool {
     let (ready, available) = mpsc::channel();
-    let (sender, commands) = mpsc::channel();
-    let _ = COMMANDS.set(Mutex::new(sender));
+    let (sender, events) = mpsc::channel();
+    if EVENTS.set(sender).is_err() {
+        return false;
+    }
     let started = thread::Builder::new().name("media".into()).spawn(move || {
         // SAFETY: Joining the multithreaded apartment for WinRT on this thread.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let manager = Manager::RequestAsync().and_then(|operation| operation.join());
+        let manager = listen();
         let _ = ready.send(manager.is_ok());
         if let Ok(manager) = manager {
-            run(&manager, &commands);
+            run(&manager, &events);
         }
     });
     started.is_ok() && available.recv().unwrap_or(false)
 }
 
-#[derive(PartialEq)]
-struct Sent {
-    player: Option<Player>,
-    updated: i64,
+fn listen() -> windows::core::Result<Manager> {
+    let manager = Manager::RequestAsync()?.join()?;
+    manager.CurrentSessionChanged(&handler(Event::Session))?;
+    manager.SessionsChanged(&handler(Event::Session))?;
+    Ok(manager)
 }
 
 struct Watched {
     session: Session,
-    app: HSTRING,
-    token: i64,
+    media: Option<i64>,
+    playback: Option<i64>,
+    timeline: Option<i64>,
 }
 
 impl Watched {
-    fn new(session: &Session, app: HSTRING) -> windows::core::Result<Self> {
-        let token = session.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
-            PROPERTIES.store(true, Ordering::SeqCst);
-            Ok(())
-        }))?;
-        Ok(Self {
-            session: session.clone(),
-            app,
-            token,
-        })
+    fn new(session: Session) -> Self {
+        Self {
+            media: session
+                .MediaPropertiesChanged(&handler(Event::Properties))
+                .ok(),
+            playback: session.PlaybackInfoChanged(&handler(Event::Changed)).ok(),
+            timeline: session
+                .TimelinePropertiesChanged(&handler(Event::Changed))
+                .ok(),
+            session,
+        }
     }
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        let _ = self.session.RemoveMediaPropertiesChanged(self.token);
+        if let Some(token) = self.media {
+            let _ = self.session.RemoveMediaPropertiesChanged(token);
+        }
+        if let Some(token) = self.playback {
+            let _ = self.session.RemovePlaybackInfoChanged(token);
+        }
+        if let Some(token) = self.timeline {
+            let _ = self.session.RemoveTimelinePropertiesChanged(token);
+        }
     }
 }
 
-fn run(manager: &Manager, commands: &mpsc::Receiver<MediaCommand>) {
-    let mut sent: Option<Sent> = None;
-    let mut watched: Option<Watched> = None;
-    let mut track: Option<(String, String, String)> = None;
-    loop {
-        match commands.recv_timeout(POLL) {
-            Ok(command) => {
-                if let Ok(session) = manager.GetCurrentSession() {
-                    let _ = carry_out(&session, command);
+fn run(manager: &Manager, events: &mpsc::Receiver<Event>) {
+    let mut sent = None;
+    let mut watched = None;
+    let mut properties = None;
+    for event in events {
+        let mut refresh = false;
+        for event in std::iter::once(event).chain(events.try_iter()) {
+            match event {
+                Event::Resend => {
+                    sent = None;
+                    refresh = true;
+                }
+                Event::Session => refresh = true,
+                Event::Properties => properties = None,
+                Event::Changed => {}
+                Event::Command(command) => {
+                    if let Ok(session) = manager.GetCurrentSession() {
+                        let _ = carry_out(&session, command);
+                    }
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-        if RESEND.swap(false, Ordering::SeqCst) {
-            sent = None;
-            track = None;
-        }
-        let session = manager.GetCurrentSession().ok();
-        let app = session.as_ref().and_then(|s| s.SourceAppUserModelId().ok());
-        if watched.as_ref().map(|watched| &watched.app) != app.as_ref() {
-            watched = session
-                .as_ref()
-                .zip(app)
-                .and_then(|(session, app)| Watched::new(session, app).ok());
-        }
-        let (mut player, updated) = match &session {
-            Some(session) => read(session).unwrap_or((None, 0)),
-            None => (None, 0),
-        };
-        let Some((shared, _)) = AGENT.get() else {
+        let Some((shared, guest)) = AGENT.get() else {
             continue;
         };
-        let current = player
+        if refresh {
+            watched = manager.GetCurrentSession().ok().map(Watched::new);
+            properties = None;
+        }
+        let changed = properties.is_none();
+        let mut next = watched
             .as_ref()
-            .map(|p| (p.title.clone(), p.artist.clone(), p.album.clone()));
-        if let (Some(session), Some(player)) = (&session, player.as_mut()) {
-            let changed = PROPERTIES.swap(false, Ordering::SeqCst);
+            .and_then(|watch| read(&watch.session, &mut properties).ok());
+        if let (Some(properties), Some((player, _))) = (&properties, &mut next) {
             // Some players publish the artwork after the title.
-            if changed || current != track {
-                track.clone_from(&current);
-                let image = artwork(session);
+            if changed {
+                let image = artwork(properties);
                 shared.with(|agent| match image {
                     Some((media_type, bytes)) => {
                         let state = agent.desktop().state();
@@ -157,28 +176,24 @@ fn run(manager: &Manager, commands: &mpsc::Receiver<MediaCommand>) {
                     None => agent.desktop().state().artwork = None,
                 });
             }
-            player.artwork = shared.with(|agent| {
-                let state = agent.desktop().state();
-                state.artwork.as_ref().map(|(offer, _)| *offer)
-            });
+            player.artwork = guest.state().artwork.as_ref().map(|(offer, _)| *offer);
         }
-        if player.is_none() {
-            track = None;
-        }
-        let heard = player.clone().map(|mut player| {
-            player.position_us = player.position_us.map(|(position, _)| (position, 0));
-            player
-        });
-        let next = Sent {
-            player: heard,
-            updated,
-        };
         if sent.as_ref() != Some(&next) {
+            sent = Some(next.clone());
             // Age changes even when the timeline hasn't moved.
+            let player = next.map(|(mut player, updated)| {
+                if let Some((_, age)) = &mut player.position_us {
+                    *age = micros(now() - updated);
+                }
+                player
+            });
             shared.with(|agent| agent.media(player));
-            sent = Some(next);
         }
     }
+}
+
+fn micros(ticks: i64) -> u64 {
+    (ticks.max(0) / 10) as u64
 }
 
 fn now() -> i64 {
@@ -188,8 +203,10 @@ fn now() -> i64 {
     EPOCH + (since.as_nanos() / 100) as i64
 }
 
-fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
-    let properties = session.TryGetMediaPropertiesAsync()?.join()?;
+fn read(
+    session: &Session,
+    properties: &mut Option<Properties>,
+) -> windows::core::Result<(Player, i64)> {
     let info = session.GetPlaybackInfo()?;
     let timeline = session.GetTimelineProperties()?;
     let controls = info.Controls()?;
@@ -219,8 +236,11 @@ fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
     let end = timeline.EndTime()?.Duration;
     let position = timeline.Position()?.Duration;
     let updated = timeline.LastUpdatedTime()?.UniversalTime;
-    let micros = |ticks: i64| (ticks.max(0) / 10) as u64;
     let timed = end > start;
+    let properties = match properties {
+        Some(properties) => properties,
+        None => properties.insert(session.TryGetMediaPropertiesAsync()?.join()?),
+    };
     let player = Player {
         title: properties.Title()?.to_string_lossy(),
         artist: properties.Artist()?.to_string_lossy(),
@@ -243,14 +263,13 @@ fn read(session: &Session) -> windows::core::Result<(Option<Player>, i64)> {
             }),
         commands: accepted,
         duration_us: timed.then(|| micros(end - start)),
-        position_us: timed.then(|| (micros(position - start), micros(now() - updated))),
+        position_us: timed.then(|| (micros(position - start), 0)),
         artwork: None,
     };
-    Ok((Some(player), updated))
+    Ok((player, updated))
 }
 
-fn artwork(session: &Session) -> Option<(String, Vec<u8>)> {
-    let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+fn artwork(properties: &Properties) -> Option<(String, Vec<u8>)> {
     let stream = properties
         .Thumbnail()
         .ok()?

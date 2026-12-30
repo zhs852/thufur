@@ -6,7 +6,7 @@ use std::{
     fs,
     io::Read,
     process::{Command, Stdio},
-    sync::{Mutex, OnceLock, mpsc},
+    sync::{OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -34,11 +34,11 @@ enum Event {
     Downloaded(String, Vec<u8>),
 }
 
-static EVENTS: OnceLock<Mutex<mpsc::Sender<Event>>> = OnceLock::new();
+static EVENTS: OnceLock<mpsc::Sender<Event>> = OnceLock::new();
 
 fn send(event: Event) {
     if let Some(events) = EVENTS.get() {
-        let _ = events.lock().unwrap_or_else(|p| p.into_inner()).send(event);
+        let _ = events.send(event);
     }
 }
 
@@ -55,16 +55,20 @@ pub fn start() -> bool {
         return false;
     };
     let (sender, events) = mpsc::channel();
-    if EVENTS.set(Mutex::new(sender.clone())).is_err() {
+    if EVENTS.set(sender.clone()).is_err() {
         return false;
     }
-    let rules = [
+    let player_signal = |interface, member| {
         MatchRule::builder()
             .msg_type(Type::Signal)
-            .interface("org.freedesktop.DBus.Properties")
-            .and_then(|rule| rule.member("PropertiesChanged"))
+            .interface(interface)
+            .and_then(|rule| rule.member(member))
             .and_then(|rule| rule.path(PATH))
-            .map(|rule| rule.build()),
+            .map(|rule| rule.build())
+    };
+    let rules = [
+        player_signal("org.freedesktop.DBus.Properties", "PropertiesChanged"),
+        player_signal(PLAYER, "Seeked"),
         MatchRule::builder()
             .msg_type(Type::Signal)
             .sender("org.freedesktop.DBus")
@@ -80,7 +84,7 @@ pub fn start() -> bool {
             return false;
         };
         let sender = sender.clone();
-        let _ = thread::Builder::new()
+        let started = thread::Builder::new()
             .name("media-signals".into())
             .spawn(move || {
                 for message in iterator {
@@ -89,6 +93,9 @@ pub fn start() -> bool {
                     }
                 }
             });
+        if started.is_err() {
+            return false;
+        }
     }
     let spawned = thread::Builder::new()
         .name("media".into())
@@ -108,13 +115,14 @@ struct Players {
 fn run(connection: &Connection, events: &mpsc::Receiver<Event>) {
     let mut players = Players::default();
     let _ = send_player(connection, &mut players);
-    while let Ok(event) = events.recv() {
-        let mut resend = false;
-        let mut next = Some(event);
-        while let Some(event) = next {
+    for event in events {
+        for event in std::iter::once(event).chain(events.try_iter()) {
             match event {
                 Event::Changed => {}
-                Event::Resend => resend = true,
+                Event::Resend => {
+                    players.sent = None;
+                    players.artwork = None;
+                }
                 Event::Downloaded(url, bytes) => {
                     if let Some((asked, done)) = &mut players.download
                         && *asked == url
@@ -128,11 +136,6 @@ fn run(connection: &Connection, events: &mpsc::Receiver<Event>) {
                     }
                 }
             }
-            next = events.try_recv().ok();
-        }
-        if resend {
-            players.sent = None;
-            players.artwork = None;
         }
         let _ = send_player(connection, &mut players);
     }
