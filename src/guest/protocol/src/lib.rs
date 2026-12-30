@@ -17,10 +17,9 @@ use std::fmt;
 
 /// The protocol's major version; a side speaks only majors it knows.
 pub const MAJOR: u16 = 1;
-/// The version of Thufur Tools this build's image carries. It is set by hand
-/// to the app's version at a release that changed anything in the image, a
-/// driver as well as an agent, so hosts offer guests the update.
-pub const AGENT_VERSION: &str = "1.0.0";
+/// Use the app version when the Tools image changes so hosts also offer
+/// driver-only updates.
+pub const AGENT_VERSION: &str = "1.0.1";
 /// The streams each side may hold open at once.
 pub const MAX_STREAMS: usize = 64;
 /// The most bytes a receiver takes of one clipboard representation, of the
@@ -37,7 +36,6 @@ pub fn agent_outdated(version: &str) -> bool {
     older(version, AGENT_VERSION)
 }
 
-/// Whether version `a` comes before `b`, comparing their parts as numbers.
 fn older(a: &str, b: &str) -> bool {
     fn parts(version: &str) -> impl Iterator<Item = u32> {
         version.split('.').map(|part| part.parse().unwrap_or(0))
