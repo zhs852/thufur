@@ -1,4 +1,5 @@
 mod emulation;
+mod nested;
 mod vcpu;
 
 use super::{Mapping, Partition, Whp, ffi};
@@ -16,7 +17,7 @@ use emulation::Emulator;
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, SyncSender},
     },
@@ -29,6 +30,10 @@ use windows_sys::Win32::System::Hypervisor::*;
 
 const XSAVEC: u32 = 1 << 1;
 const LEAVES: [u32; 7] = [0, 1, 7, 0xd, 0x8000_0000, 0x8000_0001, 0x8000_0008];
+
+fn amd([_, ebx, ecx, edx]: [u32; 4]) -> bool {
+    [ebx, edx, ecx].map(u32::to_le_bytes).as_flattened() == b"AuthenticAMD"
+}
 
 fn cpuid_defaults(exit: &WHV_X64_CPUID_ACCESS_CONTEXT) -> [u32; 4] {
     [
@@ -49,7 +54,26 @@ pub(super) struct Cpu {
     extended: Vec<[u32; 4]>,
 }
 
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum Nested {
+    Vmx = 0,
+    Svm = 1,
+}
+
 impl Cpu {
+    pub(super) fn nested(&self) -> Option<Nested> {
+        if self.svm() {
+            Some(Nested::Svm)
+        } else {
+            (self.leaves[1][2] & VMX != 0).then_some(Nested::Vmx)
+        }
+    }
+
+    fn svm(&self) -> bool {
+        self.leaves[5][2] & SVM != 0
+    }
+
     fn leaf(
         &self,
         leaf: u32,
@@ -68,11 +92,11 @@ impl Cpu {
             return result;
         }
         match leaf {
-            1 => values[2] &= !(VMX | X2APIC),
+            1 => values[2] = (values[2] & !(VMX | X2APIC)) | (self.leaves[1][2] & VMX),
             // WHP can advertise XSAVEC without reporting a compacted area size.
             0xd if index == 1 && values[1] == 0 => values[0] &= !XSAVEC,
-            0x8000_0001 => values[2] &= !SVM,
-            0x8000_000a => return [0; 4],
+            0x8000_0001 if !self.svm() => values[2] &= !SVM,
+            0x8000_000a if !self.svm() => return [0; 4],
             0xb | 0x1f if leaf > self.leaves[0][0] => return values,
             0x8000_001e if leaf > self.leaves[4][0] => return values,
             _ => {}
@@ -80,36 +104,66 @@ impl Cpu {
         native_leaf(leaf, index, values, brand, cpus, id)
     }
 
-    /// Some hosts measure their clocks at boot, so a restart can shift the
-    /// rates a little. KVM lets a guest's TSC be off by the same 250 ppm.
     pub(super) fn accepts(&self, saved: &Self) -> bool {
+        let mut leaves = self.leaves;
+        let mut extended = self.extended.as_slice();
+        // Only CPUs exposing VMX or SVM have a final entry for its controls.
+        if self.nested().is_some() && saved.nested().is_none() {
+            leaves[1][2] &= !VMX;
+            leaves[5][2] &= !SVM;
+            extended = &extended[..extended.len() - 1];
+        }
+        // Clock calibration can vary across boots. Allow the same 250 ppm as KVM.
         let near = |ours: u64, theirs: u64| ours.abs_diff(theirs) <= ours / 4000;
         near(self.tsc, saved.tsc)
             && near(self.apic, saved.apic)
             && self.model == saved.model
-            && self.leaves == saved.leaves
-            && self.extended == saved.extended
+            && leaves == saved.leaves
+            && extended == saved.extended
     }
 }
 
 pub(super) type Saved = Cpu;
 
 pub(super) struct Machine {
-    pub(super) cpu: Cpu,
+    pub(super) host: Cpu,
+    restored: OnceLock<Cpu>,
     brand: String,
     board: Arc<dyn Board>,
     intr: Arc<AtomicBool>,
-    /// Makes the boot processor leave WHP soon.
     recheck: SyncSender<()>,
     stop: Mutex<Option<Result<Stop>>>,
 }
 
+impl Machine {
+    pub(super) fn cpu(&self) -> &Cpu {
+        self.restored.get().unwrap_or(&self.host)
+    }
+}
+
 impl Partition {
-    fn pc(cpus: u32) -> Result<Arc<Self>> {
+    fn pc(cpus: u32, model: Model) -> Result<(Arc<Self>, Cpu)> {
         if !(1..=255).contains(&cpus) {
             return Err(Error::Config("unsupported native PC configuration".into()));
         }
+        if model == Model::X86_64
+            && ffi::nested().is_some()
+            && let Ok(pc) = Self::configured(cpus, model, true)
+        {
+            return Ok(pc);
+        }
+        Self::configured(cpus, model, false)
+    }
+
+    fn configured(cpus: u32, model: Model, nested: bool) -> Result<(Arc<Self>, Cpu)> {
         let vm = Self::new(cpus)?;
+        if nested {
+            vm.property(
+                "WHvSetPartitionProperty(nested)",
+                WHvPartitionPropertyCodeNestedVirtualization as u32,
+                &1u32,
+            )?;
+        }
         vm.property(
             "WHvSetPartitionProperty(APIC)",
             WHvPartitionPropertyCodeLocalApicEmulationMode as u32,
@@ -124,11 +178,12 @@ impl Partition {
         // Windows 10 resets the first processor to 0xffff0 instead.
         let cs = vcpu::real_mode_cs(0xffff_0000, 0xf000);
         vm.set(0, &[WHvX64RegisterCs], &[cs])?;
-        Ok(vm)
+        let cpu = vm.cpu(model, nested)?;
+        Ok((vm, cpu))
     }
 
-    fn cpu(self: &Arc<Self>, model: Model) -> Result<Cpu> {
-        // Windows 10 exposes CPUID defaults only on exit. Leave RIP on CPUID for each leaf.
+    fn cpu(self: &Arc<Self>, model: Model, nested: bool) -> Result<Cpu> {
+        // Windows 10 exposes CPUID defaults only on exit.
         const RESET: u64 = 0xffff_fff0;
         const RESET_PAGE: u64 = RESET & !4095;
         let page = memory::new(&[(RESET_PAGE, 4096)])?;
@@ -187,6 +242,38 @@ impl Partition {
                 cpu.extended.push(cpuid(leaf, 0)?);
             }
         }
+        if nested && amd(basic) {
+            if extended[0] < 0x8000_000a || cpuid(0x8000_0001, 0)?[2] & SVM == 0 {
+                return Err(Error::Config("WHP did not expose SVM".into()));
+            }
+            let svm = cpuid(0x8000_000a, 0)?;
+            if svm[0] == 0 || svm[1] == 0 {
+                return Err(Error::Config("invalid WHP SVM capabilities".into()));
+            }
+            cpu.leaves[5][2] |= SVM;
+            cpu.extended.push(svm);
+        } else if nested {
+            const FEATURE_CONTROL: ffi::Register = 0x20a1;
+            const VMX_BASIC: ffi::Register = 0x20a2;
+            let mut msrs = [0; 2];
+            self.get(0, &[FEATURE_CONTROL, VMX_BASIC], &mut msrs)?;
+            let [control, basic] = msrs.map(|v| v as u64);
+            // A locked IA32_FEATURE_CONTROL enabling VMX outside SMX needs no restore.
+            if cpuid(1, 0)?[2] & VMX == 0 || control & 5 != 5 || basic == 0 {
+                return Err(Error::Config("WHP did not expose VMX".into()));
+            }
+            cpu.leaves[1][2] |= VMX;
+            cpu.extended.push([
+                control as u32,
+                (control >> 32) as u32,
+                basic as u32,
+                (basic >> 32) as u32,
+            ]);
+        }
+        if let Some(kind) = cpu.nested() {
+            self.nested_active(0)?;
+            self.nested_state(0, kind)?;
+        }
         self.set(0, &inputs, &[0; 2])?;
         self.unmap(|m| m.starts_at(RESET_PAGE))?;
         Ok(cpu)
@@ -201,8 +288,7 @@ impl Mapping {
 
 impl Whp {
     pub(crate) fn probe(cpus: u32, model: Model) -> Result<()> {
-        let partition = Partition::pc(cpus)?;
-        partition.cpu(model)?;
+        let (partition, _) = Partition::pc(cpus, model)?;
         partition.suspend()?;
         partition.registers()?;
         Emulator::new()?;
@@ -214,12 +300,14 @@ impl Whp {
     }
 
     pub(super) fn save_machine(&self) -> Result<Saved> {
-        Ok(self.machine.cpu.clone())
+        Ok(self.machine.cpu().clone())
     }
 
-    /// The CPU is part of the new machine, and each processor restores its APIC.
-    pub(super) fn restore_machine(&self, _: &Saved) -> Result<()> {
-        Ok(())
+    pub(super) fn restore_machine(&self, saved: &Saved) -> Result<()> {
+        self.machine
+            .restored
+            .set(saved.clone())
+            .map_err(|_| Error::State("CPU already restored".into()))
     }
 
     fn stop(&self, result: Result<Stop>) {
@@ -235,7 +323,7 @@ impl X86Vm for Whp {
         if config.debugger.is_some() {
             return Err(Error::Config("WHP does not support guest debugging".into()));
         }
-        let partition = Partition::pc(config.cpus)?;
+        let (partition, cpu) = Partition::pc(config.cpus, config.model)?;
         let (recheck, requests) = mpsc::sync_channel(1);
         let weak = Arc::downgrade(&partition);
         thread::spawn(move || {
@@ -247,7 +335,8 @@ impl X86Vm for Whp {
             }
         });
         let machine = Machine {
-            cpu: partition.cpu(config.model)?,
+            host: cpu,
+            restored: OnceLock::new(),
             brand: config.brand,
             board,
             intr: Arc::default(),
@@ -321,5 +410,25 @@ impl Interrupts for Whp {
         if let Err(error) = self.partition.interrupt(&request) {
             self.stop(Err(error));
         }
+    }
+}
+
+#[test]
+fn nested_hosts_accept_saves_without_nesting() {
+    let old = Cpu {
+        model: Model::X86_64,
+        leaves: [[0; 4]; LEAVES.len()],
+        tsc: 0,
+        apic: 0,
+        extended: vec![[1; 4]],
+    };
+    for (leaf, flag) in [(1, VMX), (5, SVM)] {
+        let mut host = old.clone();
+        host.leaves[leaf][2] |= flag;
+        host.extended.push([2; 4]);
+        assert!(host.accepts(&old));
+        assert!(!old.accepts(&host));
+        host.extended[0][0] ^= 1;
+        assert!(!host.accepts(&old));
     }
 }

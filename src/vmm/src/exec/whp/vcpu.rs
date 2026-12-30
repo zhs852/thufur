@@ -12,11 +12,17 @@ pub struct State {
     interrupts: Vec<u8>,
     #[cfg(target_arch = "x86_64")]
     xsave: Vec<u8>,
+    #[cfg(target_arch = "x86_64")]
+    ignne: bool,
+    #[cfg(target_arch = "x86_64")]
+    nested: Vec<u8>,
 }
 
 pub struct Processor<'a> {
     pub(super) vm: &'a Whp,
     pub(super) index: u32,
+    #[cfg(target_arch = "x86_64")]
+    pub(super) ignne: bool,
 }
 
 impl Partition {
@@ -71,6 +77,24 @@ impl Partition {
 impl Vcpu for Processor<'_> {
     type State = State;
 
+    #[cfg(target_arch = "x86_64")]
+    fn decode_state(&self, bytes: &[u8]) -> Result<State> {
+        let state = crate::snapshot::decode(bytes);
+        if state.is_err()
+            && self.vm.machine.cpu().nested().is_none()
+            && let Ok((registers, interrupts, xsave)) = crate::snapshot::decode(bytes)
+        {
+            return Ok(State {
+                registers,
+                interrupts,
+                xsave,
+                ignne: false,
+                nested: Vec::new(),
+            });
+        }
+        state
+    }
+
     fn set_entry(&mut self, pc: u64, context: u64) -> Result<()> {
         self.entry(pc, context)
     }
@@ -105,6 +129,10 @@ impl Vcpu for Processor<'_> {
             partition.get(self.index, names, values)?;
         }
         Ok(State {
+            #[cfg(target_arch = "x86_64")]
+            nested: self.save_nested(&mut registers)?,
+            #[cfg(target_arch = "x86_64")]
+            ignne: self.ignne,
             registers,
             interrupts: partition.state(self.index, VpState::LocalInterrupts)?,
             #[cfg(target_arch = "x86_64")]
@@ -124,7 +152,10 @@ impl Vcpu for Processor<'_> {
         partition.restore_state(self.index, VpState::Xsave, &state.xsave)?;
         partition.restore_state(self.index, VpState::LocalInterrupts, &state.interrupts)?;
         #[cfg(target_arch = "x86_64")]
-        self.apic_restored(&state.registers, &state.interrupts)?;
+        {
+            self.apic_restored(&state.registers, &state.interrupts)?;
+            self.restore_nested(&state.registers, state.ignne, &state.nested)?;
+        }
         Ok(())
     }
 }

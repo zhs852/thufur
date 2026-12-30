@@ -1,9 +1,3 @@
-//! The execution interface. A backend owns the vCPU run loop and services MMIO
-//! and port I/O synchronously through the machine's [`Io`]; no hypervisor type
-//! crosses this interface. Machines are generic over [`Vm`], so dispatch to the
-//! backend is static. A board takes its VM from the backend of its
-//! architecture's interface, [`arm`] or [`x86`]. Both use translation when
-//! the host has no suitable hardware backend.
 pub mod arm;
 mod gdb;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -15,21 +9,16 @@ pub mod translated;
 pub mod whp;
 pub mod x86;
 
-/// The backend of ARM64 machines on this host.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub type ArmBackend = hvf::Hvf;
-/// The backend of ARM64 machines on this host.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 pub type ArmBackend = kvm::arm::Kvm;
-/// The A64 translator with a software GIC.
 pub type ArmTranslator = translated::Translated<translated::arm::Arm>;
 #[cfg(all(windows, target_arch = "aarch64"))]
 pub type ArmBackend = whp::Whp;
 #[cfg(target_arch = "x86_64")]
 pub type ArmBackend = ArmTranslator;
-/// The backend of x86 machines on every host.
 pub type X86Backend = translated::Translated;
-/// The hardware backend of the x86 machines this host can run natively.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub type X86Accelerator = kvm::x86::Kvm;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -48,7 +37,6 @@ pub enum Access {
     ReadOnly,
 }
 
-/// Why [`Vcpu::run`] returned.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stop {
     /// [`Stopper::request`] was called.
@@ -57,26 +45,22 @@ pub enum Stop {
     Reset,
 }
 
-/// One VM. Its vCPUs borrow it, so none outlives the VM, and the VM keeps
-/// every mapped [`Memory`] alive until it is destroyed.
+/// The VM must retain mapped [`Memory`] while a vCPU can access it.
 pub trait Vm: Sync {
     const HYPERVISOR: Option<&'static str>;
     const TRANSLATED: bool = Self::HYPERVISOR.is_none();
     type Vcpu<'a>: Vcpu
     where
         Self: 'a;
-    /// State shared by all vCPUs.
     type State: Serialize + DeserializeOwned + Send + Sync;
 
     fn map(&self, memory: &Memory, access: Access) -> Result<()>;
-    /// Maps `memory`, one region, read-write; while `log` is on, the guest's
-    /// first write to each protected page is recorded in it.
+    /// Requires one writable region. The log tracks the first write to each page.
     fn map_logged(&self, memory: &Memory, log: Arc<Log>) -> Result<()>;
     /// Removes a mapping, so that accesses reach the MMIO bus instead.
     fn unmap(&self, memory: &Memory) -> Result<()>;
-    /// Maps `bytes` of host memory at `host`, read-write, at guest physical
-    /// `at`, whatever the host's page size; a backend with stage-2 pages
-    /// has none to give. Removed by [`Vm::unmap_host`].
+    /// Maps writable host memory at a guest physical address without requiring
+    /// whole host pages.
     ///
     /// # Safety
     /// The bytes outlive the mapping.
@@ -88,8 +72,7 @@ pub trait Vm: Sync {
     fn unmap_host(&self, _at: u64) -> Result<()> {
         Ok(())
     }
-    /// Protects pages of a logged mapping from guest writes (`writable`
-    /// false) or lifts the protection; `offset` and `bytes` are whole pages.
+    /// Both `offset` and `bytes` must be page-aligned.
     fn protect(&self, memory: &Memory, offset: u64, bytes: u64, writable: bool) -> Result<()>;
     /// The stage-2 page size, which a [`Log`] records.
     fn page(&self) -> u64;
@@ -113,6 +96,10 @@ pub trait Vm: Sync {
 pub trait Vcpu {
     type State: Serialize + DeserializeOwned;
 
+    fn decode_state(&self, bytes: &[u8]) -> Result<Self::State> {
+        crate::snapshot::decode(bytes)
+    }
+
     /// Whether the saved clock counts nanoseconds across hosts. Backends
     /// whose saved timers count host ticks keep the original timebase.
     const SAVES_NANOSECONDS: bool = false;
@@ -122,19 +109,16 @@ pub trait Vcpu {
         Ok(ticks)
     }
 
-    /// Runs the guest until it stops; the clock must be running. A vCPU that
-    /// is powered off waits here until the guest turns it on.
+    /// Requires a running clock. A powered-off vCPU waits here for power-on.
     fn run(&mut self, io: &mut Io) -> Result<Stop>;
-    /// Starts the boot vCPU at `pc` with `context` as its first argument, as
-    /// a board's entry gives them.
+    /// The boot vCPU receives `context` as its first argument.
     fn set_entry(&mut self, pc: u64, context: u64) -> Result<()>;
     /// Saves the stopped vCPU, with what it has been sent but not taken in.
     fn save(&mut self) -> Result<Self::State>;
     fn restore(&mut self, state: &Self::State) -> Result<()>;
 }
 
-/// Stops every vCPU of one VM from any thread, including from a device
-/// handler on a vCPU thread; each [`Vcpu::run`] then returns
+/// Safe to call from a device handler on a vCPU thread. All vCPUs return
 /// [`Stop::Requested`] until the request is cleared.
 #[derive(Clone)]
 pub struct Stopper {
@@ -164,9 +148,7 @@ impl Stopper {
     }
 }
 
-/// The machine's sleep: the guest enters it through its platform's suspend
-/// call and the host ends it, as a PC's firmware wakes on the keyboard, the
-/// pointer's buttons and the power button. Whoever watches hears each change.
+/// The guest suspends the machine. Host input can wake it.
 #[derive(Clone)]
 pub struct Sleep(Arc<SleepState>);
 
@@ -179,7 +161,6 @@ struct SleepState {
 }
 
 impl Sleep {
-    /// A sleep that `kick` ends for the sleeping vCPU.
     pub fn new(kick: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(SleepState {
             asleep: AtomicBool::new(false),
@@ -192,7 +173,7 @@ impl Sleep {
         self.0.asleep.load(Ordering::Acquire)
     }
 
-    /// Wakes the machine; whether it slept.
+    /// Returns whether the guest was asleep.
     pub fn wake(&self) -> bool {
         let woke = self.set(false);
         if woke {
@@ -201,8 +182,6 @@ impl Sleep {
         woke
     }
 
-    /// The backend's sleeping vCPU falls asleep, or leaves sleep for a stop
-    /// or an interrupt.
     pub fn set(&self, asleep: bool) -> bool {
         let changed = self.0.asleep.swap(asleep, Ordering::AcqRel) != asleep;
         let watch = self.0.watch.lock().unwrap().clone();
@@ -217,18 +196,13 @@ impl Sleep {
     }
 }
 
-/// Which pages of logged memory were written, one bit per stage-2 page. While
-/// the log is on, written pages are writable and the others protected, so the
-/// guest's first write to a page reaches the backend, which records it before
-/// lifting the protection; a backend whose kernel keeps its own record of
-/// written pages hands it over as the log is taken instead. Writes the guest
-/// does not make are marked.
+/// Backends track guest writes by trapping the first write to each page or
+/// harvesting a kernel bitmap. Other writers must call [`Log::mark`].
 pub struct Log {
     page: u64,
     pages: u64,
     bits: Box<[AtomicU64]>,
-    /// Whether the log is on. It is held while pages change protection, so a
-    /// write is never both unrecorded and unprotected.
+    // Serialize protection changes so no write escapes both protection and logging.
     on: Mutex<bool>,
     harvest: Mutex<Option<Harvest>>,
 }
@@ -236,11 +210,10 @@ pub struct Log {
 /// Marks in the log the pages the backend's own record holds, clearing it.
 pub type Harvest = Box<dyn FnMut(&Log) -> Result<()> + Send>;
 
-/// Changes the protection of `bytes` at `offset`: writable or not.
+/// Arguments are byte offset, byte count and writability.
 pub type Protect<'a> = &'a dyn Fn(u64, u64, bool) -> Result<()>;
 
 impl Log {
-    /// A clear, stopped log of `bytes` in pages of `page` bytes.
     pub fn new(bytes: u64, page: u64) -> Self {
         let pages = bytes.div_ceil(page);
         Self {
@@ -256,7 +229,6 @@ impl Log {
         self.page
     }
 
-    /// The pages covering `bytes` at `offset`, clipped to the log.
     fn pages(&self, offset: u64, bytes: u64) -> std::ops::Range<u64> {
         if bytes == 0 {
             return 0..0;
@@ -285,8 +257,7 @@ impl Log {
         })
     }
 
-    /// Records writes that bypass a protection fault. A word already
-    /// marked is only read.
+    /// Records writes that bypass a protection fault.
     pub fn mark(&self, offset: u64, bytes: u64) {
         for (word, mask) in self.words(self.pages(offset, bytes)) {
             if word.load(Ordering::Acquire) & mask != mask {
@@ -295,8 +266,6 @@ impl Log {
         }
     }
 
-    /// Turns the log on, protecting every page of the mapping if there is
-    /// one, or off, lifting the protection.
     pub fn switch(&self, on: bool, protect: Option<Protect>) -> Result<()> {
         let mut state = self.on.lock().unwrap();
         if *state != on {
@@ -317,7 +286,6 @@ impl Log {
         }
     }
 
-    /// Sets or clears the backend's own record of written pages.
     pub fn harvest_with(&self, harvest: Option<Harvest>) {
         *self.harvest.lock().unwrap() = harvest;
     }
@@ -343,8 +311,7 @@ impl Log {
         if let Some(harvest) = self.harvest.lock().unwrap().as_mut() {
             harvest(self)?;
         }
-        // Clean pages are already protected; rearming them still makes the
-        // hypervisor update its mappings and invalidate translations.
+        // Reprotecting clean pages needlessly invalidates translations.
         if *on
             && let Some(protect) = protect
             && self
@@ -392,8 +359,6 @@ impl Log {
 mod tests {
     use super::Log;
 
-    /// A dirty log takes each page once and protects again only what it
-    /// takes, and a failed protection keeps the page for the next take.
     #[test]
     fn clean_logged_ranges_keep_their_protection() {
         let page = 4096;

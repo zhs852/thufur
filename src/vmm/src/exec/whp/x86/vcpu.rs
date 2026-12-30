@@ -12,7 +12,6 @@ use windows_sys::Win32::{
     System::Hypervisor::*,
 };
 
-/// The access information of an `IN` of 32 bits that is not a string's.
 const IN32: u32 = 4 << 1;
 const DIRECTION_SIZE_STRING: u32 = 0x1f;
 
@@ -92,18 +91,27 @@ impl Processor<'_> {
         )
     }
 
+    pub(super) fn restore_register(
+        &self,
+        registers: &[u128],
+        name: WHV_REGISTER_NAME,
+    ) -> Result<()> {
+        let names = &self.vm.registers;
+        if let Some(at) = names.iter().position(|&n| n == name) {
+            self.vm
+                .partition
+                .set(self.index, &[name], &[registers[at]])?;
+        }
+        Ok(())
+    }
+
     pub(in crate::exec::whp) fn apic_restored(
         &self,
         registers: &[u128],
         state: &[u8],
     ) -> Result<()> {
         // The deadline arms the timer only in the mode the APIC just took.
-        let names = &self.vm.registers;
-        if let Some(at) = names.iter().position(|&n| n == WHvX64RegisterTscDeadline) {
-            self.vm
-                .partition
-                .set(self.index, &names[at..=at], &registers[at..=at])?;
-        }
+        self.restore_register(registers, WHvX64RegisterTscDeadline)?;
         // InterruptControllerState2 uses the register layout of the local APIC page.
         let page = state
             .first_chunk::<1024>()
@@ -121,14 +129,20 @@ impl Processor<'_> {
 
     fn cpuid(&self, exit: WHV_X64_CPUID_ACCESS_CONTEXT, next: u64) -> Result<()> {
         let pc = &self.vm.machine;
-        let values = pc.cpu.leaf(
-            exit.Rax as u32,
+        let leaf = exit.Rax as u32;
+        let mut values = pc.cpu().leaf(
+            leaf,
             exit.Rcx as u32,
             super::cpuid_defaults(&exit),
             pc.brand.as_bytes(),
             self.vm.partition.cpus,
             self.index,
         );
+        // WHP intercepts the OSVW MSRs, but saved CPU features include the bit.
+        if leaf == 0x8000_0001 {
+            const OSVW: u32 = 1 << 9;
+            values[2] &= !OSVW;
+        }
         let [a, b, c, d] = values.map(u128::from);
         self.vm.partition.set(
             self.index,
@@ -143,22 +157,45 @@ impl Processor<'_> {
         )
     }
 
-    fn msr(&self, access: &WHV_X64_MSR_ACCESS_CONTEXT, next: u64) -> Result<()> {
+    fn msr(&mut self, access: &WHV_X64_MSR_ACCESS_CONTEXT, next: u64) -> Result<()> {
+        const HWCR: u32 = 0xc001_0015;
+        const VM_IGNNE: u32 = 0xc001_0115;
+        const TSC_FREQ_SEL: u64 = 1 << 24;
+        const IGNNE: u64 = 1 << 8;
         // SAFETY: AccessInfo has a 32-bit integer representation.
         let write = unsafe { access.AccessInfo.AsUINT32 } & 1 != 0;
         let vm = &self.vm.partition;
-        // Windows 10 intercepts the firmware's read of IA32_PLATFORM_ID.
-        if u64::from(access.MsrNumber) == PLATFORM_ID && !write {
+        let cpu = self.vm.machine.cpu();
+        // Windows clears all four AMD event selectors even without a virtual PMU.
+        let selector =
+            (0xc001_0000..=0xc001_0003).contains(&access.MsrNumber) && super::amd(cpu.leaves[0]);
+        let value = access.Rdx << 32 | u64::from(access.Rax as u32);
+        let read = |low| {
             let names = [WHvX64RegisterRax, WHvX64RegisterRdx, WHvX64RegisterRip];
-            vm.set(self.index, &names, &[0, 0, next.into()])
-        } else {
-            const GENERAL_PROTECTION: u128 = 1 | 1 << 8 | 13 << 16;
-            vm.set(
-                self.index,
-                &[WHvRegisterPendingEvent],
-                &[GENERAL_PROTECTION],
-            )
+            vm.set(self.index, &names, &[low, 0, next.into()])
+        };
+        match (access.MsrNumber, write) {
+            (HWCR, false) if cpu.svm() => {
+                return read((TSC_FREQ_SEL | if self.ignne { IGNNE } else { 0 }).into());
+            }
+            (HWCR, true) if cpu.svm() && value & !IGNNE == TSC_FREQ_SEL => {
+                self.ignne = value & IGNNE != 0
+            }
+            (VM_IGNNE, false) if self.ignne => return read(0),
+            (VM_IGNNE, true) if self.ignne && value == 0 => {}
+            // Windows 10 intercepts the firmware's read of IA32_PLATFORM_ID.
+            (index, false) if selector || u64::from(index) == PLATFORM_ID => return read(0),
+            (_, true) if selector && value == 0 => {}
+            _ => {
+                const GENERAL_PROTECTION: u128 = 1 | 1 << 8 | 13 << 16;
+                return vm.set(
+                    self.index,
+                    &[WHvRegisterPendingEvent],
+                    &[GENERAL_PROTECTION],
+                );
+            }
         }
+        vm.set(self.index, &[WHvX64RegisterRip], &[next.into()])
     }
 
     fn backdoor(&self, vp: &WHV_VP_EXIT_CONTEXT, next: u64) -> Result<()> {
@@ -182,7 +219,7 @@ impl Processor<'_> {
         x86::backdoor(
             pc.board.as_ref(),
             &mut args,
-            Some((pc.cpu.tsc, pc.cpu.apic)),
+            Some((pc.host.tsc, pc.host.apic)),
             || Ok(cpl == 0),
         )?;
         args[7] = next;
@@ -213,7 +250,7 @@ impl Processor<'_> {
     }
 
     #[allow(non_upper_case_globals)]
-    pub(in crate::exec::whp) fn execute(&self, io: &mut Io) -> Result<Stop> {
+    pub(in crate::exec::whp) fn execute(&mut self, io: &mut Io) -> Result<Stop> {
         let vm = &self.vm.partition;
         let pc = &self.vm.machine;
         let emulator = Emulator::new()?;

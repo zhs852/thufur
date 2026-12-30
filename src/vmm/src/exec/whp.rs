@@ -1,5 +1,3 @@
-//! Windows Hypervisor Platform. A partition owns its processors, local interrupt
-//! controllers and virtual time.
 #[cfg(target_arch = "aarch64")]
 mod arm;
 mod vcpu;
@@ -389,7 +387,12 @@ impl Vm for Whp {
         if index >= self.partition.cpus {
             return Err(Error::Config(format!("the VM has no vCPU {index}")));
         }
-        Ok(vcpu::Processor { vm: self, index })
+        Ok(vcpu::Processor {
+            vm: self,
+            index,
+            #[cfg(target_arch = "x86_64")]
+            ignne: false,
+        })
     }
 
     fn stopper(&self) -> Stopper {
@@ -410,7 +413,7 @@ impl Vm for Whp {
     fn decode_state(&self, bytes: &[u8]) -> Result<State> {
         let state: State = crate::snapshot::decode(bytes)?;
         #[cfg(target_arch = "x86_64")]
-        if !self.machine.cpu.accepts(&state.machine) {
+        if !self.machine.host.accepts(&state.machine) {
             return Err(Error::State(
                 "the saved PC requires a different native CPU".into(),
             ));

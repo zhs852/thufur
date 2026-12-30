@@ -58,7 +58,7 @@ PC debugging uses the translator unless KVM can debug the guest. On Windows, an 
 
 An ARM64 machine gets virtual EL2 when its backend supports it and uses an in-kernel GIC. WHP runs ARM64 guests at EL1. Its [Arm64 state API](https://learn.microsoft.com/en-us/virtualization/api/hypervisor-platform/funcs/whvgetvirtualprocessorstate) has no nested state type for saving and restoring EL2.
 
-An x86-64 machine on KVM gets VMX or SVM when KVM can save their state. KVM cannot restore a running nested guest on AMD, so saving one is refused. WHP exposes neither extension to the guest.
+An x86-64 machine on KVM or WHP gets VMX or SVM when the backend can save their state. KVM refuses to save a running nested guest on AMD. WHP refuses to save a running nested guest with TSC scaling.
 
 Disks, optical drives, network adapters, sound cards and USB controllers are chosen by class, so a guest gets models it has drivers for.
 

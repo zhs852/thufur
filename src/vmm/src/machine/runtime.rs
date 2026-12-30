@@ -1,7 +1,3 @@
-//! What every board runs on: the vCPU threads over an `exec` backend, the
-//! pacing thread for devices that move along in time, pause, save, snapshot,
-//! reset and quit through [`Control`], and restore from a saved machine. A
-//! board builds the [`Parts`] and keeps its own devices' handles.
 use super::saved::{self, Resume, Saved};
 use crate::report::{self, Source};
 use crate::{
@@ -27,16 +23,11 @@ use std::{
     time::Duration,
 };
 
-/// How often paced devices move along while one runs, and how long the
-/// pacing thread sleeps while none does unless the guest starts one.
 const PACE_PERIOD: Duration = Duration::from_millis(1);
 const PACE_IDLE: Duration = Duration::from_millis(100);
 
-/// The board's disks, which a saved state needs durable and a machine
-/// snapshot pairs with an internal snapshot.
 pub trait Disks: Send + Sync {
     fn flush(&self) -> io::Result<()>;
-    /// Takes the internal snapshot `name` of the system disk.
     fn snapshot(&self, name: &str) -> io::Result<()>;
 }
 
@@ -47,10 +38,8 @@ pub struct Parts<V> {
     pub pio: Arc<Bus>,
     pub cpus: u32,
     pub ram: Memory,
-    /// Every device's section of the saved state.
     pub tree: Tree,
-    /// Where the boot vCPU starts and its first argument, if not where
-    /// reset leaves it.
+    /// Boot PC and first argument. None keeps the reset vector.
     pub entry: Option<(u64, u64)>,
     pub paced: Vec<Arc<dyn Paced>>,
     pub backdoor: Option<Backdoor>,
@@ -59,9 +48,7 @@ pub struct Parts<V> {
 
 pub struct Runtime<V: Vm> {
     parts: Parts<V>,
-    /// What the next stop is for, beyond ending the run.
     hold: Arc<Hold>,
-    /// The state a restore loaded, which the next run starts from.
     restored: Mutex<Option<Resume<V::State>>>,
 }
 
@@ -87,8 +74,6 @@ impl<V: Vm + Send> Runtime<V> {
         self.parts.vm.stopper()
     }
 
-    /// Pauses, resumes, saves, resets or quits the running machine; see
-    /// [`Control`].
     pub fn control(&self) -> Control {
         Control {
             hold: Arc::clone(&self.hold),
@@ -126,10 +111,6 @@ impl<V: Vm + Send> Runtime<V> {
         Ok(())
     }
 
-    /// Runs every vCPU from the board's entry, or from a restored state,
-    /// until the guest powers off or resets, a vCPU fails, or the machine is
-    /// quit or reset through its [`Control`]. While paused, the vCPUs wait
-    /// stopped; a save captures their states.
     pub fn run(&self) -> Result<Stop> {
         let resume = self.restored.lock().unwrap().take();
         let result = self.run_vcpus(resume);
@@ -148,7 +129,6 @@ impl<V: Vm + Send> Runtime<V> {
         })
     }
 
-    /// Carries out `save` on the stopped machine.
     fn write(&self, save: &Save, capture: &dyn Fn() -> Result<Resume>) -> Result<()> {
         self.parts
             .disks
@@ -179,9 +159,7 @@ impl<V: Vm + Send> Runtime<V> {
             .map_err(|e| Error::State(format!("taking the disk snapshot: {e}")))
     }
 
-    /// Writes the stopped machine to `path`. The vCPUs are captured after the
-    /// devices, which work on while the vCPUs are stopped: an interrupt a
-    /// device's state counts as sent must be in theirs.
+    // Capture vCPUs last so they include every interrupt the devices saved as sent.
     fn write_state(&self, path: &Path, capture: &dyn Fn() -> Result<Resume>) -> Result<()> {
         let parts = &self.parts;
         let mut saving = parts.tree.save()?;
@@ -199,8 +177,6 @@ impl<V: Vm + Send> Runtime<V> {
         saved::write(path, &saved, &parts.ram, &saving.memory)
     }
 
-    /// Keeps the stopped machine while it is paused, writing the saves asked
-    /// of it, and returns the stop that ends the run, if one was asked for.
     fn hold(&self, capture: &dyn Fn() -> Result<Resume>) -> Option<Stop> {
         let mut requests = self.hold.requests.lock().unwrap();
         requests.held = true;
@@ -228,9 +204,7 @@ impl<V: Vm + Send> Runtime<V> {
         end
     }
 
-    /// Moves the paced devices along while any vCPU runs, at real-time
-    /// priority: a late turn delays sound DMA and its interrupts, and the
-    /// guest then plays a period it had no time to write.
+    // Late audio DMA interrupts can make the guest replay an old period.
     fn pace(&self, running: &AtomicUsize) {
         if let Err(error) = host::realtime::promote(PACE_PERIOD, PACE_PERIOD / 4) {
             report::warning(
@@ -251,13 +225,8 @@ impl<V: Vm + Send> Runtime<V> {
         }
     }
 
-    /// Runs every vCPU thread. Each phase waits for all of them and this
-    /// thread: the vCPUs exist; the interrupt controller is restored; the
-    /// vCPUs are restored; the clock runs. Each time the vCPUs stop: they
-    /// stopped; then, for each capture, this thread asked for it and they
-    /// captured their states; and the hold is over. The vCPUs live through a
-    /// hold, so the interrupt controller is captured while they exist and
-    /// never loaded into a running VM.
+    // The interrupt controller needs live, stopped vCPUs during save and restore.
+    // Even a failed vCPU must reach every barrier until the run ends.
     fn run_vcpus(&self, resume: Option<Resume<V::State>>) -> Result<Stop> {
         let parts = &self.parts;
         let cpus = parts.cpus as usize;
@@ -274,7 +243,6 @@ impl<V: Vm + Send> Runtime<V> {
         let outcome = Mutex::new(None);
         let fail = |result: Result<Stop>| {
             let mut outcome = outcome.lock().unwrap();
-            // The first stop other than a request ends the run for every vCPU.
             if !matches!(result, Ok(Stop::Requested)) && outcome.is_none() {
                 *outcome = Some(result);
                 stopper.request();
@@ -305,7 +273,7 @@ impl<V: Vm + Send> Runtime<V> {
                     let vcpu = vcpu.and_then(|mut vcpu| {
                         match resume {
                             Some(resume) => {
-                                vcpu.restore(&snapshot::decode(&resume.vcpus[index as usize])?)?
+                                vcpu.restore(&vcpu.decode_state(&resume.vcpus[index as usize])?)?
                             }
                             None if index == 0 => {
                                 if let Some((pc, context)) = parts.entry {
@@ -371,8 +339,7 @@ impl<V: Vm + Send> Runtime<V> {
                 let vcpus = vcpus.into_iter().map(|state| {
                     state.unwrap_or_else(|| Err(Error::State("a vCPU was not saved".into())))
                 });
-                // The shared clock must pause with the vCPUs even when a
-                // vCPU cannot be saved and the machine will resume in place.
+                // VM save must pause the clock even if a vCPU failed to save.
                 let vm = parts.vm.save();
                 let vcpus = vcpus.collect::<Result<_>>()?;
                 Ok(Resume {
@@ -386,7 +353,7 @@ impl<V: Vm + Send> Runtime<V> {
                 let hold = outcome.lock().unwrap().is_none()
                     && self.hold.requests.lock().unwrap().capturing();
                 let stop = if hold {
-                    // Stops a backend's own clock, saved or not.
+                    // The backend clock must stop even for a pause without a save.
                     let _ = capture();
                     let stop = self.hold(&capture);
                     pending();
@@ -413,17 +380,13 @@ impl<V: Vm + Send> Runtime<V> {
     }
 }
 
-/// What the vCPUs stop for, besides ending the run.
 #[derive(Default)]
 struct Requests {
-    /// Keep the vCPUs stopped.
     paused: bool,
     save: Option<SaveRequest>,
-    /// End the run with this stop: a quit or a reset.
     end: Option<Stop>,
-    /// The vCPUs are stopped.
+    // A pause request can precede the last vCPU stopping.
     held: bool,
-    /// The run ended.
     finished: bool,
 }
 
@@ -445,13 +408,10 @@ struct Hold {
 
 enum Save {
     State(PathBuf),
-    /// The state and the disks' internal snapshot `name` to go with it.
     Machine {
         path: PathBuf,
         name: String,
     },
-    /// The disks' internal snapshot `name` alone, with copies of files the
-    /// machine writes.
     Disks {
         name: String,
         copies: Vec<(PathBuf, PathBuf)>,
@@ -460,16 +420,12 @@ enum Save {
 
 struct SaveRequest {
     what: Save,
-    /// Whether the machine was paused before, as it stays should the save
-    /// fail or need no pause after it.
     paused: bool,
     reply: mpsc::Sender<Result<()>>,
 }
 
-/// Controls a running machine from another thread. A pause stops every vCPU
-/// and the virtual clock; a save or snapshot of the machine pauses it, writes
-/// it and leaves it paused, or, should writing fail, returns it to its
-/// previous state, as a snapshot of the disks alone always does.
+/// Saving memory leaves the machine paused on success. A failed save or a
+/// disk-only snapshot restores the previous pause state.
 #[derive(Clone)]
 pub struct Control {
     hold: Arc<Hold>,
@@ -478,7 +434,6 @@ pub struct Control {
 }
 
 impl Control {
-    /// Applies `change` unless the run ended, and stops the vCPUs for it.
     fn request(&self, change: impl FnOnce(&mut Requests)) -> Result<MutexGuard<'_, Requests>> {
         let mut requests = self.hold.requests.lock().unwrap();
         if requests.finished {
@@ -524,9 +479,7 @@ impl Control {
         self.write(Save::Machine { path, name })
     }
 
-    /// Takes the disks' internal snapshot `name` and copies the files
-    /// `copies` names of the same moment, without the machine's memory, and
-    /// lets the machine go on as it was.
+    /// The files and the disk snapshot must represent the same instant.
     pub fn snapshot_disks(&self, name: String, copies: Vec<(PathBuf, PathBuf)>) -> Result<()> {
         self.write(Save::Disks { name, copies })
     }
@@ -558,7 +511,7 @@ impl Control {
             .map(drop)
     }
 
-    /// Wakes the machine from the sleep its guest chose; whether it slept.
+    /// Returns whether the guest was asleep.
     pub fn wake(&self) -> bool {
         self.sleep.wake()
     }

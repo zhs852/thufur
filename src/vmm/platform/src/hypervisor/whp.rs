@@ -97,6 +97,13 @@ imports! {
 
 #[cfg(target_arch = "x86_64")]
 imports! {
+    Nested, "WinHvPlatform.dll",
+    WHvGetVirtualProcessorState(Handle, u32, u32, *mut u8, u32, *mut u32),
+    WHvSetVirtualProcessorState(Handle, u32, u32, *const u8, u32),
+}
+
+#[cfg(target_arch = "x86_64")]
+imports! {
     Emulation, "WinHvEmulation.dll",
     WHvEmulatorCreateEmulator(*const WHV_EMULATOR_CALLBACKS, *mut Handle),
     WHvEmulatorDestroyEmulator(Handle),
@@ -109,6 +116,12 @@ pub fn api() -> Result<&'static Api, Obstacle> {
     API.get_or_init(Api::load)
         .as_ref()
         .map_err(|&reason| reason)
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn nested() -> Option<&'static Nested> {
+    static API: OnceLock<Option<Nested>> = OnceLock::new();
+    API.get_or_init(|| Nested::load().ok()).as_ref()
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -133,7 +146,6 @@ impl Api {
     }
 }
 
-/// Why turning on WHP would not help here.
 #[cfg(target_arch = "aarch64")]
 fn hopeless() -> Option<Obstacle> {
     const WINDOWS_11_24H2: u32 = 26100;
