@@ -701,7 +701,7 @@ impl<V: X86Vm> Pc<V> {
         let (vm, wiring) = processors::<V>(&config, &clock)?;
         let ram = ram(vm.as_ref(), low, high)?;
         let rom = firmware::map(&vm, &config, &mmio, &mut tree)?;
-        let shadows = Shadows::new(Arc::clone(&vm), ram.clone(), rom);
+        let shadows = Shadows::new(Arc::clone(&vm), ram.clone(), rom)?;
         mmio.insert(SHADOW, SHADOW_SIZE, Arc::clone(&shadows) as _)?;
 
         let Controllers { pic, ioapic, irqs } = wiring.controllers();

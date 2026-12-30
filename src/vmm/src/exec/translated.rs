@@ -575,6 +575,24 @@ impl Vcpu for TranslatedVcpu<'_> {
     }
 }
 
+#[cfg(test)]
+impl Translated {
+    pub(crate) fn for_test() -> Arc<Self> {
+        let config = Config {
+            cpus: 1,
+            brand: String::new(),
+            hz: counter_frequency(),
+            model: thufur_x86::cpuid::Model::X86_64,
+            debugger: None,
+        };
+        Self::new(config, None, Arc::new(Clock::paused_at(0))).unwrap()
+    }
+
+    pub(crate) fn translator(&self) -> &Translator<X86> {
+        &self.translator
+    }
+}
+
 #[test]
 fn saved_timers_follow_the_restoring_counter() {
     let mut state = State {
@@ -608,17 +626,7 @@ fn saved_timers_follow_the_restoring_counter() {
     assert_eq!((clock, state.tsc_offset, extended.v3), (101, 10, false));
 
     // A reset builds the machine again.
-    let powered_on = || {
-        let config = Config {
-            cpus: 1,
-            brand: String::new(),
-            hz,
-            model: thufur_x86::cpuid::Model::X86_64,
-            debugger: None,
-        };
-        Translated::new(config, None, Arc::new(Clock::paused_at(0))).unwrap()
-    };
-    let (old, reset) = (powered_on(), powered_on());
+    let (old, reset) = (Translated::for_test(), Translated::for_test());
     let mut vcpu = old.vcpu(0).unwrap();
     vcpu.restore(&(state, hz, extended)).unwrap();
     assert!(!vcpu.save().unwrap().2.v3);
