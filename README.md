@@ -24,9 +24,11 @@ The [compatibility page](https://thufur.zhs.moe/compatibility) shows what each p
 
 [Download Thufur](https://thufur.zhs.moe/download), then follow the [guide](https://thufur.zhs.moe/guide) to create your first virtual machine.
 
-## Contributing
+## Development
 
-Bug fixes are welcome. For a new feature, start a discussion instead of opening a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) covers building, testing and the contributor license agreement, [ARCHITECTURE.md](ARCHITECTURE.md) the design, and [SECURITY.md](SECURITY.md) reporting vulnerabilities.
+[BUILDING.md](BUILDING.md) covers building and testing from source, and [ARCHITECTURE.md](ARCHITECTURE.md) explains how Thufur is put together.
+
+Bug reports, discussions and security reports are welcome, though Thufur doesn't accept external pull requests or patches. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through [Security Advisories](https://github.com/zhs852/thufur/security/advisories/new). Don't open a public issue, pull request or discussion for them. Include the Thufur version or commit, the host's system version and hardware, the guest and the component affected, steps or a program that reproduces the problem, and the impact you expect. You will receive an acknowledgement and updates until a fix is released. Please keep the details private until then.
+Report vulnerabilities privately through [Security Advisories](https://github.com/zhs852/thufur/security/advisories/new). Don't open a public issue or discussion for them. Include the Thufur version or commit, the host's system version and hardware, the guest and the component affected, steps or a program that reproduces the problem, and the impact you expect. You will receive an acknowledgement and updates until a fix is released. Please keep the details private until then.
 
 ## Scope
 

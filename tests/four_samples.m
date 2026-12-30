@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
 // The Metal backend, which this library re-exports, on a GPU of at most four
 // samples and without atomics on cubes, as before Apple10. Asking for either
 // aborts.

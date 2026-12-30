@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Thufur is a cross-platform virtual machine app with its own VMM. [ARCHITECTURE.md](ARCHITECTURE.md) maps the source tree, [CONTRIBUTING.md](CONTRIBUTING.md) covers building, commits and licensing, and [tests/README.md](tests/README.md) lists the suites.
+Thufur is a cross-platform virtual machine app with its own VMM. [ARCHITECTURE.md](ARCHITECTURE.md) maps the source tree, [BUILDING.md](BUILDING.md) covers building and testing, and [tests/README.md](tests/README.md) lists the suites.
 
 ## Commands
 
@@ -10,6 +10,7 @@ Thufur is a cross-platform virtual machine app with its own VMM. [ARCHITECTURE.m
 ## Rules
 
 - Shared code names roles and capabilities, never a platform. Platform code stays in platform modules.
+- Apache-2.0 libraries must not depend on GPL crates. `make check-format` runs [`script/check-licenses`](script/check-licenses) to verify this.
 - Validate guest input strictly and report capabilities truthfully. Never hide a rejected command to get a picture on screen.
 - Saved formats stay readable: `config.toml` and `hardware.json` default missing keys and ignore unknown ones, changed device sections need a migration, and `tests/formats` must keep reading.
 - Change versions only at release: app, crates, `DriverVer`, Thufur Tools, protocols and saved state. Say when a change needs a new one.
@@ -17,7 +18,7 @@ Thufur is a cross-platform virtual machine app with its own VMM. [ARCHITECTURE.m
 - Comments explain only a non-obvious why. Don't use them to organize or summarize code, or to narrate its history.
 - UI text goes in the localization resources, translated into every language they already have. Reuse their existing terms, and the platform's own for system features.
 - Extend an existing script, `make` target or `thufur` command before adding one, and add one only for a recurring task. Keep one-off probes out of the repository.
-- Note AI help in commits with `Assisted-by: <Tool> (<Model>)`, one line per tool, with no email or extra text. Keep `Co-authored-by:` for humans.
+- Use [Conventional Commits](https://www.conventionalcommits.org/) (`type(scope): summary`, one coherent change per commit). Note AI help with `Assisted-by: <Tool> (<Model>)`, one line per tool, with no email or extra text. Keep `Co-authored-by:` for humans.
 
 ## Tests
 
