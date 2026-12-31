@@ -23,6 +23,8 @@ pub mod ves;
 
 mod api;
 mod manager;
+mod notifications;
+pub use notifications::GuestNotification;
 
 pub use thufur_config as config;
 use thufur_config::firmware;

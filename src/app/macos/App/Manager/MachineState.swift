@@ -23,7 +23,14 @@ struct Machine: Decodable, Identifiable, Sendable {
   }
 }
 
+struct GuestNotification: Decodable, Sendable {
+  let machine: String
+  let title: String
+  let body: String
+}
+
 struct Library: Decodable, Sendable {
+  var notifications: Bool
   var machines: [Machine]
   var unavailable: [UnavailableMachine]
   var transfers: [String: TransferProgress]

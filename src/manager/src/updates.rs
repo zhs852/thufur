@@ -9,6 +9,7 @@ pub struct Updates(Mutex<Option<UpdateHandler>>);
 /// mode follows of a guest's desktop, which changes far more often.
 #[derive(Clone, Default)]
 pub struct Channels {
+    pub(crate) notifications: Arc<Mutex<crate::notifications::Pending>>,
     pub frames: Arc<Updates>,
     pub state: Arc<Updates>,
     pub desktop: Arc<Updates>,

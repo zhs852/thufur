@@ -610,6 +610,35 @@
         }
       }
     },
+    "notificationCertificate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To forward notifications, this PC will trust the Thufur Tools app signing certificate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知を転送するため、この PC でThufurツールのアプリ署名証明書を信頼します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为转发通知，此电脑将信任 Thufur 工具的应用签名证书。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為了轉送通知，此電腦將信任 Thufur 工具的應用程式簽署憑證。"
+          }
+        }
+      }
+    },
     "openGLPack" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1283,25 +1312,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t trust the drivers’ certificate: %@"
+            "value" : "Couldn’t trust the signing certificate: %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ドライバーの証明書を信頼できませんでした: %@"
+            "value" : "署名証明書を信頼できませんでした: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法信任驱动程序的证书：%@"
+            "value" : "无法信任签名证书：%@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法信任驅動程式的憑證：%@"
+            "value" : "無法信任簽署憑證：%@"
           }
         }
       }

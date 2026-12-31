@@ -1,9 +1,9 @@
 use crate::{
-    agents::Start,
+    agents::{self, Start},
     app::{Pending, Watch, shared},
     clipboard,
     editor::{Kept, Subject, storage::inspect},
-    i18n::tr,
+    i18n::{tr, tr_f},
     layout, media,
     model::Operation,
     notifications,
@@ -58,6 +58,7 @@ pub enum Message {
     Select(Option<String>),
     Perform(Operation),
     Connect,
+    OpenConsole(Uuid),
     New,
     Quick,
     Custom,
@@ -173,13 +174,9 @@ impl Library {
         self.mode == NavigationViewDisplayMode::Minimal
     }
 
-    fn machine(&self, id: Uuid) -> Option<&MachineView> {
-        (self.listing.machines.iter()).find(|view| view.machine.config.id == id)
-    }
-
     fn selected_machine(&self) -> Option<&MachineView> {
         match &self.selected {
-            Some(Item::Machine(id)) => self.machine(*id),
+            Some(Item::Machine(id)) => self.listing.machine(*id),
             _ => None,
         }
     }
@@ -257,6 +254,24 @@ impl Library {
             operation.is_some_and(Operation::transfers)
         });
         self.copying = copying.then(|| context.set_timeout(PROGRESS, Message::State));
+        if self.listing.notifications {
+            for (tag, change) in shared().manager.take_notifications() {
+                if let Some(note) = change {
+                    let _ = notifications::show(
+                        &tag,
+                        note.machine,
+                        &note.title,
+                        &note.body,
+                        self.listing
+                            .machine(note.machine)
+                            .map(|vm| vm.machine.config.name.as_str()),
+                        context.completion(),
+                    );
+                } else {
+                    let _ = notifications::withdraw(&tag);
+                }
+            }
+        }
         let status = shared().agent_status();
         for start in &status.started {
             if !self.announced.insert(start.clone()) {
@@ -264,8 +279,17 @@ impl Library {
             }
             if start.show {
                 commands::connect(start.machine, context);
-            } else if let Some(view) = self.machine(start.machine) {
-                let _ = notifications::started(view, start);
+            } else if let Some(view) = self.listing.machine(start.machine) {
+                let agent = agents::name(start.name.as_deref());
+                let body = tr_f("StartedInBackground", &[("agent", &agent)]);
+                let _ = notifications::show(
+                    &start.pid.to_string(),
+                    start.machine,
+                    &view.machine.config.name,
+                    &body,
+                    None,
+                    context.completion(),
+                );
             }
         }
         self.announced
@@ -395,6 +419,15 @@ impl Component for Library {
             }
             Message::Perform(operation) => self.perform(operation, context),
             Message::Connect => self.connect(context),
+            Message::OpenConsole(id) => {
+                if self
+                    .listing
+                    .machine(id)
+                    .is_some_and(|view| view.state.status.active())
+                {
+                    commands::connect(id, context);
+                }
+            }
             Message::New => self.show_item(Item::New, context),
             Message::Quick => self.choose_installer(context),
             Message::Custom => self.edit(Item::New, Subject::Custom),

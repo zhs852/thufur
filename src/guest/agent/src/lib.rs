@@ -439,52 +439,49 @@ impl<D: Desktop> Agent<D> {
         Some(id)
     }
 
-    pub fn media(&mut self, player: Option<message::Player>) {
-        if self.fault.is_none() && self.allows(Feature::MEDIA) {
-            let _ = Message::Media(player).encode(&mut self.output);
+    fn report(&mut self, feature: Feature, message: Message) {
+        if self.fault.is_none() && self.allows(feature) {
+            let _ = message.encode(&mut self.output);
         }
+    }
+
+    pub fn notification(&mut self, id: u32, content: Option<message::Notification>) {
+        self.report(
+            Feature::NOTIFICATIONS,
+            Message::Notification { id, content },
+        );
+    }
+
+    pub fn media(&mut self, player: Option<message::Player>) {
+        self.report(Feature::MEDIA, Message::Media(player));
     }
 
     pub fn windows(&mut self, windows: Option<Vec<message::Window>>) {
-        if self.fault.is_none() && self.allows(Feature::WINDOW_LIST) {
-            let _ = Message::Windows(windows).encode(&mut self.output);
-        }
+        self.report(Feature::WINDOW_LIST, Message::Windows(windows));
     }
 
     pub fn applications(&mut self, applications: Vec<message::Application>) {
-        if self.fault.is_none() && self.allows(Feature::APPLICATIONS) {
-            let _ = Message::Applications(applications).encode(&mut self.output);
-        }
+        self.report(Feature::APPLICATIONS, Message::Applications(applications));
     }
 
     pub fn application_icon(&mut self, id: u32, png: Vec<u8>) {
-        if self.fault.is_none() && self.allows(Feature::APPLICATIONS) {
-            let _ = Message::ApplicationIcon { id, png }.encode(&mut self.output);
-        }
+        self.report(Feature::APPLICATIONS, Message::ApplicationIcon { id, png });
     }
 
     pub fn window_icon(&mut self, id: u64, png: Vec<u8>) {
-        if self.fault.is_none() && self.allows(Feature::APPLICATIONS) {
-            let _ = Message::WindowIcon { id, png }.encode(&mut self.output);
-        }
+        self.report(Feature::APPLICATIONS, Message::WindowIcon { id, png });
     }
 
     pub fn tray_icons(&mut self, icons: Vec<message::TrayIcon>) {
-        if self.fault.is_none() && self.allows(Feature::TRAY) {
-            let _ = Message::TrayIcons(icons).encode(&mut self.output);
-        }
+        self.report(Feature::TRAY, Message::TrayIcons(icons));
     }
 
     pub fn tray_image(&mut self, id: u32, png: Vec<u8>) {
-        if self.fault.is_none() && self.allows(Feature::TRAY) {
-            let _ = Message::TrayImage { id, png }.encode(&mut self.output);
-        }
+        self.report(Feature::TRAY, Message::TrayImage { id, png });
     }
 
     pub fn pointer(&mut self, shape: message::PointerShape) {
-        if self.fault.is_none() && self.allows(Feature::WINDOW_LIST) {
-            let _ = Message::Pointer(shape).encode(&mut self.output);
-        }
+        self.report(Feature::WINDOW_LIST, Message::Pointer(shape));
     }
 
     pub fn pointer_held(&mut self, held: Option<message::Hold>) {
@@ -494,15 +491,14 @@ impl<D: Desktop> Agent<D> {
     }
 
     pub fn pointer_position(&mut self, position: message::Position) {
-        if self.fault.is_none() && self.allows(Feature::POINTER_HOLD) {
-            let _ = Message::PointerPosition(position).encode(&mut self.output);
-        }
+        self.report(Feature::POINTER_HOLD, Message::PointerPosition(position));
     }
 
     fn send_pointer_held(&mut self) {
-        if self.fault.is_none() && self.allows(Feature::POINTER_HOLD) {
-            let _ = Message::PointerHeld(self.pointer_held).encode(&mut self.output);
-        }
+        self.report(
+            Feature::POINTER_HOLD,
+            Message::PointerHeld(self.pointer_held),
+        );
     }
 
     pub fn firmware_restart(&mut self, setting: message::FirmwareSetting) -> bool {
@@ -805,6 +801,7 @@ impl<D: Desktop> Agent<D> {
             Message::FolderRead(_)
             | Message::FolderWrite(_)
             | Message::FolderChange { .. }
+            | Message::Notification { .. }
             | Message::Media(_)
             | Message::Windows(_)
             | Message::Pointer(_)

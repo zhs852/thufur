@@ -497,8 +497,7 @@ impl Library {
             let listing = app.manager.library();
             let menu = match &key {
                 Key::Machine(id) => {
-                    let Some(view) = listing.machines.iter().find(|v| v.machine.config.id == *id)
-                    else {
+                    let Some(view) = listing.machine(*id) else {
                         return;
                     };
                     actions::machine_menu(view, false)

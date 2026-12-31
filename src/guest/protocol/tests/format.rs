@@ -293,6 +293,17 @@ fn messages() -> Vec<Message> {
             png: vec![0x89, b'P', b'N', b'G', 2],
         },
         Message::TrayDismiss,
+        Message::Notification {
+            id: 7,
+            content: Some(Notification {
+                title: "Subject".into(),
+                body: "Hello".into(),
+            }),
+        },
+        Message::Notification {
+            id: 7,
+            content: None,
+        },
         Message::Query {
             id: 30,
             query: Query::Capture(0x1_0000_0042),

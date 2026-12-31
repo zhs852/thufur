@@ -432,6 +432,7 @@ pub fn pasteboard(
         | Event::FirmwareRestart(_)
         | Event::Windows(_)
         | Event::Pointer(_)
+        | Event::Notification(..)
         | Event::Media(_)
         | Event::Artwork(_)
         | Event::Applications(_)

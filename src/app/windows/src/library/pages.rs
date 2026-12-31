@@ -108,7 +108,7 @@ impl Library {
                     .is_selected(selected.as_ref() == Some(&key))
                     .selects_on_invoked(true);
                 let entry: View = match &item {
-                    Item::Machine(id) => match self.machine(*id) {
+                    Item::Machine(id) => match self.listing.machine(*id) {
                         Some(view) => {
                             let entry = entry.automation_name(&view.machine.config.name);
                             let mut content = vec![View::from(

@@ -2811,6 +2811,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "thufur-notifications"
+version = "0.1.0"
+dependencies = [
+ "thufur-guest-protocol",
+ "windows",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "thufur-platform"
 version = "0.1.0"
 dependencies = [

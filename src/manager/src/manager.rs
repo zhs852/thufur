@@ -37,9 +37,18 @@ pub struct UnavailableMachine {
 
 #[derive(Serialize)]
 pub struct Library {
+    pub notifications: bool,
     pub machines: Vec<MachineView>,
     pub unavailable: Vec<UnavailableMachine>,
     pub transfers: BTreeMap<Uuid, transfer::Progress>,
+}
+
+impl Library {
+    pub fn machine(&self, id: Uuid) -> Option<&MachineView> {
+        self.machines
+            .iter()
+            .find(|view| view.machine.config.id == id)
+    }
 }
 
 /// A moved package keeps its ID. A copy needs a new one.
@@ -387,6 +396,10 @@ impl Manager {
         result
     }
 
+    pub fn take_notifications(&self) -> crate::notifications::Pending {
+        std::mem::take(&mut *self.updates.notifications.lock().unwrap())
+    }
+
     pub fn usb_devices(&self) -> Vec<crate::api::UsbAccessory> {
         self.usb.lock().unwrap().clone()
     }
@@ -407,6 +420,7 @@ impl Manager {
                 .map(|(id, transfer)| (*id, transfer.progress()))
                 .collect(),
             machines: self.views(),
+            notifications: !self.updates.notifications.lock().unwrap().is_empty(),
         }
     }
 
@@ -748,6 +762,9 @@ impl Manager {
             Request::WindowIcons { id } => {
                 return serde_json::to_value(self.session(id)?.window_icons())
                     .map_err(|e| e.to_string());
+            }
+            Request::Notifications => {
+                return serde_json::to_value(self.take_notifications()).map_err(|e| e.to_string());
             }
             Request::Tray { id } => {
                 return serde_json::to_value(self.session(id)?.tray()).map_err(|e| e.to_string());

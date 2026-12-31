@@ -2,7 +2,7 @@ use crate::{
     app::{App, with},
     i18n::{gettext, gettext_f},
 };
-use gtk::{gio, glib, prelude::*};
+use gtk::{glib, prelude::*};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, os::unix::fs::DirBuilderExt, time::Duration};
 use thufur_mcp::access::Access;
@@ -101,18 +101,13 @@ impl App {
                 glib::idle_add_local_once(move || with(|app| app.console(id)));
                 continue;
             }
-            let notification = gio::Notification::new(&view.machine.config.name);
             let agent = quoted(start.name.as_deref());
-            notification.set_body(Some(&gettext_f(
+            let body = gettext_f(
                 "{agent} started this virtual machine in the background.",
                 &[("agent", &agent)],
-            )));
-            notification.set_default_action_and_target_value(
-                "app.show-machine",
-                Some(&start.machine.to_string().to_variant()),
             );
-            let id = format!("agent/{}/{}", start.machine, start.pid);
-            self.application.send_notification(Some(&id), &notification);
+            let tag = format!("agent/{}/{}", start.machine, start.pid);
+            self.notify(&tag, start.machine, &view.machine.config.name, &body);
         }
         let started: HashSet<_> = status.started.iter().cloned().collect();
         self.announced

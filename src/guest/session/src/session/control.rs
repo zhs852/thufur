@@ -145,6 +145,12 @@ impl<D: Desktop> Session<D> {
                 }
                 Ok(())
             }
+            Message::Notification { id, content } => {
+                if self.allows(Feature::NOTIFICATIONS) {
+                    self.desktop.guest_notification(id, content);
+                }
+                Ok(())
+            }
             Message::Media(player) => {
                 if self.allows(Feature::MEDIA) {
                     self.desktop.guest_media(player.as_ref());

@@ -411,6 +411,12 @@
   <data name="File" xml:space="preserve">
     <value>文件</value>
   </data>
+  <data name="ForwardNotifications" xml:space="preserve">
+    <value>转发通知</value>
+  </data>
+  <data name="ForwardNotificationsDescription" xml:space="preserve">
+    <value>需允许 Thufur Tools 访问通知。</value>
+  </data>
   <data name="FileSharing" xml:space="preserve">
     <value>文件共享</value>
   </data>

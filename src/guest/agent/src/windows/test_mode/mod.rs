@@ -12,6 +12,7 @@ use super::{
     system::{self, Value, wide},
 };
 use crate::{protocol::message::FirmwareSetting, text::Text};
+pub(super) use certificates::package_certificate;
 use certificates::{distrust, trust};
 use host::Host;
 use std::{path::Path, process::Command, thread, time::Duration};
@@ -24,7 +25,7 @@ use windows_sys::Win32::{
 };
 
 const RECORD: &str = r"SOFTWARE\Thufur\Guest Tools\Test Mode";
-const CERTIFICATE: &str = "test.cer";
+pub(super) const CERTIFICATE: &str = "test.cer";
 const DRIVERS: &str = "drivers";
 
 #[derive(Debug, Default, Eq, PartialEq)]

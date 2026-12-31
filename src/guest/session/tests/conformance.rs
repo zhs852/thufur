@@ -18,6 +18,7 @@ const BOTH: Policy = Policy {
     drag: true,
     folders: false,
     media: false,
+    notifications: false,
     windows: false,
     commands: false,
     resolution: false,
@@ -116,6 +117,7 @@ fn negotiation_meets_at_the_lower_version_and_follows_the_settings() {
         Feature::RESOLUTION,
         Feature::POWER,
         Feature::FIRMWARE,
+        Feature::NOTIFICATIONS,
         Feature::TRAY,
     ]
     .map(|feature| Capability {

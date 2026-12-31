@@ -411,6 +411,12 @@
   <data name="File" xml:space="preserve">
     <value>ファイル</value>
   </data>
+  <data name="ForwardNotifications" xml:space="preserve">
+    <value>通知を転送</value>
+  </data>
+  <data name="ForwardNotificationsDescription" xml:space="preserve">
+    <value>Thufur Tools に通知へのアクセスを許可してください。</value>
+  </data>
   <data name="FileSharing" xml:space="preserve">
     <value>ファイル共有</value>
   </data>

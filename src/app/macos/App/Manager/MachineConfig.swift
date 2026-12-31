@@ -98,6 +98,7 @@ struct GuestCapabilities: Decodable, Sendable {
   var architectures: [Architecture]
   var chipsets: [Chipset]
   var guestToolsArchitectures: [Architecture]
+  var notificationArchitectures: [Architecture]
   var soundCards: [SoundCard]
   var recordingSoundCards: [SoundCard]
   var networkAdapters: [NetworkAdapter]
@@ -195,6 +196,7 @@ struct SharingConfig: Codable, Equatable, Sendable {
 struct ToolsConfig: Codable, Sendable {
   var clipboard: ClipboardMode
   var commands: Bool
+  var notifications: Bool?
 }
 
 enum ClipboardMode: String, CaseIterable, Codable, Identifiable, Sendable {

@@ -312,6 +312,7 @@ pub enum Request {
     WindowIcons {
         id: Uuid,
     },
+    Notifications,
     Tray {
         id: Uuid,
     },

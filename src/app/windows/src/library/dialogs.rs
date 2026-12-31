@@ -7,7 +7,7 @@ use windows_reactor::*;
 
 impl Library {
     pub(super) fn dialogs(&self, context: &ViewContext<Self>) -> View {
-        let deleting = self.deleting.and_then(|id| self.machine(id));
+        let deleting = self.deleting.and_then(|id| self.listing.machine(id));
         let name = deleting.map_or("", |view| view.machine.config.name.as_str());
         let title = tr_f("ConfirmDeleteTitle", &[("name", name)]);
         let delete = destructive(title, tr("ConfirmDelete"), tr("CommandDelete"))

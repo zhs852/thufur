@@ -252,8 +252,8 @@ impl App {
                 .and_then(|id| id.str())
                 .and_then(|id| Uuid::parse_str(id).ok());
             if let (Some(app), Some(id)) = (app.upgrade(), id) {
-                app.library.select(&Key::Machine(id));
-                app.library.present();
+                app.set_seamless(id, false);
+                app.console(id);
             }
         });
         self.application.add_action(&show);
@@ -268,10 +268,39 @@ impl App {
         unsafe { g_unix_signal_add(libc::SIGTERM, Some(terminated), std::ptr::null_mut()) };
     }
 
+    pub fn notify(&self, tag: &str, machine: Uuid, title: &str, body: &str) {
+        let note = gio::Notification::new(title);
+        if !body.trim().is_empty() {
+            note.set_body(Some(body));
+        }
+        note.set_default_action_and_target_value(
+            "app.show-machine",
+            Some(&machine.to_string().to_variant()),
+        );
+        self.application.send_notification(Some(tag), &note);
+    }
+
     pub fn state_changed(&self) {
         self.agents_changed();
         self.leave_when_idle();
         let library = self.manager.library();
+        if library.notifications {
+            for (tag, change) in self.manager.take_notifications() {
+                if let Some(note) = change {
+                    let title = if note.title.trim().is_empty() {
+                        let Some(vm) = library.machine(note.machine) else {
+                            continue;
+                        };
+                        &vm.machine.config.name
+                    } else {
+                        &note.title
+                    };
+                    self.notify(&tag, note.machine, title, &note.body);
+                } else {
+                    self.application.withdraw_notification(&tag);
+                }
+            }
+        }
         self.library.show(&library);
         (self.packages).watch(
             library
@@ -279,10 +308,9 @@ impl App {
                 .iter()
                 .map(|package| package.path.clone()),
         );
-        self.consoles.borrow_mut().retain(|id, console| {
-            let view = (library.machines.iter()).find(|view| view.machine.config.id == *id);
-            console.update(view)
-        });
+        self.consoles
+            .borrow_mut()
+            .retain(|id, console| console.update(library.machine(*id)));
         if let Some(snapshots) = self.snapshots.borrow().upgrade() {
             snapshots.update(self);
         }

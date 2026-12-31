@@ -23,7 +23,9 @@ impl Search {
 impl Library {
     pub(super) fn name(&self, item: &Item) -> Option<String> {
         match item {
-            Item::Machine(id) => (self.machine(*id)).map(|view| view.machine.config.name.clone()),
+            Item::Machine(id) => {
+                (self.listing.machine(*id)).map(|view| view.machine.config.name.clone())
+            }
             Item::Package(path) => (self.listing.unavailable.iter())
                 .find(|package| package.path == *path)
                 .map(package_name),

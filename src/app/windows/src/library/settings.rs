@@ -108,7 +108,7 @@ impl Library {
         }
         for agent in connected {
             let machines: Vec<String> = (agent.machines.iter())
-                .filter_map(|&id| self.machine(id))
+                .filter_map(|&id| self.listing.machine(id))
                 .map(|view| view.machine.config.name.clone())
                 .collect();
             let row = card(

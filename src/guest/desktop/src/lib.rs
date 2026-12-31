@@ -29,9 +29,9 @@ use thufur_guest::{
     protocol::{
         MAX_ARTWORK, MAX_CLIPBOARD, StreamId,
         message::{
-            Answer, Application, FirmwareSetting, Hold, Item, MediaCommand, Network, Offer,
-            Outcome, PNG, Player, PointerShape, Position, Purpose, Query, Representation, TEXT,
-            TrayClick, TrayIcon, Window, WindowControl,
+            Answer, Application, FirmwareSetting, Hold, Item, MediaCommand, Network, Notification,
+            Offer, Outcome, PNG, Player, PointerShape, Position, Purpose, Query, Representation,
+            TEXT, TrayClick, TrayIcon, Window, WindowControl,
         },
         transfer::Bytes,
     },
@@ -68,6 +68,7 @@ pub enum Event {
     PointerHeld(Option<Hold>),
     PointerPosition(Position),
     Media(Option<Player>),
+    Notification(u32, Option<Notification>),
     /// The artwork of the player reported next, or none.
     Artwork(Option<Vec<u8>>),
     Applications(Vec<Application>),
@@ -190,6 +191,10 @@ impl Desktop for Pasteboard {
 
     fn faulted(&mut self, fault: &Fault) {
         self.report(Event::Faulted(fault.clone()));
+    }
+
+    fn guest_notification(&mut self, id: u32, content: Option<Notification>) {
+        self.report(Event::Notification(id, content));
     }
 
     fn guest_media(&mut self, player: Option<&Player>) {

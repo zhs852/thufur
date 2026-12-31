@@ -40,6 +40,18 @@ impl Editor {
             config.tools.clipboard,
             |editor, clipboard| editor.configure(|config| config.tools.clipboard = clipboard),
         ));
+        if config.supports_notifications() {
+            rows.push(self.toggle(
+                context,
+                (
+                    tr("ForwardNotifications"),
+                    tr("ForwardNotificationsDescription"),
+                ),
+                config.tools.notifications,
+                true,
+                |editor, on| editor.configure(|config| config.tools.notifications = on),
+            ));
+        }
         // Thufur Tools share the items, so only their machines share.
         if config.supports_guest_tools() {
             rows.push(self.toggle(

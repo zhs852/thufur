@@ -1,3 +1,6 @@
+FROM debian:trixie-slim AS signing
+RUN apt-get update && apt-get install -y --no-install-recommends osslsigncode && rm -rf /var/lib/apt/lists/*
+
 FROM rust:1.99.1-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clang libclang-dev lld llvm osslsigncode openssl ca-certificates \

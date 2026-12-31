@@ -18,6 +18,8 @@ pub const MAX_CHANGED: usize = 256;
 pub const MAX_WINDOWS: usize = 512;
 pub const MAX_APPLICATIONS: usize = 256;
 pub const MAX_ICON: usize = 60 * 1024;
+const MAX_NOTIFICATION_TITLE: usize = 256;
+pub const MAX_NOTIFICATION_BODY: usize = 1024;
 pub const MAX_TRAY: usize = 128;
 pub const MAX_ADDRESSES: usize = 32;
 /// `MAX_ARGUMENT` also bounds the program path and working directory.
@@ -62,6 +64,7 @@ impl Feature {
     /// that changes the guest's boot policy does.
     pub const FIRMWARE: Self = Self(14);
     pub const TRAY: Self = Self(15);
+    pub const NOTIFICATIONS: Self = Self(16);
 }
 
 /// A feature at the highest version a side supports.
@@ -395,6 +398,28 @@ pub struct Application {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Notification {
+    pub title: String,
+    pub body: String,
+}
+
+impl Notification {
+    pub fn new(title: &str, body: &str) -> Option<Self> {
+        let text =
+            |s: &str, limit| s[..s.floor_char_boundary(limit)].replace(char::is_control, " ");
+        let note = Self {
+            title: text(title, MAX_NOTIFICATION_TITLE),
+            body: text(body, MAX_NOTIFICATION_BODY),
+        };
+        (!note.is_empty()).then_some(note)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.title.trim().is_empty() && self.body.trim().is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct TrayIcon {
     pub id: u32,
     /// Its tooltip, whose lines break at `\n`.
@@ -571,6 +596,11 @@ pub enum Message {
     /// From the host: close the menu the last secondary click opened, if
     /// it is still open, as a click elsewhere in the guest would.
     TrayDismiss,
+    /// None withdraws the notification for this ID in the current session.
+    Notification {
+        id: u32,
+        content: Option<Notification>,
+    },
     Query {
         id: u32,
         query: Query,
@@ -735,6 +765,7 @@ impl Message {
             Self::TrayImage { .. } => 45,
             Self::TrayClick { .. } => 46,
             Self::TrayDismiss => 47,
+            Self::Notification { .. } => 48,
         }
     }
 
@@ -823,6 +854,14 @@ impl Message {
             | Self::WindowIcon { png, .. }
             | Self::TrayImage { png, .. } => bounded(png, MAX_ICON),
             Self::TrayIcons(icons) => tray(icons),
+            Self::Notification { content, .. } => content.as_ref().map_or(Ok(()), |note| {
+                text(&note.title, MAX_NOTIFICATION_TITLE)?;
+                text(&note.body, MAX_NOTIFICATION_BODY)?;
+                if note.is_empty() {
+                    return Err(Error::Malformed);
+                }
+                Ok(())
+            }),
             Self::Run { run, .. } => {
                 transfer(run.output)?;
                 transfer(run.errors)?;
@@ -911,6 +950,7 @@ impl Message {
             Self::Power(power) => postcard::to_extend(power, payload),
             Self::FirmwareRestart(setting) => postcard::to_extend(setting, payload),
             Self::WindowIcon { id, png } => postcard::to_extend(&(id, png), payload),
+            Self::Notification { id, content } => postcard::to_extend(&(id, content), payload),
             Self::TrayIcons(icons) => postcard::to_extend(icons, payload),
             Self::TrayImage { id, png } => postcard::to_extend(&(id, png), payload),
             Self::TrayClick { id, click, at } => postcard::to_extend(&(id, click, at), payload),
@@ -1031,6 +1071,10 @@ impl Message {
                 Self::TrayClick { id, click, at }
             }
             47 => Self::TrayDismiss,
+            48 => {
+                let (id, content) = body(rest)?;
+                Self::Notification { id, content }
+            }
             _ => return Ok(Decoded::Unknown(kind)),
         };
         message.validate()?;

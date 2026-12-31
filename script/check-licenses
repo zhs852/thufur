@@ -69,4 +69,13 @@ for edge in $edges; do
     fail "the Apache library ${edge%>*} depends on the GPL crate ${edge#*>}"
 done
 
+# generate-licenses --tools uses the agent's notices for both Windows binaries.
+tools_crates() {
+    cargo tree --offline --locked --target aarch64-pc-windows-msvc --target x86_64-pc-windows-msvc \
+        --edges normal --prefix none -p thufur-agent "$@" |
+        awk 'NF && $1 != "thufur-notifications" {print $1, $2}' | sort -u
+}
+[ "$(tools_crates)" = "$(tools_crates -p thufur-notifications)" ] ||
+    fail "include the notification listener's additional crates in generate-licenses --tools"
+
 [ "$failed" = 0 ] || exit 1

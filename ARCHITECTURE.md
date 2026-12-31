@@ -32,8 +32,9 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 | `src/driver/network` | `thufur-net` | The Windows vmxnet3 network driver |
 | `src/guest/protocol` | `thufur-guest-protocol` | The Thufur Tools wire protocol |
 | `src/guest/session` | `thufur-guest` | The host's Thufur Tools session |
-| `src/guest/desktop` | `thufur-desktop` | The host desktop's side: pasteboard, drags, windows and Now Playing |
+| `src/guest/desktop` | `thufur-desktop` | The host desktop's side: pasteboard, drags, windows, notifications and Now Playing |
 | `src/guest/agent` | `thufur-agent` | The Thufur Tools agent that runs in Windows and Linux guests |
+| `src/guest/notifications` | `thufur-notifications` | The Windows guest's notification listener and background task |
 | `src/firmware` | | Patches and additions for the EDK2 and SeaBIOS firmware builds |
 | `tests` | `thufur-device-host` | Device suites, guest test programs and the saved-format fixtures |
 

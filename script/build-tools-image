@@ -4,6 +4,7 @@
 set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_root"
+. ./script/windows/msix
 driver=.build/driver
 image=.build/tools/image
 iso=".build/tools/Thufur Tools.iso"
@@ -22,8 +23,39 @@ done
 rm -rf "$image"
 mkdir -p "$image/windows/arm64/drivers" "$image/windows/x64/drivers"
 cp "$driver/agent/x86/thufur-agent.exe" "$image/setup.exe"
-cp "$driver/agent/x64/thufur-agent.exe" "$image/windows/x64/"
-cp "$driver/agent/arm64/thufur-agent.exe" "$image/windows/arm64/"
+# Bookworm's osslsigncode predates APPX signing.
+signer=thufur-msix:trixie
+if ! docker image inspect "$signer" >/dev/null 2>&1; then
+    docker build --target signing -t "$signer" script/windows
+fi
+version=$(sed -n 's/^pub const AGENT_VERSION: &str = "\(.*\)";$/\1/p' src/guest/protocol/src/lib.rs)
+test -n "$version"
+stage=$(mktemp -d "$PWD/.build/tools/identity.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+tree=$stage/package
+mkdir -p "$tree/Assets"
+for logo in StoreLogo Square150x150Logo Square44x44Logo; do
+    cp "src/app/windows/Assets/$logo.scale-200.png" "$tree/Assets/$logo.png"
+done
+cp src/app/windows/ContentTypes.xml "$tree/[Content_Types].xml"
+for arch in arm64 x64; do
+    dest=$image/windows/$arch
+    for file in thufur-agent.exe thufur-notifications.exe thufur_notification_task.dll; do
+        cp "$driver/agent/$arch/$file" "$dest/"
+    done
+    sed "s/@VERSION@/$version/; s/@ARCH@/$arch/" src/guest/notifications/AppxManifest.xml >"$tree/AppxManifest.xml"
+    pack_msix "$tree" Assets AppxManifest.xml
+    # Windows verifies osslsigncode's signature only with a ZIP64 end record.
+    perl -0777 -i -pe '
+        my ($count, $size, $offset) = unpack "vVV", substr($_, -12);
+        substr($_, -22) = pack("VQ<vvVVQ<4VVQ<V", 0x06064b50, 44, 45, 45, 0, 0,
+            $count, $count, $size, $offset, 0x07064b50, 0, length($_) - 22, 1)
+            . "PK\5\6" . ("\xff" x 16) . "\0\0";' "$stage/package.msix"
+    docker run --rm --network none -v "$HOME/.config/thufur/signing:/signing:ro" -v "$stage:/stage" "$signer" \
+        osslsigncode sign -certs /signing/thufur.pem -key /signing/thufur.key \
+        -in /stage/package.msix -out /stage/signed.msix
+    mv "$stage/signed.msix" "$dest/notifications.msix"
+done
 for file in $arm64; do
     cp "$driver/package/$file" "$image/windows/arm64/drivers/"
 done
@@ -33,7 +65,7 @@ done
 for arch in aarch64 x86_64; do
     cargo build --offline --locked --profile agent -p thufur-agent --target "$arch-unknown-linux-musl"
     mkdir -p "$image/linux/$arch"
-    cp "target/$arch-unknown-linux-musl/agent/thufur-agent" "$image/linux/$arch/"
+    cp "${CARGO_TARGET_DIR:-target}/$arch-unknown-linux-musl/agent/thufur-agent" "$image/linux/$arch/"
 done
 strings=src/guest/agent/Localizable.xcstrings
 messages=$image/messages

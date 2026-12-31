@@ -151,6 +151,7 @@ final class AppModel: ObservableObject {
   private var mediaFiles: [String: [String: SelectedFile]] = [:]
   private var stateTask: Task<Void, Never>?
   private var statePending = false
+  private var pendingNotifications: [String: GuestNotification]?
   let desktops = GuestDesktops()
   private(set) lazy var previews = MachinePreviews(model: self)
   private(set) lazy var contents = GuestContents(model: self)
@@ -467,6 +468,9 @@ final class AppModel: ObservableObject {
     }
     receiveFrames()
     previews.refreshMissing()
+    if library.notifications {
+      forward(try await send(.notifications, as: [String: GuestNotification?].self))
+    }
     agents = try await send(.agentStatus, as: AgentStatus.self)
   }
 
@@ -493,6 +497,44 @@ final class AppModel: ObservableObject {
     }
   }
 
+  private func forward(_ changes: [String: GuestNotification?]) {
+    let center = UNUserNotificationCenter.current()
+    let requesting = pendingNotifications != nil
+    for (tag, note) in changes {
+      if note == nil {
+        center.removePendingNotificationRequests(withIdentifiers: [tag])
+        center.removeDeliveredNotifications(withIdentifiers: [tag])
+      } else if pendingNotifications == nil {
+        pendingNotifications = [:]
+      }
+      pendingNotifications?[tag] = note
+    }
+    guard !requesting, pendingNotifications != nil else { return }
+    Task {
+      defer { pendingNotifications = nil }
+      guard (try? await center.requestAuthorization(options: [.alert])) == true,
+        !closing, let pendingNotifications
+      else { return }
+      for (tag, note) in pendingNotifications {
+        guard let vm = machine(id: note.machine) else { continue }
+        notify(
+          tag, machine: note.machine, title: note.title, subtitle: vm.config.name, body: note.body)
+      }
+    }
+  }
+
+  private func notify(
+    _ tag: String, machine: String, title: String, subtitle: String = "", body: String
+  ) {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.subtitle = subtitle
+    content.body = body
+    content.userInfo = ["machine": machine]
+    UNUserNotificationCenter.current().add(
+      UNNotificationRequest(identifier: tag, content: content, trigger: nil))
+  }
+
   /// Background starts need a notification because no console opens.
   private func announceAgents() {
     for start in agents.started where !announcedStarts.contains(start) {
@@ -502,13 +544,9 @@ final class AppModel: ObservableObject {
         showDisplay(id: machine.id)
         continue
       }
-      let content = UNMutableNotificationContent()
-      content.title = machine.config.name
-      content.body = L10n.agentStartedMachine(start.quotedName).text
-      content.userInfo = ["machine": machine.id]
-      UNUserNotificationCenter.current().add(
-        UNNotificationRequest(
-          identifier: "agent/\(machine.id)/\(start.pid)", content: content, trigger: nil))
+      notify(
+        "agent/\(machine.id)/\(start.pid)", machine: machine.id, title: machine.config.name,
+        body: L10n.agentStartedMachine(start.quotedName).text)
     }
     announcedStarts.formIntersection(agents.started)
   }

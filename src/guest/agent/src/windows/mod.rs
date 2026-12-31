@@ -9,6 +9,7 @@ mod hold;
 mod install;
 mod media;
 mod network;
+mod notifications;
 mod ole;
 mod pointer;
 mod power;
@@ -134,6 +135,9 @@ fn run() -> Result<(), String> {
         });
     }
     let capture = driver && capture::supported();
+    if notifications::available() {
+        features.push(Feature::NOTIFICATIONS);
+    }
     if media::start() {
         features.push(Feature::MEDIA);
     }

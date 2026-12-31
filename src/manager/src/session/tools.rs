@@ -28,6 +28,7 @@ pub(super) struct Reported {
     /// listed window shows its own picture, none a crop of the desktop.
     pub desktop_paced: Arc<AtomicBool>,
     pub commands: Arc<Commands>,
+    notifications: Option<Mutex<crate::notifications::Forwarder>>,
     pacer: Pacer,
 }
 
@@ -78,6 +79,14 @@ impl Pacer {
 }
 
 impl Reported {
+    pub(super) fn new(config: &Config, updates: &crate::Channels) -> Self {
+        Self {
+            notifications: (config.tools.notifications && config.supports_notifications())
+                .then(|| Mutex::new(crate::notifications::Forwarder::new(config.id, updates))),
+            ..Self::default()
+        }
+    }
+
     fn update(&self, state: &SessionState, change: impl FnOnce(&mut state::State)) {
         if state.update_unannounced(change) {
             self.pacer.wake(&state.updates);
@@ -90,7 +99,17 @@ impl Reported {
         };
         match event {
             Event::Connected(agent) => connected(state, Some(agent)),
-            Event::Disconnected => connected(state, None),
+            Event::Disconnected => {
+                if let Some(forwarder) = &self.notifications {
+                    forwarder.lock().unwrap().clear();
+                }
+                connected(state, None);
+            }
+            Event::Notification(id, content) => {
+                if let Some(forwarder) = &self.notifications {
+                    forwarder.lock().unwrap().change(id, content);
+                }
+            }
             Event::Faulted(fault) => {
                 // A panic is Thufur's own failure; any other fault, the guest's.
                 let severity = match fault {
@@ -265,6 +284,7 @@ pub(super) fn start(
         drag: true,
         folders: folders.as_ref().is_some_and(|items| !items.is_empty()),
         media: true,
+        notifications: reported.notifications.is_some(),
         windows: true,
         commands: config.tools.commands,
         resolution: config.graphics.resizes(),

@@ -93,6 +93,7 @@ pub struct Capabilities {
     pub uefi_chipsets: &'static [Chipset],
     /// Architectures with both an agent and an installer image.
     pub guest_tools_architectures: &'static [Architecture],
+    pub notification_architectures: &'static [Architecture],
     pub sound_cards: &'static [SoundModel],
     pub recording_sound_cards: Vec<SoundModel>,
     pub network_adapters: &'static [NetworkModel],
@@ -253,6 +254,10 @@ impl Capabilities {
                 Guest::Linux => &[X86_64, Aarch64],
                 _ => &[],
             },
+            notification_architectures: match guest {
+                Guest::Windows => &[X86_64, Aarch64],
+                _ => &[],
+            },
             sound_cards,
             recording_sound_cards: (sound_cards.iter().copied())
                 .filter(|card| card.records())
@@ -276,6 +281,12 @@ impl Config {
     pub fn supports_guest_tools(&self) -> bool {
         self.capabilities()
             .guest_tools_architectures
+            .contains(&self.hardware.architecture)
+    }
+
+    pub fn supports_notifications(&self) -> bool {
+        self.capabilities()
+            .notification_architectures
             .contains(&self.hardware.architecture)
     }
 

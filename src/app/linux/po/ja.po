@@ -496,6 +496,12 @@ msgstr "クリップボード"
 msgid "The items you choose appear in the Thufur folder in the virtual machine."
 msgstr "選択した項目は、仮想マシンの Thufur フォルダーに表示されます。"
 
+msgid "Forward Notifications"
+msgstr "通知を転送"
+
+msgid "Allow Thufur Tools to access notifications."
+msgstr "Thufur Tools に通知へのアクセスを許可してください。"
+
 msgid "File Sharing"
 msgstr "ファイル共有"
 

@@ -166,7 +166,7 @@ impl Session {
             let message = format!("config.toml has no key {key}; it stays as written.");
             let _ = archive.record(Severity::Warning, &message, None);
         }
-        let reported = Arc::new(tools::Reported::default());
+        let reported = Arc::new(tools::Reported::new(&machine.config, updates));
         if !restore {
             storage::write_config(&machine.path, &machine.config)
                 .map_err(|error| format!("Cannot save VM configuration: {error}"))?;

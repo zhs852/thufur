@@ -37,6 +37,7 @@ pub trait Desktop {
     /// Opens a representation or file for a guest fetch; the session serves tree listings itself.
     fn open(&mut self, offer: u32, item: Item) -> Option<Box<dyn Read + Send>>;
     fn guest_drag(&mut self, _event: Drag) {}
+    fn guest_notification(&mut self, _id: u32, _content: Option<message::Notification>) {}
     fn guest_media(&mut self, _player: Option<&message::Player>) {}
     fn guest_network(&mut self, _network: &message::Network) {}
     /// Apply `setting` once the machine is off and restart; only called when policy allows.

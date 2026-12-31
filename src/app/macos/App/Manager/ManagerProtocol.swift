@@ -16,7 +16,7 @@ enum Operation: String, Encodable {
   case start, pause, resume, stop, restart, key, pointer, wheel, release, shutdown, ves, logs, focus
   case drag, seamless, window, media, artwork, applications, launch
   case windowIcons = "window_icons"
-  case tray
+  case tray, notifications
   case trayClick = "tray_click"
   case trayDismiss = "tray_dismiss"
   case hostPointer = "host_pointer"

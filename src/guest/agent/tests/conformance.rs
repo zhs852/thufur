@@ -11,8 +11,9 @@ use thufur_agent::{
         frame::{self, MAX_PAYLOAD},
         message::{
             Answer, Capability, Drag, Feature, FolderAnswer, FolderChange, Hold, Item,
-            MediaCommand, Message, Offer, Outcome, Player, PointerShape, Position, Purpose, Query,
-            Rect, Representation, Shared, Window, WindowControl, WindowKind,
+            MAX_NOTIFICATION_BODY, MediaCommand, Message, Notification, Offer, Outcome, Player,
+            PointerShape, Position, Purpose, Query, Rect, Representation, Shared, Window,
+            WindowControl, WindowKind,
         },
         transfer::Bytes,
         tree::{self, Entry, Kind},
@@ -38,6 +39,7 @@ const BOTH: Policy = Policy {
     drag: true,
     folders: false,
     media: false,
+    notifications: false,
     windows: false,
     commands: false,
     resolution: false,
@@ -57,6 +59,7 @@ enum Event {
     Changed(Vec<String>),
     Answer(u32, FolderAnswer),
     Media(String),
+    Notification(u32, Option<Notification>),
     Windows(String),
     Query(u32, Query),
     Run(u32, String, Vec<String>),
@@ -183,6 +186,9 @@ impl HostDesktop for Recorder {
     }
     fn guest_drag(&mut self, event: thufur_guest::Drag) {
         self.events.push(Event::Dragged(format!("{event:?}")));
+    }
+    fn guest_notification(&mut self, id: u32, content: Option<Notification>) {
+        self.events.push(Event::Notification(id, content));
     }
     fn guest_media(&mut self, player: Option<&Player>) {
         self.events.push(Event::Media(format!("{player:?}")));
@@ -625,6 +631,43 @@ fn the_shared_folder_serves_reads_writes_and_changes_within_its_items() {
         Some(&Event::Shared(Vec::new()))
     );
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn notifications_only_cross_while_allowed() {
+    let mut pair = Pair::new(Policy::default(), &[Feature::NOTIFICATIONS]);
+    pair.host.desktop_mut().events.clear();
+    let body = "你".repeat(MAX_NOTIFICATION_BODY / "你".len());
+    assert!(Notification::new("\t", "  ").is_none());
+    let note = Notification::new("New\nmessage", &format!("{body}好")).unwrap();
+    assert_eq!(note.title, "New message");
+    assert_eq!(note.body, body);
+    pair.agent.notification(7, Some(note.clone()));
+    assert!(pair.agent.take_output().is_empty());
+    let mut bytes = Vec::new();
+    Message::Notification {
+        id: 7,
+        content: Some(note.clone()),
+    }
+    .encode(&mut bytes)
+    .unwrap();
+    pair.host.receive(&bytes).unwrap();
+    assert!(pair.host.desktop().events.is_empty());
+    pair.host.set_policy(Policy {
+        notifications: true,
+        ..Policy::default()
+    });
+    pair.carry().unwrap();
+    pair.agent.notification(7, Some(note.clone()));
+    pair.agent.notification(7, None);
+    pair.carry().unwrap();
+    assert_eq!(
+        pair.host.desktop().events,
+        [
+            Event::Notification(7, Some(note)),
+            Event::Notification(7, None)
+        ]
+    );
 }
 
 #[test]

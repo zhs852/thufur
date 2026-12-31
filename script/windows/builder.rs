@@ -93,6 +93,13 @@ const AGENTS: [(&str, &str, &str); 3] = [
     ("x86", "i686-pc-windows-msvc", "lib/x86"),
 ];
 
+fn agent_files(folder: &str) -> &'static [&'static str] {
+    match folder {
+        "x86" => &["thufur-agent.exe"],
+        _ => &["thufur-agent.exe", "thufur-notifications.exe", "thufur_notification_task.dll"],
+    }
+}
+
 struct Build {
     source: PathBuf,
     sdk: PathBuf,
@@ -298,7 +305,7 @@ fn bindings(source: &Path, out: &Path, clang: &[String], binding: &Binding) -> R
 /// need the host app's dependencies.
 fn workspace_manifest(root: &str) -> String {
     let mut manifest = String::from(
-        "[workspace]\nmembers=[\"protocol\",\"dxil\",\"display/kmd\",\"display/umd\",\"network\",\"guest/protocol\",\"guest/session\",\"guest/agent\"]\nresolver=\"3\"\n",
+        "[workspace]\nmembers=[\"protocol\",\"dxil\",\"display/kmd\",\"display/umd\",\"network\",\"guest/protocol\",\"guest/session\",\"guest/agent\",\"guest/notifications\"]\nresolver=\"3\"\n",
     );
     let mut kept = false;
     for line in root.lines() {
@@ -376,15 +383,21 @@ impl Build {
                     s(libraries.join("um"))
                 ),
             ));
-            let cargo = self.manifest_args(target, "agent", &["thufur-agent"]);
+            let mut packages = vec!["thufur-agent"];
+            if folder != "x86" {
+                packages.push("thufur-notifications");
+            }
+            let cargo = self.manifest_args(target, "agent", &packages);
             self.check_and_build(&env, &cargo, check_only)?;
             if check_only {
                 continue;
             }
             let to = self.out.join("agent").join(folder);
             fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-            let built = self.out.join(format!("target/{target}/agent/thufur-agent.exe"));
-            copy_changed(&built, &to.join("thufur-agent.exe"))?;
+            let built = self.out.join(format!("target/{target}/agent"));
+            for file in agent_files(folder) {
+                copy_changed(&built.join(file), &to.join(file))?;
+            }
         }
         Ok(())
     }
@@ -626,8 +639,11 @@ impl Build {
         Self::sign_files(&key, &cert, images.chain(self.agent_paths()))
     }
 
-    fn agent_paths(&self) -> [PathBuf; 3] {
-        AGENTS.map(|(folder, ..)| self.out.join("agent").join(folder).join("thufur-agent.exe"))
+    fn agent_paths(&self) -> impl Iterator<Item = PathBuf> {
+        AGENTS.into_iter().flat_map(|(folder, ..)| {
+            let path = self.out.join("agent").join(folder);
+            agent_files(folder).iter().map(move |name| path.join(name))
+        })
     }
 
     fn sign_files(key: &Path, cert: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Result {

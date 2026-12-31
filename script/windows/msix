@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+pack_msix() {
+    rm -f "$1/../package.msix"
+    (
+        cd "$1"
+        shift
+        find "$@" -type f | sort >../files
+        {
+            echo '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'
+            echo '<BlockMap xmlns="http://schemas.microsoft.com/appx/2010/blockmap" HashMethod="http://www.w3.org/2001/04/xmlenc#sha256">'
+            while read -r file; do
+                name=$(printf %s "$file" | sed 's,/,\\,g; s/%20/ /g')
+                printf '<File Name="%s" Size="%d" LfhSize="%d">\n' "$name" "$(wc -c <"$file")" "$((30 + ${#file}))"
+                rm -rf ../blocks
+                mkdir ../blocks
+                split -b 65536 -a 4 "$file" ../blocks/
+                for block in ../blocks/*; do
+                    echo "<Block Hash=\"$(openssl dgst -sha256 -binary "$block" | base64)\"/>"
+                done
+                echo '</File>'
+            done <../files
+            echo '</BlockMap>'
+        } >AppxBlockMap.xml
+        echo AppxBlockMap.xml >>../files
+        zip -q -X -0 -@ "../package.msix" <../files
+        zip -q -X "../package.msix" "[Content_Types].xml"
+    )
+    # signtool writes version 2.0 in the central directory, which must match
+    # what zip gave each file.
+    perl -0777 -i -pe '
+        my $entry = unpack "V", substr($_, -6, 4);
+        while (substr($_, $entry, 4) eq "PK\1\2") {
+            my ($name, $extra, $comment, $file) = unpack "v3 x8 V", substr($_, $entry + 28, 18);
+            substr($_, $entry + 6, 1) = substr($_, $file + 4, 1) = "\x14";
+            $entry += 46 + $name + $extra + $comment;
+        }' "$1/../package.msix"
+}

@@ -285,6 +285,7 @@ fn run_once(
         drag: true,
         folders: !items.is_empty(),
         media: false,
+        notifications: false,
         windows: false,
         commands: opened.commands,
         resolution: opened.auto_resize,

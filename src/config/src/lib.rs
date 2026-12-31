@@ -244,6 +244,8 @@ impl Default for AudioConfig {
 pub struct ToolsConfig {
     pub clipboard: crate::clipboard::Clipboard,
     pub commands: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub notifications: bool,
 }
 
 /// UEFI loads the kernel via its EFI stub. Relative paths start in the bundle.

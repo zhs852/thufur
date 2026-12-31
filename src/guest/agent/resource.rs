@@ -1,5 +1,3 @@
-//! Included by both the agent's `build.rs` and `script/windows/builder.rs`.
-
 /// The icon group's resource id, which the agent names as `-1`.
 pub const ICON: u16 = 1;
 
@@ -29,7 +27,7 @@ impl Resources {
         self.0
     }
 
-    fn add(&mut self, kind: u16, name: u16, flags: u16, data: &[u8]) {
+    pub fn add(&mut self, kind: u16, name: u16, flags: u16, data: &[u8]) {
         let out = &mut self.0;
         out.extend((data.len() as u32).to_le_bytes());
         out.extend(32u32.to_le_bytes());

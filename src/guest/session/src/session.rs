@@ -85,6 +85,10 @@ const HOST: &[Capability] = &[
         version: 1,
     },
     Capability {
+        feature: Feature::NOTIFICATIONS,
+        version: 1,
+    },
+    Capability {
         feature: Feature::TRAY,
         version: 1,
     },
@@ -107,6 +111,7 @@ pub struct Policy {
     pub drag: bool,
     pub folders: bool,
     pub media: bool,
+    pub notifications: bool,
     pub windows: bool,
     pub commands: bool,
     pub resolution: bool,
@@ -120,6 +125,7 @@ impl Policy {
             Feature::DRAG => self.drag,
             Feature::FOLDERS => self.folders,
             Feature::MEDIA => self.media,
+            Feature::NOTIFICATIONS => self.notifications,
             Feature::WINDOW_LIST
             | Feature::WINDOW_CONTROL
             | Feature::APPLICATIONS

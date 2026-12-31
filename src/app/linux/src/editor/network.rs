@@ -207,6 +207,17 @@ impl Editor {
             this.configure(|config| config.tools.clipboard = CLIPBOARD[index]);
         });
         group.add(&row);
+        if config.supports_notifications() {
+            let row = adw::SwitchRow::builder()
+                .title(gettext("Forward Notifications"))
+                .subtitle(gettext("Allow Thufur Tools to access notifications."))
+                .active(config.tools.notifications)
+                .build();
+            self.active(&row, false, |this, active| {
+                this.configure(|config| config.tools.notifications = active);
+            });
+            group.add(&row);
+        }
         self.add(INTEGRATION, &group);
 
         if config.supports_guest_tools() {

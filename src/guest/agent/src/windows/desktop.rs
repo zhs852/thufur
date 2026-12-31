@@ -1,5 +1,6 @@
 use super::{
-    Shared, applications, clipboard::Format, drag, media, ole, resolution, seamless, sync, tray,
+    Shared, applications, clipboard::Format, drag, media, notifications, ole, resolution, seamless,
+    sync, tray,
 };
 use crate::{Desktop, Drag, runtime::Waits};
 use std::{
@@ -39,6 +40,7 @@ pub(crate) struct State {
     pub drag: bool,
     pub host_drag: Option<u32>,
     pub guest_drag: Option<(u32, Arc<Listing>)>,
+    pub notifications: Option<Arc<std::io::PipeWriter>>,
     pub artwork: Option<(u32, Vec<u8>)>,
 }
 
@@ -109,6 +111,7 @@ impl Desktop for Guest {
         state.drag = allows(Feature::DRAG);
         let (clipboard, window) = (state.clipboard, state.clipboard_window);
         state.artwork = None;
+        notifications::set(&mut state.notifications, allows(Feature::NOTIFICATIONS));
         drop(state);
         media::resend();
         // A new epoch starts with seamless mode off.
@@ -126,6 +129,7 @@ impl Desktop for Guest {
         state.guest_drag = None;
         state.clipboard = false;
         state.drag = false;
+        state.notifications = None;
         drop(state);
         drag::host_event(Drag::Leave);
         seamless::seamless(false);

@@ -116,6 +116,17 @@ struct VMEditor: View {
       } footer: {
         Text(L10n.clipboardDescription.text)
       }
+      if capabilities?.notificationArchitectures.contains(config.hardware.architecture) == true {
+        Section {
+          Toggle(
+            L10n.forwardNotifications.text,
+            isOn: Binding(
+              get: { config.tools.notifications ?? false }, set: { config.tools.notifications = $0 }
+            ))
+        } footer: {
+          Text(L10n.forwardNotificationsDescription.text)
+        }
+      }
       // Thufur Tools share the items, so only their machines share.
       if model.supportsGuestTools(config) {
         Section {

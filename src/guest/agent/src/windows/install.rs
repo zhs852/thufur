@@ -6,7 +6,7 @@
 //! if its contents changed, and versions only rise at releases, so installing
 //! first removes every store package matching our INF names.
 use super::{
-    service,
+    notifications, service,
     system::{self, Value, check, owned, wide, wide_path},
     test_mode,
 };
@@ -80,7 +80,7 @@ pub fn setup(arguments: &[String], quiet: bool) -> Result<(), String> {
     };
     // The image keeps each architecture's agent and drivers under windows,
     // but for x86, whose agent is Setup itself.
-    let native = executable_folder()?.join("windows").join(folder);
+    let native = executable()?.with_file_name("windows").join(folder);
     let agent = native.join(EXECUTABLE);
     if machine != IMAGE_FILE_MACHINE_I386 && !agent.exists() {
         return Err(Text::ImageLacksArchitecture.with(&[folder]));
@@ -198,6 +198,15 @@ fn missing(drivers: Option<&Path>) -> Vec<&'static str> {
     list
 }
 
+fn has_notifications(folder: &Path) -> bool {
+    folder.join(notifications::PACKAGE).is_file() && system::build() >= 19041
+}
+
+fn notification_certificate(folder: &Path, drivers: Option<&Path>) -> Option<PathBuf> {
+    let path = folder.join("drivers").join(test_mode::CERTIFICATE);
+    (drivers.is_none() && has_notifications(folder) && path.is_file()).then_some(path)
+}
+
 fn confirmed(folder: &Path, machine: IMAGE_FILE_MACHINE) -> bool {
     let new = thufur_guest_protocol::AGENT_VERSION;
     let installed = system::get(UNINSTALL, "DisplayVersion").and_then(|mut v| v.pop());
@@ -219,6 +228,9 @@ fn confirmed(folder: &Path, machine: IMAGE_FILE_MACHINE) -> bool {
     if let Some(consent) = drivers.as_deref().and_then(test_mode::consent) {
         text.push_str("\n\n");
         text.push_str(&consent);
+    } else if notification_certificate(folder, drivers.as_deref()).is_some() {
+        text.push_str("\n\n");
+        text.push_str(Text::NotificationCertificate.get());
     }
     system::ask(&question, &text, action.get())
 }
@@ -281,12 +293,8 @@ pub fn eject(drive: &str) -> Result<(), String> {
     }
 }
 
-fn executable_folder() -> Result<PathBuf, String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    executable
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "the agent has no folder".into())
+fn executable() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| e.to_string())
 }
 
 pub(super) fn target() -> PathBuf {
@@ -295,7 +303,7 @@ pub(super) fn target() -> PathBuf {
 }
 
 fn elevate(command: &str, quiet: bool) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let executable = executable()?;
     let (verb, file) = (wide("runas"), wide_path(&executable));
     let parameters = wide(&format!("{command}{}", if quiet { " /quiet" } else { "" }));
     let mut execute = SHELLEXECUTEINFOW {
@@ -520,8 +528,9 @@ pub fn install(quiet: bool) -> Result<(), String> {
         // SAFETY: Sets this process's SetupAPI mode.
         unsafe { SetupSetNonInteractiveMode(1) };
     }
-    let source = executable_folder()?;
-    let drivers = drivers(&source, native_machine()?);
+    let installer = executable()?;
+    let source = installer.parent().ok_or("the agent has no folder")?;
+    let drivers = drivers(source, native_machine()?);
     let folder = target();
     let installed = folder.join(EXECUTABLE);
     let manager = Manager::open()?;
@@ -531,11 +540,34 @@ pub fn install(quiet: bool) -> Result<(), String> {
     std::fs::create_dir_all(&folder).map_err(|e| {
         Text::CreateFolderFailed.with(&[&folder.display().to_string(), &e.to_string()])
     })?;
-    if std::env::current_exe().ok().as_deref() != Some(installed.as_path()) {
-        replace(
-            &std::env::current_exe().map_err(|e| e.to_string())?,
-            &installed,
-        )?;
+    if installer != installed {
+        replace(&installer, &installed)?;
+    }
+    if source != folder && has_notifications(source) {
+        for file in notifications::FILES {
+            let to = folder.join(file);
+            if file != notifications::TASK {
+                replace(&source.join(file), &to)?;
+                continue;
+            }
+            // BackgroundTaskHost can keep the DLL mapped after the listener exits.
+            let old = to.with_extension(format!("{}.old", std::process::id()));
+            let moved = std::fs::rename(&to, &old).is_ok();
+            if let Err(error) = replace(&source.join(file), &to) {
+                if moved {
+                    let _ = std::fs::rename(old, to);
+                }
+                return Err(error);
+            }
+            if moved && std::fs::remove_file(&old).is_err() {
+                remove_at_restart(&old);
+            }
+        }
+    }
+    if source != folder {
+        let certificate = notification_certificate(source, drivers.as_deref());
+        test_mode::package_certificate(certificate.as_deref())
+            .map_err(|error| Text::TrustCertificateFailed.with(&[&error]))?;
     }
     let mut test_mode = match drivers {
         Some(drivers) => {
@@ -570,7 +602,7 @@ pub fn install(quiet: bool) -> Result<(), String> {
         service.start();
     }
     if !quiet {
-        eject_later(&source, &installed);
+        eject_later(source, &installed);
     }
     Ok(())
 }
@@ -680,6 +712,12 @@ fn register_uninstall(folder: &Path, installed: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn remove_at_restart(path: &Path) {
+    let path = wide_path(path);
+    // SAFETY: A terminated path and no new name.
+    unsafe { MoveFileExW(path.as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+}
+
 pub fn uninstall(quiet: bool) -> Result<(), String> {
     if !system::elevated() {
         return elevate("uninstall", quiet);
@@ -708,16 +746,17 @@ pub fn uninstall(quiet: bool) -> Result<(), String> {
     test_mode.ready();
     // Explorer would otherwise keep listing the shared folder.
     super::sync::unregister();
+    notifications::unregister();
+    test_mode::package_certificate(None)?;
     let _ = system::delete(STATE);
     system::delete_empty(r"SOFTWARE\Thufur");
     let _ = system::delete(UNINSTALL);
     let folder = target();
     if std::fs::remove_dir_all(&folder).is_err() {
         // The running agent removes itself at the next restart.
-        for path in [folder.join(EXECUTABLE), folder] {
-            let path = wide_path(&path);
-            // SAFETY: A terminated path and no new name.
-            unsafe { MoveFileExW(path.as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+        let files = notifications::FILES.map(|file| folder.join(file));
+        for path in files.into_iter().chain([folder.join(EXECUTABLE), folder]) {
+            remove_at_restart(&path);
         }
     }
     if !quiet {

@@ -496,6 +496,12 @@ msgstr "剪貼簿"
 msgid "The items you choose appear in the Thufur folder in the virtual machine."
 msgstr "你選擇的項目會出現在虛擬機的 Thufur 資料夾中。"
 
+msgid "Forward Notifications"
+msgstr "轉送通知"
+
+msgid "Allow Thufur Tools to access notifications."
+msgstr "需允許 Thufur Tools 取用通知。"
+
 msgid "File Sharing"
 msgstr "檔案共享"
 
