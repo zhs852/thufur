@@ -387,6 +387,9 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     assert_eq!(drives["disks"][1]["device"], "optical");
     assert_eq!(call("run", json!({}))["isError"], true);
     let point = || json!({"x": 10, "y": 10});
+    let region = json!({"region": [0.5, 0.5, 1, 1], "relative": true});
+    let crop = call("screenshot", region.clone());
+    assert_eq!(crop["content"][0]["mimeType"], "image/png", "{crop}");
     assert_eq!(call("click", point())["isError"], true);
     let device = UsbAccessory {
         id: 42,
@@ -413,6 +416,7 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     let screen = json!({"tool": "screenshot"});
     let shot = call("batch", json!({"steps": [settle, screen]}));
     assert_eq!(shot["content"][1]["mimeType"], "image/png", "{shot}");
+    assert_eq!(call("screenshot", region)["isError"], false);
     let gestures = [
         ("drag", json!({"x": 10, "y": 10, "to_x": 200, "to_y": 100})),
         ("scroll", json!({"x": 100, "y": 100, "direction": "down"})),

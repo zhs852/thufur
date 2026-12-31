@@ -15,10 +15,10 @@ use thufur_platform::LocalStream;
 /// Space pointer events so the guest sees each step.
 const PACE: Duration = Duration::from_millis(20);
 
-const INSTRUCTIONS: &str = "This server runs Thufur virtual machine bundles without a window: \
-    create or check a bundle, then run it. When the Thufur app allows agents, list also shows the \
-    machines in its library, and run starts one of them in the app, in the background unless \
-    show is set; one agent at a time uses each of the app's running machines.";
+const INSTRUCTIONS: &str = "Create or check a Thufur bundle, then run it. When the app allows \
+    agents, list includes its library and run starts those machines in the app, one agent per \
+    machine. This server runs other bundles without a window. Disconnecting stops only the \
+    machines this server runs directly.";
 
 struct Machine {
     child: Child,
@@ -378,8 +378,7 @@ fn operate(
             machine.coordinates = None;
             done()
         }
-        "screenshot" if arguments["window"].is_u64() => {
-            let window = arguments["window"].as_u64().unwrap_or(0);
+        "screenshot" if let Some(window) = thufur_mcp::screenshot_window(arguments)? => {
             let answer = machine.request(&format!("capture {window}"))?;
             let head = answer["head"].as_u64().ok_or("the machine gave no head")?;
             let file = machine.runtime.join("window.png");
@@ -411,7 +410,7 @@ fn operate(
             let image = machine.display()?;
             let (content, coordinates) =
                 thufur_mcp::screenshot(&image, arguments, machine.coordinates)?;
-            machine.coordinates = Some(coordinates);
+            machine.coordinates = coordinates.or(machine.coordinates);
             Ok(content)
         }
         "type_text" => {

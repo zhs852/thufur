@@ -19,7 +19,7 @@ pub use app::{app_instructions, app_tools};
 pub use batch::batch;
 pub use catalog::{Kind, instructions, machine_tools, path, show, tool};
 pub use input::{gesture, scroll, usages, window_control};
-pub use picture::{Coordinates, Picture, pixels, screenshot, window_picture};
+pub use picture::{Coordinates, Picture, pixels, screenshot, screenshot_window, window_picture};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
 

@@ -3,9 +3,9 @@
 use crate::{Kind, instructions, machine_tools, path, show, tool};
 use serde_json::{Value, json};
 
-const INSTRUCTIONS: &str = "These are the machines in the Thufur app's library. run starts one \
-    in the background and notifies the user unless show opens its window. The first connection \
-    to use a running machine holds it until it disconnects or the machine stops.";
+const INSTRUCTIONS: &str = "These are the machines in the Thufur app's library. Your first call \
+    on a running machine reserves it until you disconnect or the machine stops. If you manage \
+    the connection, disconnect when done with all machines to release them without stopping them.";
 
 pub fn app_instructions() -> String {
     instructions(INSTRUCTIONS)

@@ -15,10 +15,9 @@ pub struct Coordinates {
     image: (u32, u32),
 }
 
-const NEED_SCREENSHOT: &str = "Take a full-screen screenshot on this connection.";
-
 pub fn pixels(last: Option<Coordinates>) -> Result<(u32, u32), String> {
-    Ok(last.ok_or(NEED_SCREENSHOT)?.image)
+    last.map(|c| c.image)
+        .ok_or_else(|| "Take a full-screen screenshot and reuse the same MCP connection.".into())
 }
 
 /// Vision models scale larger images down, which would shift reported click
@@ -86,16 +85,32 @@ fn sent(
     ]
 }
 
+pub fn screenshot_window(arguments: &Value) -> Result<Option<u64>, String> {
+    let Some(window) = arguments.get("window") else {
+        return Ok(None);
+    };
+    if ["scale", "region", "relative"]
+        .iter()
+        .any(|key| arguments.get(key).is_some())
+    {
+        return Err("window cannot be combined with scale, region or relative".into());
+    }
+    let id = window
+        .as_u64()
+        .ok_or("window must be a nonnegative integer")?;
+    Ok(Some(id))
+}
+
 pub fn screenshot(
     picture: &Picture,
     arguments: &Value,
     last: Option<Coordinates>,
-) -> Result<(Vec<Value>, Coordinates), String> {
-    let scale = match arguments["scale"].as_f64() {
-        None => 1.0,
-        Some(scale) if (0.25..=1.0).contains(&scale) => scale,
-        Some(_) => return Err("scale must be from 0.25 to 1".into()),
-    };
+) -> Result<(Vec<Value>, Option<Coordinates>), String> {
+    let scale = arguments
+        .get("scale")
+        .map_or(Some(1.0), Value::as_f64)
+        .filter(|s| (0.25..=1.0).contains(s))
+        .ok_or("scale must be from 0.25 to 1")?;
     let fit = |width, height| {
         let (width, height) = fit(width, height);
         let side = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
@@ -103,7 +118,10 @@ pub fn screenshot(
     };
     let (width, height) = (picture.width, picture.height);
     let display = (width, height);
-    if arguments["region"].is_null() {
+    let Some(region) = arguments.get("region") else {
+        if arguments.get("relative").is_some() {
+            return Err("relative requires a region".into());
+        }
         let image = fit(width, height);
         let note = if image == display {
             String::new()
@@ -111,29 +129,40 @@ pub fn screenshot(
             format!(", scaled from {width}×{height}")
         };
         let content = sent(picture, (0, 0, width, height), image, &note);
-        return Ok((content, Coordinates { display, image }));
-    }
-    let last = last
-        .filter(|c| c.display == display)
-        .ok_or(NEED_SCREENSHOT)?;
-    let [x0, y0, x1, y1] = serde_json::from_value::<[f64; 4]>(arguments["region"].clone())
+        return Ok((content, Some(Coordinates { display, image })));
+    };
+    let edges = serde_json::from_value::<[f64; 4]>(region.clone())
         .map_err(|_| "region requires four numbers (left, top, right, bottom)")?;
+    let relative = arguments
+        .get("relative")
+        .map_or(Some(false), Value::as_bool)
+        .ok_or("relative must be a boolean")?;
+    let (across, down) = if relative {
+        if !edges.iter().all(|v| (0.0..=1.0).contains(v)) {
+            return Err("relative region coordinates must be from 0 to 1".into());
+        }
+        (1, 1)
+    } else {
+        pixels(last.filter(|c| c.display == display))?
+    };
     let bounds = |start, end, length: u32, pixels: u32| {
         let length = f64::from(length);
         let place = |v: f64| (v * length / f64::from(pixels)).clamp(0.0, length) as u32;
         (place(start), place(end))
     };
-    let (left, right) = bounds(x0, x1, width, last.image.0);
-    let (top, bottom) = bounds(y0, y1, height, last.image.1);
+    let [x0, y0, x1, y1] = edges;
+    let (left, right) = bounds(x0, x1, width, across);
+    let (top, bottom) = bounds(y0, y1, height, down);
     if right <= left || bottom <= top {
         return Err("region must cover at least one display pixel".into());
     }
     let source = (left, top, right - left, bottom - top);
-    let note = format!(
-        " of region {x0},{y0} to {x1},{y1}. Pointer coordinates use {}×{} pixels",
-        last.image.0, last.image.1
-    );
-    Ok((sent(picture, source, fit(source.2, source.3), &note), last))
+    let note = if relative {
+        format!(" of relative region {x0},{y0} to {x1},{y1}. Pointer coordinates unchanged")
+    } else {
+        format!(" of region {x0},{y0} to {x1},{y1}. Pointer coordinates use {across}×{down} pixels")
+    };
+    Ok((sent(picture, source, fit(source.2, source.3), &note), None))
 }
 
 pub fn window_picture(picture: &Picture) -> Vec<Value> {
@@ -143,21 +172,50 @@ pub fn window_picture(picture: &Picture) -> Vec<Value> {
 }
 
 #[test]
-fn regions_use_full_screen_pixels() {
+fn regions_preserve_pointer_coordinates() {
     let mut picture = Picture {
         rgb: vec![0; 32 * 16 * 3],
         width: 32,
         height: 16,
     };
+    picture.rgb[(2 * 32 + 4) * 3] = 255;
+    let relative = json!({"region": [0.125, 0.125, 0.375, 0.375], "relative": true});
+    let (crop, update) = screenshot(&picture, &relative, None).unwrap();
+    assert!(update.is_none());
+    let png = base64::decode(crop[0]["data"].as_str().unwrap()).unwrap();
+    let (rgb, width, height) = thufur_vmm_protocol::png::to_rgb(&png).unwrap();
+    assert_eq!((width, height, rgb[0]), (8, 4, 255));
     let region = json!({"region": [2, 1, 6, 3]});
     assert!(screenshot(&picture, &region, None).is_err());
     let (_, full) = screenshot(&picture, &json!({"scale": 0.5}), None).unwrap();
-    let invalid = json!({"region": [2, null, 1, 6, 3]});
-    assert!(screenshot(&picture, &invalid, Some(full)).is_err());
-    let (crop, last) = screenshot(&picture, &region, Some(full)).unwrap();
-    let png = base64::decode(crop[0]["data"].as_str().unwrap()).unwrap();
-    assert_eq!(thufur_vmm_protocol::png::size(&png), Some((8, 4)));
-    assert_eq!(pixels(Some(last)).unwrap(), (16, 8));
+    assert_eq!(pixels(full).unwrap(), (16, 8));
+    let (absolute, update) = screenshot(&picture, &region, full).unwrap();
+    assert_eq!(absolute[0], crop[0]);
+    assert!(update.is_none());
     picture.width = 16;
-    assert!(screenshot(&picture, &region, Some(last)).is_err());
+    assert!(screenshot(&picture, &region, full).is_err());
+}
+
+#[test]
+fn invalid_screenshot_options() {
+    let picture = Picture {
+        rgb: vec![0; 12],
+        width: 2,
+        height: 2,
+    };
+    let (_, full) = screenshot(&picture, &json!({}), None).unwrap();
+    for args in [
+        json!({"scale": null}),
+        json!({"region": null}),
+        json!({"region": [0, null, 0, 1, 1]}),
+        json!({"relative": true}),
+        json!({"relative": null, "region": [0, 0, 1, 1]}),
+        json!({"relative": true, "region": [0, 0, 200, 100]}),
+        json!({"relative": true, "region": [0.5, 0, 0.5, 1]}),
+    ] {
+        assert!(screenshot(&picture, &args, full).is_err(), "{args}");
+    }
+    assert!(screenshot_window(&json!({"window": null})).is_err());
+    assert!(screenshot_window(&json!({"window": 1, "scale": 0.5})).is_err());
+    assert!(screenshot_window(&json!({"window": 1, "region": [0, 0, 1, 1]})).is_err());
 }

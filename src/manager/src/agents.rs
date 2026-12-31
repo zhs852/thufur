@@ -436,9 +436,8 @@ impl Tools for AppTools {
                     }
                 });
             }
-            "screenshot" if arguments["window"].is_u64() => {
+            "screenshot" if let Some(window) = thufur_mcp::screenshot_window(arguments)? => {
                 let session = manager.session(id)?;
-                let window = arguments["window"].as_u64().unwrap_or(0);
                 let Answer::Captured(Some(head)) = session.query(Query::Capture(window))? else {
                     return Err("Windows cannot capture this window now.".into());
                 };
@@ -475,7 +474,9 @@ impl Tools for AppTools {
                 let image = picture(self.primary(&manager, id)?.as_ref());
                 let last = self.coordinates.get(&id).copied();
                 let (content, coordinates) = thufur_mcp::screenshot(&image, arguments, last)?;
-                self.coordinates.insert(id, coordinates);
+                if let Some(coordinates) = coordinates {
+                    self.coordinates.insert(id, coordinates);
+                }
                 return Ok(content);
             }
             "type_text" => {

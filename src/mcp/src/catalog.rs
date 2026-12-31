@@ -35,15 +35,15 @@ pub fn tool(
     })
 }
 
-const GUIDANCE: &str = "Every machine tool takes the bundle path, a NAME.thufur directory. \
-    Keep one connection open. Use its last full-screen screenshot for positions. Input \
-    may return before the guest responds. Use batch to wait for the display to change or \
-    settle, then check a screenshot before retrying or answering a prompt. With Thufur Tools, \
-    prefer windows, applications, launch and window_control over clicking. If windows returns \
-    null, use full-screen screenshots and keyboard or pointer input. For text a US keyboard \
-    cannot type, use write_clipboard and paste. run_program, write_file and read_file work \
-    only where Integration settings allow commands. power asks the guest to shut down. stop \
-    forces the machine off and loses unsaved work.";
+const GUIDANCE: &str = "Each machine tool takes a NAME.thufur directory as its path. Keep the \
+    same connection open for the whole task, including final checks. Reconnecting clears \
+    pointer coordinates. Input may return before the guest responds. Use batch to wait for \
+    the display to change or settle, then check a screenshot before retrying or answering a \
+    prompt. With Thufur Tools, prefer windows, applications, launch and window_control over \
+    clicking. If windows returns null, use a full-screen screenshot and keyboard or pointer \
+    input. For text a US keyboard cannot type, use write_clipboard and paste. run_program, \
+    write_file and read_file work only if Integration settings allow commands. power requests \
+    shutdown. stop forces the machine off and loses unsaved work.";
 
 pub fn instructions(own: &str) -> String {
     format!("{own} {GUIDANCE}")
@@ -125,16 +125,21 @@ pub fn machine_tools() -> Vec<Value> {
             "screenshot",
             "Take Screenshot",
             "Returns the display as a PNG and its size, up to 1568 pixels on the longer side \
-             and about 1.15 megapixels. Take a full-screen screenshot after connecting, \
-             restarting or resizing. Neither region nor window changes the coordinates.",
+             and about 1.15 megapixels. For pointer input, take a full-screen screenshot after \
+             connecting, restarting or resizing. Neither region nor window changes pointer \
+             coordinates.",
             json!({"path": path,
                 "scale": {"type": "number", "minimum": 0.25, "maximum": 1, "description":
-                    "0.5 halves each side. Use the scaled pixels."},
+                    "For quick checks, 0.5 halves each side. Pointer positions use the scaled \
+                    full-screen pixels."},
                 "region": {"type": "array", "items": {"type": "number"}, "minItems": 4,
-                    "maxItems": 4, "description": "A close-up, given as left, top, right and \
-                    bottom in the last full-screen screenshot's pixels."},
-                "window": {"type": "integer", "description":
-                    "One guest window by id from windows (Thufur Tools)."}}),
+                    "maxItems": 4, "description": "Left, top, right and bottom in the last \
+                    full-screen screenshot's pixels by default. The close-up can show detail \
+                    at the display's own resolution."},
+                "relative": {"type": "boolean", "description":
+                    "With region, use display fractions (0 to 1). No prior screenshot needed."},
+                "window": {"type": "integer", "minimum": 0, "description":
+                    "A window's id from windows. Omit scale, region and relative."}}),
             &["path"],
             ReadOnly,
         ),
@@ -143,7 +148,7 @@ pub fn machine_tools() -> Vec<Value> {
             "List Windows",
             "Lists the guest's open windows through Thufur Tools, front-most first, with id, \
              head, frame in that head's pixels, title and focus. May return null at sign-in \
-             or a system prompt. Check a full-screen screenshot.",
+             or a system prompt.",
             json!({"path": path}),
             &["path"],
             ReadOnly,
@@ -152,7 +157,7 @@ pub fn machine_tools() -> Vec<Value> {
             "window_control",
             "Control Window",
             "Activates, minimizes, closes or moves and resizes (frame) a guest window through \
-             Thufur Tools. Elevated programs may ignore it. Check a full-screen screenshot.",
+             Thufur Tools. Windows of elevated programs may ignore it, so check with windows.",
             json!({"path": path, "window": {"type": "integer"},
                 "action": {"type": "string", "enum": ["activate", "minimize", "close", "frame"]},
                 "x": number, "y": number, "width": number, "height": number}),
@@ -259,15 +264,16 @@ pub fn machine_tools() -> Vec<Value> {
             "batch",
             "Run Steps",
             "Runs steps in order and returns their results. Each step names its tool and gives \
-             its arguments except path. The first error stops the batch and discards results, \
-             including screenshots. A wait pauses for the given seconds or until the display \
-             changes or stays still for a second. A blinking cursor is ignored. Timeouts do \
-             not stop the batch.",
+             its arguments except path. The first error stops the batch. Earlier actions still \
+             take effect, but results including screenshots are discarded and any changed pointer \
+             coordinates are cleared. A wait pauses for the given seconds. With until, it waits \
+             up to that long for the display to change or stay still for a second, ignoring a \
+             blinking cursor. It reports the outcome and continues even on timeout.",
             json!({"path": path, "steps": {"type": "array", "items": {"type": "object",
                 "properties": {
                     "tool": {"type": "string", "enum": STEPS.iter().chain(&["wait"]).collect::<Vec<_>>()},
                     "seconds": {"type": "number", "minimum": 0, "maximum": 300,
-                        "description": "How long a wait lasts at most."},
+                        "description": "Required for wait, even with until."},
                     "until": {"type": "string", "enum": ["change", "still"]}},
                 "required": ["tool"]}}}),
             &["path", "steps"],
@@ -284,7 +290,8 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "drag",
             "Drag",
-            "Drags from one pixel to another in this connection's last full-screen screenshot.",
+            "Presses a button at one pixel in this connection's last full-screen screenshot, \
+             moves to another and releases it there.",
             json!({"path": path, "x": number, "y": number, "to_x": number, "to_y": number,
                 "button": button}),
             &["path", "x", "y", "to_x", "to_y"],
