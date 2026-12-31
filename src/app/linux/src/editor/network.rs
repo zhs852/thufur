@@ -201,7 +201,7 @@ impl Editor {
         let position = CLIPBOARD.iter().position(|&c| c == config.tools.clipboard);
         let row = combo(gettext("Clipboard"), &labels, position.unwrap_or(0));
         row.set_subtitle(gettext(
-            "Copied content crosses only while the virtual machine’s window is active.",
+            "The clipboard is shared only while the virtual machine’s window is active.",
         ));
         self.selected(&row, false, |this, index| {
             this.configure(|config| config.tools.clipboard = CLIPBOARD[index]);
@@ -210,7 +210,7 @@ impl Editor {
         if config.supports_notifications() {
             let row = adw::SwitchRow::builder()
                 .title(gettext("Forward Notifications"))
-                .subtitle(gettext("Allow Thufur Tools to access notifications."))
+                .subtitle(gettext("Notifications from the virtual machine appear on this computer. Only some systems support this feature."))
                 .active(config.tools.notifications)
                 .build();
             self.active(&row, false, |this, active| {
@@ -250,7 +250,7 @@ impl Editor {
         let row = adw::SwitchRow::builder()
             .title(gettext("Allow Commands"))
             .subtitle(gettext(
-                "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user.",
+                "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user.",
             ))
             .active(config.tools.commands)
             .build();

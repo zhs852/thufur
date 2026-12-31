@@ -1,19 +1,9 @@
+use super::LOGIND;
 use thufur_guest_protocol::message::Power;
-use zbus::blocking::{Connection, Proxy, fdo::DBusProxy};
+use zbus::blocking::{Connection, Proxy};
 
-const LOGIND: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
-
-pub fn available() -> bool {
-    Connection::system()
-        .and_then(|connection| {
-            DBusProxy::new(&connection)?
-                .name_has_owner(LOGIND.try_into()?)
-                .map_err(Into::into)
-        })
-        .unwrap_or(false)
-}
 
 pub fn power(power: Power) {
     let method = match power {

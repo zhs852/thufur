@@ -484,8 +484,8 @@ msgstr "ポートを編集"
 msgid "Desktop"
 msgstr "デスクトップ"
 
-msgid "Copied content crosses only while the virtual machine’s window is active."
-msgstr "コピーした内容は、仮想マシンのウィンドウがアクティブなときにのみ受け渡されます。"
+msgid "The clipboard is shared only while the virtual machine’s window is active."
+msgstr "仮想マシンのウィンドウがアクティブなときだけクリップボードを共有します。"
 
 msgid "Automatically Adjust Resolution"
 msgstr "解像度を自動調整"
@@ -499,8 +499,8 @@ msgstr "選択した項目は、仮想マシンの Thufur フォルダーに表�
 msgid "Forward Notifications"
 msgstr "通知を転送"
 
-msgid "Allow Thufur Tools to access notifications."
-msgstr "Thufur Tools に通知へのアクセスを許可してください。"
+msgid "Notifications from the virtual machine appear on this computer. Only some systems support this feature."
+msgstr "仮想マシンの通知をこのコンピューターに表示します。一部のシステムでのみ利用できます。"
 
 msgid "File Sharing"
 msgstr "ファイル共有"
@@ -514,8 +514,8 @@ msgstr "オートメーション"
 msgid "Allow Commands"
 msgstr "コマンドの実行を許可"
 
-msgid "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
-msgstr "コマンドラインと Thufur に接続したエージェントが、仮想マシンでサインイン中のユーザーとしてプログラムを実行できるようにします。"
+msgid "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user."
+msgstr "コマンドラインと Thufur に接続したエージェントは、仮想マシンにサインイン中のユーザーとしてプログラムを実行できます。"
 
 msgid "Read Only"
 msgstr "読み出し専用"

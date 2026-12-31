@@ -356,25 +356,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
+            "value" : "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コマンドラインとThufurに接続されたエージェントが、仮想マシンにサインインしているユーザとしてプログラムを実行できるようにします。"
+            "value" : "コマンドラインと Thufur に接続したエージェントは、仮想マシンにサインイン中のユーザとしてプログラムを実行できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允许命令行和连接到 Thufur 的代理以虚拟机中已登录用户的身份运行程序。"
+            "value" : "命令行和连接到 Thufur 的智能体可以在虚拟机中以已登录用户的身份运行程序。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許命令列和連接到 Thufur 的 AI 代理，以虛擬機器中已登入使用者的身分執行程式。"
+            "value" : "命令列和連接到 Thufur 的 AI 代理可在虛擬機器中以已登入使用者的身分執行程式。"
           }
         }
       }
@@ -849,25 +849,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copied content crosses only while the virtual machine’s window is active."
+            "value" : "The clipboard is shared only while the virtual machine’s window is active."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コピーした内容は、仮想マシンのウインドウがアクティブなときにのみやり取りされます。"
+            "value" : "仮想マシンのウインドウがアクティブなときだけクリップボードを共有します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在虚拟机窗口处于活跃状态时传递拷贝的内容。"
+            "value" : "仅在虚拟机窗口处于活动状态时共享剪贴板。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有在虛擬機器的視窗為使用中時，才會傳送拷貝的內容。"
+            "value" : "只有在虛擬機器的視窗為使用中時，才會共享剪貼板。"
           }
         }
       }
@@ -2362,25 +2362,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Allow Thufur Tools to access notifications."
+            "value" : "Notifications from the virtual machine appear on this Mac. Only some systems support this feature."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufur Tools に通知へのアクセスを許可してください。"
+            "value" : "仮想マシンの通知をこのMacに表示します。一部のシステムでのみ利用できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需允许 Thufur Tools 访问通知。"
+            "value" : "虚拟机的通知会显示在这台 Mac 上。仅部分系统支持。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需允許 Thufur Tools 取用通知。"
+            "value" : "虛擬機器的通知會顯示在這台 Mac 上。僅部分系統支援。"
           }
         }
       }

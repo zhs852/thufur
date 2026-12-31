@@ -1,4 +1,4 @@
-use super::{Shared, clipboard, media};
+use super::{Shared, clipboard, media, notifications};
 use crate::{Desktop, runtime::Waits};
 use std::{
     io::{Cursor, Read},
@@ -14,6 +14,7 @@ pub(crate) static AGENT: OnceLock<(Arc<Shared>, Guest)> = OnceLock::new();
 #[derive(Default)]
 pub(crate) struct State {
     pub clipboard: bool,
+    notifications: Option<zbus::blocking::Connection>,
     pub host: Option<Offer>,
     pub artwork: Option<(u32, Vec<u8>)>,
 }
@@ -36,10 +37,12 @@ impl Guest {
 
 impl Desktop for Guest {
     fn allowed(&mut self, allowed: &[Capability]) {
-        let clipboard = allowed.iter().any(|c| c.feature == Feature::CLIPBOARD);
+        let allows = |feature| allowed.iter().any(|c| c.feature == feature);
+        let clipboard = allows(Feature::CLIPBOARD);
         let mut state = self.state();
         state.clipboard = clipboard;
         state.artwork = None;
+        notifications::set(&mut state.notifications, allows(Feature::NOTIFICATIONS));
         drop(state);
         media::resend();
         if clipboard {
@@ -51,6 +54,7 @@ impl Desktop for Guest {
         let mut state = self.state();
         state.host = None;
         state.clipboard = false;
+        notifications::set(&mut state.notifications, false);
     }
 
     fn host_offer(&mut self, offer: &Offer) {

@@ -4,14 +4,17 @@ mod desktop;
 mod folder;
 mod install;
 mod media;
+mod notifications;
 mod power;
 mod system;
 
 use std::{process::ExitCode, sync::Arc, thread, time::Duration};
 use thufur_guest_protocol::message::{Capability, Feature};
+use zbus::blocking::{Connection, fdo::DBusProxy};
 
 pub(crate) type Shared = crate::runtime::Shared<desktop::Guest>;
 
+const LOGIND: &str = "org.freedesktop.login1";
 const ABSENT: Duration = Duration::from_millis(500);
 
 pub fn main() -> ExitCode {
@@ -31,6 +34,16 @@ pub fn main() -> ExitCode {
     }
 }
 
+fn has_logind() -> bool {
+    Connection::system()
+        .and_then(|bus| {
+            DBusProxy::new(&bus)?
+                .name_has_owner(LOGIND.try_into()?)
+                .map_err(Into::into)
+        })
+        .unwrap_or(false)
+}
+
 fn run() -> Result<(), String> {
     let guest = desktop::Guest::default();
     let mut features = vec![Feature::EXEC];
@@ -43,8 +56,11 @@ fn run() -> Result<(), String> {
     if media::start() {
         features.push(Feature::MEDIA);
     }
-    if power::available() {
+    if has_logind() {
         features.push(Feature::POWER);
+        if notifications::available() {
+            features.push(Feature::NOTIFICATIONS);
+        }
     }
     let capabilities = features
         .into_iter()

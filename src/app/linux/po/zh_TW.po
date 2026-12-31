@@ -484,8 +484,8 @@ msgstr "編輯連接埠"
 msgid "Desktop"
 msgstr "桌面"
 
-msgid "Copied content crosses only while the virtual machine’s window is active."
-msgstr "只有在虛擬機的視窗為使用中時，才會傳送複製的內容。"
+msgid "The clipboard is shared only while the virtual machine’s window is active."
+msgstr "只有在虛擬機的視窗為使用中時，才會共享剪貼簿。"
 
 msgid "Automatically Adjust Resolution"
 msgstr "自動調整解析度"
@@ -499,8 +499,8 @@ msgstr "你選擇的項目會出現在虛擬機的 Thufur 資料夾中。"
 msgid "Forward Notifications"
 msgstr "轉送通知"
 
-msgid "Allow Thufur Tools to access notifications."
-msgstr "需允許 Thufur Tools 取用通知。"
+msgid "Notifications from the virtual machine appear on this computer. Only some systems support this feature."
+msgstr "虛擬機的通知會顯示在這部電腦上。僅部分系統支援。"
 
 msgid "File Sharing"
 msgstr "檔案共享"
@@ -514,8 +514,8 @@ msgstr "自動化"
 msgid "Allow Commands"
 msgstr "允許執行指令"
 
-msgid "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
-msgstr "允許命令列和連接到 Thufur 的 AI 代理以虛擬機中已登入使用者的身分執行程式。"
+msgid "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user."
+msgstr "命令列和連接到 Thufur 的 AI 代理可在虛擬機中以已登入使用者的身分執行程式。"
 
 msgid "Read Only"
 msgstr "唯讀"

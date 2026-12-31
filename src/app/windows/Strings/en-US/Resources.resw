@@ -52,7 +52,7 @@
     <value>Allow commands</value>
   </data>
   <data name="AllowCommandsDescription" xml:space="preserve">
-    <value>Lets the command line and agents connected to {app} run programs in the virtual machine as its signed-in user.</value>
+    <value>The command line and agents connected to {app} can run programs as the virtual machine’s signed-in user.</value>
   </data>
   <data name="AllowExternalAgents" xml:space="preserve">
     <value>Allow external agents</value>
@@ -139,7 +139,7 @@
     <value>Both directions</value>
   </data>
   <data name="ClipboardDescription" xml:space="preserve">
-    <value>Copied content crosses only while the virtual machine’s window is active.</value>
+    <value>The clipboard is shared only while the virtual machine’s window is active.</value>
   </data>
   <data name="ClipboardOff" xml:space="preserve">
     <value>Off</value>
@@ -411,12 +411,6 @@
   <data name="File" xml:space="preserve">
     <value>File</value>
   </data>
-  <data name="ForwardNotifications" xml:space="preserve">
-    <value>Forward notifications</value>
-  </data>
-  <data name="ForwardNotificationsDescription" xml:space="preserve">
-    <value>Allow Thufur Tools to access notifications.</value>
-  </data>
   <data name="FileSharing" xml:space="preserve">
     <value>File sharing</value>
   </data>
@@ -431,6 +425,12 @@
   </data>
   <data name="Folder" xml:space="preserve">
     <value>Folder</value>
+  </data>
+  <data name="ForwardNotifications" xml:space="preserve">
+    <value>Forward notifications</value>
+  </data>
+  <data name="ForwardNotificationsDescription" xml:space="preserve">
+    <value>Notifications from the virtual machine appear on this PC. Only some systems support this feature.</value>
   </data>
   <data name="FullScreen" xml:space="preserve">
     <value>Full screen</value>

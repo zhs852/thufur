@@ -255,7 +255,7 @@ impl Capabilities {
                 _ => &[],
             },
             notification_architectures: match guest {
-                Guest::Windows => &[X86_64, Aarch64],
+                Guest::Windows | Guest::Linux => &[X86_64, Aarch64],
                 _ => &[],
             },
             sound_cards,

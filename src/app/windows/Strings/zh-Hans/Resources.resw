@@ -52,7 +52,7 @@
     <value>允许运行命令</value>
   </data>
   <data name="AllowCommandsDescription" xml:space="preserve">
-    <value>允许命令行和连接到 {app} 的智能体以虚拟机中已登录用户的身份运行程序。</value>
+    <value>命令行和连接到 {app} 的智能体可以在虚拟机中以已登录用户的身份运行程序。</value>
   </data>
   <data name="AllowExternalAgents" xml:space="preserve">
     <value>允许外部智能体</value>
@@ -139,7 +139,7 @@
     <value>双向</value>
   </data>
   <data name="ClipboardDescription" xml:space="preserve">
-    <value>仅在虚拟机窗口处于活动状态时传递复制的内容。</value>
+    <value>仅在虚拟机窗口处于活动状态时共享剪贴板。</value>
   </data>
   <data name="ClipboardOff" xml:space="preserve">
     <value>关闭</value>
@@ -411,12 +411,6 @@
   <data name="File" xml:space="preserve">
     <value>文件</value>
   </data>
-  <data name="ForwardNotifications" xml:space="preserve">
-    <value>转发通知</value>
-  </data>
-  <data name="ForwardNotificationsDescription" xml:space="preserve">
-    <value>需允许 Thufur Tools 访问通知。</value>
-  </data>
   <data name="FileSharing" xml:space="preserve">
     <value>文件共享</value>
   </data>
@@ -431,6 +425,12 @@
   </data>
   <data name="Folder" xml:space="preserve">
     <value>文件夹</value>
+  </data>
+  <data name="ForwardNotifications" xml:space="preserve">
+    <value>转发通知</value>
+  </data>
+  <data name="ForwardNotificationsDescription" xml:space="preserve">
+    <value>虚拟机的通知会显示在此电脑上。仅部分系统支持。</value>
   </data>
   <data name="FullScreen" xml:space="preserve">
     <value>全屏</value>

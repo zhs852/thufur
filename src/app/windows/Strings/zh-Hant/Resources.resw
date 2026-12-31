@@ -52,7 +52,7 @@
     <value>允許執行命令</value>
   </data>
   <data name="AllowCommandsDescription" xml:space="preserve">
-    <value>允許命令列和連接到 {app} 的 AI 代理以虛擬機器中已登入使用者的身分執行程式。</value>
+    <value>命令列和連接到 {app} 的 AI 代理可在虛擬機器中以已登入使用者的身分執行程式。</value>
   </data>
   <data name="AllowExternalAgents" xml:space="preserve">
     <value>允許外部 AI 代理</value>
@@ -139,7 +139,7 @@
     <value>雙向</value>
   </data>
   <data name="ClipboardDescription" xml:space="preserve">
-    <value>只有在虛擬機器的視窗為使用中時，才會傳送複製的內容。</value>
+    <value>只有在虛擬機器的視窗為使用中時，才會共享剪貼簿。</value>
   </data>
   <data name="ClipboardOff" xml:space="preserve">
     <value>關閉</value>
@@ -411,12 +411,6 @@
   <data name="File" xml:space="preserve">
     <value>檔案</value>
   </data>
-  <data name="ForwardNotifications" xml:space="preserve">
-    <value>轉送通知</value>
-  </data>
-  <data name="ForwardNotificationsDescription" xml:space="preserve">
-    <value>需允許 Thufur Tools 取用通知。</value>
-  </data>
   <data name="FileSharing" xml:space="preserve">
     <value>檔案共用</value>
   </data>
@@ -431,6 +425,12 @@
   </data>
   <data name="Folder" xml:space="preserve">
     <value>資料夾</value>
+  </data>
+  <data name="ForwardNotifications" xml:space="preserve">
+    <value>轉送通知</value>
+  </data>
+  <data name="ForwardNotificationsDescription" xml:space="preserve">
+    <value>虛擬機器的通知會顯示在此電腦上。僅部分系統支援。</value>
   </data>
   <data name="FullScreen" xml:space="preserve">
     <value>全螢幕</value>

@@ -484,8 +484,8 @@ msgstr "编辑端口"
 msgid "Desktop"
 msgstr "桌面"
 
-msgid "Copied content crosses only while the virtual machine’s window is active."
-msgstr "仅在虚拟机窗口处于活动状态时传递复制的内容。"
+msgid "The clipboard is shared only while the virtual machine’s window is active."
+msgstr "仅在虚拟机窗口处于活动状态时共享剪贴板。"
 
 msgid "Automatically Adjust Resolution"
 msgstr "自动调整分辨率"
@@ -499,8 +499,8 @@ msgstr "选择的项目会出现在虚拟机的 Thufur 文件夹中。"
 msgid "Forward Notifications"
 msgstr "转发通知"
 
-msgid "Allow Thufur Tools to access notifications."
-msgstr "需允许 Thufur Tools 访问通知。"
+msgid "Notifications from the virtual machine appear on this computer. Only some systems support this feature."
+msgstr "虚拟机的通知会显示在本机上。仅部分系统支持。"
 
 msgid "File Sharing"
 msgstr "文件共享"
@@ -514,8 +514,8 @@ msgstr "自动化"
 msgid "Allow Commands"
 msgstr "允许运行命令"
 
-msgid "Lets the command line and agents connected to Thufur run programs in the virtual machine as its signed-in user."
-msgstr "允许命令行和连接到 Thufur 的智能体以虚拟机中已登录用户的身份运行程序。"
+msgid "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user."
+msgstr "命令行和连接到 Thufur 的智能体可以在虚拟机中以已登录用户的身份运行程序。"
 
 msgid "Read Only"
 msgstr "只读"
