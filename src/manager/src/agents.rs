@@ -1,9 +1,6 @@
 //! One agent at a time holds a running machine from its first call until the
 //! connection or that run ends; a dead client releases its hold even mid-call.
-use crate::{
-    DETENT, MachineView, Manager, Request,
-    display::{Frame, Snapshot},
-};
+use crate::{DETENT, MachineView, Manager, Request, display::Frame};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -17,7 +14,7 @@ use std::{
     time::Duration,
 };
 use thufur_guest::protocol::message::{Answer, Exit, Query};
-use thufur_mcp::{Tools, text};
+use thufur_mcp::{Coordinates, Tools, text};
 use thufur_platform::{LocalStream, SocketFile, disconnect, plain_path};
 use uuid::Uuid;
 
@@ -200,7 +197,7 @@ fn accept(
         id,
         connections: Arc::clone(connections),
         starts: Arc::clone(starts),
-        sizes: HashMap::new(),
+        coordinates: HashMap::new(),
     };
     tools.changed();
     let (watched, connected) = (manager.clone(), Arc::clone(connections));
@@ -222,8 +219,7 @@ struct AppTools {
     id: Uuid,
     connections: Connections,
     starts: Starts,
-    /// Each machine's last screenshot size, which clicks are given in.
-    sizes: HashMap<Uuid, (u32, u32)>,
+    coordinates: HashMap<Uuid, Coordinates>,
 }
 
 impl AppTools {
@@ -263,6 +259,22 @@ impl AppTools {
             .into_iter()
             .find(|view| view.machine.path.canonicalize().ok().as_deref() == Some(&path))
             .ok_or_else(|| "The app's library has no machine at that path.".into())
+    }
+
+    fn primary(&mut self, manager: &Manager, id: Uuid) -> Result<Arc<Frame>, String> {
+        let frame = manager.session(id)?.display.primary();
+        let size = frame.as_ref().map(|f| (f.width(), f.height()));
+        if let Some(last) = self.coordinates.get(&id)
+            && size != Some(last.display)
+        {
+            self.coordinates.remove(&id);
+        }
+        frame.ok_or_else(|| "The display is off or shows no signal.".into())
+    }
+
+    fn pixels(&mut self, manager: &Manager, id: Uuid) -> Result<(u32, u32), String> {
+        self.primary(manager, id)?;
+        thufur_mcp::pixels(self.coordinates.get(&id).copied())
     }
 
     /// Button bits are left, right, middle from bit 0.
@@ -311,9 +323,6 @@ impl Tools for AppTools {
     }
 
     fn call(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
-        if name == "batch" {
-            return thufur_mcp::batch(self, arguments);
-        }
         let manager = self.manager()?;
         let mut connections = self.connections.lock().unwrap();
         // A disconnected client's reader may still have buffered requests.
@@ -369,6 +378,17 @@ impl Tools for AppTools {
             .filter(|_| view.state.status.active())
             .ok_or("The machine is not running in the app.")?;
         let connection = &mut connections[index];
+        if name == "batch" {
+            let same_run = connection.machines.get(&id) == Some(&pid);
+            drop(connections);
+            let before = self.coordinates.get(&id).copied();
+            let result = thufur_mcp::batch(self, arguments);
+            // A failed batch returns no screenshots.
+            if result.is_err() && (!same_run || self.coordinates.get(&id).copied() != before) {
+                self.coordinates.remove(&id);
+            }
+            return result;
+        }
         let claimed = connection.machines.insert(id, pid) != Some(pid);
         if name == "run" {
             let start = Start {
@@ -380,6 +400,7 @@ impl Tools for AppTools {
         }
         drop(connections);
         if claimed {
+            self.coordinates.remove(&id);
             self.changed();
         }
         if name == "run" {
@@ -401,9 +422,8 @@ impl Tools for AppTools {
                     height,
                     refresh: 60_000,
                 };
-                manager
-                    .request(Request::DisplayInfo { id, info })
-                    .map(drop)?
+                manager.request(Request::DisplayInfo { id, info })?;
+                self.coordinates.remove(&id);
             }
             "read_clipboard" => {
                 return Ok(match manager.session(id)?.read_clipboard()? {
@@ -452,10 +472,10 @@ impl Tools for AppTools {
                 manager.session(id)?.control_window(window, control)?;
             }
             "screenshot" => {
-                let last = self.sizes.get(&id).copied();
-                let (content, size) =
-                    thufur_mcp::screenshot(&display(&manager, id)?, arguments, last)?;
-                self.sizes.insert(id, size);
+                let image = picture(self.primary(&manager, id)?.as_ref());
+                let last = self.coordinates.get(&id).copied();
+                let (content, coordinates) = thufur_mcp::screenshot(&image, arguments, last)?;
+                self.coordinates.insert(id, coordinates);
                 return Ok(content);
             }
             "type_text" => {
@@ -546,13 +566,13 @@ impl Tools for AppTools {
                 return Ok(thufur_mcp::file_answer(bytes));
             }
             "click" | "drag" => {
-                let size = self.sizes.get(&id).copied().unwrap_or((1920, 1080));
+                let size = self.pixels(&manager, id)?;
                 for (x, y, buttons) in thufur_mcp::gesture(name, arguments, size)? {
                     Self::pointer(&manager, id, (x, y), buttons)?;
                 }
             }
             "scroll" => {
-                let size = self.sizes.get(&id).copied().unwrap_or((1920, 1080));
+                let size = self.pixels(&manager, id)?;
                 let (x, y, vertical, horizontal) = thufur_mcp::scroll(arguments, size)?;
                 Self::pointer(&manager, id, (x, y), 0)?;
                 manager.request(Request::Wheel {
@@ -572,19 +592,9 @@ impl Tools for AppTools {
         if let Some(holder) = self.holder(&self.connections.lock().unwrap(), &view) {
             return Err(format!("{holder} is using this machine in the app."));
         }
-        display(&manager, view.machine.config.id)
+        let frame = self.primary(&manager, view.machine.config.id)?;
+        Ok(picture(&frame))
     }
-}
-
-fn display(manager: &Manager, id: Uuid) -> Result<thufur_mcp::Picture, String> {
-    let snapshot: Arc<Snapshot> = manager
-        .frame(id, 0)
-        .ok_or("The machine shows nothing yet.")?;
-    let frame = (snapshot.frames.iter())
-        .find(|frame| frame.primary())
-        .or_else(|| snapshot.frames.first())
-        .ok_or("The display is off or shows no signal.")?;
-    Ok(picture(frame))
 }
 
 fn picture(frame: &Frame) -> thufur_mcp::Picture {

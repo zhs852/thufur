@@ -4,10 +4,8 @@ use crate::{Kind, instructions, machine_tools, path, show, tool};
 use serde_json::{Value, json};
 
 const INSTRUCTIONS: &str = "These are the machines in the Thufur app's library. run starts one \
-    in the background, where the app notifies the user, unless show opens its window for the \
-    user to watch. One agent at a time uses a running machine, from its first call on it until \
-    the agent disconnects or the machine stops. Each connection is one agent, so keep one open \
-    for the whole task rather than starting the server again for each step.";
+    in the background and notifies the user unless show opens its window. The first connection \
+    to use a running machine holds it until it disconnects or the machine stops.";
 
 pub fn app_instructions() -> String {
     instructions(INSTRUCTIONS)

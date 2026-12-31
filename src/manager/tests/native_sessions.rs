@@ -386,8 +386,8 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     let drives = manager.request(Request::Peripherals { id }).unwrap();
     assert_eq!(drives["disks"][1]["device"], "optical");
     assert_eq!(call("run", json!({}))["isError"], true);
-    let shot = call("screenshot", json!({}));
-    assert_eq!(shot["content"][0]["mimeType"], "image/png", "{shot}");
+    let point = || json!({"x": 10, "y": 10});
+    assert_eq!(call("click", point())["isError"], true);
     let device = UsbAccessory {
         id: 42,
         name: "ESP32".into(),
@@ -409,13 +409,28 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
         call("usb_attach", json!({"device": 7}))["content"][0]["text"],
         "The user has not given the app that USB device."
     );
+    let settle = json!({"tool": "wait", "until": "still", "seconds": 5});
+    let screen = json!({"tool": "screenshot"});
+    let shot = call("batch", json!({"steps": [settle, screen]}));
+    assert_eq!(shot["content"][1]["mimeType"], "image/png", "{shot}");
     let gestures = [
         ("drag", json!({"x": 10, "y": 10, "to_x": 200, "to_y": 100})),
         ("scroll", json!({"x": 100, "y": 100, "direction": "down"})),
     ];
     for (name, arguments) in gestures {
-        assert_eq!(call(name, arguments)["isError"], false);
+        let response = call(name, arguments);
+        assert_eq!(response["isError"], false, "{name}: {response}");
     }
+    let half = json!({"tool": "screenshot", "scale": 0.5});
+    let failed = call("batch", json!({"steps": [half, {"tool": "click"}]}));
+    assert_eq!(failed["isError"], true);
+    assert_eq!(call("click", point())["isError"], true);
+    let click = json!({"tool": "click", "x": 10, "y": 10});
+    let retry = call("batch", json!({"steps": [screen, click]}));
+    assert_eq!(retry["isError"], false, "{retry}");
+    let resize = call("resize_display", json!({"width": 1024, "height": 768}));
+    assert_eq!(resize["isError"], false, "{resize}");
+    assert_eq!(call("click", point())["isError"], true);
     let taken = call("snapshot", json!({"name": "Running"}));
     assert_eq!(taken["isError"], false, "{taken}");
     let taken = taken["content"][0]["text"].as_str().unwrap();
@@ -436,21 +451,22 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     let mut other = BufReader::new(other);
     let mut line = String::new();
     assert_ne!(other.read_line(&mut line).unwrap(), 0);
-    let mut other_call = |name: &str| {
+    let mut other_call = |name: &str, mut arguments: Value| {
+        arguments["path"] = json!(path);
         let request = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": name, "arguments": {"path": path}}});
+            "params": {"name": name, "arguments": arguments}});
         writeln!(other.get_mut(), "{request}").unwrap();
         line.clear();
         other.read_line(&mut line).unwrap();
         serde_json::from_str::<Value>(&line).unwrap()["result"].take()
     };
-    let refused = other_call("screenshot");
+    let refused = other_call("screenshot", json!({}));
     assert_eq!(refused["isError"], true);
     assert_eq!(
         refused["content"][0]["text"],
         "Thufur Test is using this machine in the app."
     );
-    let list = other_call("list");
+    let list = other_call("list", json!({}));
     assert!(
         list["content"][0]["text"]
             .as_str()
@@ -464,7 +480,9 @@ fn arm64_session_saves_and_restores_on_the_vmm() {
     );
     agents.disconnect(connection);
     assert_eq!(call("screenshot", json!({}))["isError"], true);
-    assert_eq!(other_call("screenshot")["isError"], false);
+    assert_eq!(other_call("click", point())["isError"], true);
+    assert_eq!(other_call("screenshot", json!({}))["isError"], false);
+    assert_eq!(other_call("click", point())["isError"], false);
     let connected = agents.status(&manager);
     assert_eq!(connected["connected"].as_array().unwrap().len(), 1);
     assert_eq!(connected["connected"][0]["name"], "other-client");

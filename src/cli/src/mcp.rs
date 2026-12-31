@@ -9,7 +9,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use thufur_mcp::{Kind, Tools, text, tool};
+use thufur_mcp::{Coordinates, Kind, Tools, pixels, text, tool};
 use thufur_platform::LocalStream;
 
 /// Space pointer events so the guest sees each step.
@@ -24,15 +24,18 @@ struct Machine {
     child: Child,
     monitor: BufReader<LocalStream>,
     runtime: thufur_config::bundle::RuntimeDirectory,
-    /// Click coordinates refer to the last screenshot.
-    size: (u32, u32),
+    coordinates: Option<Coordinates>,
 }
 
 impl Machine {
     fn display(&mut self) -> Result<thufur_mcp::Picture, String> {
         let file = self.runtime.join("screen.png");
         self.request(&format!("screenshot {}", file.display()))?;
-        picture(&fs::read(&file).map_err(|e| e.to_string())?)
+        let picture = picture(&fs::read(&file).map_err(|e| e.to_string())?)?;
+        self.coordinates = self
+            .coordinates
+            .filter(|c| c.display == (picture.width, picture.height));
+        Ok(picture)
     }
 
     fn request(&mut self, line: &str) -> Result<Value, String> {
@@ -247,15 +250,6 @@ impl Tools for Server {
     fn call(&mut self, name: &str, arguments: &Value) -> Result<Vec<Value>, String> {
         // A guest may have shut down since the last call.
         (self.machines).retain(|_, machine| !matches!(machine.child.try_wait(), Ok(Some(_))));
-        if name == "batch" {
-            let path = canonical(Path::new(arguments["path"].as_str().unwrap_or_default()))?;
-            if !self.machines.contains_key(&path) {
-                let mut arguments = arguments.clone();
-                arguments["path"] = json!(path);
-                return self.forward(name, &arguments);
-            }
-            return thufur_mcp::batch(self, arguments);
-        }
         let path = || {
             arguments["path"]
                 .as_str()
@@ -333,6 +327,17 @@ impl Tools for Server {
                     self.machines.remove(&path);
                     return Ok(text("Stopped."));
                 }
+                if name == "batch" {
+                    let before = machine.coordinates;
+                    let result = thufur_mcp::batch(self, arguments);
+                    if result.is_err()
+                        && let Some(machine) = self.machines.get_mut(&path)
+                        && machine.coordinates != before
+                    {
+                        machine.coordinates = None;
+                    }
+                    return result;
+                }
                 operate(machine, &path, name, arguments)
             }
         }
@@ -370,6 +375,7 @@ fn operate(
         "resize_display" => {
             let (width, height) = thufur_mcp::display_size(arguments)?;
             machine.request(&format!("viewport {width}x{height}"))?;
+            machine.coordinates = None;
             done()
         }
         "screenshot" if arguments["window"].is_u64() => {
@@ -402,9 +408,10 @@ fn operate(
             done()
         }
         "screenshot" => {
-            let last = Some(machine.size);
-            let (content, size) = thufur_mcp::screenshot(&machine.display()?, arguments, last)?;
-            machine.size = size;
+            let image = machine.display()?;
+            let (content, coordinates) =
+                thufur_mcp::screenshot(&image, arguments, machine.coordinates)?;
+            machine.coordinates = Some(coordinates);
             Ok(content)
         }
         "type_text" => {
@@ -476,14 +483,16 @@ fn operate(
             }
         }
         "click" | "drag" => {
-            for (x, y, buttons) in thufur_mcp::gesture(name, arguments, machine.size)? {
+            let size = pixels(machine.coordinates)?;
+            for (x, y, buttons) in thufur_mcp::gesture(name, arguments, size)? {
                 machine.request(&format!("pointer {x} {y} {buttons}"))?;
                 thread::sleep(PACE);
             }
             done()
         }
         "scroll" => {
-            let (x, y, vertical, horizontal) = thufur_mcp::scroll(arguments, machine.size)?;
+            let (x, y, vertical, horizontal) =
+                thufur_mcp::scroll(arguments, pixels(machine.coordinates)?)?;
             machine.request(&format!("pointer {x} {y} 0"))?;
             machine.request(&format!("scroll {vertical} {horizontal}"))?;
             done()
@@ -591,7 +600,6 @@ fn start(path: &Path, restore: bool) -> Result<Machine, String> {
         child,
         runtime,
         monitor: BufReader::new(stream),
-        // Use the initial headless resolution until the first screenshot.
-        size: thufur_vmm_protocol::VIEWPORT,
+        coordinates: None,
     })
 }

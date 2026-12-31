@@ -9,6 +9,18 @@ pub struct Picture {
     pub height: u32,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct Coordinates {
+    pub display: (u32, u32),
+    image: (u32, u32),
+}
+
+const NEED_SCREENSHOT: &str = "Take a full-screen screenshot on this connection.";
+
+pub fn pixels(last: Option<Coordinates>) -> Result<(u32, u32), String> {
+    Ok(last.ok_or(NEED_SCREENSHOT)?.image)
+}
+
 /// Vision models scale larger images down, which would shift reported click
 /// coordinates.
 const SIDE: f64 = 1568.0;
@@ -74,13 +86,11 @@ fn sent(
     ]
 }
 
-/// Returns the MCP response and the coordinate-space size for subsequent
-/// pointer calls (unchanged by `region`).
 pub fn screenshot(
     picture: &Picture,
     arguments: &Value,
-    frame: Option<(u32, u32)>,
-) -> Result<(Vec<Value>, (u32, u32)), String> {
+    last: Option<Coordinates>,
+) -> Result<(Vec<Value>, Coordinates), String> {
     let scale = match arguments["scale"].as_f64() {
         None => 1.0,
         Some(scale) if (0.25..=1.0).contains(&scale) => scale,
@@ -91,52 +101,63 @@ pub fn screenshot(
         let side = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
         (side(width), side(height))
     };
-    let whole = (0, 0, picture.width, picture.height);
-    let full = fit(picture.width, picture.height);
+    let (width, height) = (picture.width, picture.height);
+    let display = (width, height);
     if arguments["region"].is_null() {
-        let note = match full == (picture.width, picture.height) {
-            true => String::new(),
-            false => format!(
-                ", scaled from the display's {}×{}",
-                picture.width, picture.height
-            ),
+        let image = fit(width, height);
+        let note = if image == display {
+            String::new()
+        } else {
+            format!(", scaled from {width}×{height}")
         };
-        return Ok((sent(picture, whole, full, &note), full));
+        let content = sent(picture, (0, 0, width, height), image, &note);
+        return Ok((content, Coordinates { display, image }));
     }
-    let bounds: Vec<f64> = (arguments["region"].as_array().into_iter().flatten())
-        .filter_map(Value::as_f64)
-        .collect();
-    let &[x0, y0, x1, y1] = &bounds[..] else {
-        return Err("region is four numbers: left, top, right and bottom".into());
+    let last = last
+        .filter(|c| c.display == display)
+        .ok_or(NEED_SCREENSHOT)?;
+    let [x0, y0, x1, y1] = serde_json::from_value::<[f64; 4]>(arguments["region"].clone())
+        .map_err(|_| "region requires four numbers (left, top, right, bottom)")?;
+    let bounds = |start, end, length: u32, pixels: u32| {
+        let length = f64::from(length);
+        let place = |v: f64| (v * length / f64::from(pixels)).clamp(0.0, length) as u32;
+        (place(start), place(end))
     };
-    let frame = frame.unwrap_or(full);
-    let place = |value: f64, length: u32, across: u32| {
-        (value * f64::from(length) / f64::from(across)).clamp(0.0, f64::from(length)) as u32
-    };
-    let (left, right) = (
-        place(x0, picture.width, frame.0),
-        place(x1, picture.width, frame.0),
-    );
-    let (top, bottom) = (
-        place(y0, picture.height, frame.1),
-        place(y1, picture.height, frame.1),
-    );
+    let (left, right) = bounds(x0, x1, width, last.image.0);
+    let (top, bottom) = bounds(y0, y1, height, last.image.1);
     if right <= left || bottom <= top {
-        return Err(
-            "region's right and bottom must lie beyond its left and top, on the display".into(),
-        );
+        return Err("region must cover at least one display pixel".into());
     }
     let source = (left, top, right - left, bottom - top);
     let note = format!(
-        " of the region {x0},{y0} to {x1},{y1}; click, drag and scroll still take the last \
-         screenshot's {}×{} pixels",
-        frame.0, frame.1
+        " of region {x0},{y0} to {x1},{y1}. Pointer coordinates use {}×{} pixels",
+        last.image.0, last.image.1
     );
-    Ok((sent(picture, source, fit(source.2, source.3), &note), frame))
+    Ok((sent(picture, source, fit(source.2, source.3), &note), last))
 }
 
 pub fn window_picture(picture: &Picture) -> Vec<Value> {
     let whole = (0, 0, picture.width, picture.height);
-    let note = " of the window; click, drag and scroll still take the last screenshot's pixels";
+    let note = " of the window. Pointer coordinates use the last full-screen screenshot";
     sent(picture, whole, fit(picture.width, picture.height), note)
+}
+
+#[test]
+fn regions_use_full_screen_pixels() {
+    let mut picture = Picture {
+        rgb: vec![0; 32 * 16 * 3],
+        width: 32,
+        height: 16,
+    };
+    let region = json!({"region": [2, 1, 6, 3]});
+    assert!(screenshot(&picture, &region, None).is_err());
+    let (_, full) = screenshot(&picture, &json!({"scale": 0.5}), None).unwrap();
+    let invalid = json!({"region": [2, null, 1, 6, 3]});
+    assert!(screenshot(&picture, &invalid, Some(full)).is_err());
+    let (crop, last) = screenshot(&picture, &region, Some(full)).unwrap();
+    let png = base64::decode(crop[0]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(thufur_vmm_protocol::png::size(&png), Some((8, 4)));
+    assert_eq!(pixels(Some(last)).unwrap(), (16, 8));
+    picture.width = 16;
+    assert!(screenshot(&picture, &region, Some(last)).is_err());
 }

@@ -35,15 +35,15 @@ pub fn tool(
     })
 }
 
-const GUIDANCE: &str = "Every machine tool takes the machine's bundle path, a NAME.thufur \
-    directory. Take a screenshot after each action to see its result, or use batch to run several \
-    actions, waits and a screenshot in one call, waiting for the display to change or settle \
-    rather than for a guessed time; click, drag and scroll take positions in the last \
-    screenshot's pixels. With Thufur Tools in the guest, prefer windows, applications, launch and \
-    window_control over clicking, and write_clipboard and a paste over type_text for text a US \
-    keyboard cannot type. run_program, write_file and read_file work only where the machine's \
-    Integration settings allow commands. power asks the guest to shut down; stop forces the \
-    machine off and loses unsaved work.";
+const GUIDANCE: &str = "Every machine tool takes the bundle path, a NAME.thufur directory. \
+    Keep one connection open. Use its last full-screen screenshot for positions. Input \
+    may return before the guest responds. Use batch to wait for the display to change or \
+    settle, then check a screenshot before retrying or answering a prompt. With Thufur Tools, \
+    prefer windows, applications, launch and window_control over clicking. If windows returns \
+    null, use full-screen screenshots and keyboard or pointer input. For text a US keyboard \
+    cannot type, use write_clipboard and paste. run_program, write_file and read_file work \
+    only where Integration settings allow commands. power asks the guest to shut down. stop \
+    forces the machine off and loses unsaved work.";
 
 pub fn instructions(own: &str) -> String {
     format!("{own} {GUIDANCE}")
@@ -124,27 +124,26 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "screenshot",
             "Take Screenshot",
-            "Returns the machine's display as a PNG image, scaled down to at most 1568 pixels on \
-             its longer side and about 1.15 megapixels, and its size, which click, drag and \
-             scroll then take positions in. region shows a part closer up, at up to the \
-             display's own pixels, and window one guest window alone through Thufur Tools; \
-             neither changes the size positions are given in.",
+            "Returns the display as a PNG and its size, up to 1568 pixels on the longer side \
+             and about 1.15 megapixels. Take a full-screen screenshot after connecting, \
+             restarting or resizing. Neither region nor window changes the coordinates.",
             json!({"path": path,
                 "scale": {"type": "number", "minimum": 0.25, "maximum": 1, "description":
-                    "A smaller picture, for a look at progress: 0.5 costs a quarter of the \
-                    tokens. Positions then follow its pixels."},
+                    "0.5 halves each side. Use the scaled pixels."},
                 "region": {"type": "array", "items": {"type": "number"}, "minItems": 4,
-                    "maxItems": 4, "description": "Left, top, right and bottom in the last \
-                    screenshot's pixels."},
-                "window": {"type": "integer", "description": "A window's id from windows."}}),
+                    "maxItems": 4, "description": "A close-up, given as left, top, right and \
+                    bottom in the last full-screen screenshot's pixels."},
+                "window": {"type": "integer", "description":
+                    "One guest window by id from windows (Thufur Tools)."}}),
             &["path"],
             ReadOnly,
         ),
         tool(
             "windows",
             "List Windows",
-            "Lists the guest's open windows through Thufur Tools, front-most first: each one's \
-             id, head, frame in that head's pixels, title and focus.",
+            "Lists the guest's open windows through Thufur Tools, front-most first, with id, \
+             head, frame in that head's pixels, title and focus. May return null at sign-in \
+             or a system prompt. Check a full-screen screenshot.",
             json!({"path": path}),
             &["path"],
             ReadOnly,
@@ -153,7 +152,7 @@ pub fn machine_tools() -> Vec<Value> {
             "window_control",
             "Control Window",
             "Activates, minimizes, closes or moves and resizes (frame) a guest window through \
-             Thufur Tools. Windows of elevated programs ignore it, so check with windows.",
+             Thufur Tools. Elevated programs may ignore it. Check a full-screen screenshot.",
             json!({"path": path, "window": {"type": "integer"},
                 "action": {"type": "string", "enum": ["activate", "minimize", "close", "frame"]},
                 "x": number, "y": number, "width": number, "height": number}),
@@ -193,7 +192,7 @@ pub fn machine_tools() -> Vec<Value> {
              shift+tab, enter or f5. Keys are named ctrl, shift, alt, win, enter, escape, \
              backspace, tab, space, delete, insert, home, end, page_up, page_down, up, down, \
              left, right, caps_lock, print_screen, menu, f1 to f12, a to z and 0 to 9, or given \
-             as USB keyboard usages such as 0x2d.",
+             as USB keyboard usages such as 0x2d. Check the screen before answering a prompt.",
             json!({"path": path, "keys": {"type": "string"}}),
             &["path", "keys"],
             Action,
@@ -259,14 +258,11 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "batch",
             "Run Steps",
-            "Runs steps on a machine in order in one call, stopping at the first that fails, and \
-             returns what they return, such as screenshots. Each step names its tool, one of \
-             click, drag, scroll, type_text, press_keys, write_clipboard, window_control, \
-             launch, screenshot and windows, with that tool's arguments except path, or is a \
-             wait. A wait pauses for its seconds, or with until waits up to them for the display \
-             to change, as when a window opens, or to stay still for a second, as when loading \
-             ends; a blinking cursor counts as neither. It says how the wait ended and never \
-             fails for it, so a screenshot after it shows the outcome.",
+            "Runs steps in order and returns their results. Each step names its tool and gives \
+             its arguments except path. The first error stops the batch and discards results, \
+             including screenshots. A wait pauses for the given seconds or until the display \
+             changes or stays still for a second. A blinking cursor is ignored. Timeouts do \
+             not stop the batch.",
             json!({"path": path, "steps": {"type": "array", "items": {"type": "object",
                 "properties": {
                     "tool": {"type": "string", "enum": STEPS.iter().chain(&["wait"]).collect::<Vec<_>>()},
@@ -280,7 +276,7 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "click",
             "Click",
-            "Clicks at a position in the last screenshot's pixels.",
+            "Clicks at a pixel in this connection's last full-screen screenshot.",
             json!({"path": path, "x": number, "y": number, "button": button}),
             &["path", "x", "y"],
             Action,
@@ -288,8 +284,7 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "drag",
             "Drag",
-            "Presses a button at one position in the last screenshot's pixels, moves to another \
-             and releases it there.",
+            "Drags from one pixel to another in this connection's last full-screen screenshot.",
             json!({"path": path, "x": number, "y": number, "to_x": number, "to_y": number,
                 "button": button}),
             &["path", "x", "y", "to_x", "to_y"],
@@ -298,8 +293,7 @@ pub fn machine_tools() -> Vec<Value> {
         tool(
             "scroll",
             "Scroll",
-            "Turns the scroll wheel with the pointer at a position in the last screenshot's \
-             pixels.",
+            "Turns the scroll wheel at a pixel in this connection's last full-screen screenshot.",
             json!({"path": path, "x": number, "y": number,
                 "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
                 "amount": {"type": "integer", "minimum": 1, "maximum": 20,
