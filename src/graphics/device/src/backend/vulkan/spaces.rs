@@ -279,16 +279,25 @@ impl Vulkan {
         if size > room {
             return Err(format!("{room} bytes per sparse window, need {size}"));
         }
-        for mapped in [false, true] {
-            self.segments.borrow_mut().mapped = mapped;
-            if self.aliases(bits) {
-                let mut spaces = self.spaces.borrow_mut();
-                (spaces.views, spaces.layout) = (views, layout);
-                return Ok(bits);
+        let mut failures = Vec::new();
+        for (mapped, path) in [(false, "imported"), (true, "mapped")] {
+            if !mapped && self.context.host_memory.is_none() {
+                continue;
             }
+            self.segments.borrow_mut().mapped = mapped;
+            if let Err(reason) = self.aliases(bits) {
+                failures.push(format!("{path}: {reason}"));
+                continue;
+            }
+            let mut spaces = self.spaces.borrow_mut();
+            (spaces.views, spaces.layout) = (views, layout);
+            return Ok(bits);
         }
         self.segments.borrow_mut().mapped = false;
-        Err("sparse buffer aliasing probe failed".into())
+        Err(format!(
+            "sparse buffer aliasing probe failed ({})",
+            failures.join(", ")
+        ))
     }
 
     fn sparse_window(&self, bits: u32) -> Result<vk::Buffer, vk::Result> {
@@ -317,41 +326,50 @@ impl Vulkan {
 
     /// Probes whether sparse pages alias segment memory (lavapipe only aliases
     /// memory it allocated).
-    fn aliases(&self, bits: u32) -> bool {
+    fn aliases(&self, bits: u32) -> Result<(), String> {
         const MARK: u32 = 0x5448_5546;
-        let Some(segment) = self.segment(TILE) else {
-            return false;
-        };
+        let segment = self.segment(TILE).ok_or("segment allocation failed")?;
         let device = self.device();
-        let window = self.sparse_window(bits).ok();
-        let marked = window.is_some_and(|window| {
+        let window = self.sparse_window(bits);
+        let result = (|| {
+            let window = window.map_err(|e| format!("window creation failed: {e:?}"))?;
             // SAFETY: The buffer is live.
             let requirements = unsafe { device.get_buffer_memory_requirements(window) };
-            if requirements.alignment > TILE
-                || requirements.memory_type_bits & 1 << segment.memory.1 == 0
-                || self
-                    .bind_pages(window, 0, TILE, Some((segment.memory.0, 0)))
-                    .is_err()
-            {
-                return false;
+            if requirements.alignment > TILE {
+                return Err(format!(
+                    "alignment {} exceeds {TILE}",
+                    requirements.alignment
+                ));
             }
+            if requirements.memory_type_bits & 1 << segment.memory.1 == 0 {
+                return Err(format!("incompatible memory type {}", segment.memory.1));
+            }
+            self.bind_pages(window, 0, TILE, Some((segment.memory.0, 0)))
+                .map_err(|e| e.to_string_lossy().into_owned())?;
+            let marker = segment.whole.data.cast::<u32>();
+            // SAFETY: The coherent mapping is page-aligned and idle. Stale
+            // contents must not pass the probe if the two buffers don't alias.
+            unsafe { marker.write_volatile(!MARK) };
             self.record(|device, commands| {
                 // SAFETY: The buffer is recording and the window is live,
                 // its first page bound.
                 unsafe { device.cmd_fill_buffer(commands, window, 0, 4, MARK) };
             });
-            // SAFETY: The segment maps at least a word, which the GPU wrote
-            // once the flush returns.
-            self.flush() && unsafe { segment.whole.data.cast::<u32>().read_volatile() } == MARK
-        });
-        // SAFETY: The GPU is done with both.
-        unsafe {
-            if let Some(window) = window {
-                device.destroy_buffer(window, None);
+            if !self.flush() {
+                return Err("GPU flush failed".into());
             }
+            // SAFETY: The fill has completed and the mapping is still live.
+            if unsafe { marker.read_volatile() } != MARK {
+                return Err("fill not visible in segment".into());
+            }
+            Ok(())
+        })();
+        if let Ok(window) = window {
+            // SAFETY: The GPU is done with the window.
+            unsafe { device.destroy_buffer(window, None) };
         }
         segment.free(device);
-        marked
+        result
     }
 
     pub(super) fn wide_views(&self) -> bool {
