@@ -202,12 +202,12 @@ private struct LibraryCommands: Commands {
   @Environment(\.openWindow) private var openWindow
   var body: some Commands {
     CommandGroup(after: .newItem) {
-      Button(L10n.createMenu.text) {
+      Button(L10n.create.withEllipsis) {
         openWindow(id: "library")
         model.beginCreation()
       }
       .keyboardShortcut("n")
-      Button(L10n.openPackageMenu.text) { model.choosePackage() }
+      Button(L10n.open.withEllipsis) { model.choosePackage() }
         .keyboardShortcut("o")
     }
     CommandGroup(after: .help) {

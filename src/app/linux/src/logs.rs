@@ -485,7 +485,7 @@ impl Logs {
                             session: session.id,
                         };
                         let log = app.ask(request).await?;
-                        let log = log.as_str().ok_or("The log is not text.")?;
+                        let log = log.as_str().ok_or(gettext("The log is not text."))?;
                         text.push_str(log);
                         if !text.is_empty() && !text.ends_with('\n') {
                             text.push('\n');

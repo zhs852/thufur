@@ -331,16 +331,17 @@ final class AppModel: ObservableObject {
   }
   /// Keep the display live for shutdown prompts.
   func activity(id: String) -> String? {
+    if operations[id] == .restore { return L10n.restoringProgress.text }
     switch machine(id: id)?.state.status {
-    case .starting: return L10n.startingProgress.text
-    case .saving: return L10n.savingStateProgress.text
+    case .starting: return L10n.starting.withEllipsis
+    case .saving: return L10n.savingState.withEllipsis
     default:
       switch operations[id] {
-      case .start: return L10n.startingProgress.text
+      case .start: return L10n.starting.withEllipsis
       case .pause: return L10n.pausingProgress.text
       case .resume: return L10n.resumingProgress.text
-      case .delete: return L10n.deletingProgress.text
-      case .duplicate: return L10n.copyingProgress.text
+      case .delete: return L10n.movingToTrashProgress.text
+      case .duplicate: return L10n.duplicatingProgress.text
       case .move: return L10n.movingProgress.text
       default: return nil
       }
@@ -938,7 +939,7 @@ final class AppModel: ObservableObject {
 
   func transferActivity(id: String) -> String? {
     switch operations[id] {
-    case .duplicate: L10n.copyingProgress.text
+    case .duplicate: L10n.duplicatingProgress.text
     case .move: L10n.movingProgress.text
     default: nil
     }

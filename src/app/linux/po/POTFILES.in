@@ -2,6 +2,7 @@
 src/actions.rs
 src/agents.rs
 src/app.rs
+src/clipboard.rs
 src/console.rs
 src/console/agent.rs
 src/console/folders.rs
@@ -23,6 +24,7 @@ src/library.rs
 src/logs.rs
 src/model.rs
 src/preferences.rs
+src/settings.rs
 src/quit.rs
 src/sharing.rs
 src/shortcuts.rs

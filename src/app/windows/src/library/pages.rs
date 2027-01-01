@@ -369,7 +369,7 @@ fn groups(view: &MachineView) -> Vec<KeyedView> {
     let (thufur, vmware) = (state.tools.as_ref(), state.vmware_tools.as_ref());
     if thufur.is_some() || vmware.is_some() {
         let tools = thufur
-            .map(|tools| format!("Thufur Tools {}", tools.version))
+            .map(|tools| tr_f("ToolsVersion", &[("version", &tools.version)]))
             .or(vmware.and_then(|tools| tools.description.clone()));
         groups.extend(group(
             "session",

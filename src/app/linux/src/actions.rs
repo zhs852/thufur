@@ -153,34 +153,27 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
             if matches!(status, Status::Running | Status::Paused) {
                 run.push((gettext("_Save State"), "machine.save-state"));
             }
-            run.push((gettext("Shut _Down"), "machine.shut-down"));
-            run.push((gettext("_Force Shut Down…"), "machine.force-stop"));
-            run.push((gettext("_Reset…"), "machine.reset"));
+            run.extend(power_actions());
         }
     }
     if !run.is_empty() {
         menu.append_section(None, &items(&run));
     }
-    if page {
-        menu.append_section(
-            None,
-            &items(&[
-                (gettext("Settin_gs"), "machine.settings"),
-                (gettext("S_napshots"), "machine.snapshots"),
-                (gettext("Show _Logs"), "machine.logs"),
-            ]),
+    let details = items(&[
+        (gettext("Settin_gs"), "machine.settings"),
+        (gettext("S_napshots"), "machine.snapshots"),
+    ]);
+    if !page {
+        details.append(
+            Some(gettext("Show in _Files")),
+            Some("machine.show-in-files"),
         );
+    }
+    details.append(Some(gettext("Show _Logs")), Some("machine.logs"));
+    menu.append_section(None, &details);
+    if page {
         return menu;
     }
-    menu.append_section(
-        None,
-        &items(&[
-            (gettext("Settin_gs"), "machine.settings"),
-            (gettext("S_napshots"), "machine.snapshots"),
-            (gettext("Show in _Files"), "machine.show-in-files"),
-            (gettext("Show _Logs"), "machine.logs"),
-        ]),
-    );
     let mut copies = vec![
         (gettext("Dupl_icate"), "machine.duplicate"),
         (gettext("_Move to…"), "machine.move-to"),
@@ -204,6 +197,14 @@ pub fn machine_menu(view: &MachineView, page: bool) -> gio::Menu {
     menu
 }
 
+fn power_actions() -> [(&'static str, &'static str); 3] {
+    [
+        (gettext("Shut _Down"), "machine.shut-down"),
+        (gettext("_Force Shut Down…"), "machine.force-stop"),
+        (gettext("_Reset…"), "machine.reset"),
+    ]
+}
+
 pub fn power_menu(view: &MachineView) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut run = Vec::new();
@@ -214,14 +215,9 @@ pub fn power_menu(view: &MachineView) -> gio::Menu {
     }
     run.push((gettext("_Save State"), "machine.save-state"));
     menu.append_section(None, &items(&run));
-    menu.append_section(
-        None,
-        &items(&[
-            (gettext("Shut _Down"), "machine.shut-down"),
-            (gettext("_Force Shut Down…"), "machine.force-stop"),
-        ]),
-    );
-    menu.append_section(None, &items(&[(gettext("_Reset…"), "machine.reset")]));
+    let [shutdown, force, reset] = power_actions();
+    menu.append_section(None, &items(&[shutdown, force]));
+    menu.append_section(None, &items(&[reset]));
     menu
 }
 

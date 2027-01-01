@@ -157,7 +157,11 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
     let starting = Operation::starting(status);
     let mut buttons: Vec<View> = Vec::new();
     let primary = match starting {
-        Some((operation, label)) => Some((Message::Perform(operation), label, can(operation))),
+        Some(operation) => Some((
+            Message::Perform(operation),
+            operation.label(),
+            can(operation),
+        )),
         None if shows => Some((Message::Connect, tr("CommandConnect"), true)),
         None => None,
     };
@@ -173,11 +177,9 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
         );
     }
     buttons.extend(power_button(view, context.callback(Message::Perform)));
-    for (operation, glyph, label) in [
-        (Operation::Pause, PAUSE, tr("CommandPause")),
-        (Operation::Save, SAVE, tr("CommandSave")),
-    ] {
+    for (operation, glyph) in [(Operation::Pause, PAUSE), (Operation::Save, SAVE)] {
         if operation.allowed(status) {
+            let label = operation.label();
             buttons.push(
                 icons::button(glyph, label)
                     .is_enabled(can(operation))
@@ -201,18 +203,18 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
     if Operation::DeleteSavedState.allowed(status) {
         more.push(menu_item(
             Operation::DeleteSavedState.key(),
-            tr("CommandDeleteSavedState"),
+            Operation::DeleteSavedState.label(),
             can(Operation::DeleteSavedState),
         ));
     }
-    more.push(MenuItem::item(SNAPSHOTS, tr("Snapshots")));
+    more.push(MenuItem::item(SNAPSHOTS, Operation::Snapshots.label()));
     more.push(MenuItem::item(SHOW, tr("CommandShowLocation")));
     more.push(MenuItem::item(LOGS, tr("CommandShowLogs")));
     if Operation::Delete.allowed(status) {
         let free = can(Operation::Delete);
         more.push(MenuItem::separator("copies"));
-        more.push(menu_item(DUPLICATE, tr("CommandDuplicate"), free));
-        more.push(menu_item(MOVE, tr("CommandMove"), free));
+        more.push(menu_item(DUPLICATE, Operation::Duplicate.label(), free));
+        more.push(menu_item(MOVE, Operation::Move.label(), free));
         if view.linked {
             more.push(menu_item(MOVE_TO_LIBRARY, tr("CommandMoveToLibrary"), free));
         }
@@ -222,7 +224,7 @@ pub(super) fn commands(view: &MachineView, context: &ViewContext<Library>) -> St
         }
         more.push(menu_item(
             Operation::Delete.key(),
-            tr("CommandDelete"),
+            Operation::Delete.label(),
             free,
         ));
     }

@@ -129,7 +129,7 @@ struct VMOverview: View {
         row(thufur?.hostName ?? vmware?.hostName, L10n.hostName.text, "tag")
         row(machine.state.guestAddress, L10n.ipAddress.text, "network")
         row(
-          thufur.map { "Thufur Tools \($0.version)" } ?? vmware?.description,
+          thufur.map { L10n.toolsVersion($0.version).text } ?? vmware?.description,
           L10n.tools.text, "wrench.and.screwdriver")
       }
     }

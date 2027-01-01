@@ -179,11 +179,11 @@ fn choose(device: String, floppy: bool, context: &ComponentContext<Console>) {
         let (title, kind, suffixes): (_, _, &[&str]) = if floppy {
             (
                 tr("InsertFloppy"),
-                tr("FloppyDisk"),
+                tr("FloppyImages"),
                 &["img", "ima", "flp", "vfd"],
             )
         } else {
-            (tr("InsertDisc"), tr("DiskImages"), &["iso"])
+            (tr("InsertDisc"), tr("DiscImages"), &["iso"])
         };
         let chosen = pick::files(window.as_raw(), title, (kind, suffixes), false);
         match chosen.into_iter().next() {

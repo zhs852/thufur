@@ -70,7 +70,7 @@ struct StorageEditor: View {
             Menu {
               Button(L10n.newDiskMenu.text) { sizing = .newDisk }
                 .disabled(storage.disks.count >= diskLimit)
-              Button(L10n.importMenu.text, action: importMedia)
+              Button(L10n.importAction.withEllipsis, action: importMedia)
             } label: {
               Image(systemName: "plus")
             }
@@ -80,7 +80,7 @@ struct StorageEditor: View {
               .disabled(storage.selection.isEmpty)
           }.controlSize(.small)
           Spacer()
-          Button(L10n.editMenu.text) {
+          Button(L10n.edit.withEllipsis) {
             if case .disk(let entry) = selectedImage?.device { sizing = .disk(entry) }
           }
           .controlSize(.small)

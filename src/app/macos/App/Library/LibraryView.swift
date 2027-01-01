@@ -32,7 +32,7 @@ struct LibraryView: View {
       }
       .destructiveAlert(
         $deleting, title: { .deleteTitle($0.config.name) }, message: .deleteWarning,
-        action: .deleteAction, perform: { model.perform(.delete, id: $0.id) }
+        action: .moveToTrash, perform: { model.perform(.delete, id: $0.id) }
       )
   }
 
@@ -80,7 +80,7 @@ struct LibraryView: View {
         if let id = ids.first, let machine = model.machine(id: id) {
           Button(L10n.open.text) { model.showDisplay(id: machine.id) }
           Divider()
-          Button(L10n.editMenu.text) {
+          Button(L10n.edit.withEllipsis) {
             let preset = model.presets[machine.config.guest.kind]
             model.sheet = .editor(
               MachineDraft(config: machine.config, creating: false, preset: preset))
@@ -105,7 +105,7 @@ struct LibraryView: View {
             Button(L10n.removeFromLibrary.text) { model.removeFromLibrary(id: machine.id) }
               .disabled(!stopped)
           }
-          Button(L10n.deleteMenu.text) { deleting = machine }.disabled(!stopped || model.busy)
+          Button(L10n.moveToTrash.text) { deleting = machine }.disabled(!stopped || model.busy)
         } else if let id = ids.first,
           let machine = model.unavailableMachines.first(where: { $0.id == id })
         {
@@ -116,8 +116,8 @@ struct LibraryView: View {
             Button(L10n.removeFromLibrary.text) { model.removeFromLibrary(id: linked) }
           }
         } else {
-          Button(L10n.createMenu.text, action: create).disabled(model.presets.isEmpty)
-          Button(L10n.openPackageMenu.text) { model.choosePackage() }
+          Button(L10n.create.withEllipsis, action: create).disabled(model.presets.isEmpty)
+          Button(L10n.open.withEllipsis) { model.choosePackage() }
         }
       } primaryAction: { ids in
         if let id = ids.first { model.showDisplay(id: id) }
@@ -129,8 +129,8 @@ struct LibraryView: View {
       .toolbar {
         ToolbarItem(id: "create", placement: .automatic) {
           Menu {
-            Button(L10n.createMenu.text, action: create).disabled(model.presets.isEmpty)
-            Button(L10n.openPackageMenu.text) { model.choosePackage() }
+            Button(L10n.create.withEllipsis, action: create).disabled(model.presets.isEmpty)
+            Button(L10n.open.withEllipsis) { model.choosePackage() }
           } label: {
             Label(L10n.createOrOpen.text, systemImage: "plus")
           }

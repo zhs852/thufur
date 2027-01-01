@@ -46,7 +46,7 @@ impl App {
     pub fn set_agent_access(&self, access: Access) -> Result<(), String> {
         let socket = (access != Access::Never)
             .then(thufur_mcp::socket::agents)
-            .map(|socket| socket.ok_or("The runtime folder is unknown."))
+            .map(|socket| socket.ok_or(gettext("The runtime folder is unknown.")))
             .transpose()?;
         if let Some(folder) = socket.as_ref().and_then(|socket| socket.parent()) {
             fs::DirBuilder::new()

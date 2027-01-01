@@ -16,7 +16,13 @@ msgid "_Quit"
 msgstr "結束(_Q)"
 
 msgid "The data folder is unknown."
-msgstr "找不到資料的資料夾。"
+msgstr "找不到存放資料的資料夾。"
+
+msgid "The settings folder is unknown."
+msgstr "找不到存放設定的資料夾。"
+
+msgid "The runtime folder is unknown."
+msgstr "找不到執行階段資料夾。"
 
 msgid "The app’s folder is unknown."
 msgstr "找不到應用程式所在的資料夾。"
@@ -58,14 +64,17 @@ msgstr "開啟虛擬機"
 msgid "Pausing…"
 msgstr "正在暫停…"
 
+msgid "Restoring…"
+msgstr "正在還原…"
+
 msgid "Resuming…"
-msgstr "正在繼續…"
+msgstr "正在繼續執行…"
 
 msgid "Moving to Trash…"
 msgstr "正在丟進垃圾桶…"
 
-msgid "Copying…"
-msgstr "正在複製…"
+msgid "Duplicating…"
+msgstr "正在製作副本…"
 
 msgid "Moving…"
 msgstr "正在移動…"
@@ -99,6 +108,9 @@ msgstr "IP 位址"
 
 msgid "Tools"
 msgstr "工具"
+
+msgid "Thufur Tools {version}"
+msgstr "Thufur 工具 {version}"
 
 msgid "Hardware"
 msgstr "硬體"
@@ -344,7 +356,7 @@ msgid "Hardware virtualization is unavailable, so this virtual machine runs more
 msgstr "硬體虛擬化無法使用，因此虛擬機執行較慢。請檢查電腦的韌體設定。"
 
 msgid "You don’t have permission to use KVM, so this virtual machine runs more slowly. Add your user to the kvm group, then log in again."
-msgstr "您沒有使用 KVM 的權限，因此虛擬機執行較慢。請將您的使用者加入 kvm 群組，然後重新登入。"
+msgstr "你沒有使用 KVM 的權限，因此虛擬機執行較慢。請將你的帳號加入 kvm 群組，然後重新登入。"
 
 msgid "This computer’s KVM lacks features that Thufur needs, so this virtual machine runs more slowly. Updating the system may help."
 msgstr "這部電腦的 KVM 缺少 Thufur 需要的功能，因此虛擬機執行較慢。更新系統可能會有幫助。"
@@ -458,13 +470,13 @@ msgid "Network Interface"
 msgstr "網路介面"
 
 msgid "NAT virtual machines running under your account on this computer can communicate directly."
-msgstr "在這部電腦上，同一使用者帳號下執行的 NAT 虛擬機可以直接通訊。"
+msgstr "在這部電腦上，以同一帳號執行的 NAT 虛擬機可以直接通訊。"
 
 msgid "The virtual machine joins this computer’s network as a separate device."
 msgstr "虛擬機會以獨立裝置的身分加入這部電腦所在的網路。"
 
 msgid "Connections to these ports of this computer reach the virtual machine."
-msgstr "連線到這部電腦的這些連接埠時，會轉到虛擬機。"
+msgstr "這部電腦會將送往這些連接埠的連線轉送至虛擬機。"
 
 msgid "Add Port"
 msgstr "加入連接埠"
@@ -492,6 +504,9 @@ msgstr "只有在虛擬機的視窗為使用中時，才會共享剪貼簿。"
 
 msgid "Automatically Adjust Resolution"
 msgstr "自動調整解析度"
+
+msgid "The virtual machine no longer offers this clipboard content."
+msgstr "虛擬機已不再提供此剪貼簿內容。"
 
 msgid "Clipboard"
 msgstr "剪貼簿"
@@ -565,7 +580,7 @@ msgid "_Move to…"
 msgstr "移動至(_M)…"
 
 msgid "Move to Built-In _Library"
-msgstr "移至內建資料庫(_L)"
+msgstr "移動至內建資料庫(_L)"
 
 msgid "Remove from Li_brary"
 msgstr "從資料庫中移除(_B)"
@@ -615,13 +630,13 @@ msgid "_Save State and Quit"
 msgstr "儲存狀態並結束(_S)"
 
 msgid "Floppy Images"
-msgstr "磁碟片映像檔"
+msgstr "軟碟映像檔"
 
 msgid "Disc Images"
 msgstr "光碟映像檔"
 
 msgid "Insert Floppy Image"
-msgstr "插入磁碟片映像檔"
+msgstr "插入軟碟映像檔"
 
 msgid "Insert Disc Image"
 msgstr "插入光碟映像檔"
@@ -630,7 +645,7 @@ msgid "_Insert"
 msgstr "插入(_I)"
 
 msgid "_Insert Floppy Image…"
-msgstr "插入磁碟片映像檔(_I)…"
+msgstr "插入軟碟映像檔(_I)…"
 
 msgid "_Insert Disc Image…"
 msgstr "插入光碟映像檔(_I)…"
@@ -657,13 +672,13 @@ msgid "_Clear…"
 msgstr "清除(_C)…"
 
 msgid "Logs"
-msgstr "紀錄檔"
+msgstr "紀錄"
 
 msgid "No Selection"
 msgstr "沒有選取項目"
 
 msgid "No Logs"
-msgstr "沒有紀錄檔"
+msgstr "沒有紀錄"
 
 msgid "{count} times"
 msgstr "{count} 次"
@@ -671,14 +686,17 @@ msgstr "{count} 次"
 msgid "JSON Lines"
 msgstr "JSON Lines"
 
+msgid "The log is not text."
+msgstr "紀錄不是文字格式。"
+
 msgid "Export Logs"
-msgstr "匯出紀錄檔"
+msgstr "匯出紀錄"
 
 msgid "_Export"
 msgstr "匯出(_E)"
 
 msgid "Clear Logs?"
-msgstr "要清除紀錄檔嗎？"
+msgstr "要清除紀錄嗎？"
 
 msgid "The records can’t be recovered."
 msgstr "紀錄清除後無法復原。"
@@ -687,10 +705,10 @@ msgid "_Clear"
 msgstr "清除(_C)"
 
 msgid "_Logs"
-msgstr "紀錄檔(_L)"
+msgstr "紀錄(_L)"
 
 msgid "Show _Logs"
-msgstr "顯示紀錄檔(_L)"
+msgstr "顯示紀錄(_L)"
 
 msgid "Start"
 msgstr "啟動"
@@ -884,7 +902,7 @@ msgid "_Force Shut Down…"
 msgstr "強迫關機(_F)…"
 
 msgid "_Reset…"
-msgstr "重置(_R)…"
+msgstr "重設(_R)…"
 
 msgid "Move to _Trash…"
 msgstr "丟進垃圾桶(_T)…"

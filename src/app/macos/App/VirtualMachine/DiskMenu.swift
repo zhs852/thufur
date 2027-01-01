@@ -41,7 +41,7 @@ struct DiskMenu: View {
               ).disabled(!canChangeMedia)
             }
             if !images.isEmpty { Divider() }
-            Button(floppy ? L10n.insertFloppyMenu.text : L10n.insertImageMenu.text) {
+            Button((floppy ? L10n.insertFloppy : L10n.insertImage).withEllipsis) {
               insert(disk, floppy: floppy)
             }
             .disabled(!canChangeMedia)
@@ -65,7 +65,7 @@ struct DiskMenu: View {
                   }
                 }
               }))
-          Button(L10n.editMenu.text) {
+          Button(L10n.edit.withEllipsis) {
             if !model.toolsLackFileSharing(machine) {
               openWindow(id: "file-sharing", value: machine.id)
             }

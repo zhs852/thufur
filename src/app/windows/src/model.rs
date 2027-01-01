@@ -107,17 +107,35 @@ impl Operation {
             Self::Resume => tr("StatusResuming"),
             Self::Save => tr("StatusSaving"),
             Self::Delete => tr("StatusDeleting"),
-            Self::Duplicate => tr("StatusCopying"),
+            Self::Duplicate => tr("StatusDuplicating"),
             Self::Move => tr("StatusMoving"),
             _ => return None,
         })
     }
 
-    pub fn starting(status: Status) -> Option<(Self, &'static str)> {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => tr("CommandStart"),
+            Self::ShutDown => tr("CommandShutDown"),
+            Self::TurnOff => tr("CommandTurnOff"),
+            Self::Reset => tr("CommandReset"),
+            Self::Pause => tr("CommandPause"),
+            Self::Resume => tr("CommandResume"),
+            Self::Save => tr("CommandSave"),
+            Self::Restore => tr("CommandRestore"),
+            Self::DeleteSavedState => tr("CommandDeleteSavedState"),
+            Self::Delete => tr("CommandDelete"),
+            Self::Duplicate => tr("CommandDuplicate"),
+            Self::Move => tr("CommandMove"),
+            Self::Snapshots => tr("Snapshots"),
+        }
+    }
+
+    pub fn starting(status: Status) -> Option<Self> {
         match status {
-            Status::Stopped => Some((Self::Start, tr("CommandStart"))),
-            Status::Saved => Some((Self::Restore, tr("CommandRestore"))),
-            Status::Paused => Some((Self::Resume, tr("CommandResume"))),
+            Status::Stopped => Some(Self::Start),
+            Status::Saved => Some(Self::Restore),
+            Status::Paused => Some(Self::Resume),
             _ => None,
         }
     }
@@ -141,17 +159,17 @@ pub fn confirmation(operation: Operation) -> Option<(&'static str, &'static str,
         Operation::TurnOff => (
             tr("ConfirmTurnOffTitle"),
             tr("ConfirmTurnOff"),
-            tr("CommandTurnOff"),
+            operation.label(),
         ),
         Operation::ShutDown => (
             tr("ConfirmShutDownTitle"),
             tr("ConfirmShutDown"),
-            tr("CommandShutDown"),
+            operation.label(),
         ),
         Operation::Reset => (
             tr("ConfirmResetTitle"),
             tr("ConfirmReset"),
-            tr("CommandReset"),
+            operation.label(),
         ),
         Operation::DeleteSavedState => (
             tr("ConfirmDeleteSavedStateTitle"),

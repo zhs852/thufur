@@ -166,7 +166,7 @@
     <value>移動先</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>内蔵ライブラリへ移動</value>
+    <value>内蔵ライブラリに移動</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新規作成</value>
@@ -238,7 +238,7 @@
     <value>仮想マシンをリセットしますか?</value>
   </data>
   <data name="ConfirmShutDown" xml:space="preserve">
-    <value>仮想マシンが一時停止中の場合は、再開してから OS にシャットダウンを要求します。保存されていないデータが失われる可能性があります。</value>
+    <value>仮想マシンが一時停止中の場合は、再開してからオペレーティング システムにシャットダウンを要求します。保存されていないデータが失われる可能性があります。</value>
   </data>
   <data name="ConfirmShutDownTitle" xml:space="preserve">
     <value>仮想マシンをシャットダウンしますか?</value>
@@ -303,6 +303,9 @@
   <data name="DeviceType" xml:space="preserve">
     <value>デバイスの種類</value>
   </data>
+  <data name="DiscImages" xml:space="preserve">
+    <value>ISO イメージ</value>
+  </data>
   <data name="Disconnect" xml:space="preserve">
     <value>切断</value>
   </data>
@@ -349,10 +352,10 @@
     <value>全画面表示の終了</value>
   </data>
   <data name="ExitMessage" xml:space="preserve">
-    <value>{app} を終了する前に、実行中の仮想マシンを保存するかシャットダウンしてください。</value>
+    <value>{app} を終了する前に、実行中の仮想マシンの状態を保存するか、シャットダウンしてください。</value>
   </data>
   <data name="ExitSave" xml:space="preserve">
-    <value>保存して終了</value>
+    <value>状態を保存して終了</value>
   </data>
   <data name="ExitSeamlessMode" xml:space="preserve">
     <value>シームレス モードの終了</value>
@@ -423,6 +426,9 @@
   <data name="FloppyDisk" xml:space="preserve">
     <value>フロッピー ディスク</value>
   </data>
+  <data name="FloppyImages" xml:space="preserve">
+    <value>フロッピー ディスク イメージ</value>
+  </data>
   <data name="Folder" xml:space="preserve">
     <value>フォルダー</value>
   </data>
@@ -469,7 +475,7 @@
     <value>ホルスターに収納</value>
   </data>
   <data name="InsertDisc" xml:space="preserve">
-    <value>ディスク イメージを挿入</value>
+    <value>ISO イメージを挿入</value>
   </data>
   <data name="InsertFloppy" xml:space="preserve">
     <value>フロッピー ディスク イメージを挿入</value>
@@ -526,10 +532,10 @@
     <value>マイクは仮想マシンが録音しているときにのみオンになります。</value>
   </data>
   <data name="MissingImage" xml:space="preserve">
-    <value>「{path}」を使用できないため、仮想マシンはDVD ドライブが空の状態で起動しました。</value>
+    <value>「{path}」を使用できないため、仮想マシンは DVD ドライブが空の状態で起動しました。</value>
   </data>
   <data name="ModelContextProtocol" xml:space="preserve">
-    <value>モデルコンテキストプロトコル</value>
+    <value>モデル コンテキスト プロトコル</value>
   </data>
   <data name="MoreOptions" xml:space="preserve">
     <value>その他のオプション</value>
@@ -556,7 +562,7 @@
     <value>仮想マシンは Hyper-V の外部仮想スイッチを通じて、独立したデバイスとしてこの PC のネットワークに参加します。</value>
   </data>
   <data name="NetworkNATDescription" xml:space="preserve">
-    <value>この PC上で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。</value>
+    <value>この PC で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>ネットワーク モード</value>
@@ -574,16 +580,16 @@
     <value>次のトラック</value>
   </data>
   <data name="NoDisplay" xml:space="preserve">
-    <value>ディスプレイなし</value>
+    <value>ディスプレイがありません</value>
   </data>
   <data name="NoLogs" xml:space="preserve">
     <value>ログがありません</value>
   </data>
   <data name="NoResults" xml:space="preserve">
-    <value>結果なし</value>
+    <value>結果がありません</value>
   </data>
   <data name="NoSelection" xml:space="preserve">
-    <value>記録を選択すると全文が表示されます</value>
+    <value>ログの項目を選択すると詳細が表示されます</value>
   </data>
   <data name="NoSignal" xml:space="preserve">
     <value>信号なし</value>
@@ -619,7 +625,7 @@
     <value>仮想マシンを開く</value>
   </data>
   <data name="PackageRequired" xml:space="preserve">
-    <value>このファイルは直接実行できません。スタート メニューから {app} を開いてください。</value>
+    <value>このファイルは直接実行できません。[スタート] メニューから {app} を開いてください。</value>
   </data>
   <data name="Password" xml:space="preserve">
     <value>パスワード (省略可能)</value>
@@ -733,10 +739,10 @@
     <value>サウンド カード</value>
   </data>
   <data name="StartedInBackground" xml:space="preserve">
-    <value>{agent}がこの仮想マシンをバックグラウンドで起動しました。</value>
+    <value>{agent} がこの仮想マシンをバックグラウンドで起動しました。</value>
   </data>
-  <data name="StatusCopying" xml:space="preserve">
-    <value>コピーしています…</value>
+  <data name="StatusDuplicating" xml:space="preserve">
+    <value>複製しています…</value>
   </data>
   <data name="StatusCreating" xml:space="preserve">
     <value>作成しています…</value>
@@ -786,6 +792,9 @@
   <data name="ToolsOutdated" xml:space="preserve">
     <value>{app} ツールの更新が必要です</value>
   </data>
+  <data name="ToolsVersion" xml:space="preserve">
+    <value>{app} ツール {version}</value>
+  </data>
   <data name="Unavailable" xml:space="preserve">
     <value>使用不可</value>
   </data>
@@ -817,7 +826,7 @@
     <value>スケーリング後のサイズではなくディスプレイの実際のピクセルを仮想マシンに使用します。</value>
   </data>
   <data name="UsedBy" xml:space="preserve">
-    <value>{agent}が使用中</value>
+    <value>{agent} が使用中</value>
   </data>
   <data name="UsedSpace" xml:space="preserve">
     <value>{size} を使用中</value>

@@ -127,7 +127,7 @@
     <value>Clear</value>
   </data>
   <data name="ClearLogsMessage" xml:space="preserve">
-    <value>The records can’t be recovered.</value>
+    <value>Cleared logs can’t be recovered.</value>
   </data>
   <data name="ClearLogsTitle" xml:space="preserve">
     <value>Clear the logs?</value>
@@ -303,6 +303,9 @@
   <data name="DeviceType" xml:space="preserve">
     <value>Device type</value>
   </data>
+  <data name="DiscImages" xml:space="preserve">
+    <value>Disc images</value>
+  </data>
   <data name="Disconnect" xml:space="preserve">
     <value>Disconnect</value>
   </data>
@@ -349,10 +352,10 @@
     <value>Exit full screen</value>
   </data>
   <data name="ExitMessage" xml:space="preserve">
-    <value>Save or shut down the running virtual machines before {app} exits.</value>
+    <value>Save the state of running virtual machines or shut them down before exiting {app}.</value>
   </data>
   <data name="ExitSave" xml:space="preserve">
-    <value>Save and exit</value>
+    <value>Save state and exit</value>
   </data>
   <data name="ExitSeamlessMode" xml:space="preserve">
     <value>Exit seamless mode</value>
@@ -382,7 +385,7 @@
     <value>DVD drive</value>
   </data>
   <data name="FactFloppyDrive" xml:space="preserve">
-    <value>Diskette drive</value>
+    <value>Floppy disk drive</value>
   </data>
   <data name="FactIpAddress" xml:space="preserve">
     <value>IP address</value>
@@ -422,6 +425,9 @@
   </data>
   <data name="FloppyDisk" xml:space="preserve">
     <value>Floppy disk</value>
+  </data>
+  <data name="FloppyImages" xml:space="preserve">
+    <value>Floppy disk images</value>
   </data>
   <data name="Folder" xml:space="preserve">
     <value>Folder</value>
@@ -583,7 +589,7 @@
     <value>No results</value>
   </data>
   <data name="NoSelection" xml:space="preserve">
-    <value>Select a record to see all of it</value>
+    <value>Select a log entry to view its details</value>
   </data>
   <data name="NoSignal" xml:space="preserve">
     <value>No signal</value>
@@ -735,8 +741,8 @@
   <data name="StartedInBackground" xml:space="preserve">
     <value>{agent} started this virtual machine in the background.</value>
   </data>
-  <data name="StatusCopying" xml:space="preserve">
-    <value>Copying…</value>
+  <data name="StatusDuplicating" xml:space="preserve">
+    <value>Duplicating…</value>
   </data>
   <data name="StatusCreating" xml:space="preserve">
     <value>Creating…</value>
@@ -785,6 +791,9 @@
   </data>
   <data name="ToolsOutdated" xml:space="preserve">
     <value>{app} Tools need to be updated</value>
+  </data>
+  <data name="ToolsVersion" xml:space="preserve">
+    <value>{app} Tools {version}</value>
   </data>
   <data name="Unavailable" xml:space="preserve">
     <value>Unavailable</value>

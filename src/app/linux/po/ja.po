@@ -13,10 +13,16 @@ msgid "Unable to Open Library"
 msgstr "ライブラリを開けません"
 
 msgid "_Quit"
-msgstr "終了する(_Q)"
+msgstr "終了(_Q)"
 
 msgid "The data folder is unknown."
 msgstr "データフォルダーが見つかりません。"
+
+msgid "The settings folder is unknown."
+msgstr "設定フォルダーが見つかりません。"
+
+msgid "The runtime folder is unknown."
+msgstr "ランタイムフォルダーが見つかりません。"
 
 msgid "The app’s folder is unknown."
 msgstr "アプリのフォルダーが見つかりません。"
@@ -58,14 +64,17 @@ msgstr "仮想マシンを開く"
 msgid "Pausing…"
 msgstr "一時停止中…"
 
+msgid "Restoring…"
+msgstr "復元中…"
+
 msgid "Resuming…"
 msgstr "再開中…"
 
 msgid "Moving to Trash…"
 msgstr "ゴミ箱へ移動中…"
 
-msgid "Copying…"
-msgstr "コピー中…"
+msgid "Duplicating…"
+msgstr "複製中…"
 
 msgid "Moving…"
 msgstr "移動中…"
@@ -99,6 +108,9 @@ msgstr "IP アドレス"
 
 msgid "Tools"
 msgstr "ツール"
+
+msgid "Thufur Tools {version}"
+msgstr "Thufur ツール {version}"
 
 msgid "Hardware"
 msgstr "ハードウェア"
@@ -191,7 +203,7 @@ msgid "The virtual machine and its files will be moved to the trash."
 msgstr "仮想マシンとそのファイルがゴミ箱へ移動されます。"
 
 msgid "_Move to Trash"
-msgstr "ゴミ箱へ移動する(_M)"
+msgstr "ゴミ箱へ移動(_M)"
 
 msgid "“{name}” Matches an Unavailable Virtual Machine"
 msgstr "“{name}”は使用できない仮想マシンと同じです"
@@ -266,7 +278,7 @@ msgid "Integration"
 msgstr "統合"
 
 msgid "Requires Thufur Tools or compatible tools in the virtual machine."
-msgstr "仮想マシンに Thufur Tools または互換ツールが必要です。"
+msgstr "仮想マシンに Thufur ツールまたは互換ツールが必要です。"
 
 msgid "Name"
 msgstr "名前"
@@ -281,7 +293,7 @@ msgid "Available when installing on a new disk."
 msgstr "新しいディスクにインストールする場合に使用できます。"
 
 msgid "Automatic Setup"
-msgstr "自動設定"
+msgstr "自動セットアップ"
 
 msgid "Account Name"
 msgstr "アカウント名"
@@ -425,7 +437,7 @@ msgid "Change Size"
 msgstr "サイズを変更"
 
 msgid "Disk and Disc Images"
-msgstr "ディスクとディスクイメージ"
+msgstr "ディスクイメージ"
 
 msgid "Import"
 msgstr "インポート"
@@ -493,6 +505,9 @@ msgstr "仮想マシンのウィンドウがアクティブなときだけクリ
 msgid "Automatically Adjust Resolution"
 msgstr "解像度を自動調整"
 
+msgid "The virtual machine no longer offers this clipboard content."
+msgstr "仮想マシンからこのクリップボードの内容を取得できなくなりました。"
+
 msgid "Clipboard"
 msgstr "クリップボード"
 
@@ -512,16 +527,16 @@ msgid "Add Folder…"
 msgstr "フォルダーを追加…"
 
 msgid "Automation"
-msgstr "オートメーション"
+msgstr "自動化"
 
 msgid "Allow Commands"
 msgstr "コマンドの実行を許可"
 
 msgid "The command line and agents connected to Thufur can run programs as the virtual machine’s signed-in user."
-msgstr "コマンドラインと Thufur に接続したエージェントは、仮想マシンにサインイン中のユーザーとしてプログラムを実行できます。"
+msgstr "コマンドラインと Thufur に接続したエージェントは、仮想マシンにログイン中のユーザーとしてプログラムを実行できます。"
 
 msgid "Read Only"
-msgstr "読み出し専用"
+msgstr "読み取り専用"
 
 msgid "Read & Write"
 msgstr "読み書き"
@@ -618,13 +633,13 @@ msgid "Floppy Images"
 msgstr "フロッピーディスクイメージ"
 
 msgid "Disc Images"
-msgstr "ディスクイメージ"
+msgstr "ISO イメージ"
 
 msgid "Insert Floppy Image"
 msgstr "フロッピーディスクイメージを挿入"
 
 msgid "Insert Disc Image"
-msgstr "ディスクイメージを挿入"
+msgstr "ISO イメージを挿入"
 
 msgid "_Insert"
 msgstr "挿入(_I)"
@@ -633,7 +648,7 @@ msgid "_Insert Floppy Image…"
 msgstr "フロッピーディスクイメージを挿入(_I)…"
 
 msgid "_Insert Disc Image…"
-msgstr "ディスクイメージを挿入(_I)…"
+msgstr "ISO イメージを挿入(_I)…"
 
 msgid "_Eject"
 msgstr "取り出す(_E)"
@@ -663,13 +678,16 @@ msgid "No Selection"
 msgstr "選択なし"
 
 msgid "No Logs"
-msgstr "ログなし"
+msgstr "ログがありません"
 
 msgid "{count} times"
 msgstr "{count}回"
 
 msgid "JSON Lines"
 msgstr "JSON Lines"
+
+msgid "The log is not text."
+msgstr "ログがテキスト形式ではありません。"
 
 msgid "Export Logs"
 msgstr "ログをエクスポート"
@@ -759,7 +777,7 @@ msgid "Connect an Agent"
 msgstr "エージェントを接続"
 
 msgid "Paste the setup prompt into your agent to connect it."
-msgstr "設定プロンプトをエージェントにペーストすると接続できます。"
+msgstr "設定プロンプトをエージェントに貼り付けると接続できます。"
 
 msgid "Intelligence"
 msgstr "インテリジェンス"
@@ -795,7 +813,7 @@ msgid "_Power"
 msgstr "電源(_P)"
 
 msgid "_Fullscreen"
-msgstr "全画面(_F)"
+msgstr "フルスクリーン(_F)"
 
 msgid "_View"
 msgstr "表示(_V)"
@@ -920,7 +938,7 @@ msgid "Virtual Machine Window"
 msgstr "仮想マシンのウィンドウ"
 
 msgid "No Display"
-msgstr "ディスプレイなし"
+msgstr "ディスプレイがありません"
 
 msgid "No Signal"
 msgstr "信号なし"
@@ -1004,7 +1022,7 @@ msgid "Rename Snapshot"
 msgstr "スナップショットの名前を変更"
 
 msgid "_Rename"
-msgstr "変更(_R)"
+msgstr "名前を変更(_R)"
 
 msgid "Re_name…"
 msgstr "名前を変更(_N)…"

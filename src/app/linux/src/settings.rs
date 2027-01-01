@@ -1,3 +1,4 @@
+use crate::i18n::gettext;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use thufur_mcp::{access::Access, freedesktop};
@@ -46,8 +47,9 @@ impl Settings {
 
     /// Replace atomically because the helper reads the same file.
     pub fn save(&self) -> Result<(), String> {
-        let path = freedesktop::settings().ok_or("The settings folder is unknown.")?;
-        let folder = path.parent().ok_or("The settings folder is unknown.")?;
+        let missing = gettext("The settings folder is unknown.");
+        let path = freedesktop::settings().ok_or(missing)?;
+        let folder = path.parent().ok_or(missing)?;
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         thufur_platform::replace_file(&path, &bytes).map_err(|e| e.to_string())

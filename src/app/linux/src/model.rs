@@ -61,12 +61,13 @@ impl Operation {
     /// guest shows its own UI.
     pub fn activity(self) -> Option<&'static str> {
         Some(match self {
-            Self::Start | Self::Restore => gettext("Starting…"),
+            Self::Start => gettext("Starting…"),
+            Self::Restore => gettext("Restoring…"),
             Self::Pause => gettext("Pausing…"),
             Self::Resume => gettext("Resuming…"),
             Self::SaveState => gettext("Saving…"),
             Self::Trash => gettext("Moving to Trash…"),
-            Self::Duplicate => gettext("Copying…"),
+            Self::Duplicate => gettext("Duplicating…"),
             Self::Move => gettext("Moving…"),
             _ => return None,
         })

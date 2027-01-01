@@ -18,6 +18,12 @@ msgstr "退出(_Q)"
 msgid "The data folder is unknown."
 msgstr "找不到数据文件夹。"
 
+msgid "The settings folder is unknown."
+msgstr "找不到设置文件夹。"
+
+msgid "The runtime folder is unknown."
+msgstr "找不到运行时文件夹。"
+
 msgid "The app’s folder is unknown."
 msgstr "找不到应用所在的文件夹。"
 
@@ -58,14 +64,17 @@ msgstr "打开虚拟机"
 msgid "Pausing…"
 msgstr "正在暂停…"
 
+msgid "Restoring…"
+msgstr "正在恢复…"
+
 msgid "Resuming…"
-msgstr "正在继续…"
+msgstr "正在继续运行…"
 
 msgid "Moving to Trash…"
 msgstr "正在移至回收站…"
 
-msgid "Copying…"
-msgstr "正在复制…"
+msgid "Duplicating…"
+msgstr "正在创建副本…"
 
 msgid "Moving…"
 msgstr "正在移动…"
@@ -99,6 +108,9 @@ msgstr "IP 地址"
 
 msgid "Tools"
 msgstr "工具"
+
+msgid "Thufur Tools {version}"
+msgstr "Thufur 工具 {version}"
 
 msgid "Hardware"
 msgstr "硬件"
@@ -176,7 +188,7 @@ msgid "_Reset"
 msgstr "复位(_R)"
 
 msgid "Discard the Saved State of “{name}”?"
-msgstr "要丢弃“{name}”保存的状态吗？"
+msgstr "要丢弃“{name}”已保存的状态吗？"
 
 msgid "The virtual machine will start from its disk next time."
 msgstr "虚拟机下次将从磁盘启动。"
@@ -341,16 +353,16 @@ msgid "Unable to Save the Settings"
 msgstr "无法保存设置"
 
 msgid "Hardware virtualization is unavailable, so this virtual machine runs more slowly. Check the computer’s firmware settings."
-msgstr "硬件虚拟化不可用，因此虚拟机运行较慢。请检查计算机的固件设置。"
+msgstr "硬件虚拟化不可用，因此虚拟机运行较慢。请检查本机的固件设置。"
 
 msgid "You don’t have permission to use KVM, so this virtual machine runs more slowly. Add your user to the kvm group, then log in again."
-msgstr "您没有使用 KVM 的权限，因此虚拟机运行较慢。请将您的用户添加到 kvm 组，然后重新登录。"
+msgstr "你没有使用 KVM 的权限，因此虚拟机运行较慢。请将你的账户添加到 kvm 组，然后重新登录。"
 
 msgid "This computer’s KVM lacks features that Thufur needs, so this virtual machine runs more slowly. Updating the system may help."
-msgstr "这台计算机的 KVM 缺少 Thufur 需要的功能，因此虚拟机运行较慢。更新系统可能会有帮助。"
+msgstr "本机的 KVM 缺少 Thufur 需要的功能，因此虚拟机运行较慢。更新系统可能会有帮助。"
 
 msgid "This virtual machine’s architecture differs from this computer’s, so it is emulated and runs more slowly."
-msgstr "虚拟机的架构与这台计算机不同，将通过模拟运行，速度较慢。"
+msgstr "虚拟机的架构与本机不同，将通过模拟运行，速度较慢。"
 
 msgid "Off"
 msgstr "关闭"
@@ -458,13 +470,13 @@ msgid "Network Interface"
 msgstr "网络接口"
 
 msgid "NAT virtual machines running under your account on this computer can communicate directly."
-msgstr "这台计算机上，同一用户账户下运行的 NAT 虚拟机可以直接互通。"
+msgstr "在本机上，以同一账户运行的 NAT 虚拟机可以直接通信。"
 
 msgid "The virtual machine joins this computer’s network as a separate device."
-msgstr "虚拟机作为独立设备加入这台计算机所在的网络。"
+msgstr "虚拟机作为独立设备加入本机所在的网络。"
 
 msgid "Connections to these ports of this computer reach the virtual machine."
-msgstr "连接到这台计算机的这些端口时，将转到虚拟机。"
+msgstr "本机会将发往这些端口的连接转发到虚拟机。"
 
 msgid "Add Port"
 msgstr "添加端口"
@@ -492,6 +504,9 @@ msgstr "仅在虚拟机窗口处于活动状态时共享剪贴板。"
 
 msgid "Automatically Adjust Resolution"
 msgstr "自动调整分辨率"
+
+msgid "The virtual machine no longer offers this clipboard content."
+msgstr "虚拟机不再提供此剪贴板内容。"
 
 msgid "Clipboard"
 msgstr "剪贴板"
@@ -533,7 +548,7 @@ msgid "_Restore"
 msgstr "恢复(_R)"
 
 msgid "_Discard Saved State…"
-msgstr "丢弃保存的状态(_D)…"
+msgstr "丢弃已保存的状态(_D)…"
 
 msgid "_Open"
 msgstr "打开(_O)"
@@ -565,7 +580,7 @@ msgid "_Move to…"
 msgstr "移动到(_M)…"
 
 msgid "Move to Built-In _Library"
-msgstr "移到内置资源库(_L)"
+msgstr "移动到内置资源库(_L)"
 
 msgid "Remove from Li_brary"
 msgstr "从资源库中移除(_B)"
@@ -606,7 +621,7 @@ msgid "Quit Thufur?"
 msgstr "退出 Thufur？"
 
 msgid "Save the state or shut down running virtual machines."
-msgstr "保存状态或关闭正在运行的虚拟机。"
+msgstr "请保存正在运行的虚拟机的状态，或将其关机。"
 
 msgid "Shut _Down and Quit"
 msgstr "关机并退出(_D)"
@@ -663,13 +678,16 @@ msgid "No Selection"
 msgstr "未选择"
 
 msgid "No Logs"
-msgstr "无日志"
+msgstr "没有日志"
 
 msgid "{count} times"
 msgstr "{count} 次"
 
 msgid "JSON Lines"
 msgstr "JSON Lines"
+
+msgid "The log is not text."
+msgstr "日志不是文本格式。"
 
 msgid "Export Logs"
 msgstr "导出日志"
@@ -995,7 +1013,7 @@ msgid "Snapshot {number}"
 msgstr "快照 {number}"
 
 msgid "Restore or discard the saved state first."
-msgstr "请先恢复或丢弃保存的状态。"
+msgstr "请先恢复或丢弃已保存的状态。"
 
 msgid "Shut down the virtual machine before restoring."
 msgstr "恢复前请先将虚拟机关机。"

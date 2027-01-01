@@ -13,7 +13,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "BitLocker保護を中断できませんでした: %@"
+            "value" : "BitLocker 保護を中断できませんでした: %@"
           }
         },
         "zh-Hans" : {
@@ -36,25 +36,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To finish installing the drivers, shut down Windows, set Adapter Identity to Thufur and turn off Secure Boot in this virtual machine’s settings, then start it again."
+            "value" : "To finish installing the drivers, shut down Windows. In Thufur on the host, open this virtual machine’s settings, set Adapter Identity to Thufur, and turn off Secure Boot. Then start the virtual machine again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ドライバーのインストールを完了するには、Windowsをシャットダウンし、この仮想マシンの設定で「アダプタの識別情報」をThufurに変更して「安全な起動」をオフにしてから、もう一度起動してください。"
+            "value" : "ドライバーのインストールを完了するには、Windows をシャットダウンしてください。ホストの Thufur でこの仮想マシンの設定を開き、アダプターの識別情報を Thufur に変更してセキュア ブートをオフにします。その後、仮想マシンを起動してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要完成驱动程序安装，请关闭 Windows，在此虚拟机的设置中将“适配器标识”设为 Thufur 并关闭安全启动，然后再次启动它。"
+            "value" : "要完成驱动程序安装，请先将 Windows 关机。在主机上的 Thufur 中打开此虚拟机的设置，将“适配器标识”设为 Thufur 并关闭安全启动，然后再次启动虚拟机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要完成驅動程式安裝，請將 Windows 關機，在此虛擬機器的設定中將「顯示卡身分」設為 Thufur 並關閉安全開機，然後再次啟動。"
+            "value" : "若要完成驅動程式安裝，請先將 Windows 關機。在主機上的 Thufur 中開啟此虛擬機器的設定，將「顯示卡身分」設為 Thufur 並關閉安全開機，然後再次啟動虛擬機器。"
           }
         }
       }
@@ -77,7 +77,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法复制代理：%@"
+            "value" : "无法复制代理程序：%@"
           }
         },
         "zh-Hant" : {
@@ -129,7 +129,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@を作成できませんでした: %2$@"
+            "value" : "%1$@ を作成できませんでした: %2$@"
           }
         },
         "zh-Hans" : {
@@ -187,7 +187,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurディスプレイドライバー"
+            "value" : "Thufur ディスプレイ ドライバー"
           }
         },
         "zh-Hans" : {
@@ -216,7 +216,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールはドライバーをインストールできませんでした: %@"
+            "value" : "Thufur ツールはドライバーをインストールできませんでした: %@"
           }
         },
         "zh-Hans" : {
@@ -245,7 +245,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールがドライバーのインストールを完了しました。"
+            "value" : "Thufur ツールがドライバーのインストールを完了しました。"
           }
         },
         "zh-Hans" : {
@@ -303,7 +303,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このイメージには%@用のThufurツールが含まれていません。"
+            "value" : "このイメージには %@ 用の Thufur ツールが含まれていません。"
           }
         },
         "zh-Hans" : {
@@ -361,7 +361,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@をインストールできませんでした: %2$@"
+            "value" : "%1$@ をインストールできませんでした: %2$@"
           }
         },
         "zh-Hans" : {
@@ -390,7 +390,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツール %@をインストールしますか?"
+            "value" : "Thufur ツール %@ をインストールしますか?"
           }
         },
         "zh-Hans" : {
@@ -419,7 +419,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールがインストールされました。"
+            "value" : "Thufur ツールがインストールされました。"
           }
         },
         "zh-Hans" : {
@@ -471,25 +471,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatically Adjust Resolution and Seamless Mode need the Thufur Display Driver, which isn’t compatible with this system."
+            "value" : "Automatically adjusting the resolution and using seamless mode require the Thufur Display Driver, which isn’t compatible with this system."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「解像度を自動調整」と「シームレスモード」に必要なThufurディスプレイドライバーは、このシステムに対応していません。"
+            "value" : "解像度の自動調整とシームレス モードに必要な Thufur ディスプレイ ドライバーは、このシステムに対応していません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“自动调整分辨率”和“无缝模式”需要 Thufur 显示驱动程序，但该驱动程序与当前系统不兼容。"
+            "value" : "自动调整分辨率和使用无缝模式需要 Thufur 显示驱动程序，但该驱动程序与当前系统不兼容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「自動調整解析度」和「無縫模式」需要 Thufur 顯示驅動程式，但該驅動程式與目前的系統不相容。"
+            "value" : "自動調整解析度和無縫模式需要 Thufur 顯示驅動程式，但該驅動程式與目前的系統不相容。"
           }
         }
       }
@@ -500,25 +500,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "File Sharing needs Windows 10 version 1709 or later."
+            "value" : "File sharing requires Windows 10 version 1709 or later."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「ファイル共有」にはWindows 10 バージョン 1709以降が必要です。"
+            "value" : "ファイル共有には Windows 10 バージョン 1709 以降が必要です。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“文件共享”需要 Windows 10 版本 1709 或更高版本。"
+            "value" : "文件共享需要 Windows 10 版本 1709 或更高版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「檔案共享」需要 Windows 10 版本 1709 或以上版本。"
+            "value" : "檔案共用需要 Windows 10 版本 1709 或更新版本。"
           }
         }
       }
@@ -535,7 +535,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールのインストールには管理者権限が必要です。sudoで実行してください。"
+            "value" : "Thufur ツールのインストールには管理者権限が必要です。sudo で実行してください。"
           }
         },
         "zh-Hans" : {
@@ -564,7 +564,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurネットワークドライバー"
+            "value" : "Thufur ネットワーク ドライバー"
           }
         },
         "zh-Hans" : {
@@ -593,7 +593,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このWindowsのアーキテクチャに対応するThufurツールはありません。"
+            "value" : "この Windows のアーキテクチャに対応する Thufur ツールはありません。"
           }
         },
         "zh-Hans" : {
@@ -622,7 +622,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知を転送するため、この PC でThufurツールのアプリ署名証明書を信頼します。"
+            "value" : "通知を転送するため、この PC で Thufur ツールのアプリ署名証明書を信頼します。"
           }
         },
         "zh-Hans" : {
@@ -680,7 +680,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツール"
+            "value" : "Thufur ツール"
           }
         },
         "zh-Hans" : {
@@ -738,7 +738,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツール %@を再インストールしますか?"
+            "value" : "Thufur ツール %@ を再インストールしますか?"
           }
         },
         "zh-Hans" : {
@@ -767,7 +767,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@を削除できませんでした: %2$@"
+            "value" : "%1$@ を削除できませんでした: %2$@"
           }
         },
         "zh-Hans" : {
@@ -796,7 +796,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールがアンインストールされました。"
+            "value" : "Thufur ツールがアンインストールされました。"
           }
         },
         "zh-Hans" : {
@@ -825,13 +825,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テスト署名をオンにしてドライバーのインストールを完了するため、Windowsを再起動します。[完了]をクリックする前に、作業内容を保存してください。"
+            "value" : "テスト署名をオンにしてドライバーのインストールを完了するため、Windows を再起動します。[完了] をクリックする前に、作業内容を保存してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windows 将重启以开启测试签名并完成驱动程序安装。单击“完成”之前，请保存你的工作。"
+            "value" : "Windows 将重新启动以开启测试签名并完成驱动程序安装。单击“完成”之前，请保存你的工作。"
           }
         },
         "zh-Hant" : {
@@ -854,7 +854,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールサービス"
+            "value" : "Thufur ツール サービス"
           }
         },
         "zh-Hans" : {
@@ -883,7 +883,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仮想マシンのディスプレイアダプタを変更するためにWindowsをシャットダウンし、その後もう一度起動してドライバーのインストールを完了します。[完了]をクリックする前に、作業内容を保存してください。"
+            "value" : "仮想マシンのディスプレイ アダプターを変更するために Windows をシャットダウンし、その後もう一度起動してドライバーのインストールを完了します。[完了] をクリックする前に、作業内容を保存してください。"
           }
         },
         "zh-Hans" : {
@@ -912,13 +912,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「安全な起動」をオフにするためにWindowsをシャットダウンし、その後2回再起動してドライバーのインストールを完了します。[完了]をクリックする前に、作業内容を保存してください。"
+            "value" : "セキュア ブートをオフにするために Windows をシャットダウンし、その後 2 回再起動してドライバーのインストールを完了します。[完了] をクリックする前に、作業内容を保存してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windows 将关机以便关闭安全启动，然后重启两次以完成驱动程序安装。单击“完成”之前，请保存你的工作。"
+            "value" : "Windows 将关机以便关闭安全启动，然后重新启动两次以完成驱动程序安装。单击“完成”之前，请保存你的工作。"
           }
         },
         "zh-Hant" : {
@@ -941,7 +941,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「安全な起動」を再びオンにするためにWindowsをシャットダウンし、その後もう一度起動します。[完了]をクリックする前に、作業内容を保存してください。"
+            "value" : "セキュア ブートを再びオンにするために Windows をシャットダウンし、その後もう一度起動します。[完了] をクリックする前に、作業内容を保存してください。"
           }
         },
         "zh-Hans" : {
@@ -970,13 +970,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再起動の間、BitLocker保護を中断する（オンの場合）"
+            "value" : "再起動の間、BitLocker 保護を中断する（オンの場合）"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暂停 BitLocker 保护直到重启完成（如果已开启）"
+            "value" : "暂停 BitLocker 保护直到重新启动完成（如果已开启）"
           }
         },
         "zh-Hant" : {
@@ -1028,7 +1028,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これらのドライバーはまだMicrosoftの署名を受けていないため、Windowsのテスト モードが必要です。テスト モードをオンにするため、Thufurツールは次の操作を行います:"
+            "value" : "これらのドライバーにはまだ Microsoft の署名がないため、Windows のテスト モードが必要です。テスト モードをオンにするため、Thufur ツールは次の操作を行います:"
           }
         },
         "zh-Hans" : {
@@ -1057,13 +1057,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windowsを再起動すると、テスト モードはオフになります。"
+            "value" : "Windows を再起動すると、テスト モードはオフになります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "测试模式将在 Windows 重启后关闭。"
+            "value" : "测试模式将在 Windows 重新启动后关闭。"
           }
         },
         "zh-Hant" : {
@@ -1086,13 +1086,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windowsを再起動する"
+            "value" : "Windows を再起動する"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重启 Windows"
+            "value" : "重新启动 Windows"
           }
         },
         "zh-Hant" : {
@@ -1115,13 +1115,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windowsを2回再起動する"
+            "value" : "Windows を 2 回再起動する"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重启 Windows 两次"
+            "value" : "重新启动 Windows 两次"
           }
         },
         "zh-Hant" : {
@@ -1144,7 +1144,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールをアンインストールすると、テスト モードは再びオフになります。"
+            "value" : "Thufur ツールをアンインストールすると、テスト モードは再びオフになります。"
           }
         },
         "zh-Hans" : {
@@ -1173,7 +1173,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールをアンインストールすると、テスト モードがオフになり、「安全な起動」が再びオンになります。"
+            "value" : "Thufur ツールをアンインストールすると、テスト モードがオフになり、セキュア ブートが再びオンになります。"
           }
         },
         "zh-Hans" : {
@@ -1202,7 +1202,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この仮想マシンの「安全な起動」をオフにする"
+            "value" : "この仮想マシンのセキュア ブートをオフにする"
           }
         },
         "zh-Hans" : {
@@ -1289,7 +1289,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Windowsでテスト署名がオンにならなかったため、Thufurツールはドライバーをインストールしませんでした。"
+            "value" : "Windows でテスト署名がオンにならなかったため、Thufur ツールはドライバーをインストールしませんでした。"
           }
         },
         "zh-Hans" : {
@@ -1341,25 +1341,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To finish installing the drivers, shut down Windows, turn off Secure Boot in this virtual machine’s settings, then start it again."
+            "value" : "To finish installing the drivers, shut down Windows. In Thufur on the host, turn off Secure Boot in this virtual machine’s settings. Then start the virtual machine again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ドライバーのインストールを完了するには、Windowsをシャットダウンし、この仮想マシンの設定で「安全な起動」をオフにしてから、もう一度起動してください。"
+            "value" : "ドライバーのインストールを完了するには、Windows をシャットダウンしてください。ホストの Thufur でこの仮想マシンの設定を開き、セキュア ブートをオフにします。その後、仮想マシンを起動してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要完成驱动程序安装，请关闭 Windows，在此虚拟机的设置中关闭安全启动，然后再次启动它。"
+            "value" : "要完成驱动程序安装，请先将 Windows 关机。在主机上的 Thufur 中打开此虚拟机的设置，关闭安全启动，然后再次启动虚拟机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要完成驅動程式安裝，請將 Windows 關機，在此虛擬機器的設定中關閉安全開機，然後再次啟動。"
+            "value" : "若要完成驅動程式安裝，請先將 Windows 關機。在主機上的 Thufur 中開啟此虛擬機器的設定，關閉安全開機，然後再次啟動虛擬機器。"
           }
         }
       }
@@ -1370,25 +1370,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To finish turning off test mode, shut down Windows, turn Secure Boot back on in this virtual machine’s settings, then start it again."
+            "value" : "To finish turning off test mode, shut down Windows. In Thufur on the host, turn Secure Boot back on in this virtual machine’s settings. Then start the virtual machine again."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テスト モードのオフを完了するには、Windowsをシャットダウンし、この仮想マシンの設定で「安全な起動」を再びオンにしてから、もう一度起動してください。"
+            "value" : "テスト モードをオフにするには、Windows をシャットダウンしてください。ホストの Thufur でこの仮想マシンの設定を開き、セキュア ブートを再びオンにします。その後、仮想マシンを起動してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要完成关闭测试模式，请关闭 Windows，在此虚拟机的设置中重新开启安全启动，然后再次启动它。"
+            "value" : "要完成测试模式的关闭操作，请先将 Windows 关机。在主机上的 Thufur 中打开此虚拟机的设置，重新开启安全启动，然后再次启动虚拟机。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要完成關閉測試模式，請將 Windows 關機，在此虛擬機器的設定中重新開啟安全開機，然後再次啟動。"
+            "value" : "若要完成關閉測試模式的程序，請先將 Windows 關機。在主機上的 Thufur 中開啟此虛擬機器的設定，重新開啟安全開機，然後再次啟動虛擬機器。"
           }
         }
       }
@@ -1405,7 +1405,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールは%@では動作しません。"
+            "value" : "Thufur ツールは %@ では動作しません。"
           }
         },
         "zh-Hans" : {
@@ -1463,7 +1463,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufurツールを%1$@から%2$@に更新しますか?"
+            "value" : "Thufur ツールを %1$@ から %2$@ に更新しますか?"
           }
         },
         "zh-Hans" : {

@@ -477,7 +477,7 @@ impl Details {
         let vmware = state.vmware_tools.as_ref();
         if thufur.is_some() || vmware.is_some() {
             let tools = thufur
-                .map(|tools| format!("Thufur Tools {}", tools.version))
+                .map(|tools| gettext_f("Thufur Tools {version}", &[("version", &tools.version)]))
                 .or(vmware.and_then(|tools| tools.description.clone()));
             self.group(
                 gettext("Session"),

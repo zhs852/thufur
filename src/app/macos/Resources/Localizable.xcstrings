@@ -229,7 +229,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufur 開啟時"
+            "value" : "Thufur 打開時"
           }
         }
       }
@@ -362,7 +362,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コマンドラインと Thufur に接続したエージェントは、仮想マシンにサインイン中のユーザとしてプログラムを実行できます。"
+            "value" : "コマンドラインとThufurに接続したエージェントは、仮想マシンにサインイン中のユーザとしてプログラムを実行できます。"
           }
         },
         "zh-Hans" : {
@@ -1191,65 +1191,7 @@
         }
       }
     },
-    "createMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作成…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "创建…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建立⋯"
-          }
-        }
-      }
-    },
-    "deleteAction" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move to Trash"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゴミ箱に入れる"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移到废纸篓"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "丟到垃圾桶"
-          }
-        }
-      }
-    },
-    "deleteMenu" : {
+    "moveToTrash" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1337,31 +1279,31 @@
         }
       }
     },
-    "deletingProgress" : {
+    "movingToTrashProgress" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deleting…"
+            "value" : "Moving to Trash…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "削除中…"
+            "value" : "ゴミ箱に移動中…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在删除…"
+            "value" : "正在移到废纸篓…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在刪除⋯"
+            "value" : "正在丟到垃圾桶⋯"
           }
         }
       }
@@ -1682,7 +1624,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "顯示器"
+            "value" : "顯示"
           }
         }
       }
@@ -1800,35 +1742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯"
-          }
-        }
-      }
-    },
-    "editMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編集…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編輯⋯"
           }
         }
       }
@@ -2235,35 +2148,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "強制停止"
-          }
-        }
-      }
-    },
-    "forceStopMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Force Stop…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "強制停止…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "强制停止…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "強制停止⋯"
           }
         }
       }
@@ -2793,35 +2677,6 @@
         }
       }
     },
-    "importMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "読み込む…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导入…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入⋯"
-          }
-        }
-      }
-    },
     "input" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2880,35 +2735,6 @@
         }
       }
     },
-    "insertFloppyMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Insert Floppy Image…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フロッピーディスクイメージを挿入…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插入软盘映像…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插入磁碟片映像檔⋯"
-          }
-        }
-      }
-    },
     "insertImage" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2934,35 +2760,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "插入光碟映像檔"
-          }
-        }
-      }
-    },
-    "insertImageMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Insert Disc Image…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ディスクイメージを挿入…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插入光盘映像…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "插入光碟映像檔⋯"
           }
         }
       }
@@ -4160,7 +3957,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未选择"
+            "value" : "未选取项目"
           }
         },
         "zh-Hant" : {
@@ -4712,7 +4509,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按下⌃⌥R键释放指针"
+            "value" : "按下 ⌃⌥R 键释放指针"
           }
         },
         "zh-Hant" : {
@@ -5032,7 +4829,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存状态或关闭正在运行的虚拟机。"
+            "value" : "请保存正在运行的虚拟机的状态，或将其关机。"
           }
         },
         "zh-Hant" : {
@@ -5278,35 +5075,6 @@
         }
       }
     },
-    "resetVMMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reset…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リセット…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复位…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重設⋯"
-          }
-        }
-      }
-    },
     "resetVMTitle" : {
       "comment" : "The placeholder is the virtual machine name.",
       "extractionState" : "manual",
@@ -5366,6 +5134,35 @@
         }
       }
     },
+    "restoringProgress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restoring…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元中…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在恢复…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在回復⋯"
+          }
+        }
+      }
+    },
     "resume" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5413,13 +5210,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在继续…"
+            "value" : "正在继续运行…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在繼續⋯"
+            "value" : "正在繼續執行⋯"
           }
         }
       }
@@ -5627,35 +5424,6 @@
         }
       }
     },
-    "savingStateProgress" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saving…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在保存…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在儲存⋯"
-          }
-        }
-      }
-    },
     "scaling" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5697,7 +5465,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安全な起動"
+            "value" : "セキュアブート"
           }
         },
         "zh-Hans" : {
@@ -6120,35 +5888,6 @@
         }
       }
     },
-    "startingProgress" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Starting…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "起動中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在启动…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在啟動⋯"
-          }
-        }
-      }
-    },
     "stop" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6190,7 +5929,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シャットダウンして終了"
+            "value" : "システム終了後にThufurを終了"
           }
         },
         "zh-Hans" : {
@@ -6367,7 +6106,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thufur ウェブサイト"
+            "value" : "Thufurのウェブサイト"
           }
         },
         "zh-Hans" : {
@@ -6409,6 +6148,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工具"
+          }
+        }
+      }
+    },
+    "toolsVersion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thufur Tools %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thufurツール %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thufur 工具 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thufur 工具 %@"
           }
         }
       }
@@ -7117,25 +6885,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "NAT virtual machines running under your account on this computer can communicate directly."
+            "value" : "NAT virtual machines running under your account on this Mac can communicate directly."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このコンピュータ上で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。"
+            "value" : "このMacで同じアカウントを使うNATモードの仮想マシン同士は直接通信できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台电脑上，同一用户账户下运行的 NAT 虚拟机可以直接互通。"
+            "value" : "在这台 Mac 上，以同一账户运行的 NAT 虚拟机可以直接通信。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這部電腦上，同一使用者帳號下執行的 NAT 虛擬機可以直接通訊。"
+            "value" : "在這台 Mac 上，以同一帳號執行的 NAT 虛擬機器可以直接通訊。"
           }
         }
       }
@@ -7256,35 +7024,6 @@
         }
       }
     },
-    "openPackageMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開く…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打開⋯"
-          }
-        }
-      }
-    },
     "createOrOpen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7368,7 +7107,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果虛擬機器是你移到這裡的，請取代無法使用的那一台。如果這是副本，請保留兩者，副本會取得自己的身分。"
+            "value" : "如果虛擬機器是你搬移到這裡的，請取代無法使用的那一台。如果這是拷貝，請選擇「兩者皆保留」，拷貝會取得自己的身分。"
           }
         }
       }
@@ -7606,19 +7345,19 @@
         }
       }
     },
-    "copyingProgress" : {
+    "duplicatingProgress" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copying…"
+            "value" : "Duplicating…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コピー中…"
+            "value" : "複製中…"
           }
         },
         "zh-Hans" : {
@@ -7630,7 +7369,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在拷貝⋯"
+            "value" : "正在複製⋯"
           }
         }
       }
@@ -7917,7 +7656,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "USB设备"
+            "value" : "USB 设备"
           }
         },
         "zh-Hant" : {
@@ -7946,7 +7685,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要macOS 27或更高版本"
+            "value" : "需要 macOS 27 或更高版本"
           }
         },
         "zh-Hant" : {
@@ -8033,7 +7772,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连接USB设备"
+            "value" : "连接 USB 设备"
           }
         },
         "zh-Hant" : {
@@ -8063,7 +7802,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将设备连接到Mac，点按菜单栏中的“虚拟机配件”，然后为设备选取“搭配Thufur使用”。"
+            "value" : "将设备连接到 Mac，点按菜单栏中的“虚拟机配件”，然后为设备选取“搭配Thufur使用”。"
           }
         },
         "zh-Hant" : {
@@ -8179,7 +7918,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "磁盘大小"
+            "value" : "磁盘容量"
           }
         },
         "zh-Hant" : {
@@ -8295,7 +8034,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自行选择硬件、存储和设备。"
+            "value" : "自行选取硬件、存储和设备。"
           }
         },
         "zh-Hant" : {
@@ -8480,35 +8219,6 @@
         }
       }
     },
-    "restoreMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "復元…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回復⋯"
-          }
-        }
-      }
-    },
     "rename" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8563,35 +8273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除"
-          }
-        }
-      }
-    },
-    "deleteSnapshotMenu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "削除…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除⋯"
           }
         }
       }
@@ -8940,6 +8621,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回復預設位置"
+          }
+        }
+      }
+    },
+    "ellipsisFormat" : {
+      "comment" : "The placeholder is a complete action or progress label.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@⋯"
           }
         }
       }

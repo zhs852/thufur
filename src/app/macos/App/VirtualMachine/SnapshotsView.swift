@@ -32,7 +32,7 @@ struct SnapshotsView: View {
           canRemove: chosen != nil && available, add: create, remove: { deleting = chosen })
         Spacer()
         if working { ProgressView().controlSize(.small) }
-        Button(L10n.restoreMenu.text) { if let chosen { restore(chosen) } }
+        Button(L10n.restore.withEllipsis) { if let chosen { restore(chosen) } }
           .disabled(chosen == nil || !available)
       }.padding(12)
     }
@@ -76,10 +76,10 @@ struct SnapshotsView: View {
       }
       .contextMenu(forSelectionType: String.self) { ids in
         if let snapshot = snapshots.first(where: { ids.contains($0.id) }) {
-          Button(L10n.restoreMenu.text) { restore(snapshot) }.disabled(!available)
+          Button(L10n.restore.withEllipsis) { restore(snapshot) }.disabled(!available)
           Button(L10n.rename.text) { renaming = snapshot.id }.disabled(!available)
           Divider()
-          Button(L10n.deleteSnapshotMenu.text) { deleting = snapshot }.disabled(!available)
+          Button(L10n.delete.withEllipsis) { deleting = snapshot }.disabled(!available)
         }
       }
       .onDeleteCommand { if available { deleting = chosen } }

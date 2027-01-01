@@ -157,7 +157,7 @@
     <value>删除</value>
   </data>
   <data name="CommandDeleteSavedState" xml:space="preserve">
-    <value>删除保存的状态</value>
+    <value>删除已保存的状态</value>
   </data>
   <data name="CommandDuplicate" xml:space="preserve">
     <value>创建副本</value>
@@ -166,7 +166,7 @@
     <value>移动到</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>移到内置库</value>
+    <value>移动到内置库</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新建</value>
@@ -220,7 +220,7 @@
     <value>虚拟机将从关闭状态启动，其中所有未保存的数据都将丢失。</value>
   </data>
   <data name="ConfirmDeleteSavedStateTitle" xml:space="preserve">
-    <value>要删除保存的状态吗？</value>
+    <value>要删除已保存的状态吗？</value>
   </data>
   <data name="ConfirmDeleteTitle" xml:space="preserve">
     <value>要删除“{name}”吗？</value>
@@ -232,7 +232,7 @@
     <value>要移除“{name}”吗？</value>
   </data>
   <data name="ConfirmReset" xml:space="preserve">
-    <value>复位会立即重启虚拟机，所有未保存的数据都将丢失。</value>
+    <value>复位会立即重新启动虚拟机，所有未保存的数据都将丢失。</value>
   </data>
   <data name="ConfirmResetTitle" xml:space="preserve">
     <value>要复位虚拟机吗？</value>
@@ -303,6 +303,9 @@
   <data name="DeviceType" xml:space="preserve">
     <value>设备类型</value>
   </data>
+  <data name="DiscImages" xml:space="preserve">
+    <value>光盘映像</value>
+  </data>
   <data name="Disconnect" xml:space="preserve">
     <value>断开连接</value>
   </data>
@@ -349,10 +352,10 @@
     <value>退出全屏</value>
   </data>
   <data name="ExitMessage" xml:space="preserve">
-    <value>请先保存正在运行的虚拟机或将其关机，再退出 {app}。</value>
+    <value>退出 {app} 前，请保存正在运行的虚拟机的状态，或将其关机。</value>
   </data>
   <data name="ExitSave" xml:space="preserve">
-    <value>保存并退出</value>
+    <value>保存状态并退出</value>
   </data>
   <data name="ExitSeamlessMode" xml:space="preserve">
     <value>退出无缝模式</value>
@@ -422,6 +425,9 @@
   </data>
   <data name="FloppyDisk" xml:space="preserve">
     <value>软盘</value>
+  </data>
+  <data name="FloppyImages" xml:space="preserve">
+    <value>软盘映像</value>
   </data>
   <data name="Folder" xml:space="preserve">
     <value>文件夹</value>
@@ -556,7 +562,7 @@
     <value>虚拟机通过 Hyper-V 的外部虚拟交换机，作为独立设备加入此电脑所在的网络。</value>
   </data>
   <data name="NetworkNATDescription" xml:space="preserve">
-    <value>这台电脑上，同一用户账户下运行的 NAT 虚拟机可以直接互通。</value>
+    <value>在此电脑上，以同一用户账户运行的 NAT 虚拟机可以直接通信。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>网络模式</value>
@@ -580,10 +586,10 @@
     <value>没有日志</value>
   </data>
   <data name="NoResults" xml:space="preserve">
-    <value>无结果</value>
+    <value>没有结果</value>
   </data>
   <data name="NoSelection" xml:space="preserve">
-    <value>选择一条记录以查看全文</value>
+    <value>选择一条日志以查看详细信息</value>
   </data>
   <data name="NoSignal" xml:space="preserve">
     <value>无信号</value>
@@ -604,7 +610,7 @@
     <value>此版本的 Windows 缺少 {app} 所需的硬件虚拟化功能，因此该虚拟机运行较慢。更新 Windows 可能会有帮助。</value>
   </data>
   <data name="ObstacleOff" xml:space="preserve">
-    <value>此虚拟机的运行速度较慢。请在“Windows 功能”中打开“Windows 虚拟机监控程序平台”，然后重启电脑。</value>
+    <value>此虚拟机的运行速度较慢。请在“Windows 功能”中启用“Windows 虚拟机监控程序平台”，然后重新启动电脑。</value>
   </data>
   <data name="ObstacleTitle" xml:space="preserve">
     <value>硬件虚拟化不可用</value>
@@ -643,7 +649,7 @@
     <value>端口</value>
   </data>
   <data name="PortsDescription" xml:space="preserve">
-    <value>连接到此电脑的这些端口时，将转到虚拟机。</value>
+    <value>此电脑会将发往这些端口的连接转发到虚拟机。</value>
   </data>
   <data name="Power" xml:space="preserve">
     <value>电源</value>
@@ -682,7 +688,7 @@
     <value>{count} 次</value>
   </data>
   <data name="ResetSensors" xml:space="preserve">
-    <value>还原</value>
+    <value>重置</value>
   </data>
   <data name="RestoreDefault" xml:space="preserve">
     <value>恢复默认位置</value>
@@ -735,8 +741,8 @@
   <data name="StartedInBackground" xml:space="preserve">
     <value>{agent}在后台启动了此虚拟机。</value>
   </data>
-  <data name="StatusCopying" xml:space="preserve">
-    <value>正在复制…</value>
+  <data name="StatusDuplicating" xml:space="preserve">
+    <value>正在创建副本…</value>
   </data>
   <data name="StatusCreating" xml:space="preserve">
     <value>正在创建…</value>
@@ -785,6 +791,9 @@
   </data>
   <data name="ToolsOutdated" xml:space="preserve">
     <value>{app} 工具需要更新</value>
+  </data>
+  <data name="ToolsVersion" xml:space="preserve">
+    <value>{app} 工具 {version}</value>
   </data>
   <data name="Unavailable" xml:space="preserve">
     <value>不可用</value>
@@ -865,7 +874,7 @@
     <value>不包含内存内容。请先在虚拟机中保存工作。</value>
   </data>
   <data name="SnapshotNeedsNoState" xml:space="preserve">
-    <value>请先恢复或删除保存的状态。</value>
+    <value>请先恢复或删除已保存的状态。</value>
   </data>
   <data name="SnapshotNeedsShutDown" xml:space="preserve">
     <value>还原前请先将虚拟机关机。</value>

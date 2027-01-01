@@ -31,7 +31,7 @@
     <value>請使用 1–20 個字元的帳戶名稱，不含 " / \ [ ] : ; | = , + * ? &lt; &gt; @，且不能是 Administrator 或 Guest。</value>
   </data>
   <data name="AdapterIdentity" xml:space="preserve">
-    <value>介面卡識別</value>
+    <value>顯示卡身分</value>
   </data>
   <data name="Add" xml:space="preserve">
     <value>新增</value>
@@ -139,7 +139,7 @@
     <value>雙向</value>
   </data>
   <data name="ClipboardDescription" xml:space="preserve">
-    <value>只有在虛擬機器的視窗為使用中時，才會共享剪貼簿。</value>
+    <value>只有在虛擬機器的視窗為使用中時，才會共用剪貼簿。</value>
   </data>
   <data name="ClipboardOff" xml:space="preserve">
     <value>關閉</value>
@@ -157,7 +157,7 @@
     <value>刪除</value>
   </data>
   <data name="CommandDeleteSavedState" xml:space="preserve">
-    <value>刪除儲存的狀態</value>
+    <value>刪除已儲存的狀態</value>
   </data>
   <data name="CommandDuplicate" xml:space="preserve">
     <value>製作複本</value>
@@ -166,7 +166,7 @@
     <value>移至</value>
   </data>
   <data name="CommandMoveToLibrary" xml:space="preserve">
-    <value>移至內建媒體櫃</value>
+    <value>移至內建儲存位置</value>
   </data>
   <data name="CommandNew" xml:space="preserve">
     <value>新增</value>
@@ -220,7 +220,7 @@
     <value>虛擬機器將從關閉狀態啟動，其中所有未儲存的資料都將遺失。</value>
   </data>
   <data name="ConfirmDeleteSavedStateTitle" xml:space="preserve">
-    <value>要刪除儲存的狀態嗎？</value>
+    <value>要刪除已儲存的狀態嗎？</value>
   </data>
   <data name="ConfirmDeleteTitle" xml:space="preserve">
     <value>要刪除「{name}」嗎？</value>
@@ -286,7 +286,7 @@
     <value>自訂設定</value>
   </data>
   <data name="CustomSetupDescription" xml:space="preserve">
-    <value>自行選擇硬體、儲存體和裝置。</value>
+    <value>自行選取硬體、儲存體和裝置。</value>
   </data>
   <data name="DataFolderUnknown" xml:space="preserve">
     <value>找不到您的使用者資料夾或應用程式資料的資料夾。</value>
@@ -302,6 +302,9 @@
   </data>
   <data name="DeviceType" xml:space="preserve">
     <value>裝置類型</value>
+  </data>
+  <data name="DiscImages" xml:space="preserve">
+    <value>光碟映像</value>
   </data>
   <data name="Disconnect" xml:space="preserve">
     <value>中斷連接</value>
@@ -349,10 +352,10 @@
     <value>結束全螢幕</value>
   </data>
   <data name="ExitMessage" xml:space="preserve">
-    <value>請先儲存正在執行的虛擬機器或將其關機，再結束 {app}。</value>
+    <value>結束 {app} 前，請儲存執行中虛擬機器的狀態，或將其關機。</value>
   </data>
   <data name="ExitSave" xml:space="preserve">
-    <value>儲存並結束</value>
+    <value>儲存狀態並結束</value>
   </data>
   <data name="ExitSeamlessMode" xml:space="preserve">
     <value>結束無縫模式</value>
@@ -415,13 +418,16 @@
     <value>檔案共用</value>
   </data>
   <data name="FileSharingDescription" xml:space="preserve">
-    <value>您選擇的項目會出現在虛擬機器的 {app} 資料夾中。</value>
+    <value>您選取的項目會出現在虛擬機器的 {app} 資料夾中。</value>
   </data>
   <data name="FirmwareMissing" xml:space="preserve">
     <value>應用程式的韌體遺失。請重新安裝 {app}。</value>
   </data>
   <data name="FloppyDisk" xml:space="preserve">
     <value>磁碟片</value>
+  </data>
+  <data name="FloppyImages" xml:space="preserve">
+    <value>磁碟片映像</value>
   </data>
   <data name="Folder" xml:space="preserve">
     <value>資料夾</value>
@@ -556,7 +562,7 @@
     <value>虛擬機器透過 Hyper-V 的外部虛擬交換器，以獨立裝置的身分加入此電腦所在的網路。</value>
   </data>
   <data name="NetworkNATDescription" xml:space="preserve">
-    <value>在這部電腦上，同一使用者帳號下執行的 NAT 虛擬機可以直接通訊。</value>
+    <value>在此電腦上，以同一使用者帳戶執行的 NAT 虛擬機器可以直接通訊。</value>
   </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>網路模式</value>
@@ -583,7 +589,7 @@
     <value>沒有結果</value>
   </data>
   <data name="NoSelection" xml:space="preserve">
-    <value>選取一筆記錄以檢視全文</value>
+    <value>選取一筆記錄以檢視詳細資料</value>
   </data>
   <data name="NoSignal" xml:space="preserve">
     <value>沒有訊號</value>
@@ -619,7 +625,7 @@
     <value>開啟虛擬機器</value>
   </data>
   <data name="PackageRequired" xml:space="preserve">
-    <value>無法直接執行此檔案。請從「開始」功能表開啟 {app}。</value>
+    <value>無法直接執行此檔案。請從 [開始] 功能表開啟 {app}。</value>
   </data>
   <data name="Password" xml:space="preserve">
     <value>密碼（選用）</value>
@@ -643,7 +649,7 @@
     <value>連接埠</value>
   </data>
   <data name="PortsDescription" xml:space="preserve">
-    <value>連線到此電腦的這些連接埠時，會轉到虛擬機器。</value>
+    <value>此電腦會將送往這些連接埠的連線轉送至虛擬機器。</value>
   </data>
   <data name="Power" xml:space="preserve">
     <value>電源</value>
@@ -664,7 +670,7 @@
     <value>快速設定</value>
   </data>
   <data name="QuickSetupDescription" xml:space="preserve">
-    <value>選擇安裝映像，其餘交給 {app}。</value>
+    <value>選取安裝映像，其餘交給 {app}。</value>
   </data>
   <data name="ReadOnly" xml:space="preserve">
     <value>唯讀</value>
@@ -735,8 +741,8 @@
   <data name="StartedInBackground" xml:space="preserve">
     <value>{agent}已在背景啟動此虛擬機器。</value>
   </data>
-  <data name="StatusCopying" xml:space="preserve">
-    <value>正在複製…</value>
+  <data name="StatusDuplicating" xml:space="preserve">
+    <value>正在製作複本…</value>
   </data>
   <data name="StatusCreating" xml:space="preserve">
     <value>正在建立…</value>
@@ -760,7 +766,7 @@
     <value>正在恢復…</value>
   </data>
   <data name="StatusResuming" xml:space="preserve">
-    <value>正在繼續…</value>
+    <value>正在繼續執行…</value>
   </data>
   <data name="StatusRunning" xml:space="preserve">
     <value>執行中</value>
@@ -785,6 +791,9 @@
   </data>
   <data name="ToolsOutdated" xml:space="preserve">
     <value>{app} 工具需要更新</value>
+  </data>
+  <data name="ToolsVersion" xml:space="preserve">
+    <value>{app} 工具 {version}</value>
   </data>
   <data name="Unavailable" xml:space="preserve">
     <value>無法使用</value>
@@ -865,7 +874,7 @@
     <value>不包含記憶體內容。請先在虛擬機器中儲存工作。</value>
   </data>
   <data name="SnapshotNeedsNoState" xml:space="preserve">
-    <value>請先恢復或刪除儲存的狀態。</value>
+    <value>請先恢復或刪除已儲存的狀態。</value>
   </data>
   <data name="SnapshotNeedsShutDown" xml:space="preserve">
     <value>還原前請先將虛擬機器關機。</value>

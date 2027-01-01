@@ -15,18 +15,18 @@ use windows_reactor::*;
 
 pub fn power_button(view: &MachineView, perform: Callback<Operation>) -> Option<View> {
     let mut items = Vec::new();
-    for (op, label) in [
-        (Operation::ShutDown, tr("CommandShutDown")),
-        (Operation::TurnOff, tr("CommandTurnOff")),
-        (Operation::Reset, tr("CommandReset")),
-    ] {
+    for op in [Operation::ShutDown, Operation::TurnOff, Operation::Reset] {
         if !op.allowed(view.state.status) {
             continue;
         }
         if op == Operation::Reset {
             items.push(MenuItem::separator("before-reset"));
         }
-        items.push(icons::menu_item(op.key(), label, shared().can(op, view)));
+        items.push(icons::menu_item(
+            op.key(),
+            op.label(),
+            shared().can(op, view),
+        ));
     }
     if items.is_empty() {
         return None;
@@ -74,7 +74,8 @@ impl Console {
         let Some(view) = &self.view else { return bar };
         let mut buttons = Vec::new();
         buttons.extend(power_button(view, context.callback(Message::Perform)));
-        let mut add = |operation, glyph: &str, label: &str| {
+        let mut add = |operation: Operation, glyph: &str| {
+            let label = operation.label();
             buttons.push(
                 icons::button(glyph, label)
                     .is_enabled(shared().can(operation, view))
@@ -83,13 +84,13 @@ impl Console {
             );
         };
         let status = view.state.status;
-        if let Some((operation, label)) = Operation::starting(status) {
-            add(operation, icons::PLAY, label);
+        if let Some(operation) = Operation::starting(status) {
+            add(operation, icons::PLAY);
         } else if Operation::Pause.allowed(status) {
-            add(Operation::Pause, icons::PAUSE, tr("CommandPause"));
+            add(Operation::Pause, icons::PAUSE);
         }
         if Operation::Save.allowed(status) {
-            add(Operation::Save, icons::SAVE, tr("CommandSave"));
+            add(Operation::Save, icons::SAVE);
         }
         bar.children(buttons)
     }

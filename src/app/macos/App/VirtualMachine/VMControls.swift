@@ -47,10 +47,10 @@ struct VMControls: View {
     Group {
       Button(L10n.shutDown.text, systemImage: "power") { model.perform(.stop, id: machine.id) }
         .disabled(unavailable || machine.state.status == .stopping)
-      Button(L10n.forceStopMenu.text, systemImage: "stop.fill") { confirm(.forceStop) }
+      Button(L10n.forceStop.withEllipsis, systemImage: "stop.fill") { confirm(.forceStop) }
         .disabled(!model.canForceStop(id: machine.id))
       Divider()
-      Button(L10n.resetVMMenu.text, systemImage: "arrow.clockwise") { confirm(.restart) }
+      Button(L10n.resetVM.withEllipsis, systemImage: "arrow.clockwise") { confirm(.restart) }
         .disabled(unavailable || !canPause)
     }
   }

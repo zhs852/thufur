@@ -1,5 +1,6 @@
 //! Bridges GDK's main-thread clipboard to sessions; guest representations are
 //! fetched lazily on host paste.
+use crate::i18n::gettext;
 use gtk::{gdk, gio, glib, prelude::*, subclass::prelude::*};
 use std::{
     cell::{Cell, RefCell},
@@ -174,7 +175,10 @@ mod imp {
             Box::pin(async move {
                 let fetched = gio::spawn_blocking(move || desktop::provide(token, &kind)).await;
                 let bytes = fetched.ok().flatten().ok_or_else(|| {
-                    glib::Error::new(gio::IOErrorEnum::NotFound, "The guest no longer offers it.")
+                    glib::Error::new(
+                        gio::IOErrorEnum::NotFound,
+                        gettext("The virtual machine no longer offers this clipboard content."),
+                    )
                 })?;
                 let (_, _, error) =
                     (stream.write_all_future(bytes, priority).await).map_err(|(_, error)| error)?;
