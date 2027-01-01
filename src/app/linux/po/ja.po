@@ -457,6 +457,9 @@ msgstr "ネットワークモード"
 msgid "Network Interface"
 msgstr "ネットワークインターフェース"
 
+msgid "NAT virtual machines running under your account on this computer can communicate directly."
+msgstr "このコンピューター上で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。"
+
 msgid "The virtual machine joins this computer’s network as a separate device."
 msgstr "仮想マシンは独立したデバイスとして、このコンピューターのネットワークに参加します。"
 

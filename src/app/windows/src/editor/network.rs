@@ -7,7 +7,7 @@ use crate::{
     i18n::{tr, tr_f},
     icons, model,
 };
-use thufur_manager::config::{NetworkMode, PortMapping, Protocol};
+use thufur_manager::config::{Guest, NetworkMode, PortMapping, Protocol};
 use windows_reactor::*;
 
 impl Editor {
@@ -41,6 +41,8 @@ impl Editor {
                 tr("NetworkMode"),
                 if bridged {
                     tr("NetworkBridgedDescription")
+                } else if config.guest.kind != Guest::BlackBerry10 {
+                    tr("NetworkNATDescription")
                 } else {
                     ""
                 },

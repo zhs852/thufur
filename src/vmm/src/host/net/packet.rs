@@ -107,6 +107,24 @@ pub struct Ip<'a> {
 
 impl<'a> Ip<'a> {
     pub fn parse(frame: &'a [u8]) -> Option<Self> {
+        // Only the guests can reassemble fragments. NAT needs a whole datagram.
+        let header = Self::header(frame)?;
+        (header.fragments() == 0).then_some(header)
+    }
+
+    fn fragments(&self) -> u16 {
+        if self.source.is_ipv4() {
+            word(self.frame, self.ip + 6) & 0x3fff
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn first_fragment(&self) -> bool {
+        self.fragments() & 0x1fff == 0
+    }
+
+    pub(super) fn header(frame: &'a [u8]) -> Option<Self> {
         let ip = ETHERNET;
         if frame.len() >= ETHERNET + 40 && word(frame, 12) == IPV6 {
             let end = ip + 40 + usize::from(word(frame, ip + 4));
@@ -132,10 +150,7 @@ impl<'a> Ip<'a> {
         }
         let header = usize::from(frame[ip] & 0xf) * 4;
         let end = ip + usize::from(word(frame, ip + 2));
-        // Fragments are not reassembled.
-        let fragment = word(frame, ip + 6) & 0x3fff != 0;
-        if frame[ip] >> 4 != 4 || header < 20 || end > frame.len() || ip + header > end || fragment
-        {
+        if frame[ip] >> 4 != 4 || header < 20 || end > frame.len() || ip + header > end {
             return None;
         }
         let address = |at: usize| {

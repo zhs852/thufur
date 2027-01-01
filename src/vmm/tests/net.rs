@@ -226,6 +226,20 @@ fn ip(address: [u8; 4], port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::from(address), port))
 }
 
+fn arp_request(source: Ipv4Addr, target: Ipv4Addr) -> Vec<u8> {
+    use smoltcp::wire::{ArpOperation, ArpPacket, ArpRepr};
+    let request = ArpRepr::EthernetIpv4 {
+        operation: ArpOperation::Request,
+        source_hardware_addr: EthernetAddress(MAC),
+        source_protocol_addr: source,
+        target_hardware_addr: EthernetAddress([0; 6]),
+        target_protocol_addr: target,
+    };
+    let mut bytes = vec![0; request.buffer_len()];
+    request.emit(&mut ArpPacket::new_unchecked(&mut bytes));
+    packet::ethernet(packet::BROADCAST, MAC, ARP, &bytes)
+}
+
 fn advertisement(target: Ipv6Addr, to: Ipv6Addr, flags: u8, mac: [u8; 6]) -> Vec<u8> {
     let mut message = vec![136, 0, 0, 0, flags, 0, 0, 0];
     message.extend(target.octets());
@@ -360,6 +374,139 @@ fn socket_exchanges_frames() {
 
     std::fs::remove_dir_all(directory).unwrap();
     drop(socket);
+}
+
+#[test]
+fn shared_nat_keeps_dhcp_local_and_passes_peer_frames() {
+    use thufur_platform::{LocalStream, packet as wire};
+    let timeout = Duration::from_secs(5);
+    let (sender, received) = std::sync::mpsc::channel();
+    let adapter: Arc<dyn Adapter> = Arc::new(Received(sender));
+    let (connected, ports) = std::sync::mpsc::channel();
+    let (renew, changed) = std::sync::mpsc::channel();
+    let mut config = user::Config::default();
+    config
+        .join(
+            MAC,
+            move |previous| {
+                let (stream, peer) = LocalStream::pair()?;
+                peer.set_read_timeout(Some(timeout))?;
+                connected.send(peer).unwrap();
+                let host = match previous {
+                    None => 32,
+                    Some(32) => 34,
+                    _ => unreachable!(),
+                };
+                Ok((stream, host))
+            },
+            move || renew.send(()).unwrap(),
+        )
+        .unwrap();
+    let peer = ports.recv_timeout(timeout).unwrap();
+    let network = User::start(config, Arc::downgrade(&adapter)).unwrap();
+    network.send(discover());
+    let frame = received.recv_timeout(timeout).unwrap();
+    let offer = Ip::parse(&frame).unwrap();
+    let packet = DhcpPacket::new_checked(offer.udp().unwrap()).unwrap();
+    let lease = DhcpRepr::parse(&packet).unwrap().your_ip;
+    assert_eq!(lease, Ipv4Addr::new(10, 0, 2, 32));
+
+    let legacy = Ipv4Addr::new(10, 0, 2, 15);
+    network.send(dhcp_request(DhcpMessageType::Request, legacy));
+    let frame = received.recv_timeout(timeout).unwrap();
+    let nak = DhcpPacket::new_checked(Ip::parse(&frame).unwrap().udp().unwrap()).unwrap();
+    assert_eq!(
+        DhcpRepr::parse(&nak).unwrap().message_type,
+        DhcpMessageType::Nak
+    );
+
+    let other = [0x52, 0x54, 0, 0, 0, 1];
+    let from = SocketAddr::from((lease, 1234));
+    let neighbor = Ipv4Addr::new(10, 0, 2, 33);
+    let to = SocketAddr::from((neighbor, 4321));
+    let datagram = |source| packet::ethernet(other, MAC, IPV4, &packet::udp(source, to, b"hello"));
+    let stale = Ipv4Addr::new(10, 0, 2, 31);
+    network.send(arp_request(stale, neighbor));
+    network.send(datagram((stale, 1234).into()));
+    let frame = datagram(from);
+    network.send(frame.clone());
+    let mut buffer = [0; wire::MAX_FRAME];
+    assert_eq!(wire::receive(&peer, &mut buffer).unwrap(), frame);
+    let mut fragment = frame;
+    fragment[packet::ETHERNET + 6] = 0x20;
+    network.send(fragment.clone());
+    assert_eq!(wire::receive(&peer, &mut buffer).unwrap(), fragment);
+    let mut tail = packet::ethernet(
+        other,
+        MAC,
+        IPV4,
+        &packet::ipv4(lease, neighbor, packet::UDP, b"tail"),
+    );
+    tail[packet::ETHERNET + 6..packet::ETHERNET + 8].copy_from_slice(&1u16.to_be_bytes());
+    network.send(tail.clone());
+    assert_eq!(wire::receive(&peer, &mut buffer).unwrap(), tail);
+    let reply = packet::ethernet(MAC, other, IPV4, &packet::udp(to, from, b"world"));
+    wire::send(&peer, &reply).unwrap();
+    assert_eq!(received.recv_timeout(timeout).unwrap(), reply);
+
+    drop(peer);
+    let peer = ports.recv_timeout(timeout).unwrap();
+    changed.recv_timeout(timeout).unwrap();
+    let next = Ipv4Addr::new(10, 0, 2, 34);
+    network.send(fragment);
+    network.send(arp_request(lease, neighbor));
+    let request = arp_request(legacy, neighbor);
+    network.send(request.clone());
+    assert_eq!(wire::receive(&peer, &mut buffer).unwrap(), request);
+    network.send(dhcp_request(DhcpMessageType::Request, next));
+    let frame = datagram((next, 1234).into());
+    network.send(frame.clone());
+    assert_eq!(wire::receive(&peer, &mut buffer).unwrap(), frame);
+}
+
+#[test]
+fn forwarding_tracks_the_guest_mac_and_last_confirmed_lease() {
+    let (sender, received) = std::sync::mpsc::channel();
+    let adapter: Arc<dyn Adapter> = Arc::new(Received(sender));
+    let mut config = user::Config::default();
+    let legacy = config.guest;
+    let registered = [0x52, 0x54, 0, 0, 0, 1];
+    let (stream, _peer) = thufur_platform::LocalStream::pair().unwrap();
+    config
+        .join(
+            registered,
+            move |_| Ok((stream.try_clone()?, 32)),
+            || unreachable!(),
+        )
+        .unwrap();
+    let lease = config.guest;
+    let host = UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    config.forwards.push(user::Forward {
+        protocol: user::Protocol::Udp,
+        host: host.port(),
+        guest: 80,
+    });
+    let network = User::start(config, Arc::downgrade(&adapter)).unwrap();
+    let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let receive = || received.recv_timeout(Duration::from_secs(5)).unwrap();
+    let forward = |mac: [u8; 6], address| {
+        client.send_to(b"data", host).unwrap();
+        let frame = receive();
+        assert_eq!(frame[..6], mac);
+        let ip = Ip::parse(&frame).unwrap();
+        assert_eq!(ip.destination, IpAddr::V4(address));
+        assert_eq!(ip.udp().unwrap(), b"data");
+    };
+    forward(registered, legacy);
+    network.send(dhcp_request(DhcpMessageType::Inform, legacy));
+    receive();
+    forward(MAC, legacy);
+    network.send(dhcp_request(DhcpMessageType::Request, lease));
+    receive();
+    forward(MAC, lease);
 }
 
 #[test]
@@ -501,13 +648,8 @@ fn guest_reaches_the_host() {
     request.extend(b"thufur");
     let checksum = packet::fold(packet::sum(&request, 0));
     request[2..4].copy_from_slice(&checksum.to_be_bytes());
-    let mut arp = vec![0, 1, 8, 0, 6, 4, 0, 1];
-    arp.extend(MAC);
-    arp.extend([10, 0, 2, 15]);
-    arp.extend([0; 6]);
-    arp.extend([10, 0, 2, 2]);
     guest.send(
-        &packet::ethernet(packet::BROADCAST, MAC, ARP, &arp),
+        &arp_request([10, 0, 2, 15].into(), [10, 0, 2, 2].into()),
         0,
         0,
         0,
@@ -623,12 +765,16 @@ fn guest_reaches_the_host() {
 }
 
 fn discover() -> Vec<u8> {
-    let discover = DhcpRepr {
-        message_type: DhcpMessageType::Discover,
+    dhcp_request(DhcpMessageType::Discover, Ipv4Addr::UNSPECIFIED)
+}
+
+fn dhcp_request(message_type: DhcpMessageType, client_ip: Ipv4Addr) -> Vec<u8> {
+    let request = DhcpRepr {
+        message_type,
         transaction_id: 0x1234,
         secs: 0,
         client_hardware_address: EthernetAddress(MAC),
-        client_ip: Ipv4Addr::UNSPECIFIED,
+        client_ip,
         your_ip: Ipv4Addr::UNSPECIFIED,
         server_ip: Ipv4Addr::UNSPECIFIED,
         router: None,
@@ -646,11 +792,11 @@ fn discover() -> Vec<u8> {
         rebind_duration: None,
         additional_options: &[],
     };
-    let mut bytes = vec![0; discover.buffer_len()];
-    discover
+    let mut bytes = vec![0; request.buffer_len()];
+    request
         .emit(&mut DhcpPacket::new_unchecked(&mut bytes))
         .unwrap();
-    let datagram = packet::udp(ip([0; 4], 68), ip([255; 4], 67), &bytes);
+    let datagram = packet::udp(SocketAddr::from((client_ip, 68)), ip([255; 4], 67), &bytes);
     packet::ethernet(packet::BROADCAST, MAC, IPV4, &datagram)
 }
 

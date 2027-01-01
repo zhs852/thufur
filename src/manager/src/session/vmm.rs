@@ -92,6 +92,7 @@ pub(super) fn spawn(
         .arg("vm")
         .args(translate.then_some("--translate"))
         .current_dir(runtime)
+        .env("THUFUR_RUNTIME_DIR", std::env::temp_dir())
         .env("TMPDIR", runtime.join("tmp"))
         .stdin(input)
         .stdout(output)

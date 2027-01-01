@@ -6,6 +6,7 @@ const ROUTER_SOLICITATION: u8 = 133;
 const ROUTER_ADVERTISEMENT: u8 = 134;
 const NEIGHBOR_SOLICITATION: u8 = 135;
 const NEIGHBOR_ADVERTISEMENT: u8 = 136;
+const REDIRECT: u8 = 137;
 const ROUTER_LIFETIME: u16 = 1800;
 const ECHOES: usize = 4096;
 
@@ -16,6 +17,16 @@ const ECHOES: usize = 4096;
 fn tag(message: &[u8]) -> u16 {
     let at = if echo::OWN_IDENTIFIER { 6 } else { 4 };
     u16::from_be_bytes([message[at], message[at + 1]])
+}
+
+pub(super) fn to_peers(config: &Config, message: &[u8]) -> bool {
+    match message.first().copied() {
+        None | Some(ROUTER_SOLICITATION | ROUTER_ADVERTISEMENT | REDIRECT) => false,
+        Some(NEIGHBOR_SOLICITATION | NEIGHBOR_ADVERTISEMENT) => message
+            .get(8..24)
+            .is_some_and(|target| !config.own(IpAddr::from(<[u8; 16]>::try_from(target).unwrap()))),
+        _ => true,
+    }
 }
 
 impl Stack {

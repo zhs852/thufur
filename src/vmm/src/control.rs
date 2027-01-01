@@ -206,8 +206,50 @@ struct Current {
     changed: Condvar,
 }
 
+impl Current {
+    fn network(self: &Arc<Self>, slot: &Slot, renew: bool) {
+        let Some(controls) = &slot.controls else {
+            return;
+        };
+        for adapter in &controls.inputs.network {
+            adapter.plug(!renew && !slot.network_unplugged);
+            if renew && !slot.network_unplugged {
+                let adapter = Arc::downgrade(adapter);
+                let current = Arc::clone(self);
+                let control = controls.control.clone();
+                thread::spawn(move || {
+                    // A link pulse entirely inside a pause is invisible to the guest.
+                    if !control.wait_running(std::time::Duration::from_millis(500)) {
+                        return;
+                    }
+                    let slot = current.slot.lock().unwrap();
+                    if !slot.network_unplugged
+                        && !slot.closed
+                        && let Some(adapter) = adapter.upgrade()
+                    {
+                        adapter.plug(true);
+                    }
+                });
+            }
+        }
+    }
+
+    fn renewal(self: &Arc<Self>) -> impl Fn() + use<> {
+        let current = Arc::downgrade(self);
+        move || {
+            if let Some(current) = current.upgrade() {
+                current.network(&current.slot.lock().unwrap(), true);
+            }
+        }
+    }
+}
+
+pub type JoinNetwork =
+    fn([u8; 6], Option<u8>) -> std::io::Result<(thufur_platform::LocalStream, u8)>;
+
 #[derive(Clone, Default)]
 pub struct Frontend {
+    pub join_network: Option<JoinNetwork>,
     pub adapters: Option<Arc<dyn Adapters>>,
     /// The leases of a front end that shows the display in this process,
     /// which take the place of the description's display service.
@@ -296,11 +338,18 @@ fn run(
     log: &Log,
     front: &Frontend,
 ) -> Exit {
-    let build = match build(&start, host, events, front) {
+    let build = match build(&start, host, events, front, current) {
         Ok(build) => build,
         Err(error) => return Exit::Failed(error.to_string()),
     };
     loop {
+        let renew = start.restore.is_some()
+            && front.join_network.is_some()
+            && start.machine.guest != protocol::Guest::BlackBerry10
+            && start.machine.devices.iter().any(|device| {
+                use protocol::{Device, NetworkBackend};
+                matches!(device, Device::Network(_, nic) if matches!(nic.backend, NetworkBackend::User { .. }))
+            });
         let built = build(log(), &current.slot.lock().unwrap());
         let machine = match built.and_then(|machine| {
             if let Some(image) = start.restore.take() {
@@ -323,9 +372,6 @@ fn run(
                 }
                 display.host_pointer(slot.host_pointer);
                 display.desktop_paced(slot.desktop_paced);
-            }
-            for adapter in &inputs.network {
-                adapter.plug(!slot.network_unplugged);
             }
             if let Some(tablet) = &inputs.tablet {
                 let events = Arc::clone(events);
@@ -356,6 +402,7 @@ fn run(
             let asleep = Arc::clone(events);
             control.watch_sleep(move |sleeping| asleep(Event::Asleep(sleeping)));
             slot.controls = Some(Controls { control, inputs });
+            current.network(&slot, renew);
         }
         current.changed.notify_all();
         events(Event::Running);

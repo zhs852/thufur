@@ -1,6 +1,7 @@
 pub mod hypervisor;
 #[cfg(target_os = "linux")]
 mod mapping;
+pub mod packet;
 #[cfg(target_os = "linux")]
 pub use mapping::Mapping;
 #[cfg(unix)]
@@ -37,6 +38,17 @@ pub fn unavailable(error: &io::Error) -> bool {
 
 pub fn guest_mac(id: &[u8; 16]) -> [u8; 6] {
     [0x52, 0x54, 0, id[13], id[14], id[15]]
+}
+
+pub fn lock_file(path: &Path) -> io::Result<fs::File> {
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.try_lock()?;
+    Ok(file)
 }
 
 /// An existing temporary path could link to an unrelated file.

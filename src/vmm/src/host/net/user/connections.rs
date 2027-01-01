@@ -104,7 +104,7 @@ impl Stack {
                 continue;
             }
             let local = SocketAddr::from((self.config.host(), self.port()));
-            let guest = SocketAddr::from((self.config.guest, guest_port));
+            let guest = SocketAddr::from((self.forward_to, guest_port));
             let mut socket = tcp::Socket::new(
                 tcp::SocketBuffer::new(vec![0; BUFFER]),
                 tcp::SocketBuffer::new(vec![0; BUFFER]),

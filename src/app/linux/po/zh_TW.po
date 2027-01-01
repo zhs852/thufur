@@ -457,6 +457,9 @@ msgstr "網路模式"
 msgid "Network Interface"
 msgstr "網路介面"
 
+msgid "NAT virtual machines running under your account on this computer can communicate directly."
+msgstr "在這部電腦上，同一使用者帳號下執行的 NAT 虛擬機可以直接通訊。"
+
 msgid "The virtual machine joins this computer’s network as a separate device."
 msgstr "虛擬機會以獨立裝置的身分加入這部電腦所在的網路。"
 

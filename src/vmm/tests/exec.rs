@@ -542,7 +542,7 @@ fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
     let (created, creation) = mpsc::channel();
     let (finished, finish) = mpsc::channel::<()>();
     let (stopped, second) = mpsc::channel();
-    thread::scope(|scope| {
+    let result = thread::scope(|scope| {
         // Create vCPU 1 before vCPU 0; only the starter runs it.
         let (vm, mmio) = (&vm, &mmio);
         scope.spawn(move || {
@@ -649,7 +649,11 @@ fn run(controller: Controller, saved: Option<Saved>) -> (Stop, Saved) {
         };
         drop(finished);
         (stop, state)
-    })
+    });
+    drop(vm);
+    // A frame can reach the old adapter while a reset tears it down.
+    probe.line.set(true);
+    result
 }
 
 /// What the first program records by its end: its checks before the save,

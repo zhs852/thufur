@@ -1,4 +1,4 @@
-use super::{Board, Events, Frontend, Launch, Slot};
+use super::{Board, Current, Events, Frontend, Launch, Slot};
 use crate::{
     Error, Result,
     device::{display, pci::Rom, system::battery},
@@ -71,6 +71,7 @@ pub(super) fn build(
     host: Host,
     events: &Events,
     front: &Frontend,
+    current: &Arc<Current>,
 ) -> Result<Build> {
     match start.execution(host, front.translate)? {
         Execution::Flat(gdb) => {
@@ -89,7 +90,7 @@ pub(super) fn build(
             if let Some(reason) = &backend.fallback {
                 report::warning(Source::Vmm, format!("{reason}; using the translator"));
             }
-            let configure = pc_configuration(start.machine.clone(), events, front)?;
+            let configure = pc_configuration(start.machine.clone(), events, front, current)?;
             Ok(Box::new(move |log, slot| {
                 let mut config = configure(log);
                 if let Some(optical) = &slot.optical {
@@ -105,7 +106,7 @@ pub(super) fn build(
             }))
         }
         Execution::Arm(host, saved) => {
-            let configure = arm_configuration(start.machine.clone(), host, events, front)?;
+            let configure = arm_configuration(start.machine.clone(), host, events, front, current)?;
             Ok(Box::new(move |log, slot| {
                 let mut config = configure(log);
                 if let Some(optical) = &slot.optical {
@@ -125,6 +126,7 @@ fn arm_configuration(
     host: Host,
     events: &Events,
     front: &Frontend,
+    current: &Arc<Current>,
 ) -> Result<impl Fn(Box<dyn Write + Send>) -> arm::Config + use<>> {
     let unsupported = |what: &str| Err(Error::Config(format!("{what} is not available")));
     let Platform::Arm64 { secure_boot, .. } = machine.platform else {
@@ -139,7 +141,7 @@ fn arm_configuration(
     let Some(variables) = machine.firmware.variables.clone() else {
         return Err(Error::Config("UEFI needs a variable store".into()));
     };
-    let devices = catalog(&machine, events, front)?;
+    let devices = catalog(&machine, events, front, current)?;
     let serial = front.serial.clone();
     let processor = Processor {
         name: machine.processor.name.clone(),
@@ -170,26 +172,26 @@ fn arm_configuration(
     })
 }
 
-fn catalog(machine: &protocol::Machine, events: &Events, front: &Frontend) -> Result<Vec<Pci>> {
+fn catalog(
+    machine: &protocol::Machine,
+    events: &Events,
+    front: &Frontend,
+    current: &Arc<Current>,
+) -> Result<Vec<Pci>> {
     let nic = |network: &protocol::Network| {
         let backend = match &network.backend {
             protocol::NetworkBackend::User { forwards } => {
-                let forwards = forwards.iter().map(|forward| user::Forward {
-                    protocol: match forward.protocol {
-                        protocol::Protocol::Tcp => user::Protocol::Tcp,
-                        protocol::Protocol::Udp => user::Protocol::Udp,
-                    },
-                    host: forward.host,
-                    guest: forward.guest,
-                });
-                Network::User(user::Config {
-                    forwards: forwards.collect(),
-                    ..if machine.guest == protocol::Guest::BlackBerry10 {
-                        user::Config::blackberry()
-                    } else {
-                        user::Config::default()
-                    }
-                })
+                let mut config = user::Config::default();
+                if machine.guest == protocol::Guest::BlackBerry10 {
+                    config = user::Config::blackberry();
+                } else if let Some(join) = front.join_network {
+                    let mac = network.mac;
+                    config
+                        .join(mac, move |previous| join(mac, previous), current.renewal())
+                        .map_err(|e| Error::Config(format!("Joining the shared network: {e}")))?;
+                }
+                config.forwards.clone_from(forwards);
+                Network::User(config)
             }
             protocol::NetworkBackend::Bridge { socket, peer, .. } => Network::Socket {
                 local: socket.clone(),
@@ -288,6 +290,7 @@ fn pc_configuration(
     machine: protocol::Machine,
     events: &Events,
     front: &Frontend,
+    current: &Arc<Current>,
 ) -> Result<impl Fn(Box<dyn Write + Send>) -> pc::Config + use<>> {
     let Platform::Pc {
         chipset,
@@ -302,7 +305,7 @@ fn pc_configuration(
         return Err(Error::Config("direct kernel boot needs UEFI".into()));
     }
     let blackberry = machine.guest == protocol::Guest::BlackBerry10;
-    let devices = catalog(&machine, events, front)?;
+    let devices = catalog(&machine, events, front, current)?;
     let serial = front.serial.clone();
     let processor = Processor {
         name: machine.processor.name.clone(),

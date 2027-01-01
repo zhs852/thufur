@@ -13,7 +13,10 @@ use smoltcp::{
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
     socket::tcp,
     time::Instant,
-    wire::{DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, IpCidr, IpListenEndpoint},
+    wire::{
+        ArpPacket, ArpRepr, DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, IpCidr,
+        IpListenEndpoint,
+    },
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -28,11 +31,15 @@ use std::{
     time::Duration,
 };
 
+pub use thufur_vmm_protocol::{Forward, Protocol};
+
 const WAKER: Token = Token(0);
 const UDP_IDLE: Duration = Duration::from_secs(120);
 const LOOKUPS: usize = 16;
 const LOOKUP_WAIT: Duration = Duration::from_secs(2);
 const LEASE: u32 = 24 * 60 * 60;
+const LEGACY: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 15);
+pub const SHARED_HOSTS: std::ops::RangeInclusive<u8> = 16..=254;
 const EPHEMERAL: u16 = 49152;
 const ECHO_WAIT: Duration = Duration::from_secs(30);
 const ADVERTISEMENT: Duration = Duration::from_secs(600);
@@ -43,34 +50,23 @@ const QUEUED: usize = 8 << 20;
 /// disks and state. Past this, the LRU UDP flow is evicted.
 const ENTRIES: usize = 4096;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Protocol {
-    Tcp,
-    Udp,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Forward {
-    pub protocol: Protocol,
-    pub host: u16,
-    pub guest: u16,
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Config {
     pub network: Ipv4Addr,
     pub guest: Ipv4Addr,
     pub prefix: Ipv6Addr,
     pub forwards: Vec<Forward>,
+    shared: Option<Arc<Mutex<Shared>>>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             network: Ipv4Addr::new(10, 0, 2, 0),
-            guest: Ipv4Addr::new(10, 0, 2, 15),
+            guest: LEGACY,
             prefix: Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 0),
             forwards: Vec::new(),
+            shared: None,
         }
     }
 }
@@ -82,6 +78,54 @@ impl Config {
             network: Ipv4Addr::new(192, 168, 80, 0),
             guest: Ipv4Addr::new(192, 168, 80, 129),
             ..Self::default()
+        }
+    }
+
+    fn in_subnet(&self, ip: Ipv4Addr) -> bool {
+        ip.octets()[..3] == self.network.octets()[..3]
+    }
+
+    fn peer_source(&self, source: IpAddr) -> bool {
+        // A restored guest can still be using a lease reassigned to another VM.
+        if let IpAddr::V4(ip) = source
+            && self.in_subnet(ip)
+            && SHARED_HOSTS.contains(&ip.octets()[3])
+        {
+            return ip == self.guest;
+        }
+        !self.own(source)
+    }
+
+    // Each guest has its own router and DHCP server, even on the shared LAN.
+    fn to_peers(&self, frame: &[u8]) -> bool {
+        if frame[12..14] == ARP.to_be_bytes() {
+            let packet = ArpPacket::new_unchecked(&frame[ETHERNET..]);
+            let Ok(ArpRepr::EthernetIpv4 {
+                source_hardware_addr,
+                source_protocol_addr,
+                target_protocol_addr,
+                ..
+            }) = ArpRepr::parse(&packet)
+            else {
+                return false;
+            };
+            return source_hardware_addr.0 == frame[6..12]
+                && self.peer_source(source_protocol_addr.into())
+                && !self.own(target_protocol_addr.into());
+        }
+        let Some(ip) = Ip::header(frame) else {
+            return false;
+        };
+        if !self.peer_source(ip.source) || self.own(ip.destination) {
+            return false;
+        }
+        match ip.protocol {
+            UDP if ip.first_fragment() => ip.ports().is_some_and(|(from, to)| {
+                let dhcp = if from.is_ipv4() { [67, 68] } else { [546, 547] };
+                !dhcp.contains(&from.port()) && !dhcp.contains(&to.port())
+            }),
+            ICMPV6 if ip.source.is_ipv6() => icmp::to_peers(self, ip.payload()),
+            _ => true,
         }
     }
 
@@ -124,9 +168,7 @@ impl Config {
     fn local(&self, address: IpAddr) -> bool {
         match address {
             IpAddr::V4(address) => {
-                address.octets()[..3] == self.network.octets()[..3]
-                    || address.is_broadcast()
-                    || address.is_multicast()
+                self.in_subnet(address) || address.is_broadcast() || address.is_multicast()
             }
             IpAddr::V6(address) => {
                 address.segments()[..4] == self.prefix.segments()[..4]
@@ -148,7 +190,7 @@ pub struct User {
     queued: Arc<AtomicUsize>,
     waker: Arc<Waker>,
     stop: Arc<AtomicBool>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl User {
@@ -170,7 +212,7 @@ impl User {
             queued,
             waker,
             stop,
-            thread: Mutex::new(Some(thread)),
+            thread: Some(thread),
         }))
     }
 }
@@ -192,7 +234,9 @@ impl Drop for User {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         let _ = self.waker.wake();
-        if let Some(thread) = self.thread.lock().unwrap().take() {
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != thread::current().id()
+        {
             let _ = thread.join();
         }
     }
@@ -332,6 +376,7 @@ struct Stack {
     echo: [Option<Token>; 2],
     advertised: Option<std::time::Instant>,
     guest_mac: [u8; 6],
+    forward_to: Ipv4Addr,
     next_token: usize,
     next_port: u16,
 }
@@ -340,8 +385,10 @@ mod connections;
 mod datagrams;
 mod icmp;
 mod lookup;
+mod shared;
 
 use connections::relay;
+use shared::Shared;
 
 impl Stack {
     fn new(
@@ -381,11 +428,20 @@ impl Stack {
             returns: HashMap::new(),
             echo: [None; 2],
             advertised: None,
+            forward_to: config.guest,
             guest_mac: packet::BROADCAST,
             next_token: 1,
             next_port: EPHEMERAL,
             config,
         };
+        if let Some(shared) = &stack.config.shared {
+            let link = shared.lock().unwrap();
+            stack.guest_mac = link.mac;
+            // Static guests may still use the original address without requesting a lease.
+            stack.forward_to = LEGACY;
+            stack.config.guest = stack.config.address(link.host);
+            link.socket.connect(stack.adapter.clone());
+        }
         for forward in stack.config.forwards.clone() {
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, forward.host));
             let token = stack.token();
@@ -446,6 +502,7 @@ impl Stack {
         let mut events = Events::with_capacity(256);
         while !stop.load(Ordering::Acquire) {
             let now = std::time::Instant::now();
+            self.reconnect(now);
             let names = self.entries.values().filter_map(|entry| match entry {
                 Entry::Name(name) => Some(name.query.deadline().saturating_duration_since(now)),
                 Entry::Searching(searching) => searching
@@ -624,9 +681,25 @@ impl Stack {
             return;
         }
         let source: [u8; 6] = frame[6..12].try_into().unwrap();
-        if source[0] & 1 == 0 {
-            self.guest_mac = source;
+        if source[0] & 1 != 0 || source == [0; 6] {
+            return;
         }
+        if let Some(shared) = &self.config.shared
+            && frame[..6] != self.config.mac()
+        {
+            let group = frame[0] & 1 != 0;
+            let link = shared.lock().unwrap();
+            if source == link.mac && self.config.to_peers(&frame) {
+                if !group {
+                    return link.socket.send(frame);
+                }
+                link.socket.send(frame.clone());
+            }
+            if !group {
+                return;
+            }
+        }
+        self.guest_mac = source;
         let kind = u16::from_be_bytes([frame[12], frame[13]]);
         if kind == ARP {
             // Only the network's own addresses answer, so the guest's
@@ -681,7 +754,10 @@ impl Stack {
         let lease = self.config.guest;
         let kind = match request.message_type {
             DhcpMessageType::Discover => DhcpMessageType::Offer,
-            DhcpMessageType::Request if request.requested_ip.is_none_or(|ip| ip == lease) => {
+            DhcpMessageType::Request
+                if request.requested_ip.is_none_or(|ip| ip == lease)
+                    && (request.client_ip.is_unspecified() || request.client_ip == lease) =>
+            {
                 DhcpMessageType::Ack
             }
             DhcpMessageType::Request => DhcpMessageType::Nak,
@@ -730,6 +806,13 @@ impl Stack {
             &bytes,
         );
         self.reply(request.client_hardware_address.0, &datagram);
+        if request.message_type == DhcpMessageType::Request
+            && kind == DhcpMessageType::Ack
+            && (request.requested_ip == Some(lease) || request.client_ip == lease)
+            && request.client_hardware_address.0 == self.guest_mac
+        {
+            self.forward_to = lease;
+        }
     }
 
     fn ready(&mut self, token: Token, writable: bool) {

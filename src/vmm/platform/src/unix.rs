@@ -30,14 +30,7 @@ pub type DirectoryLock = File;
 pub type FileId = (u64, u64);
 
 pub fn lock_directory(path: &Path) -> io::Result<DirectoryLock> {
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path.join(".lock"))?;
-    file.try_lock()?;
-    Ok(file)
+    super::lock_file(&path.join(".lock"))
 }
 
 /// Sync both parent directories so the new name survives power loss.

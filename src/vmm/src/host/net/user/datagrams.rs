@@ -221,7 +221,7 @@ impl Stack {
             let source = SocketAddr::from((self.config.host(), port));
             let datagram = packet::udp(
                 source,
-                SocketAddr::from((self.config.guest, guest_port)),
+                SocketAddr::from((self.forward_to, guest_port)),
                 &buffer[..len],
             );
             self.reply(self.guest_mac, &datagram);

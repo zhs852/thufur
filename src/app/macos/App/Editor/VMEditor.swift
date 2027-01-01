@@ -420,6 +420,9 @@ struct VMEditor: View {
             }
           }
         } footer: {
+          if config.network.mode == .nat, config.guest.kind != .blackberry10 {
+            Text(L10n.networkModeNATDescription.text)
+          }
           if !Entitlements.bridgedNetworking {
             Text(L10n.networkModeBridgedNotPermitted.text)
           } else if config.network.mode == .bridged {

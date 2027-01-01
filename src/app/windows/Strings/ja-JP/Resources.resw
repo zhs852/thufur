@@ -555,6 +555,9 @@
   <data name="NetworkBridgedDescription" xml:space="preserve">
     <value>仮想マシンは Hyper-V の外部仮想スイッチを通じて、独立したデバイスとしてこの PC のネットワークに参加します。</value>
   </data>
+  <data name="NetworkNATDescription" xml:space="preserve">
+    <value>この PC上で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。</value>
+  </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>ネットワーク モード</value>
   </data>

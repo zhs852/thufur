@@ -3,7 +3,7 @@ use crate::{i18n::gettext, model, sharing};
 use adw::prelude::*;
 use std::rc::Rc;
 use thufur_manager::config::{
-    NetworkMode, PortMapping, Protocol, clipboard::Clipboard, sharing::Entry,
+    Guest, NetworkMode, PortMapping, Protocol, clipboard::Clipboard, sharing::Entry,
 };
 
 const MODES: [NetworkMode; 2] = [NetworkMode::Nat, NetworkMode::Bridged];
@@ -62,6 +62,10 @@ impl Editor {
             row.add_row(&interface);
             group.set_description(Some(gettext(
                 "The virtual machine joins this computer’s network as a separate device.",
+            )));
+        } else if network.enabled && config.guest.kind != Guest::BlackBerry10 {
+            group.set_description(Some(gettext(
+                "NAT virtual machines running under your account on this computer can communicate directly.",
             )));
         }
         group.add(&row);

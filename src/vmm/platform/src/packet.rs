@@ -1,4 +1,4 @@
-//! Windows has local streams but no local datagrams.
+//! Streams don't preserve frame boundaries.
 use super::LocalStream;
 use std::io::{self, Read, Write};
 

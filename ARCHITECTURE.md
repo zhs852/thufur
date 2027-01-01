@@ -6,43 +6,47 @@ Thufur is a cross-platform app and a command line over one virtual machine monit
 
 | Path | Crate | Role |
 | --- | --- | --- |
-| `src/app/macos` | | The app, in Swift, which links the manager |
-| `src/app/linux` | `thufur-linux` | The app on Linux, in GTK 4 and libadwaita, which links the manager |
-| `src/app/windows` | `thufur-windows` | The app on Windows, in WinUI 3, which links the manager |
-| `src/cli` | `thufur` | The command line, and the worker process the app starts for each machine |
-| `src/manager` | `thufur-manager` | The app's machine library and sessions: starting workers, saved state, logs, displays and Thufur Tools |
-| `src/config` | `thufur-config` | The machine format both front ends share: `config.toml`, its defaults and validation, and the bundle's layout |
-| `src/mcp` | `thufur-mcp` | The Model Context Protocol server for agents, shared by `thufur mcp` and the app |
-| `src/vmm` | `thufur-vmm` | The VMM library: machines, devices, Hypervisor.framework, KVM, WHP and the host services |
-| `src/vmm/platform` | `thufur-platform` | Host files, locks, local sockets, the check for hardware virtualization and the choice of Vulkan device, shared by the VMM and its front ends |
-| `src/vmm/protocol` | `thufur-vmm-protocol` | The control protocol between the manager and a worker |
-| `src/vmm/translator` | `thufur-translator` | The guest-independent translator: IR, passes, code generation, translation cache and software TLB |
-| `src/vmm/translator/x86` | `thufur-x86` | The x86 frontend: decoding, lowering to IR, paging, system state, x87, SSE and AVX |
-| `src/vmm/translator/arm64` | `thufur-arm64` | The A64 frontend, including EL0 and EL1 translation, exceptions, system registers, timers, floating point and Advanced SIMD |
-| `src/network` | `thufur-network` | Bridging a machine to the host's networks, shared by the manager and the command line |
-| `src/helper` | `thufur-helper` | The privileged helper. On Linux, run through polkit, it opens USB devices and makes TAP devices. On Windows, run through UAC, it carries frames through a Hyper-V switch and lends USB devices |
-| `src/graphics/device` | `thufur-svga-device` | The VMware SVGA II and SVGA3 devices with SVGA3D |
-| `src/graphics/svga` | `thufur-svga` | Formats, transfers and validation shared by the device and the Metal backend |
-| `src/graphics/shader` | `thufur-shader` | Direct3D shader bytecode, SM1 to SM5, to Metal Shading Language and SPIR-V |
-| `src/graphics/metal` | | The Metal backend, in Objective-C, loaded by the device |
-| `src/graphics/adapter` | `thufur-svga-adapter` | Registers the SVGA device with the VMM |
-| `src/driver/display` | `thufur-kmd`, `thufur-umd` | The ARM64 and x64 Windows display driver: a WDDM kernel-mode driver and the D3D9, D3D10/11 and D3D12 user-mode drivers |
-| `src/driver/dxil` | `thufur-dxil` | DXIL, the SM6 shader format of D3D12, as the SM5.1 tokens the device validates and translates |
-| `src/driver/protocol` | `thufur-driver-protocol` | The display device's contract, shared by the device and the driver |
-| `src/driver/network` | `thufur-net` | The Windows vmxnet3 network driver |
-| `src/guest/protocol` | `thufur-guest-protocol` | The Thufur Tools wire protocol |
-| `src/guest/session` | `thufur-guest` | The host's Thufur Tools session |
-| `src/guest/desktop` | `thufur-desktop` | The host desktop's side: pasteboard, drags, windows, notifications and Now Playing |
-| `src/guest/agent` | `thufur-agent` | The Thufur Tools agent that runs in Windows and Linux guests |
-| `src/guest/notifications` | `thufur-notifications` | The Windows guest's notification listener and background task |
-| `src/firmware` | | Patches and additions for the EDK2 and SeaBIOS firmware builds |
-| `tests` | `thufur-device-host` | Device suites, guest test programs and the saved-format fixtures |
+| `src/app/macos` | | Swift app |
+| `src/app/linux` | `thufur-linux` | GTK 4 and libadwaita app |
+| `src/app/windows` | `thufur-windows` | WinUI 3 app |
+| `src/cli` | `thufur` | Command line, per-VM worker and shared NAT switch |
+| `src/manager` | `thufur-manager` | Machine library and sessions, including worker lifecycle and saved state |
+| `src/config` | `thufur-config` | Bundle layout, `config.toml` defaults and validation |
+| `src/mcp` | `thufur-mcp` | Model Context Protocol server for the app and `thufur mcp` |
+| `src/vmm` | `thufur-vmm` | Machines, devices, hardware backends and host services |
+| `src/vmm/platform` | `thufur-platform` | Host I/O, locks, local sockets, virtualization detection and Vulkan device selection |
+| `src/vmm/protocol` | `thufur-vmm-protocol` | Manager–worker control protocol |
+| `src/vmm/translator` | `thufur-translator` | Guest-independent IR, optimization, code generation, translation cache and software TLB |
+| `src/vmm/translator/x86` | `thufur-x86` | x86 decoding, lowering to IR, paging and system state |
+| `src/vmm/translator/arm64` | `thufur-arm64` | A64 decoding, lowering to IR, address translation and exceptions |
+| `src/network` | `thufur-network` | Host interface discovery and network bridging |
+| `src/helper` | `thufur-helper` | Privileged USB access and bridging via TAP (polkit) or a Hyper-V switch (UAC) |
+| `src/graphics/device` | `thufur-svga-device` | VMware SVGA II and SVGA3 devices with SVGA3D |
+| `src/graphics/svga` | `thufur-svga` | Formats, transfers and validation shared by the device and Metal backend |
+| `src/graphics/shader` | `thufur-shader` | Direct3D SM1–SM5 bytecode to Metal Shading Language and SPIR-V |
+| `src/graphics/metal` | | Loadable Objective-C Metal backend |
+| `src/graphics/adapter` | `thufur-svga-adapter` | SVGA device registration with the VMM |
+| `src/driver/display` | `thufur-kmd`, `thufur-umd` | ARM64 and x64 WDDM kernel driver and D3D9–12 user-mode drivers |
+| `src/driver/dxil` | `thufur-dxil` | SM6 DXIL to SM5.1 tokens for device validation and translation |
+| `src/driver/protocol` | `thufur-driver-protocol` | Display device and driver interface |
+| `src/driver/network` | `thufur-net` | vmxnet3 guest driver |
+| `src/guest/protocol` | `thufur-guest-protocol` | Thufur Tools wire protocol |
+| `src/guest/session` | `thufur-guest` | Host session for Thufur Tools |
+| `src/guest/desktop` | `thufur-desktop` | Host clipboard, drag and drop, windows, notifications and Now Playing |
+| `src/guest/agent` | `thufur-agent` | Thufur Tools agent for Windows and Linux guests |
+| `src/guest/notifications` | `thufur-notifications` | Guest notification listener and background task |
+| `src/firmware` | | EDK2 and SeaBIOS patches and build additions |
+| `tests` | `thufur-device-host` | Device suites, guest programs and saved-format fixtures |
 
-Dependencies run one way: the app links the manager, the manager and `thufur` link the configuration and Thufur Tools crates, and only `thufur` and its SVGA adapter link the VMM. Nothing below a front end links one.
+The app links the manager, which shares the configuration and Thufur Tools crates with `thufur`. Only `thufur` and its SVGA adapter link the VMM. No crate depends on a front end.
 
 ## Processes
 
-Each running machine is one `thufur` process. The app starts it as a worker and talks to it over the control protocol. `thufur run` runs a machine in its own process with a window or headless. A machine is a `NAME.thufur` folder holding `config.toml` and its disks, firmware variables, saved state and logs, so either front end runs any bundle, one at a time under its lock. The worker shares display frames with the manager through IOSurfaces on macOS, memory files on Linux and named file mappings on Windows.
+The app manages one `thufur` worker per VM over the control protocol. `thufur run` starts a VM directly, windowed or headless. Each process locks its `NAME.thufur` bundle, which holds `config.toml`, disks, firmware variables, saved state and logs. The worker shares display frames with the manager through IOSurfaces on macOS, memory files on Linux and named file mappings on Windows.
+
+By default, NAT guests share one LAN per user. `thufur switch` starts on demand, assigns addresses and forwards frames. Each worker handles routing, DHCP, DNS and port forwarding. Bridged adapters bypass the switch.
+
+Use distinct static addresses in `10.0.2.4`–`10.0.2.14`. For port forwarding, use DHCP (`10.0.2.16`–`10.0.2.254`). The target starts at `10.0.2.15` and changes only when DHCP confirms a lease.
 
 ## Machines
 
@@ -77,7 +81,7 @@ A display's write log marks a page when a vCPU caches write permission to it, an
 
 ## Graphics
 
-The SVGA device validates each guest command, keeps the guest's resources and bindings, and hands drawing to a render backend through Rust traits (`src/graphics/device/src/backend.rs`). On macOS an adapter calls the Metal library through its C tables. On Linux and Windows the Vulkan backend (`src/graphics/device/src/backend/vulkan`) implements the traits directly. A backend reports what it can do, such as its formats, sample counts and binding tier, and the device and the guest driver offer the guest only that. Shaders are translated to Metal Shading Language or SPIR-V and cached.
+The SVGA device validates each guest command, keeps the guest's resources and bindings, and hands drawing to a render backend through Rust traits (`src/graphics/device/src/backend.rs`). On macOS an adapter calls the Metal library through its C tables. On Linux and Windows the Vulkan backend (`src/graphics/device/src/backend/vulkan`) implements the traits directly. The device and driver expose only the formats, sample counts and other capabilities the backend reports. Shaders are translated to Metal Shading Language or SPIR-V and cached.
 
 Thufur's WDDM driver uses the SVGA3 extension for shared memory, 64-bit fences and command rings, and serves D3D9 through D3D12 to ARM64, x64 and x86 programs as far as the backend allows. Windows for Arm always has its adapter. On PCs, `graphics.identity = "thufur"` gives it to x64 Windows on Q35 with UEFI, which installing Thufur Tools sets, and the default keeps SVGA II for VMware's drivers.
 
@@ -87,4 +91,4 @@ A guest agent and the host session speak one protocol over a carrier device, wit
 
 ## Saved formats
 
-`config.toml`, the saved hardware, the saved machine state and both protocols stay readable from the first App Store release on. Configuration keys default when missing, and the saved state and protocols carry versions with migrations. The fixtures in [`tests/formats`](tests/formats) must keep reading.
+Thufur must read bundles and both protocols dating back to the first App Store release. Readers for `config.toml` and `hardware.json` ignore unknown keys and supply defaults for new fields missing from older bundles. Saved state and protocols use versions and migrations. [Format fixtures](tests/formats) cover backward compatibility.

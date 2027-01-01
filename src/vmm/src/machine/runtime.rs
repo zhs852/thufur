@@ -200,6 +200,7 @@ impl<V: Vm + Send> Runtime<V> {
             requests = self.hold.changed.wait(requests).unwrap();
         };
         requests.held = false;
+        self.hold.changed.notify_all();
         end
     }
 
@@ -442,6 +443,28 @@ impl Control {
         self.stopper.request();
         self.hold.changed.notify_all();
         Ok(requests)
+    }
+
+    pub(crate) fn wait_running(&self, duration: Duration) -> bool {
+        let mut state = self.hold.requests.lock().unwrap();
+        while !state.finished && state.end.is_none() {
+            if state.paused {
+                state = self.hold.changed.wait(state).unwrap();
+                continue;
+            }
+            let awake = !self.sleep.asleep();
+            let (next, timeout) = self.hold.changed.wait_timeout(state, duration).unwrap();
+            if timeout.timed_out()
+                && !next.pending()
+                && !next.finished
+                && awake
+                && !self.sleep.asleep()
+            {
+                return true;
+            }
+            state = next;
+        }
+        false
     }
 
     pub fn pause(&self) -> Result<()> {

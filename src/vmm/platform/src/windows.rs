@@ -1,6 +1,5 @@
 mod file;
 mod mapping;
-pub mod packet;
 pub use file::*;
 pub use mapping::Mapping;
 pub use rename as move_path;

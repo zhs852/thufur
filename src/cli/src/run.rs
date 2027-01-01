@@ -30,6 +30,7 @@ use thufur_vmm_protocol::{self as protocol, Envelope, Event, Exit, Start};
 
 fn frontend() -> control::Frontend {
     control::Frontend {
+        join_network: Some(crate::network::join),
         adapters: Some(Arc::new(thufur_svga_adapter::Adapters)),
         ..Default::default()
     }

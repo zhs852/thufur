@@ -7111,6 +7111,35 @@
         }
       }
     },
+    "networkModeNATDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NAT virtual machines running under your account on this computer can communicate directly."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコンピュータ上で同じアカウントを使う NAT モードの仮想マシン同士は直接通信できます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑上，同一用户账户下运行的 NAT 虚拟机可以直接互通。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在這部電腦上，同一使用者帳號下執行的 NAT 虛擬機可以直接通訊。"
+          }
+        }
+      }
+    },
     "networkModeBridged" : {
       "extractionState" : "manual",
       "localizations" : {

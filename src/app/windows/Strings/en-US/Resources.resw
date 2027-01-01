@@ -555,6 +555,9 @@
   <data name="NetworkBridgedDescription" xml:space="preserve">
     <value>The virtual machine joins this PC’s network as a separate device, through an external virtual switch in Hyper-V.</value>
   </data>
+  <data name="NetworkNATDescription" xml:space="preserve">
+    <value>NAT virtual machines running under your account on this PC can communicate directly.</value>
+  </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>Network mode</value>
   </data>

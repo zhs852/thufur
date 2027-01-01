@@ -122,9 +122,7 @@ pub struct Hvf {
     cycle_mhz: u32,
     el2: bool,
     el1_start: bool,
-    /// The levels the machine's lines drive on the in-kernel GIC's SPIs,
-    /// which a restored GIC state takes again.
-    levels: Arc<Mutex<BTreeMap<u32, bool>>>,
+    spis: Arc<Mutex<Spis>>,
     granule: Granule,
     memory: Mutex<Vec<Mapping>>,
     /// vCPUs created so far; creation follows the index, so the boot vCPU
@@ -361,7 +359,7 @@ impl ArmVm for Hvf {
             cycle_mhz: config.cycle_mhz,
             el2: config.el2,
             el1_start: config.el2 && config.el1_start,
-            levels: Arc::default(),
+            spis: Arc::default(),
             granule: config.granule,
             memory: Mutex::default(),
             created: Default::default(),
@@ -385,7 +383,7 @@ impl ArmVm for Hvf {
             Mode::Kernel(spis) if spis.contains(&intid) => Ok(Box::new(Spi {
                 intid,
                 set: kernel_gic().set_spi,
-                levels: Arc::clone(&self.levels),
+                spis: Arc::clone(&self.spis),
             })),
             Mode::Kernel(spis) => Err(Error::Config(format!("SPI {intid} is outside {spis:?}"))),
             Mode::Emulated(gic) => Ok(Box::new(gic.line(intid)?)),
@@ -395,6 +393,8 @@ impl ArmVm for Hvf {
 
 impl Drop for Hvf {
     fn drop(&mut self) {
+        // Device threads can outlive the VM and signal a line during reset.
+        self.spis.lock().unwrap().closed = true;
         // SAFETY: Every vCPU borrows the VM and has been destroyed; mapped memory is
         // still owned by `self.memory` until the VM is gone.
         let code = unsafe { ffi::hv_vm_destroy() };
@@ -518,12 +518,12 @@ impl super::Vm for Hvf {
             (Mode::Kernel(_), Some(state)) => {
                 // Lines that changed since the state was captured keep their
                 // level.
-                let levels = self.levels.lock().unwrap();
+                let spis = self.spis.lock().unwrap();
                 // SAFETY: The buffer is live for the call.
                 check("hv_gic_set_state", unsafe {
                     (kernel_gic().set_state)(state.as_ptr().cast(), state.len())
                 })?;
-                for (&intid, &level) in levels.iter() {
+                for (&intid, &level) in &spis.levels {
                     // SAFETY: The SPI is in the range the GIC reported.
                     check("hv_gic_set_spi", unsafe {
                         (kernel_gic().set_spi)(intid, level)
@@ -545,16 +545,25 @@ struct Mapping {
     log: Option<Arc<Log>>,
 }
 
+#[derive(Default)]
+struct Spis {
+    levels: BTreeMap<u32, bool>,
+    closed: bool,
+}
+
 struct Spi {
     intid: u32,
     set: unsafe extern "C" fn(u32, bool) -> ffi::hv_return_t,
-    levels: Arc<Mutex<BTreeMap<u32, bool>>>,
+    spis: Arc<Mutex<Spis>>,
 }
 
 impl Line for Spi {
     fn set(&self, level: bool) {
-        let mut levels = self.levels.lock().unwrap();
-        levels.insert(self.intid, level);
+        let mut spis = self.spis.lock().unwrap();
+        if spis.closed {
+            return;
+        }
+        spis.levels.insert(self.intid, level);
         // SAFETY: The SPI is in the range the GIC reported.
         let code = unsafe { (self.set)(self.intid, level) };
         debug_assert_eq!(code, 0, "hv_gic_set_spi failed");

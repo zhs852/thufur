@@ -4,6 +4,7 @@ mod discard;
 mod disk;
 mod mcp;
 mod monitor;
+mod network;
 mod run;
 mod serial;
 mod snapshot;
@@ -98,6 +99,8 @@ enum Command {
     Licenses,
     /// Prints completions for a shell.
     Completion { shell: clap_complete::Shell },
+    #[command(hide = true)]
+    Switch,
     /// Serves the app as its VMM worker over standard input and output.
     #[command(hide = true)]
     Vm {
@@ -145,6 +148,7 @@ fn main() -> ExitCode {
             clap_complete::generate(shell, &mut command(), "thufur", &mut std::io::stdout());
             Ok(())
         }
+        Command::Switch => network::serve().map_err(|e| e.to_string()),
         Command::Vm { translate } => run::worker(translate),
     };
     match result {

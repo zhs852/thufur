@@ -555,6 +555,9 @@
   <data name="NetworkBridgedDescription" xml:space="preserve">
     <value>虚拟机通过 Hyper-V 的外部虚拟交换机，作为独立设备加入此电脑所在的网络。</value>
   </data>
+  <data name="NetworkNATDescription" xml:space="preserve">
+    <value>这台电脑上，同一用户账户下运行的 NAT 虚拟机可以直接互通。</value>
+  </data>
   <data name="NetworkMode" xml:space="preserve">
     <value>网络模式</value>
   </data>
