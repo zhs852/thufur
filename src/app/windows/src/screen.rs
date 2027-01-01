@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use thufur_manager::display::{Frame, Snapshot};
 use upload::Uploads;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows_canvas::{AlphaMode, ColorF, DrawContext, Rect};
+use windows_canvas::{ColorF, DrawContext};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Metrics {
@@ -61,9 +61,7 @@ pub struct Screen {
     pub snapshot: Option<Arc<Snapshot>>,
     pub metrics: Metrics,
     pub viewport: Option<Viewport>,
-    scratch: Vec<u8>,
     uploads: Option<Uploads>,
-    refused: bool,
 }
 
 pub type Shared = Rc<RefCell<Screen>>;
@@ -145,61 +143,31 @@ impl Screen {
         self.metrics = metrics;
         context.clear(ColorF::new(0.0, 0.0, 0.0, 1.0));
         self.viewport = self.fit();
-        let Some(snapshot) = self.snapshot.clone() else {
-            return Ok(resized);
-        };
-        self.prepare(context, &snapshot);
-        for frame in &snapshot.frames {
-            if frame.off() || frame.surface().is_none() || frame.width() == 0 {
-                continue;
-            }
-            let Some(placed) = self.placed(frame) else {
-                continue;
-            };
-            let [left, top, across, down] = placed;
-            let [left, top, right, bottom] =
-                [left, top, left + across, top + down].map(|edge| edge as f32);
-            if let Some(uploads) = &mut self.uploads {
-                let target = D2D_RECT_F {
-                    left,
-                    top,
-                    right,
-                    bottom,
-                };
-                if uploads.draw(context, frame, &target).is_ok() {
-                    continue;
-                }
-                self.uploads = None;
-                self.refused = true;
-            }
-            let (width, height, stride) = (frame.width(), frame.height(), frame.stride());
-            let row = width as usize * 4;
-            let pixels = if stride as usize == row {
-                frame.pixels()
-            } else {
-                self.scratch.clear();
-                for line in frame.pixels().chunks(stride as usize).take(height as usize) {
-                    self.scratch.extend_from_slice(&line[..row]);
-                }
-                &self.scratch
-            };
-            let bitmap =
-                context.create_bitmap_with_alpha(pixels, width, height, AlphaMode::Ignore)?;
-            context.draw_bitmap(&bitmap, &Rect::new(left, top, right, bottom), 1.0);
+        let frames = self
+            .snapshot
+            .iter()
+            .flat_map(|snapshot| &snapshot.frames)
+            .filter(|frame| !frame.off() && frame.surface().is_some() && frame.width() != 0);
+        let mut uploads = self.uploads.take().filter(|uploads| uploads.serve(context));
+        if let Some(uploads) = &mut uploads {
+            uploads.keep(|head| frames.clone().any(|frame| frame.head() == head));
         }
+        for frame in frames {
+            let Some([left, top, across, down]) = self.placed(frame) else {
+                continue;
+            };
+            let target = D2D_RECT_F {
+                left: left as f32,
+                top: top as f32,
+                right: (left + across) as f32,
+                bottom: (top + down) as f32,
+            };
+            uploads
+                .get_or_insert_with(|| Uploads::new(context))
+                .draw(context, frame, &target)
+                .map_err(|e| canvas_core::HRESULT(e.code().0))?;
+        }
+        self.uploads = uploads;
         Ok(resized)
-    }
-
-    fn prepare(&mut self, context: &DrawContext<'_>, snapshot: &Snapshot) {
-        if (self.uploads.as_ref()).is_some_and(|uploads| !uploads.serve(context)) {
-            self.uploads = None;
-        }
-        if self.uploads.is_none() && !self.refused {
-            self.uploads = Uploads::new(context).ok();
-            self.refused = self.uploads.is_none();
-        }
-        if let Some(uploads) = &mut self.uploads {
-            uploads.keep(|head| snapshot.frames.iter().any(|frame| frame.head() == head));
-        }
     }
 }

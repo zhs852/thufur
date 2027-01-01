@@ -1,5 +1,9 @@
 use std::{
-    collections::HashMap, ffi::c_void, mem::ManuallyDrop, os::windows::io::AsRawHandle, sync::Arc,
+    collections::HashMap,
+    ffi::c_void,
+    mem::ManuallyDrop,
+    os::windows::io::AsRawHandle,
+    sync::{Arc, Weak},
 };
 use thufur_manager::display::{BUFFERS, Frame};
 use windows::{
@@ -15,9 +19,15 @@ use windows::{
     },
     core::{Interface, Owned, PCWSTR, Result},
 };
-use windows_canvas::DrawContext;
+use windows_canvas::{DrawContext, GpuDevice};
 
 pub struct Uploads {
+    canvas: GpuDevice,
+    shared: Option<Shared>,
+    bitmaps: HashMap<u32, (Weak<Frame>, ID2D1Bitmap1)>,
+}
+
+struct Shared {
     canvas: ID3D11Device5,
     immediate: ID3D11DeviceContext4,
     device: ID3D12Device3,
@@ -26,6 +36,14 @@ pub struct Uploads {
     canvas_fence: ID3D11Fence,
     step: u64,
     heads: HashMap<u32, Picture>,
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // SAFETY: The immediate context is live. Falling back mid-draw can
+        // drop pictures before Present submits the signals their copies await.
+        unsafe { self.immediate.Flush() };
+    }
 }
 
 struct Picture {
@@ -83,8 +101,99 @@ fn description(
     }
 }
 
+fn properties() -> D2D1_BITMAP_PROPERTIES1 {
+    D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_IGNORE,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        ..Default::default()
+    }
+}
+
 impl Uploads {
-    pub fn new(context: &DrawContext<'_>) -> Result<Self> {
+    pub fn new(context: &DrawContext<'_>) -> Self {
+        Self {
+            canvas: context.device().clone(),
+            shared: Shared::new(context).ok(),
+            bitmaps: HashMap::new(),
+        }
+    }
+
+    pub fn serve(&self, context: &DrawContext<'_>) -> bool {
+        self.canvas.d3d_device() == context.device().d3d_device()
+    }
+
+    pub fn keep(&mut self, shown: impl Fn(u32) -> bool) {
+        if let Some(shared) = &mut self.shared {
+            shared.heads.retain(|head, _| shown(*head));
+        }
+        self.bitmaps.retain(|head, _| shown(*head));
+    }
+
+    pub fn draw(
+        &mut self,
+        context: &DrawContext<'_>,
+        frame: &Arc<Frame>,
+        target: &D2D_RECT_F,
+    ) -> Result<()> {
+        let context = context.to_interface::<canvas_core::IUnknown>();
+        let context: ID2D1DeviceContext = borrow(&context.expect("a live object"))?;
+        let bitmap = if let Some(shared) = &mut self.shared
+            && let Ok(bitmap) = shared.upload(&context, frame)
+        {
+            bitmap
+        } else {
+            self.shared = None;
+            self.copy(&context, frame)?
+        };
+        // SAFETY: The canvas is drawing with this context.
+        unsafe {
+            context.DrawBitmap(
+                bitmap,
+                Some(target),
+                1.0,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                None,
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    fn copy(&mut self, context: &ID2D1DeviceContext, frame: &Arc<Frame>) -> Result<&ID2D1Bitmap1> {
+        let size = D2D_SIZE_U {
+            width: frame.width(),
+            height: frame.height(),
+        };
+        let pixels = frame.pixels().as_ptr().cast();
+        let pitch = frame.stride();
+        let head = frame.head();
+        // SAFETY: The frame lease covers every row, including pitch padding,
+        // and both calls copy the pixels before returning.
+        unsafe {
+            match self.bitmaps.get_mut(&head) {
+                Some((shown, _)) if shown.as_ptr() == Arc::as_ptr(frame) => {}
+                Some((shown, bitmap))
+                    if bitmap.GetPixelSize() == size
+                        && bitmap.CopyFromMemory(None, pixels, pitch).is_ok() =>
+                {
+                    *shown = Arc::downgrade(frame);
+                }
+                _ => {
+                    let bitmap = context.CreateBitmap(size, Some(pixels), pitch, &properties())?;
+                    self.bitmaps.insert(head, (Arc::downgrade(frame), bitmap));
+                }
+            }
+        }
+        Ok(&self.bitmaps[&head].1)
+    }
+}
+
+impl Shared {
+    fn new(context: &DrawContext<'_>) -> Result<Self> {
         let canvas: ID3D11Device5 = borrow(context.device().d3d_device())?;
         // SAFETY: The calls take live objects and fill what they return.
         unsafe {
@@ -118,29 +227,17 @@ impl Uploads {
         }
     }
 
-    pub fn serve(&self, context: &DrawContext<'_>) -> bool {
-        borrow::<ID3D11Device5>(context.device().d3d_device())
-            .is_ok_and(|device| device == self.canvas)
-    }
-
-    pub fn keep(&mut self, shown: impl Fn(u32) -> bool) {
-        self.heads.retain(|head, _| shown(*head));
-    }
-
-    pub fn draw(
+    fn upload(
         &mut self,
-        context: &DrawContext<'_>,
+        context: &ID2D1DeviceContext,
         frame: &Arc<Frame>,
-        target: &D2D_RECT_F,
-    ) -> Result<()> {
-        let context = context.to_interface::<canvas_core::IUnknown>();
-        let context: ID2D1DeviceContext = borrow(&context.expect("a live object"))?;
+    ) -> Result<&ID2D1Bitmap1> {
         let current = self.heads.get(&frame.head()).filter(|picture| {
             let shown = &picture.frame;
             (shown.width(), shown.height()) == (frame.width(), frame.height())
         });
         if current.is_none() {
-            let picture = self.picture(&context, frame)?;
+            let picture = self.picture(context, frame)?;
             self.heads.insert(frame.head(), picture);
         }
         let picture = self
@@ -166,18 +263,7 @@ impl Uploads {
                 self.immediate.Wait(&self.canvas_fence, self.step)?;
             }
         }
-        // SAFETY: The canvas is drawing with this context.
-        unsafe {
-            context.DrawBitmap(
-                &picture.bitmap,
-                Some(target),
-                1.0,
-                D2D1_INTERPOLATION_MODE_LINEAR,
-                None,
-                None,
-            );
-        }
-        Ok(())
+        Ok(&picture.bitmap)
     }
 
     fn picture(&self, context: &ID2D1DeviceContext, frame: &Arc<Frame>) -> Result<Picture> {
@@ -196,15 +282,6 @@ impl Uploads {
                 frame.width().into(),
                 frame.height(),
             )
-        };
-        let properties = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_IGNORE,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            ..Default::default()
         };
         // SAFETY: The calls take live objects and fill what they return.
         unsafe {
@@ -231,7 +308,7 @@ impl Uploads {
                 self.device.CreateCommandList(0, kind, &allocator, None)?;
             commands.Close()?;
             Ok(Picture {
-                bitmap: context.CreateBitmapFromDxgiSurface(&surface, Some(&properties))?,
+                bitmap: context.CreateBitmapFromDxgiSurface(&surface, Some(&properties()))?,
                 texture,
                 allocator,
                 commands,

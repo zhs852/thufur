@@ -166,7 +166,7 @@ impl Console {
     fn read_state(&mut self) {
         self.view = shared().view(self.id);
         if !self.active() {
-            self.screen.borrow_mut().snapshot = None;
+            self.screen.take();
             self.shown = 0;
             self.drives = None;
         }
