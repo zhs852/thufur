@@ -212,22 +212,27 @@ impl Partition {
             let region = memory.iter().next().unwrap();
             let (base, len) = (region.start_addr().0, region.len());
             let partition = Arc::downgrade(self);
-            let mut words = vec![0; (len / 4096).div_ceil(64) as usize];
-            log.harvest_with(Some(Box::new(move |log| {
+            let bytes_per_word = 64 * log.page();
+            let mut words = vec![0; log.bits.len()];
+            log.harvest_with(Some(Box::new(move |log, range| {
                 let Some(vm) = partition.upgrade() else {
                     return Ok(());
                 };
+                let first = range.start;
+                let offset = first as u64 * bytes_per_word;
+                let end = (range.end as u64 * bytes_per_word).min(len);
+                let dirty = &mut words[range];
                 // SAFETY: Each page has a bit in the writable bitmap.
                 check("WHvQueryGpaRangeDirtyBitmap", unsafe {
                     (vm.api.WHvQueryGpaRangeDirtyBitmap)(
                         vm.raw,
-                        base,
-                        len,
-                        words.as_mut_ptr(),
-                        size_of_val(&words[..]) as u32,
+                        base + offset,
+                        end - offset,
+                        dirty.as_mut_ptr(),
+                        size_of_val(dirty) as u32,
                     )
                 })?;
-                log.merge(&words);
+                log.merge(first, dirty);
                 Ok(())
             })));
         }
@@ -338,9 +343,12 @@ impl Vm for Whp {
     }
 
     fn map_logged(&self, memory: &Memory, log: Arc<Log>) -> Result<()> {
-        if memory.num_regions() != 1 || log.page() != self.page() {
+        if memory.num_regions() != 1
+            || log.page() != self.page()
+            || memory.iter().next().unwrap().len() != log.pages * log.page()
+        {
             return Err(Error::Config(
-                "logged memory must be one region of 4 KiB pages".into(),
+                "the dirty log must cover one region of 4 KiB pages".into(),
             ));
         }
         self.partition.map(

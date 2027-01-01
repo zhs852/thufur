@@ -132,11 +132,11 @@ fn set_slot(vm: &VmFd, slot: u32, base: u64, size: u64, host: u64, flags: u32) -
 }
 
 fn track(log: &Log, vm: Arc<VmFd>, slot: u32, bytes: u64) {
-    log.harvest_with(Some(Box::new(move |log: &Log| {
+    log.harvest_with(Some(Box::new(move |log, _| {
         let words = vm
             .get_dirty_log(slot, bytes as usize)
             .map_err(failed("KVM_GET_DIRTY_LOG"))?;
-        log.merge(&words);
+        log.merge(0, &words);
         Ok(())
     })));
 }

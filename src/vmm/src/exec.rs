@@ -205,8 +205,8 @@ pub struct Log {
     harvest: Mutex<Option<Harvest>>,
 }
 
-/// Marks in the log the pages the backend's own record holds, clearing it.
-pub type Harvest = Box<dyn FnMut(&Log) -> Result<()> + Send>;
+/// Merge the requested bitmap words and any others the backend clears.
+pub type Harvest = Box<dyn FnMut(&Log, std::ops::Range<usize>) -> Result<()> + Send>;
 
 /// Arguments are byte offset, byte count and writability.
 pub type Protect<'a> = &'a dyn Fn(u64, u64, bool) -> Result<()>;
@@ -275,9 +275,9 @@ impl Log {
         Ok(())
     }
 
-    #[cfg(any(target_os = "linux", windows))]
-    fn merge(&self, dirty: &[u64]) {
-        for (word, &bits) in self.bits.iter().zip(dirty) {
+    #[cfg(any(target_os = "linux", windows, test))]
+    fn merge(&self, first: usize, dirty: &[u64]) {
+        for (word, &bits) in self.bits[first..].iter().zip(dirty) {
             if bits != 0 {
                 word.fetch_or(bits, Ordering::AcqRel);
             }
@@ -306,7 +306,10 @@ impl Log {
         }
         let on = self.on.lock().unwrap();
         if let Some(harvest) = self.harvest.lock().unwrap().as_mut() {
-            harvest(self)?;
+            harvest(
+                self,
+                (pages.start / 64) as usize..pages.end.div_ceil(64) as usize,
+            )?;
         }
         // Reprotecting clean pages needlessly invalidates translations.
         if *on
@@ -393,5 +396,17 @@ mod tests {
         assert!(log.take(63 * page + 1, 0, None).unwrap().is_empty());
         assert_eq!(log.take(63 * page, 67 * page, None).unwrap(), [u64::MAX, 7]);
         assert_eq!(log.take(0, 132 * page, None).unwrap(), [1 << 62, 0, 4]);
+
+        let mut dirty = [0, 1 | (1 << 63), 1 | (1 << 3)];
+        log.harvest_with(Some(Box::new(move |log, words| {
+            assert_eq!(words, 1..3);
+            log.merge(words.start, &dirty[words.clone()]);
+            dirty[words].fill(0);
+            Ok(())
+        })));
+        assert_eq!(log.take(127 * page, 2 * page, None).unwrap(), [3]);
+        assert_eq!(log.take(127 * page, 2 * page, None).unwrap(), [0]);
+        log.harvest_with(None);
+        assert_eq!(log.take(0, 132 * page, None).unwrap(), [0, 1, 8]);
     }
 }
