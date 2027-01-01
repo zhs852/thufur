@@ -45,9 +45,10 @@ use windows_sys::Win32::{
             StartServiceW,
         },
         SystemInformation::{
-            GetNativeSystemInfo, IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64,
-            IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, PROCESSOR_ARCHITECTURE_AMD64,
-            PROCESSOR_ARCHITECTURE_ARM64, PROCESSOR_ARCHITECTURE_INTEL, SYSTEM_INFO,
+            FirmwareTypeUefi, FirmwareTypeUnknown, GetFirmwareType, GetNativeSystemInfo,
+            IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
+            IMAGE_FILE_MACHINE_I386, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64,
+            PROCESSOR_ARCHITECTURE_INTEL, SYSTEM_INFO,
         },
         Threading::{GetCurrentProcess, GetExitCodeProcess, INFINITE, WaitForSingleObject},
         WindowsProgramming::DRIVE_CDROM,
@@ -153,11 +154,12 @@ fn drivers(folder: &Path, machine: IMAGE_FILE_MACHINE) -> Option<PathBuf> {
     (present(br"PCI\VEN_5448&DEV_0406&") || replaceable_display()).then_some(path)
 }
 
-/// Whether the display is a PC's VGA adapter, which the host can replace
-/// with Thufur's: it does so only where the machine starts from UEFI.
+/// On x64, switching from SVGA II to the Thufur display adapter requires UEFI.
 pub(super) fn replaceable_display() -> bool {
-    let uefi = system::number(r"SYSTEM\CurrentControlSet\Control", "PEFirmwareType") == Some(2);
-    uefi && present(br"PCI\VEN_15AD&DEV_0405&")
+    let mut firmware = FirmwareTypeUnknown;
+    // SAFETY: A writable firmware type.
+    let known = unsafe { GetFirmwareType(&mut firmware) } != 0;
+    known && firmware == FirmwareTypeUefi && present(br"PCI\VEN_15AD&DEV_0405&")
 }
 
 fn present(prefix: &[u8]) -> bool {
