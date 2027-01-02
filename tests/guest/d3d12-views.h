@@ -504,7 +504,7 @@ float4 main(float4 position : SV_Position) : SV_Target {
     Stage s = stage_begin(root, pipeline);
     list->ClearDepthStencilView(depth_view, D3D12_CLEAR_FLAG_DEPTH, 1, 0, 0,
                                 nullptr);
-    D3D12_RECT half = {0, 0, 8, 16};
+    D3D12_RECT half = {0, 0, 8, 32};
     list->ClearDepthStencilView(depth_view, D3D12_CLEAR_FLAG_DEPTH, 0, 0, 1,
                                 &half);
     // The draw tests against a copy, made a plane at a time as OpenGL

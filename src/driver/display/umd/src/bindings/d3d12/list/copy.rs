@@ -42,12 +42,6 @@ fn address(base: u64, p: &Pitched, [x, y, z]: [u32; 3]) -> [u32; 2] {
     split(base + offset)
 }
 
-fn mip_extent(r: &Resource, mip: u32) -> [u32; 3] {
-    let extent = |size: u32| (size >> mip).max(1);
-    let depth = if r.kind == 4 { extent(r.depth) } else { 1 };
-    [extent(r.width), extent(r.height), depth]
-}
-
 pub(in super::super) unsafe extern "system" fn copy_texture(
     t: D3D12DDI_HCOMMANDLIST,
     to: *const D3D12DDIARG_BUFFER_PLACEMENT,
@@ -90,7 +84,7 @@ pub(in super::super) unsafe extern "system" fn copy_texture(
                     let (mip, layer, _) = r.subresource(index);
                     mip + layer * r.mips
                 };
-                let ([left, top, front], [width, height, depth]) = region(mip_extent(from, mip));
+                let ([left, top, front], [width, height, depth]) = region(from.mip_extent(mip));
                 l.add(
                     SVGA_3D_CMD_DX_PRED_COPY_REGION,
                     &[
@@ -144,7 +138,7 @@ pub(in super::super) unsafe extern "system" fn copy_texture(
             (false, true) => {
                 let p = pitched(&to_layout);
                 let (mip, layer, plane) = from.subresource(from_offset as u32);
-                let ([left, top, front], [width, height, depth]) = region(mip_extent(from, mip));
+                let ([left, top, front], [width, height, depth]) = region(from.mip_extent(mip));
                 let [low, high] = address(to.va + to_offset, p, [x, y, z]);
                 l.add(
                     ext::D12_COPY_IMAGE,
@@ -235,7 +229,7 @@ pub(in super::super) unsafe extern "system" fn copy_tiles(
             };
             if tile.level < r.tiling.first_packed {
                 let (x, y) = (tile.x * r.tiling.tile_width, tile.y * r.tiling.tile_height);
-                let [width, height, _] = mip_extent(r, tile.level);
+                let [width, height, _] = r.mip_extent(tile.level);
                 let row = r.tiling.tile_width.div_ceil(block) * bytes;
                 copy(
                     tile.level,
@@ -249,7 +243,7 @@ pub(in super::super) unsafe extern "system" fn copy_tiles(
             } else if tile.x == 0 {
                 let mut at = there;
                 for level in r.tiling.first_packed..r.mips {
-                    let [w, h, _] = mip_extent(r, level);
+                    let [w, h, _] = r.mip_extent(level);
                     let row = w.div_ceil(block) * bytes;
                     copy(level, 0, 0, w, h, at, row);
                     at += u64::from(row) * u64::from(h.div_ceil(block));
@@ -278,7 +272,7 @@ pub(in super::super) unsafe extern "system" fn copy_resource(
     } else {
         let layers = if to.kind == 4 { 1 } else { to.depth };
         for mip in 0..to.mips {
-            let [width, height, depth] = mip_extent(to, mip);
+            let [width, height, depth] = to.mip_extent(mip);
             for layer in 0..layers {
                 let index = mip + layer * to.mips;
                 l.add(

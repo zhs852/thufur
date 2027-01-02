@@ -42,6 +42,11 @@ impl Resource {
         self.surface == u32::MAX
     }
 
+    pub fn mip_extent(&self, mip: u32) -> [u32; 3] {
+        let depth = if self.kind == 4 { self.depth } else { 1 };
+        [self.width, self.height, depth].map(|n| n.unbounded_shr(mip).max(1))
+    }
+
     pub fn subresource(&self, index: u32) -> (u32, u32, u32) {
         let layers = if self.kind == 4 { 1 } else { self.depth };
         let per_plane = self.mips * layers;

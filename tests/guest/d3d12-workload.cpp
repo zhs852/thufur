@@ -920,11 +920,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     list->ResourceBarrier(1, &barrier);
     gpu.ptr += step;
     UINT pattern[4] = {0x77, 0, 0, 0};
-    list->ClearUnorderedAccessViewUint(gpu, cleared, volume, pattern, 0,
-                                       nullptr);
+    D3D12_RECT part = {1, 1, 3, 8};
+    list->ClearUnorderedAccessViewUint(gpu, cleared, volume, pattern, 1, &part);
     read_volume("volume-window", volume, DXGI_FORMAT_R32_UINT,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                {{1, 2, 0}, {1, 2, 1}, {1, 2, 2}, {1, 2, 3}});
+                {{1, 2, 0}, {1, 2, 1}, {1, 2, 2}, {1, 2, 3}, {0, 0, 3}});
 }
 
 static void dispatch_words(const char *name, const char *source, UINT words,
@@ -963,10 +963,9 @@ static void placed()
     T(device->CreateHeap(&heap_desc, IID_PPV_ARGS(&heap)));
     D3D12_RESOURCE_DESC desc = {};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width = 16;
-    desc.Height = 16;
+    desc.Width = desc.Height = 32;
     desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
+    desc.MipLevels = 2;
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -978,13 +977,18 @@ static void placed()
         descriptor_heap({D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1});
     D3D12_CPU_DESCRIPTOR_HANDLE handle =
         rtv->GetCPUDescriptorHandleForHeapStart();
-    device->CreateRenderTargetView(target, nullptr, handle);
+    D3D12_RENDER_TARGET_VIEW_DESC view = {desc.Format,
+                                          D3D12_RTV_DIMENSION_TEXTURE2D};
+    view.Texture2D.MipSlice = 1;
+    device->CreateRenderTargetView(target, &view, handle);
     FLOAT color[4] = {0, 0, 1, 1};
     list->ClearRenderTargetView(handle, color, 0, nullptr);
-    D3D12_RECT part = {0, 0, 4, 4};
+    D3D12_RECT part = {-4, -4, 4, 4};
     FLOAT other[4] = {1, 0, 0, 1};
     list->ClearRenderTargetView(handle, other, 1, &part);
-    read_target("placed", target, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_RECT outside = {16, 0, 32, 16};
+    list->ClearRenderTargetView(handle, color, 1, &outside);
+    read_target("placed", target, D3D12_RESOURCE_STATE_RENDER_TARGET, 1);
 }
 
 static void indirect()
@@ -1128,10 +1132,10 @@ float4 main(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return f
 
     D3D12_GPU_DESCRIPTOR_HANDLE first =
         visible->GetGPUDescriptorHandleForHeapStart();
-    D3D12_RECT run = {2, 0, 5, 1};
+    D3D12_RECT run = {-2, 0, 5, 1};
     UINT other[4] = {0xabcd0123, 0, 0, 0};
     list->ClearUnorderedAccessViewUint(first, cpu, words, other, 1, &run);
-    D3D12_RECT corner = {0, 0, 4, 4};
+    D3D12_RECT corner = {0, -4, 4, 4};
     FLOAT red[4] = {1, 0, 0, 1};
     list->ClearUnorderedAccessViewFloat(gpu, second, image, red, 1, &corner);
     gpu.ptr += step;

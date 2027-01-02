@@ -62,9 +62,10 @@ fn shape_of(r: &Resource, layers: u32) -> u32 {
     }
 }
 
-unsafe fn write(destination: D3D12DDI_CPU_DESCRIPTOR_HANDLE, record: Descriptor) {
+unsafe fn write<T: Copy>(destination: D3D12DDI_CPU_DESCRIPTOR_HANDLE, record: T) {
+    const { assert!(size_of::<T>() <= DESCRIPTOR_BYTES as usize) };
     // SAFETY: The caller passes a descriptor of 32 bytes in a live heap.
-    unsafe { (destination.ptr as *mut Descriptor).write_unaligned(record) };
+    unsafe { (destination.ptr as *mut T).write_unaligned(record) };
 }
 
 pub(super) extern "system" fn calc_size(
@@ -190,9 +191,30 @@ pub(super) unsafe fn allocation_of(heap: *mut core::ffi::c_void) -> Option<D3DKM
     (heap.allocation != 0).then_some(heap.allocation)
 }
 
-pub(super) unsafe fn target_id(view: D3D12DDI_CPU_DESCRIPTOR_HANDLE) -> u32 {
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct TargetView {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl TargetView {
+    const NULL: Self = Self {
+        id: u32::MAX,
+        width: 0,
+        height: 0,
+    };
+
+    pub fn new(id: u32, resource: &Resource, mip: u32) -> Self {
+        let [width, height, _] = resource.mip_extent(mip);
+        Self { id, width, height }
+    }
+}
+
+pub(super) unsafe fn target_view(view: D3D12DDI_CPU_DESCRIPTOR_HANDLE) -> TargetView {
     // SAFETY: The caller passes a descriptor the runtime validated.
-    unsafe { (view.ptr as *const u32).read() }
+    unsafe { (view.ptr as *const TargetView).read_unaligned() }
 }
 
 pub(super) unsafe extern "system" fn create_rtv(
@@ -206,7 +228,7 @@ pub(super) unsafe extern "system" fn create_rtv(
     unsafe {
         let args = &*args;
         let Some(r) = args.hDrvResource.pDrvPrivate.cast::<Resource>().as_ref() else {
-            (destination.ptr as *mut u32).write(u32::MAX);
+            write(destination, TargetView::NULL);
             return;
         };
         let Ok(native) = format::native(args.Format) else {
@@ -234,7 +256,7 @@ pub(super) unsafe extern "system" fn create_rtv(
             },
             &[r.surface, native, dimension, t.MipSlice, first, count],
         );
-        (destination.ptr as *mut u32).write(id);
+        write(destination, TargetView::new(id, r, t.MipSlice));
     }
 }
 
@@ -249,7 +271,7 @@ pub(super) unsafe extern "system" fn create_dsv(
     unsafe {
         let args = &*args;
         let Some(r) = args.hDrvResource.pDrvPrivate.cast::<Resource>().as_ref() else {
-            (destination.ptr as *mut u32).write(u32::MAX);
+            write(destination, TargetView::NULL);
             return;
         };
         let Ok(native) = format::native(args.Format) else {
@@ -284,7 +306,7 @@ pub(super) unsafe extern "system" fn create_dsv(
                 flags,
             ],
         );
-        (destination.ptr as *mut u32).write(id);
+        write(destination, TargetView::new(id, r, t.MipSlice));
     }
 }
 
@@ -694,7 +716,7 @@ pub(super) unsafe extern "system" fn create_uav(
             }
             D3D12DDI_RESOURCE_DIMENSION_D3D12DDI_RD_TEXTURE3D => {
                 let v = &u.Tex3D;
-                let depth = (r.depth >> v.MipSlice).max(1);
+                let [_, _, depth] = r.mip_extent(v.MipSlice);
                 let layers = if v.WSize == u32::MAX {
                     depth - v.FirstW
                 } else {

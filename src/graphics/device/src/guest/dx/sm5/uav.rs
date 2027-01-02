@@ -202,7 +202,7 @@ impl State {
             || raw && w[0] == crate::guest::dx::clear::UAV_CLEAR_FLOAT;
         let mut plan = guest::uav_clear(&surface, view.head(), values, floating)?;
         let rects = if clear_view {
-            if view.view.dimension == VIEW_3D {
+            if !raw && view.view.dimension == VIEW_3D {
                 return Err(c"ClearView does not support volume UAVs");
             }
             let image = self.surface(slot);

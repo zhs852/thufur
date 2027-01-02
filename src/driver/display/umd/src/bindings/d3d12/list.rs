@@ -1,8 +1,9 @@
 use super::super::{draw, format, raw::*};
-use super::descriptors;
+use super::descriptors::{self, TargetView};
 use super::device::{Target, UAV, device};
 use super::pipeline::{Pipeline, QueryHeap, RootSignature, Signature, Views};
 use super::resource::Resource;
+use crate::protocol::clear::Rect;
 use crate::protocol::dx12::ROOT_WORDS;
 use crate::protocol::registers as ext;
 use crate::protocol::svga3d::{
@@ -52,6 +53,12 @@ pub(super) static TABLE: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(core::ptr
 const GRAPHICS: usize = 0;
 const COMPUTE: usize = 1;
 
+fn clipped(rects: &[D3D12DDI_RECT], width: u32, height: u32) -> impl Iterator<Item = Rect> {
+    rects
+        .iter()
+        .filter_map(move |r| Rect::clipped([r.left, r.top, r.right, r.bottom], width, height))
+}
+
 impl List {
     fn header(&mut self, opcode: u32, words: usize) {
         self.commands.reserve(2 + words);
@@ -63,20 +70,29 @@ impl List {
         self.commands.extend_from_slice(words);
     }
 
-    fn clear_rects(&mut self, kind: u32, id: u32, values: [u32; 4], rects: &[D3D12DDI_RECT]) {
-        for chunk in rects.chunks(ext::CLEAR_RECTS) {
-            self.header(ext::CLEAR_VIEW, ext::CLEAR_HEADER_WORDS + chunk.len() * 4);
-            self.commands.extend([kind, id]);
+    fn clear_rects(
+        &mut self,
+        kind: u32,
+        view: TargetView,
+        values: [u32; 4],
+        rects: &[D3D12DDI_RECT],
+    ) {
+        let mut rects = clipped(rects, view.width, view.height).peekable();
+        // An empty rectangle list would clear the entire view.
+        while rects.peek().is_some() {
+            let size_at = self.commands.len() + 1;
+            self.header(ext::CLEAR_VIEW, ext::CLEAR_HEADER_WORDS);
+            self.commands.extend([kind, view.id]);
             self.commands.extend(values);
-            self.commands.push(chunk.len() as u32);
-            for r in chunk {
-                self.commands.extend([
-                    r.left as u32,
-                    r.top as u32,
-                    r.right as u32,
-                    r.bottom as u32,
-                ]);
+            let count_at = self.commands.len();
+            self.commands.push(0);
+            let mut count = 0;
+            for rect in rects.by_ref().take(ext::CLEAR_RECTS) {
+                self.commands.extend(rect.words());
+                count += 1;
             }
+            self.commands[size_at] += count * size_of::<[u32; 4]>() as u32;
+            self.commands[count_at] = count;
         }
     }
 
@@ -372,19 +388,22 @@ pub(super) unsafe extern "system" fn clear_rtv(
     rectangles: *const D3D12DDI_RECT,
 ) {
     // SAFETY: The runtime lends the list exclusively, a live view, four floats and count rectangles.
-    let (l, id, values, rectangles) = unsafe {
+    let (l, view, values, rectangles) = unsafe {
         (
             list(target),
-            descriptors::target_id(view),
+            descriptors::target_view(view),
             color.cast::<[f32; 4]>().read().map(f32::to_bits),
             rects(count, rectangles),
         )
     };
     if rectangles.is_empty() {
         let [r, g, b, a] = values;
-        l.add(SVGA_3D_CMD_DX_CLEAR_RENDERTARGET_VIEW, &[id, r, g, b, a]);
+        l.add(
+            SVGA_3D_CMD_DX_CLEAR_RENDERTARGET_VIEW,
+            &[view.id, r, g, b, a],
+        );
     } else {
-        l.clear_rects(1, id, values, rectangles);
+        l.clear_rects(1, view, values, rectangles);
     }
 }
 
@@ -398,10 +417,10 @@ pub(super) unsafe extern "system" fn clear_dsv(
     rectangles: *const D3D12DDI_RECT,
 ) {
     // SAFETY: The runtime lends the list exclusively, a live view and count rectangles.
-    let (l, id, rectangles) = unsafe {
+    let (l, view, rectangles) = unsafe {
         (
             list(target),
-            descriptors::target_id(view),
+            descriptors::target_view(view),
             rects(count, rectangles),
         )
     };
@@ -410,10 +429,10 @@ pub(super) unsafe extern "system" fn clear_dsv(
     if rectangles.is_empty() {
         l.add(
             SVGA_3D_CMD_DX_CLEAR_DEPTHSTENCIL_VIEW,
-            &[flags << 1 | stencil << 16, id, depth],
+            &[flags << 1 | stencil << 16, view.id, depth],
         );
     } else {
-        l.clear_rects(5, id, [depth, stencil, flags << 1, 0], rectangles);
+        l.clear_rects(5, view, [depth, stencil, flags << 1, 0], rectangles);
     }
 }
 
@@ -703,7 +722,7 @@ pub(super) unsafe extern "system" fn set_targets(
     // SAFETY: The runtime passes live descriptors.
     unsafe {
         if let Some(depth) = depth.as_ref() {
-            words[0] = descriptors::target_id(*depth);
+            words[0] = descriptors::target_view(*depth).id;
         }
         for i in 0..count as usize {
             let handle = if single_range != 0 {
@@ -714,7 +733,7 @@ pub(super) unsafe extern "system" fn set_targets(
             } else {
                 *targets.add(i)
             };
-            words[i + 1] = descriptors::target_id(handle);
+            words[i + 1] = descriptors::target_view(handle).id;
         }
     }
     // SAFETY: The runtime passes a live list, one DDI at a time.
@@ -962,10 +981,15 @@ unsafe fn clear_unordered(
                     &[id, a, b, c, e],
                 );
             } else {
-                l.clear_rects(if floating { 7 } else { 6 }, id, values, rectangles);
+                l.clear_rects(
+                    if floating { 7 } else { 6 },
+                    TargetView::new(id, r, mip),
+                    values,
+                    rectangles,
+                );
             }
         } else {
-            let (unit, pattern) = if record.kind & 255 == descriptor::UAV_TYPED {
+            let (unit, [a, b, c, d]) = if record.kind & 255 == descriptor::UAV_TYPED {
                 (
                     record.stride,
                     descriptors::typed_texel(record.view, values, floating),
@@ -973,26 +997,20 @@ unsafe fn clear_unordered(
             } else {
                 (4, [values[0], 0, 0, 0])
             };
-            let whole = [D3D12DDI_RECT {
-                left: 0,
-                top: 0,
-                right: (record.bytes / unit) as i32,
-                bottom: 1,
-            }];
-            let runs = if rectangles.is_empty() {
-                &whole[..]
-            } else {
-                rectangles
+            let width = record.bytes / unit;
+            let mut fill = |left: u32, right: u32| {
+                let [low, high] = split(record.va + u64::from(unit) * u64::from(left));
+                let bytes = unit * (right - left);
+                l.add(ext::D12_FILL, &[low, high, bytes, 0, unit, a, b, c, d]);
             };
-            for r in runs {
-                let [low, high] = split(record.va + u64::from(unit) * r.left as u64);
-                let bytes = unit * (r.right - r.left) as u32;
-                l.add(
-                    ext::D12_FILL,
-                    &[
-                        low, high, bytes, 0, unit, pattern[0], pattern[1], pattern[2], pattern[3],
-                    ],
-                );
+            if rectangles.is_empty() {
+                if width != 0 {
+                    fill(0, width);
+                }
+            } else {
+                for r in clipped(rectangles, width, 1) {
+                    fill(r.left, r.right);
+                }
             }
         }
     }
