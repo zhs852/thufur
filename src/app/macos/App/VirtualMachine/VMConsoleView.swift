@@ -377,7 +377,7 @@ private struct FullScreenNote: View {
       .frame(maxWidth: maxWidth)
       .padding(.horizontal, 8)
       .padding(.vertical, 5)
-      .background(.regularMaterial, in: .capsule)
+      .glassBackground(in: .capsule)
       .padding(12)
       .allowsHitTesting(false)
   }
