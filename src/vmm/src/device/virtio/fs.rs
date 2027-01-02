@@ -128,27 +128,21 @@ struct Work {
 }
 
 impl Work {
-    fn new(tables: Tables) -> Self {
-        let mut work = Self {
-            tables,
-            named: HashMap::new(),
-        };
-        work.index();
-        work
-    }
-
-    fn index(&mut self) {
-        self.tables.nodes.insert(
+    fn new(mut tables: Tables) -> Self {
+        tables.nodes.insert(
             ROOT,
             Node {
                 path: String::new(),
                 lookups: 1,
             },
         );
-        self.tables.next = self.tables.next.max(ROOT + 1);
-        self.named = (self.tables.nodes.iter())
+        tables.next = tables.next.max(ROOT + 1);
+        let named = tables
+            .nodes
+            .iter()
             .map(|(&id, node)| (node.path.clone(), id))
             .collect();
+        Self { tables, named }
     }
 
     fn path(&self, node: u64) -> Option<&str> {
@@ -194,14 +188,17 @@ impl Work {
     }
 
     fn moved(&mut self, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
         self.unnamed(to);
-        for node in self.tables.nodes.values_mut() {
+        for (&id, node) in &mut self.tables.nodes {
             if let Some(rest) = below(&node.path, from) {
+                self.named.remove(&node.path);
                 node.path = format!("{to}{rest}");
+                self.named.insert(node.path.clone(), id);
             }
         }
-        let tables = std::mem::take(&mut self.tables);
-        *self = Self::new(tables);
     }
 
     /// A removed path's node stays for its open handles but names nothing.
@@ -968,5 +965,28 @@ impl Section for Saving {
         drop(work);
         self.0.notify();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_keeps_open_children_and_replaces_the_destination() {
+        let mut work = Work::new(Tables::default());
+        let folder = work.remember("dir".into());
+        let child = work.remember("dir/file".into());
+        let file = open(&mut work, child);
+        let other = work.remember("dir2".into());
+        let replaced = open(&mut work, other);
+
+        work.moved("dir", "dir");
+        work.moved("dir", "dir2");
+        assert_eq!(handle_path(&work, file).unwrap(), "dir2/file");
+        assert_eq!(handle_path(&work, replaced), Err(errno::NOENT));
+        assert_eq!(work.remember("dir2".into()), folder);
+        assert_eq!(work.remember("dir2/file".into()), child);
+        assert_ne!(work.remember("dir/file".into()), child);
     }
 }
