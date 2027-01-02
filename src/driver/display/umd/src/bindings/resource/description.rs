@@ -310,7 +310,11 @@ pub(in crate::bindings) unsafe fn describe(
             (1, 20),
             (2, 21),
             (4, 22),
-            (8, 23),
+            // DXGI can rotate a present buffer into a shader-readable back buffer.
+            (
+                THUFUR_UMD_BIND_SHADER_RESOURCE | THUFUR_UMD_BIND_PRESENT,
+                23,
+            ),
             (0x10, 26),
             (0x20, 24),
             (0x40, 25),

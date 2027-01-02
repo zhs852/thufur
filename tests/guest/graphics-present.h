@@ -427,6 +427,9 @@ static void presentation_workload(HWND hwnd, PresentationCheck selection,
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    if (selection == PresentationCheck::Fullscreen) {
+        desc.BufferUsage |= DXGI_USAGE_SHADER_INPUT;
+    }
     desc.BufferCount = 2;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
     IDXGISwapChain1 *swap = nullptr;
